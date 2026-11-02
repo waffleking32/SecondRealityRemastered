@@ -28,7 +28,7 @@ pub struct InstanceInfo {
 }
 
 /// A loaded scene.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Scene {
     /// The `.00M` master: the city flag, the palette and the object table.
     pub master: Master,

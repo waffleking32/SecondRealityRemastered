@@ -21,6 +21,13 @@ use crate::fixed::math::Projection;
 use crate::mesh::Vertex;
 use crate::poses::CameraPose;
 
+/// The near plane in camera units (`visu.wgsl`'s `NEAR`, the original's
+/// `clipnear` 512): reversed-Z depth is `NEAR / Z`.
+pub const NEAR: f64 = 512.0;
+/// One coplanar layer's relative depth nudge (`visu.wgsl`'s `LAYER_NUDGE`):
+/// a vertex at camera Z with layer L has depth `NEAR·(1 + L·LAYER_NUDGE)/Z`.
+pub const LAYER_NUDGE: f64 = 1.0 / 1_048_576.0;
+
 /// The original's window in square units: 320 × 150 rows of 1.2 (U2E spec
 /// §4.1).
 pub const WINDOW_W: f64 = 320.0;
@@ -387,6 +394,25 @@ fn vertex_buffer(gpu: &Gpu, vertices: u64) -> wgpu::Buffer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `NEAR` and `LAYER_NUDGE` are the shader's own constants.
+    #[test]
+    fn the_constants_are_the_shaders() {
+        let wgsl = include_str!("visu.wgsl");
+        let value = |name: &str| -> f64 {
+            let line = wgsl
+                .lines()
+                .find(|l| l.starts_with(&format!("const {name}: f32 = ")))
+                .unwrap_or_else(|| panic!("visu.wgsl defines {name}"));
+            let expr = line.split(" = ").nth(1).unwrap().trim_end_matches(';');
+            match expr.split_once(" / ") {
+                Some((a, b)) => a.parse::<f64>().unwrap() / b.parse::<f64>().unwrap(),
+                None => expr.parse().unwrap(),
+            }
+        };
+        assert_eq!(value("NEAR"), NEAR);
+        assert_eq!(value("LAYER_NUDGE"), LAYER_NUDGE);
+    }
 
     fn apply(t: [f32; 4], u: f32, v: f32) -> (f32, f32) {
         (u * t[0] + t[2], v * t[1] + t[3])

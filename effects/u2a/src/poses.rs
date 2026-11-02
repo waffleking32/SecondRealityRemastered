@@ -14,7 +14,7 @@ use visu::scene::Scene;
 
 /// The near plane: a camera-space Z at or past it is in front of the camera
 /// (`vid_window`'s `512`, the original's `clipnear`).
-pub(crate) const NEAR: f64 = 512.0;
+pub(crate) use visu::objects::NEAR;
 
 /// The state whose camera every state shows: frame 0 sets it and no later
 /// frame moves it (spec §3.1).

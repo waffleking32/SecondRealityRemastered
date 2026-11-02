@@ -127,48 +127,48 @@ struct Share {
 }
 
 /// Per oracle state, `(colour %, index %)` ceilings: the shares measured on
-/// Mesa Dozen (RTX 3090), 2026-11-02, plus 0.1 points (lavapipe agrees to
-/// 0.002 points). U2E's 0.5-point margin is too loose here: a projection
-/// shift of δx = ±1 adds at most 0.18 points (+1: 44 0.873/0.842, 99
-/// 1.696/1.696, 297 1.400/1.019; −1: 44 0.800, 99 1.723, 152 1.696, 297
-/// 1.558), and a Gouraud index + 1 adds 0.52 points at 262 (1.610) and 0.34
-/// at 297 (1.608). Measured, colour/index %: 0: 0.000/0.000, 23: 0.213/0.210,
-/// 44: 0.698/0.660, 99: 1.519/1.519, 152: 1.465/1.465, 204: 0.508/0.508,
-/// 262: 1.092/0.646, 297: 1.267/0.848, 350: 0.283/0.244, 402: 0.146/0.144,
-/// 451: 0.058/0.058, 504: 0.037/0.037. The colour share is also held to spec
-/// §5's 2%.
+/// Mesa Dozen (RTX 3090), 2026-11-02, plus 0.5 points, as U2E's (ruling
+/// UA-M2; lavapipe agrees to 0.002 points). The shares alone do not catch a
+/// one-pixel projection shift (it adds at most 0.18 points here):
+/// [`classic_objects_are_not_shifted`] and
+/// [`classic_object_indices_are_unbiased`] do. Measured, colour/index %: 0:
+/// 0.000/0.000, 23: 0.213/0.210, 44: 0.698/0.660, 99: 1.519/1.519, 152:
+/// 1.465/1.465, 204: 0.508/0.508, 262: 1.092/0.646, 297: 1.267/0.848, 350:
+/// 0.283/0.244, 402: 0.146/0.144, 451: 0.058/0.058, 504: 0.037/0.037. The
+/// colour share is also held to spec §5's 2%.
 const CEILINGS: [(f64, f64); 12] = [
-    (0.000 + 0.1, 0.000 + 0.1),
-    (0.213 + 0.1, 0.210 + 0.1),
-    (0.698 + 0.1, 0.660 + 0.1),
-    (1.519 + 0.1, 1.519 + 0.1),
-    (1.465 + 0.1, 1.465 + 0.1),
-    (0.508 + 0.1, 0.508 + 0.1),
-    (1.092 + 0.1, 0.646 + 0.1),
-    (1.267 + 0.1, 0.848 + 0.1),
-    (0.283 + 0.1, 0.244 + 0.1),
-    (0.146 + 0.1, 0.144 + 0.1),
-    (0.058 + 0.1, 0.058 + 0.1),
-    (0.037 + 0.1, 0.037 + 0.1),
+    (0.000 + 0.5, 0.000 + 0.5),
+    (0.213 + 0.5, 0.210 + 0.5),
+    (0.698 + 0.5, 0.660 + 0.5),
+    (1.519 + 0.5, 1.519 + 0.5),
+    (1.465 + 0.5, 1.465 + 0.5),
+    (0.508 + 0.5, 0.508 + 0.5),
+    (1.092 + 0.5, 0.646 + 0.5),
+    (1.267 + 0.5, 0.848 + 0.5),
+    (0.283 + 0.5, 0.244 + 0.5),
+    (0.146 + 0.5, 0.144 + 0.5),
+    (0.058 + 0.5, 0.058 + 0.5),
+    (0.037 + 0.5, 0.037 + 0.5),
 ];
 
-/// Spec §4.5, §5: classic on the original's grid against the CPU reference
-/// at the twelve oracle states (whole states, the stream's set), rows 25–174
-/// through the merged palette, within 3/255 (the colour share), and through
-/// an index palette, within one ramp entry (the index share).
-///
-/// Each state is bounded by [`CEILINGS`] (its measured shares plus 0.1
-/// points); spec §5's 2% bound holds for every state's colour share too. The
-/// landscape is exact; what differs are object edges (the original truncates
-/// projected vertices to whole pixels and never draws a polygon's last row)
-/// and the ships' Gouraud pixels (the block filler's quantisation, as U2E's
-/// test explains). A projection shift of δx = 1 and a Gouraud index + 1 each
-/// fail at least one state (checked by mutation, Task 5 review fix).
-#[test]
-fn classic_matches_the_reference_on_the_original_grid() {
-    let Some((gpu, tl, mut pass)) = setup() else {
-        return;
-    };
+/// One oracle state on the original grid, rows 25–174 of the original's page
+/// as 320 × 150 pixels: our frame through the merged palette (RGBA), our
+/// object index per pixel (`None` where the landscape shows), the
+/// reference's index page and its object mask.
+struct OracleFrame {
+    s: u32,
+    rgba: Vec<u8>,
+    ours: Vec<Option<u8>>,
+    theirs: Vec<u8>,
+    theirs_object: Vec<bool>,
+}
+
+/// [`OracleFrame`]s at the twelve oracle states (whole states, the stream's
+/// set). Our object indices come from two index palettes that differ only
+/// in blue: a pixel whose blue changes is an object's. The reference's
+/// object mask comes from two clears (indices 0 and 255): a pixel that
+/// keeps both clears is background.
+fn oracle_frames(gpu: &Gpu, tl: &Timeline, pass: &mut U2aPass) -> Vec<OracleFrame> {
     let pal = palette();
     // 8-bit value → nearest 6-bit value, for the index palette's readback.
     let inverse: [u8; 256] = std::array::from_fn(|v| {
@@ -178,43 +178,82 @@ fn classic_matches_the_reference_on_the_original_grid() {
     });
     let picture = background();
     let stream = Stream(tl.replay());
+    let window = |page: Vec<u8>| page[25 * 320..175 * 320].to_vec();
+    ORACLE_STATES
+        .iter()
+        .map(|&s| {
+            let state = whole_state(s);
+            let draw = |pass: &mut U2aPass| {
+                draw_with(gpu, pass, tl, &stream, &state, (320, 150), ORIGINAL_GRID)
+            };
+            let rgba = draw(pass);
+            pass.set_object_palette(gpu, &index_palette(63));
+            let indices = draw(pass);
+            pass.set_object_palette(gpu, &index_palette(0));
+            let unlit = draw(pass);
+            pass.set_object_palette(gpu, &pal);
+            let ours = (0..48_000)
+                .map(|i| {
+                    let p = &indices[i * 4..i * 4 + 3];
+                    (p[2] != unlit[i * 4 + 2])
+                        .then(|| (inverse[usize::from(p[1])] << 6) | inverse[usize::from(p[0])])
+                })
+                .collect();
+            let cfg = DrawConfig::at(tl.replay(), s, OrderHacks::None);
+            let page = |clear| window(reference::frame(tl.scene(), &stream, s, &cfg, clear));
+            let theirs = page(Clear::Picture(&picture));
+            let (zero, full) = (page(Clear::Byte(0)), page(Clear::Byte(255)));
+            let theirs_object = zero
+                .iter()
+                .zip(&full)
+                .map(|(&a, &b)| (a, b) != (0, 255))
+                .collect();
+            OracleFrame {
+                s,
+                rgba,
+                ours,
+                theirs,
+                theirs_object,
+            }
+        })
+        .collect()
+}
+
+/// Spec §4.5, §5: classic on the original's grid against the CPU reference
+/// at the twelve oracle states (whole states, the stream's set), rows 25–174
+/// through the merged palette, within 3/255 (the colour share), and through
+/// an index palette, within one ramp entry (the index share).
+///
+/// Each state is bounded by [`CEILINGS`] (its measured shares plus 0.5
+/// points); spec §5's 2% bound holds for every state's colour share too. The
+/// landscape is exact; what differs are object edges (the original truncates
+/// projected vertices to whole pixels and never draws a polygon's last row)
+/// and the ships' Gouraud pixels (the block filler's quantisation, as U2E's
+/// test explains). A one-pixel shift and a Gouraud index + 1 are caught by
+/// [`classic_objects_are_not_shifted`] and [`classic_object_indices_are_unbiased`].
+#[test]
+fn classic_matches_the_reference_on_the_original_grid() {
+    let Some((gpu, tl, mut pass)) = setup() else {
+        return;
+    };
+    let pal = palette();
+    let picture = background();
     let mut shares = Vec::new();
-    for s in ORACLE_STATES {
-        let state = whole_state(s);
-        let draw = |pass: &mut U2aPass| {
-            draw_with(&gpu, pass, &tl, &stream, &state, (320, 150), ORIGINAL_GRID)
-        };
-        let rgba = draw(&mut pass);
-        pass.set_object_palette(&gpu, &index_palette(63));
-        let indices = draw(&mut pass);
-        pass.set_object_palette(&gpu, &index_palette(0));
-        let unlit = draw(&mut pass);
-        pass.set_object_palette(&gpu, &pal);
-        let cfg = DrawConfig::at(tl.replay(), s, OrderHacks::None);
-        let page = reference::frame(tl.scene(), &stream, s, &cfg, Clear::Picture(&picture));
+    for f in oracle_frames(&gpu, &tl, &mut pass) {
         let (mut colour, mut index) = (0, 0);
-        for row in 0..150 {
-            for x in 0..320 {
-                let i = (row + 25) * 320 + x;
-                let reference = page[i];
-                let at = (row * 320 + x) * 4;
-                let want = display8(pal[usize::from(reference)]);
-                if want
-                    .iter()
-                    .zip(&rgba[at..at + 3])
-                    .any(|(a, b)| a.abs_diff(*b) > 3)
-                {
-                    colour += 1;
-                }
-                let p = &indices[at..at + 3];
-                let got = if p[2] != unlit[at + 2] {
-                    (inverse[usize::from(p[1])] << 6) | inverse[usize::from(p[0])]
-                } else {
-                    picture[i]
-                };
-                if got.abs_diff(reference) > 1 {
-                    index += 1;
-                }
+        for i in 0..48_000 {
+            let reference = f.theirs[i];
+            let want = display8(pal[usize::from(reference)]);
+            if want
+                .iter()
+                .zip(&f.rgba[i * 4..i * 4 + 3])
+                .any(|(a, b)| a.abs_diff(*b) > 3)
+            {
+                colour += 1;
+            }
+            let got = f.ours[i].unwrap_or(picture[25 * 320 + i]);
+            if got.abs_diff(reference) > 1 {
+                index += 1;
             }
         }
         shares.push(Share {
@@ -245,6 +284,134 @@ fn classic_matches_the_reference_on_the_original_grid() {
         }
     }
     assert!(over.is_empty(), "over the ceilings: {over:?}");
+}
+
+/// The shift test's states have at least this many reference object pixels.
+const SHIFT_MIN_OBJECT_PIXELS: usize = 200;
+
+/// Classic's objects sit on the reference's pixels: at every oracle state
+/// whose reference objects cover at least [`SHIFT_MIN_OBJECT_PIXELS`] and
+/// stay clear of the window's edges, of the nine shifts δ ∈ {−1, 0, 1}² of
+/// our frame, (0, 0) alone minimises the object-mask XOR against the
+/// reference (over the window less a one-pixel border, so every shift
+/// compares the same pixels). Those are states 204, 297 and 350.
+///
+/// Where the Sippi crosses the window's top edge (states 23, 44, 99, 152 and
+/// 262) its visible outline is a few long edges, and the original's
+/// truncated vertices and missing last row and column put each of them up
+/// to a pixel off ours along its whole length: there a one-pixel shift wins
+/// at 44 (−1, 0: 92 < 100), 99 (+1, 0: 168 < 171) and 152 (+1, 0: 134 <
+/// 181) with the code right (the shifts' signs disagree, so this is no
+/// global offset). Below 200 pixels (states 402, 451, 504) a state has too
+/// few edge pixels to tell the shifts apart (504: 14 pixels, (0, 1) wins).
+///
+/// Measured on Mesa Dozen, 2026-11-02, XOR at (0, 0) against the best other
+/// shift: 204: 64 / 76, 297: 119 / 159, 350: 41 / 65. A projection shift of
+/// δx = ±1 moves the minimum off (0, 0) (checked by mutation).
+#[test]
+fn classic_objects_are_not_shifted() {
+    let Some((gpu, tl, mut pass)) = setup() else {
+        return;
+    };
+    let (w, h) = (320i32, 150i32);
+    let (mut checked, mut bad) = (Vec::new(), Vec::new());
+    for f in oracle_frames(&gpu, &tl, &mut pass) {
+        let object = |x: i32, y: i32| f.theirs_object[(y * w + x) as usize];
+        let objects = f.theirs_object.iter().filter(|&&o| o).count();
+        let on_edge = (0..w).any(|x| object(x, 0) || object(x, h - 1))
+            || (0..h).any(|y| object(0, y) || object(w - 1, y));
+        if objects < SHIFT_MIN_OBJECT_PIXELS || on_edge {
+            continue;
+        }
+        let xor = |(dx, dy): (i32, i32)| -> usize {
+            (1..h - 1)
+                .flat_map(|y| (1..w - 1).map(move |x| (x, y)))
+                .filter(|&(x, y)| {
+                    f.ours[((y - dy) * w + x - dx) as usize].is_some() != object(x, y)
+                })
+                .count()
+        };
+        let at0 = xor((0, 0));
+        let (best, n) = (-1..=1)
+            .flat_map(|dy| (-1..=1).map(move |dx| (dx, dy)))
+            .filter(|&d| d != (0, 0))
+            .map(|d| (d, xor(d)))
+            .min_by_key(|&(_, n)| n)
+            .unwrap();
+        eprintln!(
+            "state {}: {objects} object pixels, XOR at (0, 0) {at0}, best other {best:?} {n}",
+            f.s
+        );
+        checked.push(f.s);
+        if n <= at0 {
+            bad.push(format!(
+                "state {}: shift {best:?} gives {n} ≤ (0, 0)'s {at0}",
+                f.s
+            ));
+        }
+    }
+    assert_eq!(checked, [204, 297, 350], "the shift test's states");
+    assert!(bad.is_empty(), "shifted: {bad:?}");
+}
+
+/// The bias test's states: at least this many pixels within
+/// [`BIAS_MAX_ERROR`] of the reference.
+const BIAS_MIN_PIXELS: usize = 500;
+/// A pixel whose index is more than this off is another face's (an edge
+/// where two faces meet), not the same face's shade: left out of the mean.
+const BIAS_MAX_ERROR: i64 = 4;
+/// The largest mean signed index error allowed.
+const MAX_INDEX_BIAS: f64 = 0.25;
+
+/// Classic's object shades are unbiased: over the pixels that are object in
+/// both frames and within [`BIAS_MAX_ERROR`] of the reference's index, the
+/// mean signed index error (ours − reference) is within [`MAX_INDEX_BIAS`],
+/// at every oracle state with at least [`BIAS_MIN_PIXELS`] of them (states
+/// 44, 99, 152, 204, 262 and 297).
+///
+/// Measured on Mesa Dozen, 2026-11-02 (mean, pixels): 44: −0.026 (8,051),
+/// 99: +0.007 (11,753), 152: +0.009 (12,505), 204: −0.027 (2,110), 262:
+/// −0.075 (1,168), 297: +0.063 (796). Without the |error| ≤ 4 filter the
+/// means are 44: −0.026, 99: +0.007, 152: +0.030, 204: +0.052, 262: −0.395,
+/// 297: −0.034, dominated at 262 by edge pixels showing a neighbouring face;
+/// the small states (350, 402, 451, 504: 135 pixels and fewer) swing from
+/// −1.1 to +10. A Gouraud index + 1 fails here (checked by mutation).
+#[test]
+fn classic_object_indices_are_unbiased() {
+    let Some((gpu, tl, mut pass)) = setup() else {
+        return;
+    };
+    let (mut checked, mut bad) = (Vec::new(), Vec::new());
+    for f in oracle_frames(&gpu, &tl, &mut pass) {
+        let errors: Vec<i64> = (0..48_000)
+            .filter(|&i| f.theirs_object[i])
+            .filter_map(|i| Some(i64::from(f.ours[i]?) - i64::from(f.theirs[i])))
+            .filter(|e| e.abs() <= BIAS_MAX_ERROR)
+            .collect();
+        if errors.len() < BIAS_MIN_PIXELS {
+            continue;
+        }
+        let bias = errors.iter().sum::<i64>() as f64 / errors.len() as f64;
+        eprintln!(
+            "state {}: {} pixels, mean index error {bias:+.4}",
+            f.s,
+            errors.len()
+        );
+        checked.push(f.s);
+        if bias.abs() > MAX_INDEX_BIAS {
+            bad.push(format!(
+                "state {}: {bias:+.4} over {} pixels",
+                f.s,
+                errors.len()
+            ));
+        }
+    }
+    assert_eq!(
+        checked,
+        [44, 99, 152, 204, 262, 297],
+        "the bias test's states"
+    );
+    assert!(bad.is_empty(), "biased: {bad:?}");
 }
 
 /// Spec §4.3, §5: the lead-ins (the Sippi from state 2, ship 1 from 253) stay

@@ -29,6 +29,10 @@
 //!
 //! Classic and the oracle keep the original's geometry and order.
 //!
+//! The cost (ruling UA-M3): a decal reaches only its base's surface plus
+//! [`LIFT`] units, so it can overdraw only geometry within [`LIFT`] units in
+//! front of the hull there.
+//!
 //! A face `f` is a decal of an earlier `ORD0` face `b` when their normals are
 //! within [`DECAL_COS`], every vertex of `f` is within [`DECAL_DEPTH`] of
 //! `b`'s plane and inside `b`'s outline (seen along `b`'s normal), and none
@@ -40,6 +44,7 @@ use sr_assets::visu::ObjectData;
 use visu::coplanar::ord0;
 use visu::fixed::light::face_sides;
 use visu::mesh::Vertex;
+use visu::objects::{LAYER_NUDGE, NEAR};
 use visu::scene::Scene;
 
 /// Decal and base normals agree within this cosine (about 3.6°).
@@ -217,11 +222,10 @@ pub fn flattened(mut scene: Scene) -> Scene {
     scene
 }
 
-/// visu's near plane and one coplanar layer's relative depth nudge
-/// (`visu.wgsl`'s `NEAR` and `LAYER_NUDGE`): a vertex at camera Z with
-/// layer L has reversed-Z depth `NEAR·(1 + L·2⁻²⁰) / Z`.
-const NEAR: f64 = 512.0;
-const LAYERS_PER_UNIT: f64 = 1_048_576.0;
+/// Coplanar layers per unit of relative depth: a vertex at camera Z with
+/// layer L has reversed-Z depth `NEAR·(1 + L·LAYER_NUDGE) / Z` (visu's
+/// [`NEAR`] and [`LAYER_NUDGE`]).
+const LAYERS_PER_UNIT: f64 = 1.0 / LAYER_NUDGE;
 /// The camera ray may meet the lifted base at most this many times the
 /// vertex's own flattening distance away (a plane seen within ≈ 2.3° of
 /// edge-on is left alone).
@@ -269,7 +273,7 @@ pub fn depth_onto(mesh: &mut [Vertex], flat: &[Vertex]) -> bool {
             if hull_z <= 0.0 || reach > REACH * offset {
                 continue;
             }
-            // NEAR·(1 + L·2⁻²⁰)/Z = NEAR/hull_z, kept on the near side of
+            // NEAR·(1 + L·LAYER_NUDGE)/Z = NEAR/hull_z, kept on the near side of
             // the near plane (depth ≤ 1) and never behind the vertex's own.
             let wanted = (p[2] / hull_z - 1.0) * LAYERS_PER_UNIT;
             let limit = (p[2] / NEAR - 1.0) * LAYERS_PER_UNIT;

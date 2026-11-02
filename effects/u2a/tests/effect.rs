@@ -143,7 +143,9 @@ fn the_effect_draws_the_pass_goldens() {
 /// ALKU's last frame (tick 5551) is U2A's first (tick 0): the landscape at
 /// pan's end, in every shape and style, within the golden tolerance (≤ 0.5%
 /// of pixels differ by more than 3/255). Smooth's few off-by-one pixels at 4K
-/// come from ALKU's sRGB round trip around its fade.
+/// come from ALKU's sRGB round trip around its fade. Measured on Mesa Dozen,
+/// 2026-11-02: 0 pixels differ by more than 3/255 in every shape here, in
+/// both styles; classic is the same lookup, so it is held to exactly 0.
 #[test]
 fn the_handover_is_seamless() {
     let Some(gpu) = require_adapter() else { return };
@@ -157,6 +159,10 @@ fn the_handover_is_seamless() {
             );
             let off = differing(&alku, &u2a, 3);
             let share = off as f64 / f64::from(w * h);
+            eprintln!("{style:?} {w}x{h}: {off} pixels differ by more than 3/255");
+            if style == Style::Classic {
+                assert_eq!(off, 0, "classic {w}x{h}: pixels differ by more than 3/255");
+            }
             assert!(
                 share <= 0.005,
                 "{style:?} {w}x{h}: {off} pixels ({:.3}%) differ by more than 3/255",

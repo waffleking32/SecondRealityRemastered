@@ -200,8 +200,7 @@ impl U2aPass {
             false,
             1,
         );
-        let smooth_scene =
-            crate::decals::flattened(crate::scene::load().expect("the embedded U2A scene loads"));
+        let smooth_scene = crate::decals::flattened(tl.scene().clone());
         let smooth_layers = Layers::new(&smooth_scene);
         let objects = ObjectPass::new(gpu);
         objects.set_palette(gpu, &crate::scene::palette());
