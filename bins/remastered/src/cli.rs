@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use clap::Parser;
+use remastered::export::{Job, Output};
 use srr_core::Style;
 
 /// Second Reality Remastered: the demo's effects on the GPU, at any size and refresh rate.
@@ -30,7 +31,7 @@ pub struct Cli {
     pub no_audio: bool,
 
     /// Render to a video file instead of a window.
-    #[arg(long)]
+    #[arg(long, conflicts_with = "frames")]
     pub export: Option<PathBuf>,
 
     /// Export size, WxH.
@@ -52,12 +53,47 @@ pub struct Cli {
     /// Write PNG frames into this directory instead of a video.
     #[arg(long)]
     pub frames: Option<PathBuf>,
+
+    /// Export at most this many seconds (tests; also `SRR_EXPORT_LIMIT`).
+    #[arg(long, hide = true)]
+    pub limit: Option<f64>,
 }
 
 impl Cli {
     /// Whether any export option asks for headless output.
     pub fn wants_export(&self) -> bool {
         self.export.is_some() || self.frames.is_some()
+    }
+
+    /// The export these options ask for. `env_limit` is `SRR_EXPORT_LIMIT`; `--limit` wins
+    /// over it.
+    pub fn export_job(&self, env_limit: Option<&str>) -> Result<Job, String> {
+        let out = match (&self.export, &self.frames) {
+            (Some(file), _) => Output::Video(file.clone()),
+            (None, Some(dir)) => Output::Frames(dir.clone()),
+            (None, None) => return Err("no --export or --frames".into()),
+        };
+        let limit_seconds = match (self.limit, env_limit) {
+            (Some(limit), _) => Some(limit),
+            (None, Some(s)) => Some(
+                s.trim()
+                    .parse::<f64>()
+                    .map_err(|_| format!("SRR_EXPORT_LIMIT=`{s}` is not a number of seconds"))?,
+            ),
+            (None, None) => None,
+        };
+        if limit_seconds.is_some_and(|l| l.is_nan() || l <= 0.0) {
+            return Err("the export limit must be a positive number of seconds".into());
+        }
+        Ok(Job {
+            size: self.size,
+            fps: self.fps,
+            style: self.style,
+            codec: self.codec.clone(),
+            crf: self.crf,
+            out,
+            limit_seconds,
+        })
     }
 }
 
@@ -123,5 +159,37 @@ mod tests {
         assert!(Cli::try_parse_from(["remastered", "--style", "neon"]).is_err());
         let cli = Cli::try_parse_from(["remastered", "--frames", "out"]).unwrap();
         assert!(cli.wants_export());
+        assert!(Cli::try_parse_from(["remastered", "--frames", "a", "--export", "b.mp4"]).is_err());
+    }
+
+    #[test]
+    fn the_export_job_takes_the_options_and_the_limit() {
+        let cli = Cli::try_parse_from([
+            "remastered",
+            "--export",
+            "out/plz.mp4",
+            "--size",
+            "2160x3840",
+            "--fps",
+            "60",
+            "--codec",
+            "libx264",
+            "--crf",
+            "20",
+        ])
+        .unwrap();
+        let job = cli.export_job(None).unwrap();
+        assert_eq!(job.out, Output::Video("out/plz.mp4".into()));
+        assert_eq!((job.size, job.fps, job.crf), ((2160, 3840), 60, Some(20)));
+        assert_eq!(job.codec.as_deref(), Some("libx264"));
+        assert_eq!(job.limit_seconds, None);
+        assert_eq!(cli.export_job(Some("5")).unwrap().limit_seconds, Some(5.0));
+        assert!(cli.export_job(Some("five")).is_err());
+        assert!(cli.export_job(Some("0")).is_err());
+
+        let cli = Cli::try_parse_from(["remastered", "--frames", "f", "--limit", "2.5"]).unwrap();
+        let job = cli.export_job(Some("5")).unwrap();
+        assert_eq!(job.out, Output::Frames("f".into()));
+        assert_eq!(job.limit_seconds, Some(2.5));
     }
 }

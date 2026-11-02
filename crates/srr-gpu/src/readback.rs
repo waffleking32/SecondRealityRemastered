@@ -197,36 +197,67 @@ pub fn render_to_rgba_samples(
     samples: u32,
     f: impl FnOnce(&mut wgpu::CommandEncoder, &Target),
 ) -> Vec<u8> {
-    let format = wgpu::TextureFormat::Rgba8UnormSrgb;
-    let encode_as = shader_encode_format(format);
     let target = Target::new(gpu, w, h, samples);
-    let out = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("srr render_to_rgba"),
-        size: wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[encode_as],
-    });
-    let view = out.create_view(&wgpu::TextureViewDescriptor {
-        format: Some(encode_as),
-        ..Default::default()
-    });
-    let tonemap = Tonemap::new(gpu, encode_as);
+    let out = RgbaOut::new(gpu, w, h);
     let mut enc = gpu
         .device
         .create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("srr render_to_rgba"),
         });
     f(&mut enc, &target);
-    tonemap.run(gpu, &mut enc, &target, &view, false);
+    out.tonemap(gpu, &mut enc, &target);
     let mut ring = Readback::new(gpu, w, h);
-    ring.submit(gpu, enc, &out, 0);
+    ring.submit(gpu, enc, out.texture(), 0);
     ring.next_ready(gpu, true).expect("submitted frame").1
+}
+
+/// The 8-bit destination that readback copies from: an `Rgba8UnormSrgb` texture, tonemapped (no
+/// dither) through its `Rgba8Unorm` view so the sRGB encode happens in the shader.
+///
+/// [`render_to_rgba_samples`] (and so every golden) and the exporter both go through this, so
+/// exported frames are the golden path's pixels exactly.
+pub struct RgbaOut {
+    texture: wgpu::Texture,
+    view: wgpu::TextureView,
+    tonemap: Tonemap,
+}
+
+impl RgbaOut {
+    pub fn new(gpu: &Gpu, w: u32, h: u32) -> RgbaOut {
+        let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+        let encode_as = shader_encode_format(format);
+        let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("srr rgba out"),
+            size: wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[encode_as],
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor {
+            format: Some(encode_as),
+            ..Default::default()
+        });
+        RgbaOut {
+            texture,
+            view,
+            tonemap: Tonemap::new(gpu, encode_as),
+        }
+    }
+
+    /// Records the tonemap of `src` (this output's size) into the texture.
+    pub fn tonemap(&self, gpu: &Gpu, enc: &mut wgpu::CommandEncoder, src: &Target) {
+        self.tonemap.run(gpu, enc, src, &self.view, false);
+    }
+
+    /// The texture to hand to [`Readback::submit`].
+    pub fn texture(&self) -> &wgpu::Texture {
+        &self.texture
+    }
 }

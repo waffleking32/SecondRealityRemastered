@@ -1853,6 +1853,7 @@ dependencies = [
  "clap",
  "font8x8",
  "plzpart",
+ "png",
  "pollster",
  "srr-core",
  "srr-gpu",
