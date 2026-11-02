@@ -223,7 +223,10 @@ Reference: the port's `bins/secondreality/src/parts/plzpart/`, `wiki/PLZPART.md`
 - **Framing.**
   - The plasma fills the whole screen; the original's static 60-line band at the top is left
     out.
-  - Landscape matches the original's visible plasma height (280 lines).
+  - Landscape fits the whole band (ruling R11, "recompose, no crop"): the extent is
+    `fit_inside(320, 280 × 0.6)` in square units (a line is 0.6 of a pixel's width at 4:3), so
+    16:9 shows all 320 pixels and extends the field above and below; matching the 280 lines'
+    height would crop about 10.7 pixels from each side.
   - Portrait matches its visible width: 80 byte columns, which is 320 pixels. `plzline`
     computes r = 0–83, but bytes 80–83 are never on screen. So in portrait, more plasma shows
     above and below.

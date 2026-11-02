@@ -61,14 +61,16 @@ fn mid_drop_the_top_rows_are_black_and_the_bottom_is_not() {
 fn at_rest_no_row_is_black() {
     let Some(gpu) = require_adapter() else { return };
     let pass = PlasmaPass::new(&gpu);
-    for (w, h) in SHAPES {
-        let rgba = render(&gpu, &pass, 300.0, Style::Smooth, w, h);
-        for y in 0..h {
-            let row = &rgba[(y * w * 4) as usize..((y + 1) * w * 4) as usize];
-            assert!(
-                row.chunks(4).any(|p| p[..3] != [0, 0, 0]),
-                "{w}x{h}: row {y} is black at rest"
-            );
+    for (style, _) in STYLES {
+        for (w, h) in SHAPES {
+            let rgba = render(&gpu, &pass, 300.0, style, w, h);
+            for y in 0..h {
+                let row = &rgba[(y * w * 4) as usize..((y + 1) * w * 4) as usize];
+                assert!(
+                    row.chunks(4).any(|p| p[..3] != [0, 0, 0]),
+                    "{w}x{h} {style:?}: row {y} is black at rest"
+                );
+            }
         }
     }
 }

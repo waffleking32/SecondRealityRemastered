@@ -12,9 +12,11 @@
 //! pixel's width, a line is `(3/400) / (4/320)` = [`LINE_ASPECT`] = 0.6 tall
 //! (a 320×200 pixel is 1.2 tall, and a line is half of one). The visible
 //! plasma, 320 pixels by 280 lines (screen lines 60–340), is therefore
-//! 320 × 168 square units. With `(ew, eh) = match_reference(320, 280 · 0.6)`
-//! in square units, the output shows `ew` pixels by `eh / 0.6` lines, centred
-//! on the original view's centre (pixel 160, plasma line 140 at rest):
+//! 320 × 168 square units. Ruling R11 ("recompose, no crop"): with
+//! `(ew, eh) = fit_inside(320, 280 · 0.6)` in square units, the whole band is
+//! always visible and the field extends beyond it on the longer axis. The
+//! output shows `ew` pixels by `eh / 0.6` lines, centred on the band's centre
+//! (pixel 160, plasma line 140 at rest):
 //!
 //! ```text
 //!   x_orig = 160 + (px / W − 1/2) · ew               (original pixels)
@@ -22,17 +24,18 @@
 //! ```
 //!
 //! with `(px, py)` the output pixel's centre. Byte column `r = x_orig / 4`.
-//! Landscape keeps the 280 lines (16:9 shows 298.7 of the 320 pixels);
-//! portrait keeps the 320 pixels and shows more lines above and below.
+//! 16:9 and portrait keep the 320 pixels and show more lines above and below
+//! the band; only outputs wider than 320:168 (≈1.9:1) show more pixels.
 //!
 //! # Drops
 //!
 //! `top_line` is the original line compare: 60 at rest, so the plasma's
-//! top is `top_line − 60` lines below the view's top. The remaster scales
-//! that by the output's height in lines over the original view's 280, so in
-//! landscape the plasma moves exactly as it did, and in every shape the
-//! plasma leaves the output's bottom when it left the original view's
-//! (`top_line` = 340). The rows above the falling edge are black.
+//! top is `top_line − 60` lines below the band's top. The remaster scales
+//! that by the output's height in lines over the band's 280: the falling
+//! edge starts at the output's top at rest (the field above the band shows
+//! then) and reaches the output's bottom, with the whole band gone, at
+//! `top_line` = 340, where the plasma left the original view. The field
+//! moves rigidly with the edge; the rows above it are black.
 //!
 //! Ruling R10: the original's 60/61 split jitter and 4/0 pan are not
 //! reproduced; only their k/l parity swap (`swap_phase`) is, in `Classic`.
@@ -63,10 +66,10 @@ pub struct PlasmaMap {
 
 impl PlasmaMap {
     pub fn new(frame: &Framing, top_line: f64) -> PlasmaMap {
-        let (ew, eh) = frame.match_reference(VIEW_PIXELS, VIEW_LINES * LINE_ASPECT);
+        let (ew, eh) = frame.fit_inside(VIEW_PIXELS, VIEW_LINES * LINE_ASPECT);
         let lines = eh / LINE_ASPECT;
         let (w, h) = (frame.width as f64, frame.height as f64);
-        // The drop, as a share of the original view's height.
+        // The drop, as a share of the band's height.
         let fall = (top_line - REST_LINE).max(0.0) / VIEW_LINES;
         PlasmaMap {
             x0: VIEW_PIXELS / 2.0 - ew / 2.0,
@@ -283,18 +286,25 @@ mod tests {
     }
 
     #[test]
-    fn landscape_shows_the_280_lines_centred_and_square() {
+    fn landscape_shows_the_whole_band_centred_and_square() {
         let m = map(1920, 1080, REST_LINE);
-        assert!((m.line(0.0) - 0.0).abs() < 1e-9);
-        assert!((m.line(1080.0) - 280.0).abs() < 1e-9);
-        assert!((m.x_orig(960.0) - 160.0).abs() < 1e-9);
+        // 16:9 is narrower than 320:168, so the 320 pixels fit and more
+        // lines show above and below the band.
+        assert!(m.x_orig(0.0).abs() < 1e-9 && (m.x_orig(1920.0) - 320.0).abs() < 1e-9);
+        assert!((m.line(540.0) - 140.0).abs() < 1e-9);
+        assert!(m.line(0.0) < 0.0 && m.line(1080.0) > 280.0);
         // Square output pixels: an output pixel spans sx original pixels
         // and sy lines, and sy lines are sy · 0.6 pixel widths tall.
         assert!((m.sx - m.sy * LINE_ASPECT).abs() < 1e-12);
         assert_eq!(m.edge, 0.0);
-        // The original 4:3 aspect shows exactly the 320 × 280 view.
+        // The original's own aspect shows exactly the 320 × 280 band.
         let o = map(320 * 5, 168 * 5, REST_LINE);
         assert!(o.x_orig(0.0).abs() < 1e-9 && (o.x_orig(1600.0) - 320.0).abs() < 1e-9);
+        assert!(o.line(0.0).abs() < 1e-9 && (o.line(840.0) - 280.0).abs() < 1e-9);
+        // Wider than the band: all 280 lines, more pixels at the sides.
+        let u = map(2560, 1080, REST_LINE);
+        assert!(u.line(0.0).abs() < 1e-9 && (u.line(1080.0) - 280.0).abs() < 1e-9);
+        assert!(u.x_orig(0.0) < 0.0 && u.x_orig(2560.0) > 320.0);
     }
 
     #[test]
@@ -308,18 +318,22 @@ mod tests {
 
     #[test]
     fn the_drop_moves_the_plasma_down_and_leaves_at_line_340() {
-        // Landscape: one line of drop is one plasma line, as in the original.
-        let m = map(320, 180, REST_LINE + 56.0);
-        assert!((m.edge - 36.0).abs() < 1e-9);
-        assert!(m.line(m.edge).abs() < 1e-9);
-        // Every shape: the edge reaches the bottom at top_line 340.
-        for (w, h) in [(320, 180), (180, 320)] {
-            let m = map(w, h, 340.0);
-            assert!((m.edge - h as f64).abs() < 1e-9);
+        for (w, h) in [(320, 180), (180, 320), (1600, 840)] {
             let rest = map(w, h, REST_LINE);
-            // The field moves rigidly with the edge.
+            assert_eq!(rest.edge, 0.0);
+            // The edge reaches the bottom, the band's last line with it, at 340.
+            let gone = map(w, h, 340.0);
+            assert!((gone.edge - h as f64).abs() < 1e-9);
+            assert!(gone.line(h as f64) <= 0.0);
+            // The field moves rigidly with the edge, and moves down.
             let d = map(w, h, 200.0);
+            assert!(d.edge > 0.0 && d.edge < h as f64);
             assert!((rest.line(rest.edge) - d.line(d.edge)).abs() < 1e-9);
+            assert!(d.line(h as f64 / 2.0) < rest.line(h as f64 / 2.0));
         }
+        // At the original's aspect, one line of drop is one plasma line.
+        let o = map(1600, 840, REST_LINE + 56.0);
+        assert!((o.edge - 56.0 * 3.0).abs() < 1e-9);
+        assert!(o.line(o.edge).abs() < 1e-9);
     }
 }

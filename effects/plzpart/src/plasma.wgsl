@@ -31,32 +31,55 @@ fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
     return vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
 }
 
-// θ = 2πa/4096, with `a` reduced first so f32 keeps its precision.
-fn theta(a: f32) -> f32 {
-    return TAU * (a - 4096.0 * floor(a / 4096.0)) / 4096.0;
+// Table address `a` reduced to [0, 4096).
+fn reduce(a: f32) -> f32 {
+    return a - 4096.0 * floor(a / 4096.0);
 }
 
-fn psini(a: f32) -> f32 {
-    let t = theta(a);
-    return 55.0 * sin(t) + 5.0 * sin(6.0 * t) + 4.0 * sin(21.0 * t) + 64.0;
+// sin(n·θ) with θ = 2πa/4096 and `a` already reduced: the turn is taken mod 1
+// before `sin`, so backends with a poor large-argument `sin` stay accurate.
+fn harmonic(a: f32, n: f32) -> f32 {
+    return sin(TAU * fract(n * a / 4096.0));
 }
 
-fn lsini4(a: f32) -> f32 {
-    let t = theta(a);
-    return (55.0 * sin(t) + 8.0 * sin(5.0 * t) + 2.0 * sin(15.0 * t) + 64.0) * 8.0;
+fn psini(address: f32) -> f32 {
+    let a = reduce(address);
+    return 55.0 * harmonic(a, 1.0) + 5.0 * harmonic(a, 6.0) + 4.0 * harmonic(a, 21.0) + 64.0;
 }
 
-fn lsini16(a: f32) -> f32 {
-    let t = theta(a);
-    return (55.0 * sin(t) + 5.0 * sin(4.0 * t) + 3.0 * sin(17.0 * t) + 64.0) * 16.0;
+fn lsini4(address: f32) -> f32 {
+    let a = reduce(address);
+    return (55.0 * harmonic(a, 1.0) + 8.0 * harmonic(a, 5.0) + 2.0 * harmonic(a, 15.0) + 64.0)
+        * 8.0;
 }
 
-// `plzline`'s value for byte column `r` of line `y` with parameters `c`, mod 256.
+fn lsini16(address: f32) -> f32 {
+    let a = reduce(address);
+    return (55.0 * harmonic(a, 1.0) + 5.0 * harmonic(a, 4.0) + 3.0 * harmonic(a, 17.0) + 64.0)
+        * 16.0;
+}
+
+fn wrap256(v: f32) -> f32 {
+    return v - 256.0 * floor(v / 256.0);
+}
+
+// `plzline`'s value for byte column `r` of line `y` with parameters `c`, mod
+// 256, continuous (Smooth).
 fn value(r: f32, y: f32, c: vec4<f32>) -> f32 {
     let b = lsini16(c.y + 320.0 - 4.0 * r + y);
     let d = lsini4(c.w + 16.0 * r + y);
-    let v = psini(c.x + 8.0 * r + b) + psini(c.z + 320.0 - 4.0 * r + d + 2.0 * y);
-    return v - 256.0 * floor(v / 256.0);
+    return wrap256(psini(c.x + 8.0 * r + b) + psini(c.z + 320.0 - 4.0 * r + d + 2.0 * y));
+}
+
+// The same with every lookup truncated to an integer, as the original's
+// integer tables are (Classic). All the tables are positive, so floor is
+// truncation toward zero.
+fn value_int(r: f32, y: f32, c: vec4<f32>) -> u32 {
+    let b = floor(lsini16(c.y + 320.0 - 4.0 * r + y));
+    let d = floor(lsini4(c.w + 16.0 * r + y));
+    let px = floor(psini(c.x + 8.0 * r + b));
+    let py = floor(psini(c.z + 320.0 - 4.0 * r + d + 2.0 * y));
+    return u32(px + py) & 255u;
 }
 
 fn smooth_colour(v: f32) -> vec3<f32> {
@@ -81,7 +104,7 @@ fn fs(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
         let y = f32(cy);
         let use_k = ((cx + cy + i32(params.misc.y)) & 1) == 1;
         let c = select(params.l, params.k, use_k);
-        let i = u32(floor(value(r, y, c))) & 255u;
+        let i = value_int(r, y, c);
         return vec4<f32>(palette[i].rgb, 1.0);
     }
     // Smooth: continuous coordinates, aligned so a byte's centre (pixel
