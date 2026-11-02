@@ -1,0 +1,12 @@
+//! U2A remastered: the ships over ALKU's still landscape. Spec
+//! `docs/superpowers/specs/2026-11-02-remastered-u2a-design.md`.
+//!
+//! The VISU engine is the shared `visu` crate's and the landscape is
+//! `landscape`'s (spec §4.2, §4.8). U2A's own: the embedded scene, the merged
+//! palette and the landscape page ([`scene`]), the stream's poses with the
+//! two lead-ins ([`poses`], §4.3) and the tick-to-state [`timeline`] (§3,
+//! §4.4).
+
+pub mod poses;
+pub mod scene;
+pub mod timeline;
