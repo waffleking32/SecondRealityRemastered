@@ -22,5 +22,6 @@ srr-gpu = { path = "crates/srr-gpu" }
 srr-music = { path = "crates/srr-music" }
 glenz = { path = "effects/glenz" }
 plzpart = { path = "effects/plzpart" }
+tunneli = { path = "effects/tunneli" }
 wgpu = "=30.0.1"
 winit = "=0.30.13"
