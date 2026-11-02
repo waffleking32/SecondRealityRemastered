@@ -4,14 +4,14 @@
 //! Adapted from the port's `bins/secondreality/src/parts/lnszoom.rs`
 //! (`frame`): the wipe in closed form, the lens as one clean `draw_lens`
 //! over `back` (spec §4.3: equal to the port's frame at all 715 lens
-//! frames) and the rotozoomer's integer walk ([`walk_index`]). [`classic_grid`]
+//! frames) and the rotozoomer's integer walk ([`crate::rotozoom::Walk`]). [`classic_grid`]
 //! extends the frame over a recomposed output (§4.7, ruling LZ8).
 
 use srr_core::Framing;
 
 use crate::data::{HEIGHT, MEMORY, PICTURE_BYTES, WIDTH, data};
 use crate::lens::draw_lens;
-use crate::rotozoom::walk_index;
+use crate::rotozoom::Walk;
 use crate::timeline::{Phase, phase_at};
 use crate::wipe::classic_span;
 
@@ -66,10 +66,11 @@ pub fn classic_grid(tick: i64, grid: &Grid) -> Vec<u8> {
     match phase_at(tick) {
         Phase::Black => {}
         Phase::Rot { k } => {
+            let walk = Walk::new(k);
             for (row, y) in cells.chunks_exact_mut(w.max(1)).zip(ys) {
-                let r = i64::from(y.div_euclid(2));
+                let base = walk.row(i64::from(y.div_euclid(2)));
                 for (cell, x) in row.iter_mut().zip(xs.clone()) {
-                    *cell = walk_index(k, i64::from(x.div_euclid(2)), r);
+                    *cell = walk.at(base, i64::from(x.div_euclid(2)));
                 }
             }
         }
@@ -97,9 +98,15 @@ pub fn classic_frame(tick: i64) -> Vec<u8> {
     let d = data();
     match phase_at(tick) {
         Phase::Black => vec![0; PICTURE_BYTES],
-        Phase::Rot { k } => (0..HEIGHT as i64)
-            .flat_map(|y| (0..WIDTH as i64).map(move |x| walk_index(k, x / 2, y / 2)))
-            .collect(),
+        Phase::Rot { k } => {
+            let walk = Walk::new(k);
+            (0..HEIGHT as i64)
+                .flat_map(|y| {
+                    let base = walk.row(y / 2);
+                    (0..WIDTH as i64).map(move |x| walk.at(base, x / 2))
+                })
+                .collect()
+        }
         Phase::Face => d.picture.clone(),
         Phase::Wipe { n } => {
             let mut frame = vec![0; PICTURE_BYTES];
@@ -264,10 +271,9 @@ mod tests {
         for (tick, want) in ROT_RGB {
             assert_eq!(hex(&rgb(tick)), want, ".rgb at tick {tick}");
         }
-        // Frames 1858-1861: the zoom through 0 shows a single index.
+        // Frames 1858-1861: the zoom through 0 shows one texel, index 0.
         for tick in 3054..=3057 {
-            let frame = classic_frame(tick);
-            assert!(frame.iter().all(|&v| v == frame[0]), "tick {tick}");
+            assert!(classic_frame(tick).iter().all(|&v| v == 0), "tick {tick}");
         }
     }
 
@@ -328,7 +334,14 @@ mod tests {
                     .collect();
                 assert!(outside.iter().any(|&v| v != outside[0]), "tick {tick}");
             }
-            for tick in [300, 1000] {
+            // 500 and 1139 hold lens pixels on the frame's border rows, so
+            // the extension must clamp `back`, not the frame.
+            for tick in [500, 1139] {
+                let frame = classic_frame(tick);
+                let border = (0..320).any(|x| frame[x] >= 64 || frame[199 * 320 + x] >= 64);
+                assert!(border, "tick {tick} has lens pixels on the border");
+            }
+            for tick in [300, 500, 1000, 1139] {
                 let cells = classic_grid(tick, &grid);
                 for y in grid.y0..grid.y0 + grid.h as i32 {
                     for x in grid.x0..grid.x0 + grid.w as i32 {

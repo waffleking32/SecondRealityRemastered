@@ -50,20 +50,48 @@ fn row_base(walk: [i64; 4], r: i64) -> u16 {
 
 /// Classic's texel address `v·256 + u` for sample `(n, r)` at frame `k`,
 /// with the 16-bit add's carry seam, and whether it is into `rotpic90`.
+#[cfg(test)]
 fn walk_texel(k: u32, n: i64, r: i64) -> (u16, bool) {
     let (w, rotated) = walk(k);
     let d = displacement(w[2], w[3], n);
     (row_base(w, r).wrapping_add(d), rotated)
 }
 
+/// Frame `k`'s walk, set up once (the axis test and the texture), for
+/// reading many samples.
+#[derive(Clone, Copy)]
+pub struct Walk {
+    walk: [i64; 4],
+    tex: &'static [u8],
+}
+
+impl Walk {
+    /// Frame `k` (0–1999; later frames hold 1999).
+    pub fn new(k: u32) -> Walk {
+        let (walk, rotated) = self::walk(k);
+        let d = data();
+        let tex = if rotated { &d.rotpic90 } else { &d.rotpic };
+        Walk { walk, tex }
+    }
+
+    /// Row `r`'s start address.
+    pub fn row(&self, r: i64) -> u16 {
+        row_base(self.walk, r)
+    }
+
+    /// Sample `n` of the row starting at `row` ([`Walk::row`]).
+    pub fn at(&self, row: u16, n: i64) -> u8 {
+        let d = displacement(self.walk[2], self.walk[3], n);
+        self.tex[usize::from(row.wrapping_add(d))]
+    }
+}
+
 /// Classic's sample `(n, r)` at frame `k` (0–1999; later frames hold 1999),
 /// for any integers: inside 0–159 × 0–99 the port's `rotate`. Pixel
 /// `(X, Y)` shows sample `(X div 2, Y div 2)`.
 pub fn walk_index(k: u32, n: i64, r: i64) -> u8 {
-    let (at, rotated) = walk_texel(k, n, r);
-    let d = data();
-    let tex = if rotated { &d.rotpic90 } else { &d.rotpic };
-    tex[usize::from(at)]
+    let w = Walk::new(k);
+    w.at(w.row(r), n)
 }
 
 /// The camera's state at a frame, before that frame's record.
