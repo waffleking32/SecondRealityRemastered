@@ -7,8 +7,6 @@
 //! from the port's `bins/secondreality/src/parts/visu/mod.rs`
 //! (`Scene::step_frame`); the lead-ins are the remaster's own.
 
-use std::borrow::Cow;
-
 use sr_assets::visu::ObjectData;
 use visu::poses::{CameraPose, Pose, PoseSource, Stream, camera_at};
 use visu::replay::{Mat, Replay};
@@ -16,7 +14,7 @@ use visu::scene::Scene;
 
 /// The near plane: a camera-space Z at or past it is in front of the camera
 /// (`vid_window`'s `512`, the original's `clipnear`).
-pub const NEAR: f64 = 512.0;
+pub(crate) const NEAR: f64 = 512.0;
 
 /// The state whose camera every state shows: frame 0 sets it and no later
 /// frame moves it (spec §3.1).
@@ -43,21 +41,21 @@ impl LeadIn {
     }
 }
 
-/// The stream's set plus the lead-ins, seen from the state-1 camera. It
-/// borrows or owns its replay.
+/// The stream's set plus the lead-ins, seen from the state-1 camera. It owns
+/// its replay, as U2E's `Extended` does.
 #[derive(Clone, Debug)]
-pub struct U2aPoses<'a> {
-    replay: Cow<'a, Replay>,
+pub struct U2aPoses {
+    replay: Replay,
     camera: CameraPose,
     camera_int: Mat,
     /// Indexed by instance; `None` where there is no lead-in.
     lead_ins: Vec<Option<LeadIn>>,
 }
 
-impl<'a> U2aPoses<'a> {
-    /// The poses of `replay`, a replay of `scene`, borrowed or owned, with
-    /// each instance's lead-in measured on `scene`'s geometry.
-    pub fn new(scene: &Scene, replay: Cow<'a, Replay>) -> U2aPoses<'a> {
+impl U2aPoses {
+    /// The poses of `replay`, a replay of `scene`, with each instance's
+    /// lead-in measured on `scene`'s geometry.
+    pub fn new(scene: &Scene, replay: Replay) -> U2aPoses {
         let camera = camera_at(&replay, f64::from(CAMERA_STATE));
         let camera_int = replay.cam[CAMERA_STATE as usize];
         let lead_ins = (0..scene.instances.len())
@@ -100,7 +98,7 @@ impl<'a> U2aPoses<'a> {
     }
 }
 
-impl PoseSource for U2aPoses<'_> {
+impl PoseSource for U2aPoses {
     fn camera(&self, _s: f64) -> CameraPose {
         self.camera
     }
@@ -131,6 +129,10 @@ impl PoseSource for U2aPoses<'_> {
 /// pose below `a`, the stream's at `a`), in the float pipeline. `None` when
 /// `b = a`, or when the instance is never on, or is not on at `a + 1` to
 /// extrapolate from.
+///
+/// If the scan reached state 0 with vertices still in front, `b` would be 0
+/// and the lead-in would start in view; U2A's data never does this (b is 2
+/// and 253), which the debug assertion guards.
 fn lead_in(scene: &Scene, replay: &Replay, camera: &CameraPose, instance: usize) -> Option<LeadIn> {
     let object = scene.object(instance)?;
     let last = replay.last_state();
@@ -153,12 +155,16 @@ fn lead_in(scene: &Scene, replay: &Replay, camera: &CameraPose, instance: usize)
     while lead.b > 0 && in_front(object, camera, &lead.pose(f64::from(lead.b))) {
         lead.b -= 1;
     }
+    debug_assert!(
+        !in_front(object, camera, &lead.pose(f64::from(lead.b))),
+        "instance {instance}'s lead-in reaches state 0 in front of the camera"
+    );
     (lead.b < a).then_some(lead)
 }
 
 /// The camera-space Z of every vertex of `object` at `pose`, seen from
 /// `camera`: `R·(M·v + t − p)`, as `visu::mesh` places it.
-pub fn vertex_depths<'o>(
+pub(crate) fn vertex_depths<'o>(
     object: &'o ObjectData,
     camera: &CameraPose,
     pose: &Pose,
@@ -228,7 +234,7 @@ mod tests {
     fn the_lead_ins_start_behind_the_camera() {
         let scene = load().unwrap();
         let replay = Replay::new(&scene);
-        let poses = U2aPoses::new(&scene, Cow::Borrowed(&replay));
+        let poses = U2aPoses::new(&scene, replay.clone());
         assert_eq!(poses.lead_in(2), Some((2, 17)));
         assert_eq!(poses.lead_in(1), Some((253, 260)));
         assert_eq!(poses.lead_in(4), None);
@@ -280,15 +286,5 @@ mod tests {
         assert_eq!(poses.camera_int(0), replay.cam[1]);
         assert_eq!(poses.camera(0.0), camera_at(&replay, 1.0));
         assert_eq!(poses.camera(300.5), camera_at(&replay, 1.0));
-    }
-
-    #[test]
-    fn the_poses_own_or_borrow_the_replay() {
-        let scene = load().unwrap();
-        let replay = Replay::new(&scene);
-        let owned: U2aPoses<'static> = U2aPoses::new(&scene, Cow::Owned(replay.clone()));
-        let borrowed = U2aPoses::new(&scene, Cow::Borrowed(&replay));
-        assert_eq!(owned.lead_in(2), borrowed.lead_in(2));
-        assert_eq!(owned.pose(1, 256.25), borrowed.pose(1, 256.25));
     }
 }

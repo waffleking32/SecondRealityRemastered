@@ -114,3 +114,46 @@ fn the_hold_matches_the_ports_rgb() {
         "0a68ffb92f0e208a3eb34ace29fa1ea91a51bebfea3ec2733ca30cd5d8b5bbd6"
     );
 }
+
+/// Spec §2: the embedded scene files are the port's, byte for byte.
+#[test]
+fn the_scene_files_are_the_ports() {
+    let expected = [
+        (
+            "U2A.00M",
+            796,
+            "02a05d721a63ebca33aa1613f0c60630c85300ac6258fa08874c9e43a9ae090e",
+        ),
+        (
+            "U2A.0AA",
+            8,
+            "b15348c8f462384c01e83b6d499c6faf3f96808f5aa07c6bab4b65b36b4445d4",
+        ),
+        (
+            "U2A.0AB",
+            16_081,
+            "16cb21d60d680993f62db1e81e2db0e71b064e83aec1521c7ddd7a5cfc86c2f3",
+        ),
+        (
+            "U2A.001",
+            8_928,
+            "b2a0cfa9a7716c212c2fe1291632e5b7ddec26f2182611da5826cf94dd17732b",
+        ),
+        (
+            "U2A.002",
+            7_684,
+            "bb81e69bc0b2764e09e623f2d78ef451f63941db1630cadc55f7d77bc352633d",
+        ),
+        (
+            "U2A.003",
+            2_032,
+            "4bd72dc7e4ff2c8b00bae2c12a767944352d8c29ae5735a9336f425734899387",
+        ),
+    ];
+    assert_eq!(u2a::scene::FILES.len(), expected.len());
+    for ((name, bytes), (want_name, len, hash)) in u2a::scene::FILES.iter().zip(expected) {
+        assert_eq!(*name, want_name);
+        assert_eq!(bytes.len(), len, "{name}'s size");
+        assert_eq!(sha(bytes), hash, "{name}'s SHA-256");
+    }
+}

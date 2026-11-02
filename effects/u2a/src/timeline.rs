@@ -3,8 +3,6 @@
 //! from the part's start in block 1, the port's boot index minus 5956; the
 //! ticks are the port's (`parts/u2a.rs`, `parts/visu/mod.rs` `Ring`).
 
-use std::borrow::Cow;
-
 use srr_core::Style;
 use visu::replay::Replay;
 use visu::scene::Scene;
@@ -52,7 +50,7 @@ pub struct U2aState {
 /// The scene and its poses (the replay, run once, and the lead-ins).
 pub struct Timeline {
     scene: Scene,
-    poses: U2aPoses<'static>,
+    poses: U2aPoses,
 }
 
 impl Default for Timeline {
@@ -66,7 +64,7 @@ impl Timeline {
     pub fn new() -> Timeline {
         let scene = crate::scene::load().expect("the embedded U2A scene loads");
         let replay = Replay::new(&scene);
-        let poses = U2aPoses::new(&scene, Cow::Owned(replay));
+        let poses = U2aPoses::new(&scene, replay);
         Timeline { scene, poses }
     }
 
@@ -78,7 +76,7 @@ impl Timeline {
         self.poses.replay()
     }
 
-    pub fn poses(&self) -> &U2aPoses<'static> {
+    pub fn poses(&self) -> &U2aPoses {
         &self.poses
     }
 
