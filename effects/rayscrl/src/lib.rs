@@ -4,7 +4,15 @@
 //!
 //! The port's assets, decoded and checked ([`data`], spec §2), and classic's
 //! closed-form index frame and integer palette, the port oracle
-//! ([`classic`], §4.2–4.3).
+//! ([`classic`], §4.2–4.3). The 1993 scene's model ([`scene`], §4.4) and the
+//! strip's fitted texel coordinates ([`strip`], §4.5); classic's grid
+//! outside the frame ([`grid`], §4.6); smooth's strip coordinates, fades and
+//! ripples ([`smooth`], §4.7); and what a tick shows ([`timeline`]).
 
 pub mod classic;
 pub mod data;
+pub mod grid;
+pub mod scene;
+pub mod smooth;
+pub mod strip;
+pub mod timeline;
