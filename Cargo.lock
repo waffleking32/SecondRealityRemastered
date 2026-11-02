@@ -38,6 +38,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "alku"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "landscape",
+ "sha2",
+ "sr-assets",
+ "srr-core",
+ "srr-gpu",
+ "srr-text",
+ "wgpu",
+]
+
+[[package]]
 name = "allocator-api2"
 version = "0.2.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2254,6 +2269,10 @@ dependencies = [
  "sr-audio",
  "sr-engine",
 ]
+
+[[package]]
+name = "srr-text"
+version = "0.1.0"
 
 [[package]]
 name = "static_assertions"
