@@ -27,9 +27,12 @@ pub fn write_header<W: Write>(w: &mut W) -> std::io::Result<()> {
 }
 
 /// Patch the RIFF and data sizes for `data_bytes` of sample data, leaving the cursor at the end.
-pub fn finish<W: Write + Seek>(w: &mut W, data_bytes: u32) -> std::io::Result<()> {
+pub fn finish<W: Write + Seek>(w: &mut W, data_bytes: u64) -> std::io::Result<()> {
+    let too_big = || std::io::Error::new(std::io::ErrorKind::InvalidInput, "WAV data too large");
+    let data_bytes = u32::try_from(data_bytes).map_err(|_| too_big())?;
+    let riff = data_bytes.checked_add(36).ok_or_else(too_big)?;
     w.seek(SeekFrom::Start(4))?;
-    w.write_all(&(data_bytes + 36).to_le_bytes())?;
+    w.write_all(&riff.to_le_bytes())?;
     w.seek(SeekFrom::Start(40))?;
     w.write_all(&data_bytes.to_le_bytes())?;
     w.seek(SeekFrom::End(0))?;
@@ -56,7 +59,7 @@ pub fn render_wav(module_bytes: &[u8], start: &Start, seconds: f64, path: &Path)
     }
     out.flush()?;
     let mut file = out.into_inner().map_err(|e| e.into_error())?;
-    finish(&mut file, (frames * u64::from(CHANNELS) * 2) as u32)?;
+    finish(&mut file, frames * u64::from(CHANNELS) * 2)?;
     debug_assert_eq!(file.metadata()?.len(), HEADER_LEN + frames * 4);
     Ok(frames)
 }
@@ -84,6 +87,7 @@ mod tests {
         assert_eq!(bytes, std::fs::read(&b).unwrap());
         assert_eq!(bytes.len() as u64, 44 + 96_000 * 4);
         assert_eq!(&bytes[0..4], b"RIFF");
+        assert!(bytes[44..].iter().any(|&b| b != 0), "data is silent");
         assert_eq!(&bytes[40..44], &(96_000u32 * 4).to_le_bytes());
     }
 }

@@ -22,13 +22,13 @@ pub struct Start {
 
 /// PLZPART: MUSIC1 from order 62 (port `music_for_part`), 8 pre-rolled polls (spec).
 /// `tick_offset` is set so effect tick 0 matches the port's part frame 0, found by trying
-/// 0..=20 against the port's measured positions (see the test's ANCHORS): 9, 10, 11 and 12
-/// all fit; 10 is the middle, equal to the ring's ten-poll publish lag.
+/// 0..=20 against the port's measured positions: the four ANCHORS admit 9..=12, but the
+/// per-tick CSV (first rows at ticks 10 and 18) leaves exactly 9.
 pub const PLZPART_START: Start = Start {
     song: "MUSIC1",
     order: 62,
     pre_roll: 8,
-    tick_offset: 10,
+    tick_offset: 9,
 };
 
 /// A player plus the poll count the effect clock derives from.
@@ -115,6 +115,18 @@ mod tests {
     fn effect_ticks_publish_the_ports_positions() {
         let mut m = Music::new(MUSIC1, &PLZPART_START).unwrap();
         for (tick, pos) in ANCHORS {
+            while m.effect_tick() < tick {
+                m.poll();
+            }
+            assert_eq!(m.position(), pos, "at effect tick {tick}");
+        }
+    }
+
+    // The port's per-tick CSV: (0,0) through tick 9, (62,1) first at 10, (62,2) first at 18.
+    #[test]
+    fn the_first_rows_start_on_the_ports_ticks() {
+        let mut m = Music::new(MUSIC1, &PLZPART_START).unwrap();
+        for (tick, pos) in [(9, (0, 0)), (10, (62, 1)), (17, (62, 1)), (18, (62, 2))] {
             while m.effect_tick() < tick {
                 m.poll();
             }
