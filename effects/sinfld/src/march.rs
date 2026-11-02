@@ -16,6 +16,10 @@ const FORWARD: i32 = 160;
 /// (`THELOOP.INC:42`).
 pub const FIRST_RAY_DIR: u32 = 0xEC00_FFFA;
 
+/// Bit 7 of a painted cell: the colour formula wrapped (`v ≥ 0`). The low
+/// seven bits are the port's `dl`.
+pub const WRAPPED: u8 = 0x80;
+
 /// `DOLOOP.C`'s `wflip`: the 16-bit halves trade places. The ray state keeps
 /// the integer in the low word, so the generated `adc ax,0` / `adc ax,-1`
 /// carries bit 31 back into it.
@@ -116,7 +120,11 @@ pub fn march(
         bx = bx.wrapping_add((i32::from(zwave(j)) - 240) as u16);
         let mut ax = eax as u16;
         if (ax as i16) < (bx as i16) {
-            let dl = (bx.wrapping_add((140 - j / 8) as u16) as u8) >> 1;
+            // `dl = (v & 0xFF) >> 1`. Over the tables' range v is −228..20,
+            // so v ≥ 0 is exactly the wrap to the dark entries; it is
+            // flagged in bit 7 ([`WRAPPED`]) for the raster (ruling SF7).
+            let v = bx.wrapping_add((140 - j / 8) as u16) as i16;
+            let dl = ((v as u8) >> 1) | if v >= 0 { WRAPPED } else { 0 };
             let l = wflip((j * 2560) as u32);
             loop {
                 ax = add_eax(&mut eax, l, 0);

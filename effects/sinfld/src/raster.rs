@@ -9,7 +9,7 @@
 
 use srr_core::Framing;
 
-use crate::march::{FIRST_RAY_DIR, dirs, march, wflip};
+use crate::march::{FIRST_RAY_DIR, WRAPPED, dirs, march, wflip};
 use crate::replay::Shot;
 use crate::tables::Waves;
 
@@ -42,6 +42,13 @@ const CENTRE_COLUMN: i32 = 80;
 /// `docopy` copies vbuf rows 60..199. The march never paints above row 60
 /// (its top is 72), so reading rows `0..=R_max` is the same copy.
 pub const COPY_FIRST_ROW: usize = 60;
+
+/// The original screen's cells: 160 columns by 200 rows.
+const ORIGINAL_COLS: i32 = 160;
+const ORIGINAL_ROWS: i32 = 200;
+/// The entry a wrapped cell outside the original region takes: smooth's
+/// `min((v + 256)/2, 127)` (ruling SF7).
+const CLAMPED: u8 = 127;
 
 /// A rectangle of reference cells: columns `a0..a0 + cols` (2 units wide)
 /// by rows `row0..row0 + rows` of the 200-line screen.
@@ -98,7 +105,8 @@ fn even(v: i32) -> u16 {
 
 /// Classic's cells for `shot` over `grid`: `cols × rows` palette indices,
 /// row-major. Cell (a, s) is `col[a][s − 10 − shift]` when that vbuf row is
-/// in `0..=R_max`, else 0.
+/// in `0..=R_max`, else 0; a wrapped cell outside the original 160 × 200
+/// region is 127 instead (ruling SF7).
 pub fn classic(waves: &Waves, shot: &Shot, grid: &Grid) -> Vec<u8> {
     let bottom = grid.bottom();
     // The vbuf rows the grid's last row needs at shift 0.
@@ -115,7 +123,7 @@ pub fn classic(waves: &Waves, shot: &Shot, grid: &Grid) -> Vec<u8> {
         col.fill(0);
         march(&mut col, waves, si, di, xs, ys, FIRST_ROW, FIRST_RAY_DIR, 0);
         debug_assert!(
-            col[..COPY_FIRST_ROW].iter().all(|&c| c == 0),
+            col[..COPY_FIRST_ROW].iter().all(|&c| c & !WRAPPED == 0),
             "shot {} column {i} paints above row {COPY_FIRST_ROW}",
             shot.k
         );
@@ -132,10 +140,22 @@ pub fn classic(waves: &Waves, shot: &Shot, grid: &Grid) -> Vec<u8> {
                 FIRST_ROW + 1,
             );
         }
+        let a = grid.a0 + i as i32;
         for j in 0..rows {
             let vr = grid.row0 + j as i32 - COPY_OFFSET - shift;
             if (0..=r_max as i32).contains(&vr) {
-                out[j * cols + i] = col[vr as usize];
+                let c = col[vr as usize];
+                let s = grid.row0 + j as i32;
+                let inside = (0..ORIGINAL_COLS).contains(&a) && (0..ORIGINAL_ROWS).contains(&s);
+                // Ruling SF7: the crest wraps inside the original region
+                // (SF3) and clamps to the last entry outside it, as smooth.
+                out[j * cols + i] = if c & WRAPPED == 0 {
+                    c
+                } else if inside {
+                    c & !WRAPPED
+                } else {
+                    CLAMPED
+                };
             }
         }
     }
@@ -250,6 +270,31 @@ mod tests {
     }
 
     #[test]
+    fn the_wrap_stays_inside_the_original_region() {
+        // Ruling SF7: outside the original 160 × 200 cells the crest clamps
+        // to entry 127 instead of wrapping to the dark entries.
+        for g in [grid(180, 320), grid(320, 180)] {
+            let mut clamped = 0;
+            for k in [507, 520, 521, 522, 523] {
+                let c = cells(k, &g);
+                for (n, &index) in c.iter().enumerate() {
+                    let a = g.a0 + (n % g.cols as usize) as i32;
+                    let s = g.row0 + (n / g.cols as usize) as i32;
+                    let inside = (0..160).contains(&a) && (0..200).contains(&s);
+                    if !inside {
+                        assert!(
+                            !(1..=13).contains(&index),
+                            "{g:?} picture {k} cell ({a}, {s}): {index}"
+                        );
+                        clamped += usize::from(index == 127);
+                    }
+                }
+            }
+            assert!(clamped > 0 || g == grid(320, 180), "{g:?}");
+        }
+    }
+
+    #[test]
     fn the_march_never_paints_above_row_60() {
         // Every shot, every column of the widest grid (x −107..=106).
         let wide = grid(320, 180);
@@ -271,7 +316,7 @@ mod tests {
                     FIRST_RAY_DIR,
                     0,
                 );
-                if let Some(r) = col.iter().position(|&c| c != 0) {
+                if let Some(r) = col.iter().position(|&c| c & !WRAPPED != 0) {
                     top = top.min(r);
                 }
             }

@@ -262,7 +262,8 @@ palette (§4.7).
 to `(v + 256) >> 1`, entries 14–127, higher ground brighter. Where a near crest makes it ≥ 0 it
 wraps to entries 1–2, which are black (palette entries 1–7 are pure black): a black notch on
 the brightest hilltop, in pictures 507 and 520–523 only (ticks 1018–1051). `classic` keeps it. `smooth` clamps the index at 127 instead
-(ruling candidate SF3).
+(ruling candidate SF3). Classic keeps the wrap only inside the original 320×200 region; in the
+extra rows and columns of SF6 a wrapped cell clamps to entry 127, as smooth does (ruling SF7).
 
 ### 4.5 The world, in continuous form
 
@@ -368,7 +369,7 @@ The cost is small at 4K and ≥ 120 fps: 2,048 triangles a patch (32 × 32 quads
 | terrain | the original march, 2-pixel columns, 1-row steps | a 3D mesh, 4× MSAA, depth-tested |
 | heights | the raw tables, with their noise | the tables averaged over 256 words |
 | heading | `rot >> 3`, steps of 1/1,024 turn | `rot/8`, continuous |
-| colour | `(v & 0xFF) >> 1`, integer, the crest wrap kept | `min((v + 256)/2, 127)`, interpolated |
+| colour | `(v & 0xFF) >> 1`, integer, the crest wrap kept in the original region (SF7) | `min((v + 256)/2, 127)`, interpolated |
 | geometry | the march: pinhole plus the drop `d(n)` of one unit a label | the same pinhole and `d(n)`, continuous |
 | lighting | none (height and distance only) | relief light, flat ground unchanged |
 | far edge | hard cut at step 192; double stride past 64 | faded over steps 168–192 |
@@ -429,3 +430,8 @@ The cost is small at 4K and ≥ 120 fps: 2,048 triangles a patch (32 × 32 quads
 - **SF6.** Classic in recomposed outputs marches extra columns and extra rows with the original
   algorithm (rows below 199 by a second, lower-starting march), so the original region stays
   exact. Cost if wrong: none in 4:3; the extension is the march's natural continuation.
+- **SF7.** Classic keeps the crest wrap (SF3) only inside the original 320×200 region. In SF6's
+  extra rows and columns a wrapped cell (`v ≥ 0`, flagged by the march in bit 7) clamps to entry
+  127, as smooth does. Otherwise the near foreground of 9:16 shows a black hole of about
+  55 × 95 px at ticks 1018–1051. Cost if wrong: the recomposed classic frame lacks a wrap the
+  original's algorithm would produce there; the original region is unchanged (the port's hashes hold).

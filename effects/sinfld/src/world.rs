@@ -223,7 +223,7 @@ pub fn patches_into(cam: &Camera, frame: &Framing, out: &mut Vec<[f32; 2]>) {
                 frame.width, frame.height
             )
         });
-        out.sort_by(|&a, &b| distance2(a).total_cmp(&distance2(b)));
+        out.sort_unstable_by(|&a, &b| distance2(a).total_cmp(&distance2(b)));
         out.truncate(MAX_PATCHES);
     }
 }
