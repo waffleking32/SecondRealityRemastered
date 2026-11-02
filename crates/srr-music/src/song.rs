@@ -148,6 +148,19 @@ pub const ALKU_START: Start = Start {
     tick_offset: 1,
 };
 
+/// U2A: block 1's MUSIC0 from order 0 (`music_for_part("u2a")`, `MAIN/U2.ASM:766-786`). U2A's
+/// tick 0 is block-1 boot 5956 and block 1's clock starts at frame 400, so 5,556 polls are skipped
+/// silently (as TUNNELI does, ruling T2). `tick_offset` was found by search against the port's
+/// `--block 1` per-tick CSV (spec section 3.2). The port's `--part u2a` run is not used: its gate
+/// would open at tick 6,586 (ruling UA1).
+pub const U2A_START: Start = Start {
+    song: "MUSIC0",
+    order: 0,
+    skip: 5556,
+    pre_roll: 0,
+    tick_offset: 1,
+};
+
 /// A player plus the poll count the effect clock derives from.
 pub struct Music {
     player: Player,
@@ -823,5 +836,62 @@ mod tests {
         let mut out = Vec::new();
         m.drain(&mut out);
         assert!(out.is_empty(), "skipped samples leaked: {}", out.len());
+    }
+
+    // The port's `--block 1 --headless --positions` run (measured 2026-11-02), boot - 5956: the
+    // published position at these effect ticks; the entries marked first are a row's first tick.
+    const U2A_ANCHORS: [(i64, (u8, u8)); 12] = [
+        (0, (9, 57)),
+        (5, (9, 57)),
+        (6, (9, 58)),
+        (618, (10, 63)),
+        (619, (11, 0)),
+        (1029, (11, 46)),
+        (1030, (11, 47)),
+        (1178, (11, 63)),
+        (1179, (12, 0)),
+        (1546, (12, 41)),
+        (1547, (12, 42)),
+        (1551, (12, 42)),
+    ];
+
+    #[test]
+    fn u2a_effect_ticks_publish_the_demos_positions() {
+        let mut m = Music::new(MUSIC0, &U2A_START).unwrap();
+        for (tick, pos) in U2A_ANCHORS {
+            while m.effect_tick() < tick {
+                m.poll();
+            }
+            assert_eq!(m.position(), pos, "at effect tick {tick}");
+        }
+    }
+
+    #[test]
+    fn the_u2a_gate_opens_on_tick_1030() {
+        let mut m = Music::new(MUSIC0, &U2A_START).unwrap();
+        while m.effect_tick() < 1030 {
+            let (order, row) = m.position();
+            assert!(
+                !(order > 10 && row > 46),
+                "early gate at {}",
+                m.effect_tick()
+            );
+            m.poll();
+        }
+        assert_eq!(m.position(), (11, 47));
+    }
+
+    #[test]
+    fn the_u2a_skip_is_silent() {
+        let mut m = Music::new(MUSIC0, &U2A_START).unwrap();
+        assert_eq!(m.polls(), 0);
+        let mut out = Vec::new();
+        m.drain(&mut out);
+        assert!(out.is_empty());
+    }
+
+    #[test]
+    fn u2a_continues_alkus_music() {
+        assert_eq!(U2A_START.skip, ALKU_START.skip + 5552);
     }
 }
