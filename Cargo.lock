@@ -1946,6 +1946,7 @@ dependencies = [
  "ddstars",
  "font8x8",
  "glenz",
+ "lnszoom",
  "minvball",
  "plzpart",
  "png",

@@ -1,6 +1,6 @@
 # Second Reality Remastered: LNS&ZOOM
 
-Date: 2026-11-02. Status: approved by controller under the user's autonomy grant. Builds on the foundation spec
+Date: 2026-11-02. Status: implemented (branch `remaster-lnszoom`, 2026-11-02; approved by controller under the user's autonomy grant). Builds on the foundation spec
 `docs/superpowers/specs/2026-11-01-remastered-plzpart-design.md` (§1 intent and decisions, §2 the
 `Effect` interface, §3 time, music and output, §5 testing, §6 rules). Nothing here changes the
 foundation. Outside the new effect, the changes are a new constant, `srr_music::LNSZOOM_START`,
@@ -435,7 +435,10 @@ draws). It branches on a phase uniform.
 - **Smooth.** Two textures, built once in `prepare` from `P`'s entries 0–63 decoded to linear:
   the 320×200 picture and the 256×256 `rotpic`, both `Rgba16Float` with full mip chains (2×2 box
   filter in linear light). The picture's coordinates are clamped in the shader to the
-  painted bounds (§4.7) before sampling, and `rotpic` uses repeat. The shader samples them with Catmull–Rom (the 9-tap bilinear form) at a level of detail
+  painted bounds (§4.7) before sampling, and `rotpic` uses repeat. The picture texture's
+  margins (outside the painted bounds) are filled with the clamped painted edge, so the coarser
+  mip levels and Catmull–Rom's outer taps blend no black into it; this is smooth's texture only,
+  consistent with LZ8, and classic never samples it. The shader samples them with Catmull–Rom (the 9-tap bilinear form) at a level of detail
   computed once a frame on the CPU, because both mappings are affine: the picture at
   `log2(units per output pixel)`, and `rotpic` at
   `log2(|(XA, YA)|/2048 · units per output pixel)`, both clamped at 0. It blends the two nearest

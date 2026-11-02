@@ -64,6 +64,13 @@ pub static EFFECTS: &[EffectEntry] = &[
         music: srr_music::DDSTARS_START,
         make: |style| Box::new(ddstars::Ddstars::new(style)),
     },
+    // MUSIC1 from order 45, which `assets::module` already serves.
+    EffectEntry {
+        name: "lnszoom",
+        title: "LNS&ZOOM - lens and rotozoomer",
+        music: srr_music::LNSZOOM_START,
+        make: |style| Box::new(lnszoom::Lnszoom::new(style)),
+    },
 ];
 
 /// The entry called `name`, or an error that lists the valid names.
@@ -81,8 +88,8 @@ mod tests {
     #[test]
     fn an_unknown_part_lists_the_names() {
         assert_eq!(find("plzpart").unwrap().name, "plzpart");
-        let e = find("lnszoom").err().unwrap();
-        assert!(e.contains("lnszoom"), "{e}");
+        let e = find("u2e").err().unwrap();
+        assert!(e.contains("u2e"), "{e}");
         for entry in EFFECTS {
             assert!(e.contains(entry.name), "{e}");
         }
@@ -154,5 +161,17 @@ mod tests {
         assert_eq!(entry.music.skip, 0);
         assert_eq!(entry.music.pre_roll, 0);
         assert_eq!((entry.make)(srr_core::Style::Smooth).name(), "ddstars");
+    }
+
+    #[test]
+    fn lnszoom_starts_at_music1s_order_45() {
+        let entry = find("lnszoom").unwrap();
+        assert_eq!(entry.name, "lnszoom");
+        assert_eq!(entry.title, "LNS&ZOOM - lens and rotozoomer");
+        assert_eq!(entry.music.song, "MUSIC1");
+        assert_eq!(entry.music.order, 45);
+        assert_eq!(entry.music.pre_roll, 490);
+        assert_eq!(entry.music.skip, 0);
+        assert_eq!((entry.make)(srr_core::Style::Smooth).name(), "lnszoom");
     }
 }
