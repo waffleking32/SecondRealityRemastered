@@ -1,5 +1,5 @@
-//! MNTSCRL's GPU side (spec §4.8): classic's one full-screen pass, and
-//! smooth's picture, surface and composite passes, all drawn single-sample
+//! MNTSCRL's GPU side (spec §4.8): classic's picture and full-screen pass,
+//! and smooth's picture, surface and composite passes, all drawn single-sample
 //! into the target's resolved `view` (the composite) or into their own
 //! textures.
 //!
@@ -14,8 +14,9 @@
 //!   chain;
 //! - the mesh's vertex and index buffers;
 //! - the picture, `Rgba16Float` 320×200 with a full mip chain, rewritten each
-//!   smooth frame (level 0 from the index texture and the tick's palette,
-//!   the levels below by 2×2 boxes);
+//!   frame (level 0 from the index texture and the tick's palette,
+//!   the levels below by 2×2 boxes; classic draws it too, in its palette,
+//!   for the outside of the frame, ruling MS-M3);
 //! - a linear mirror-repeat sampler, and the uniform block.
 //!
 //! Smooth's surface target, `Rgba32Float` (u, v, strip mip level, covered),
@@ -226,6 +227,8 @@ pub struct MntscrlPass {
     down_binds: Vec<wgpu::BindGroup>,
     picture_view: wgpu::TextureView,
     composite_layout: wgpu::BindGroupLayout,
+    /// Classic's group 2: the picture alone, for the outside (ruling MS-M3).
+    classic_bind: wgpu::BindGroup,
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
     index_count: u32,
@@ -382,7 +385,19 @@ impl MntscrlPass {
             label: Some("mntscrl composite"),
             entries: &[entry(0, tex(filterable)), entry(1, tex(unfilterable))],
         });
+        let classic_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("mntscrl classic picture"),
+            entries: &[entry(0, tex(filterable))],
+        });
         let view = wgpu::BindingResource::TextureView;
+        let classic_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("mntscrl classic picture"),
+            layout: &classic_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: view(&picture_view),
+            }],
+        });
         let statics = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("mntscrl statics"),
             layout: &statics_layout,
@@ -445,6 +460,10 @@ impl MntscrlPass {
             "mntscrl composite",
             &[Some(&statics_layout), None, Some(&composite_layout)],
         );
+        let classic_pl = layout(
+            "mntscrl classic",
+            &[Some(&statics_layout), None, Some(&classic_layout)],
+        );
         let vertex_layout = Some(wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<Vertex>() as u64,
             step_mode: wgpu::VertexStepMode::Vertex,
@@ -494,7 +513,7 @@ impl MntscrlPass {
         };
         let classic = pipeline(
             "mntscrl classic",
-            &statics_only,
+            &classic_pl,
             "vs_full",
             "fs_classic",
             COLOR_FORMAT,
@@ -563,6 +582,7 @@ impl MntscrlPass {
             down_binds,
             picture_view,
             composite_layout,
+            classic_bind,
             vertices,
             indices,
             index_count: timeline.indices.len() as u32,
@@ -652,14 +672,9 @@ impl MntscrlPass {
         pass.draw(0..3, 0..1);
     }
 
-    /// Records the picture and its mips, then the surface into the target
-    /// of `size`. The uniforms must already be written.
-    fn record_smooth_inputs(
-        &mut self,
-        gpu: &Gpu,
-        enc: &mut wgpu::CommandEncoder,
-        size: (u32, u32),
-    ) {
+    /// Records the picture and its mips, in the uniforms' palette. The
+    /// uniforms must already be written.
+    fn record_picture(&self, enc: &mut wgpu::CommandEncoder) {
         self.full_screen(
             enc,
             "mntscrl picture",
@@ -676,6 +691,17 @@ impl MntscrlPass {
                 &[(1, src)],
             );
         }
+    }
+
+    /// Records the picture and its mips, then the surface into the target
+    /// of `size`. The uniforms must already be written.
+    fn record_smooth_inputs(
+        &mut self,
+        gpu: &Gpu,
+        enc: &mut wgpu::CommandEncoder,
+        size: (u32, u32),
+    ) {
+        self.record_picture(enc);
         self.ensure_target(gpu, size);
         let target = self.target.as_ref().expect("just made");
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -709,7 +735,8 @@ impl MntscrlPass {
     }
 
     /// Draws `state` over the whole of `target.view` (single-sample): classic
-    /// in one pass; smooth as the picture with its mips, the surface and the
+    /// as the picture with its mips (for the outside, ruling MS-M3) and one
+    /// full-screen pass; smooth as the picture with its mips, the surface and the
     /// composite. A 0×0 frame draws nothing.
     ///
     /// The uniforms are written with `queue.write_buffer`, so draw at most
@@ -731,7 +758,14 @@ impl MntscrlPass {
             .write_buffer(&self.params, 0, bytemuck::bytes_of(&p));
         match style {
             Style::Classic => {
-                self.full_screen(enc, "mntscrl classic", &target.view, &self.classic, &[]);
+                self.record_picture(enc);
+                self.full_screen(
+                    enc,
+                    "mntscrl classic",
+                    &target.view,
+                    &self.classic,
+                    &[(2, &self.classic_bind)],
+                );
             }
             Style::Smooth => {
                 self.record_smooth_inputs(gpu, enc, (frame.width, frame.height));

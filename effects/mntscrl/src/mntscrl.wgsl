@@ -6,9 +6,11 @@
 // original 320×200 screen. Every colour is a 6-bit display value, formed in
 // 6-bit units and decoded to linear here.
 //
-// - classic (`fs_classic`): the closed-form index of §4.3 per reference
-//   cell, nearest, in the tick's palette; outside the frame the clamped
-//   background, no letters (ruling MS3).
+// - classic: the picture (`fs_picture`, `fs_down`, as smooth's, in classic's
+//   palette), then `fs_classic`: the closed-form index of §4.3 per reference
+//   cell, nearest, in the tick's palette; outside the frame smooth's
+//   mirrored, blurred, darkened continuation of the picture, no letters
+//   (rulings MS3, MS-M3).
 // - smooth: the picture (`fs_picture`, then `fs_down` per mip level), the
 //   surface (`vs_surface`/`fs_surface`: the mesh's (u, v) into an
 //   `Rgba32Float` target, the nearer u winning by depth), and the composite
@@ -95,11 +97,14 @@ fn fs_classic(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
     let r = to_ref(frag.xy);
     let cellf = floor(vec2<f32>(r.x, r.y / ROW) + TIE_BIAS);
     let inside = all(cellf >= vec2<f32>(0.0)) && all(cellf < PIC);
+    if (!inside) {
+        return vec4<f32>(continued(r).rgb, 1.0);
+    }
     let cell = clamp(vec2<i32>(cellf), vec2<i32>(0), vec2<i32>(319, 199));
     var index = textureLoad(index_tex, cell, 0).r;
     let m = textureLoad(pixel_map, cell, 0).r;
     let n = i32(u.misc.x) - SCROLL_TICK;
-    if (inside && m != NO_LIST) {
+    if (m != NO_LIST) {
         let k = i32(m >> 16u);
         let row = i32((m >> 8u) & 0xffu);
         let col = i32(m & 0xffu);
@@ -319,14 +324,28 @@ fn ramp(x: f32) -> vec3<f32> {
     return decode6(mix(u.palette[e0].rgb, u.palette[e1].rgb, c - i));
 }
 
+// The picture at reference point `r` (§4.6): inside the frame (d = 0) at
+// level 0; outside, mirrored, blurred and darkened with the distance d from
+// the 4:3 frame (reference units). The darkened B, L, and b̃ in `sky`.
+fn continued_at(r: vec2<f32>) -> Picture {
+    let pos = vec2<f32>(r.x, r.y / ROW);
+    let d = length(max(max(-r, r - FRAME), vec2<f32>(0.0)));
+    var pic = picture_at(pos, log2(1.0 + d / EXT_BLUR));
+    pic.bl = vec4<f32>(pic.bl.rgb * (1.0 - EXT_DARK * smoothstep(0.0, EXT_DARK_RANGE, d)), pic.bl.a);
+    return pic;
+}
+
+// Classic's outside (ruling MS-M3): the darkened B, L.
+fn continued(r: vec2<f32>) -> vec4<f32> {
+    let pic = continued_at(r);
+    return vec4<f32>(clamp(pic.bl.rgb, vec3<f32>(0.0), vec3<f32>(1.0)), pic.bl.a);
+}
+
 @fragment
 fn fs_composite(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
     let r = to_ref(frag.xy);
-    let pos = vec2<f32>(r.x, r.y / ROW);
-    // Distance from the 4:3 frame, in reference units.
-    let d = length(max(max(-r, r - FRAME), vec2<f32>(0.0)));
-    let pic = picture_at(pos, log2(1.0 + d / EXT_BLUR));
-    let b = pic.bl.rgb * (1.0 - EXT_DARK * smoothstep(0.0, EXT_DARK_RANGE, d));
+    let pic = continued_at(r);
+    let b = pic.bl.rgb;
     let leaf = clamp(pic.bl.a, 0.0, 1.0);
 
     let s = textureLoad(surface, vec2<i32>(frag.xy), 0);

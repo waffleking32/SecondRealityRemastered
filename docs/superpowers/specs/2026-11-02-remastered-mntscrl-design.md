@@ -49,8 +49,8 @@ The foundation's binding decisions apply unchanged:
   sampled from the strip at any resolution, scroll continuously, and continue past the
   original's frame edges in 16:9 and 9:16 (ruling MS2).
 - **The picture is the original artwork** (`HILLBACK.CLX`), Catmull-Rom filtered in smooth and
-  nearest in classic. Outside the 4:3 frame, classic extends the picture's own edge pixels (as
-  TECHNO's TC4) and smooth continues it as a blurred, darkened mirror image (ruling MS3).
+  nearest in classic. Outside the 4:3 frame both styles continue it as a blurred, darkened
+  mirror image (rulings MS3, MS-M3); only smooth's lettering continues over it.
 
 ### Success criteria
 
@@ -192,9 +192,11 @@ The remaster reads no music at run time. These tests tie its fixed ticks to the 
   - 16:9 gains 53.3 units at each side (x from −53.3 to 373.3).
   - 9:16 gains space above and below: rows −137 to 337.
 - **Inside the frame** both styles show the original's picture and lettering.
-- **Outside the frame** (rulings MS2, MS3):
-  - classic extends `HILLBACK`'s edge pixels (clamp to edge, background only, in the tick's
-    palette). The lettering stays inside the frame, where the lists put it.
+- **Outside the frame** (rulings MS2, MS3, MS-M3):
+  - classic shows smooth's continuation of the picture (below, and §4.6), in the tick's
+    integer palette, background only (ruling MS-M3: clamp-to-edge streaks covered about 40 % of
+    a 9:16 frame). The lettering stays inside the frame, where the lists put it, and inside the
+    frame classic is unchanged.
   - smooth continues the picture as a mirror image (reflect about each frame edge) that blurs
     and darkens with distance from the edge (§4.6), and the lettering's surface continues past
     the edge on the fitted map (§4.4). The near end of the band leaves through the frame's
@@ -355,8 +357,8 @@ Three per-pixel quantities at a reference point:
   dark.) It is used only where a leaf edge partly covers a letter.
 
 Inside the frame each is Catmull-Rom filtered from the 320×200 grid, with each tap's palette
-colour decoded to linear before weighting (as TECHNO's troll). Outside the frame (ruling MS3),
-with d the distance from the frame rectangle in reference units:
+colour decoded to linear before weighting (as TECHNO's troll). Outside the frame (ruling MS3;
+classic too, ruling MS-M3), with d the distance from the frame rectangle in reference units:
 
 - the same three are sampled mirror-repeated (`AddressMode::MirrorRepeat`) from their mip chains
   at level `λ = log2(1 + d/8)`, blending the two nearest levels, so the mirror image goes out of
@@ -411,9 +413,10 @@ Smooth reaches the full ramp (no 62 shortfall) and is continuous at 1979. Interp
 
 Passes:
 
-- **classic**: one full-screen pass into the target's `view`, single-sample: the reference
-  cell, the closed-form index of §4.3 (or the clamped background outside the frame), the
-  palette.
+- **classic**: the picture and its mips (smooth's step 1, in classic's palette), then one
+  full-screen pass into the target's `view`, single-sample: inside the frame the reference
+  cell, the closed-form index of §4.3 and the palette; outside it the picture's continuation
+  of §4.6 (same constants, same Catmull-Rom mip reads, ruling MS-M3).
 - **smooth**:
   1. *picture*: a 320×200 `Rgba16Float` with a full mip chain: level 0 is the tick's palette
      colour (linear) and L, written by a small pass from the index texture; the levels below by
@@ -438,7 +441,7 @@ At 4K the composite is 16 taps of two textures plus 16 taps of the strip a pixel
 | letter edges | the 320×200 pixels | the f̃ = 0.5 level, antialiased, crisp at any size |
 | picture | nearest | Catmull-Rom, decoded per tap |
 | leaves over letters | as the lists say (646 letter-on-leaf pixels) | always on top |
-| outside the frame | edge pixels extended, no letters | blurred, darkened mirror; letters continue |
+| outside the frame | blurred, darkened mirror, no letters (MS-M3) | blurred, darkened mirror; letters continue |
 | palette | integer steps, the 62 shortfall | continuous steps, full ramp |
 | far end | window's last column | fades over u 224–237 |
 
@@ -498,9 +501,14 @@ At 4K the composite is 16 taps of two textures plus 16 taps of the strip a pixel
   the surface extends past the frame and the strip continues past the window's first column.
   Cost if wrong: the wave of the band differs from the original's by about a pixel at 320×200.
 - **MS3.** Outside the 4:3 frame: classic extends `HILLBACK`'s edge pixels with no lettering
-  (TC4); smooth shows a mirrored, blurred and darkened continuation, with the lettering's surface
+  (TC4; superseded by MS-M3); smooth shows a mirrored, blurred and darkened continuation, with the lettering's surface
   continuing over it. Cost if wrong: mirror symmetry visible near the frame edges in 9:16, and about 40 % of the band's 9:16
   continuation hidden by the mirrored leaves.
+- **MS-M3.** Classic's outside is smooth's mirrored, blurred and darkened continuation of the
+  picture (§4.6, same constants and Catmull-Rom mip reads) in classic's palette, with no
+  lettering, instead of TC4's clamp to edge, whose streaks covered about 40 % of a 9:16 frame.
+  Inside the frame classic is byte-identical. Cost if wrong: classic's margins are less literal,
+  and it differs from the TC4/LZ9 clamp precedent (a consistency question for maintenance).
 - **MS4.** Smooth's leaves always hide the letters (the picture's own leaf mask); the 646
   letter-on-leaf pixels of the original are not reproduced. Classic keeps them.
 - **MS5.** Smooth's palette steps are continuous and reach the full ramp (no 62 shortfall);
