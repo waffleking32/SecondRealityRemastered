@@ -524,6 +524,11 @@ TECHNO's), recording and submitting its own encoder.
   should be well within the RTX 3090 at 120 fps; the plan checks it by hand (< 8 ms a 4K frame).
   Reflections are capped at 5. If the check misses, `SMOOTH_SAMPLES` drops from 4 to 2 (then 1)
   for outputs above 2560 × 1440, and the spec records the measurement.
+  Measured 2026-11-02 (Task 4, release, RTX 3090 through Dozen, mean of 30 awaited frames):
+  4 samples at 3840 × 2160 take 3.9–4.0 ms during the scroll (2.4 ms at the hold, tick 500),
+  3.5–3.6 ms at 2160 × 3840; classic 0.5 ms. No fallback is needed. The shader traces each
+  sample alone with scalar state: per-sample arrays (a lockstep trace or a per-level stack)
+  ran at 14.7 ms on Dozen, local memory.
 
 ### 4.9 The styles, side by side
 

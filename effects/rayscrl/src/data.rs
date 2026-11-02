@@ -60,6 +60,7 @@ pub struct ListPixel {
 }
 
 /// Everything the part reads, built once.
+#[derive(Clone)]
 pub struct Data {
     /// `BKG.CLX`'s 64,000 indices, row-major (its own palette is unused).
     pub bg: Vec<u8>,
