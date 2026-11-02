@@ -109,4 +109,28 @@ mod tests {
             assert!((c[1] - want[1]).abs() <= 1.0, "frame {f}: {c:?} {want:?}");
         }
     }
+
+    #[test]
+    fn smooth_lens_is_continuous() {
+        // The centre in reference units (a row is 1.2 units tall).
+        let centre = |f: f64| {
+            let [x, y] = smooth_centre(f);
+            [x, 1.2 * y]
+        };
+        // The floor bounces and the wall turns (`lens::tests`).
+        let bounces = [85.0, 242.0, 384.0, 511.0, 191.0, 389.0, 587.0];
+        let (mut f, mut worst, mut at_bounce) = (0.0f64, 0.0f64, 0.0f64);
+        while f <= 714.0 {
+            let (p, q) = (centre(f), centre(f + 0.01));
+            let moved = (q[0] - p[0]).hypot(q[1] - p[1]);
+            if bounces.iter().any(|&b| (f - b).abs() < 1.05) {
+                at_bounce = at_bounce.max(moved);
+            } else {
+                worst = worst.max(moved);
+            }
+            f += 0.037;
+        }
+        assert!(worst < 0.5, "moved {worst}");
+        assert!(at_bounce < 1.0, "moved {at_bounce} at a bounce");
+    }
 }

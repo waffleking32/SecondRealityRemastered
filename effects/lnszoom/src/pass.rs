@@ -64,8 +64,8 @@ pub struct SmoothUniforms {
     pub phase: f32,
     /// The wipe's frame n (continuous).
     pub wipe_n: f32,
-    /// The lens frame f (continuous).
-    pub f: f32,
+    /// Unused (`a.z`), so `a` keeps its four lanes.
+    pub _pad_a: f32,
     /// The lens fade φ (0–1).
     pub phi: f32,
     /// The ball's centre in reference units.
@@ -101,7 +101,6 @@ pub fn smooth_uniforms(s: f64, frame: &Framing) -> SmoothUniforms {
         let f = s - LENS_START as f64;
         if (0.0..LENS_FRAMES).contains(&f) {
             let [x, y] = smooth_centre(f);
-            u.f = f as f32;
             u.phi = lens_fade(f) as f32;
             u.centre = [x as f32, (ROW * y) as f32];
             u.fade_in = (f / LENS_FADE_IN).clamp(0.0, 1.0) as f32;
@@ -555,7 +554,6 @@ mod tests {
             (PICTURE, 20.0, 0.0)
         );
         let lens = smooth_uniforms(530.0, &f);
-        assert_eq!(lens.f, 56.0);
         assert!((lens.phi - 24.0 / 62.0).abs() < 1e-6 && lens.fade_in == 1.0);
         let [x, y] = smooth_centre(56.0);
         assert_eq!(lens.centre, [x as f32, (1.2 * y) as f32]);

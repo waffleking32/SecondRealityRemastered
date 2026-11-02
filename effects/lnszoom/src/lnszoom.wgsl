@@ -6,7 +6,7 @@
 // (ux, uy / 1.2). All palette arithmetic is in 6-bit display units.
 
 struct Smooth {
-    // phase (0 black, 1 picture, 2 rot, 3 white), wipe n, lens f, φ
+    // phase (0 black, 1 picture, 2 rot, 3 white), wipe n, -, φ
     a: vec4<f32>,
     // the ball's centre (units), its fade-in, the picture's LOD
     b: vec4<f32>,
@@ -154,15 +154,16 @@ fn face(q: vec2<f32>) -> vec3<f32> {
     return mask * filtered(picture, picture_sampler, c, u.s.b.w);
 }
 
-// The glass ball over the face (spec §4.3), `r` in units.
-fn lens(r: vec2<f32>, under: vec3<f32>) -> vec3<f32> {
+// The glass ball over the face (spec §4.3), `r` in units. The face under
+// the ball is sampled only where the ball does not cover it fully.
+fn lens(r: vec2<f32>) -> vec3<f32> {
     let centre = u.s.b.xy;
     let d = r - centre;
     let rho = length(d);
     let p = u.misc.z;
     let cover = clamp((RADIUS - rho) / p + 0.5, 0.0, 1.0) * u.s.b.z;
     if (cover <= 0.0) {
-        return under;
+        return face(vec2<f32>(r.x, r.y / ROW));
     }
     // Inside the rim for the optics: the AA band uses the rim's values.
     let rc = min(rho, RADIUS - 1e-3);
@@ -187,7 +188,10 @@ fn lens(r: vec2<f32>, under: vec3<f32>) -> vec3<f32> {
     let f0 = pow((IOR - 1.0) / (IOR + 1.0), 2.0);
     let fresnel = f0 + (1.0 - f0) * pow(1.0 - h / RADIUS, 5.0);
     let glass = decode6(g) + 0.8 * pow(ndh, 400.0) + 0.25 * fresnel * RIM_LIGHT;
-    return mix(under, glass, cover);
+    if (cover >= 1.0) {
+        return glass;
+    }
+    return mix(face(vec2<f32>(r.x, r.y / ROW)), glass, cover);
 }
 
 // The rotozoomer (spec §4.5) at reference position (px, py).
@@ -216,7 +220,7 @@ fn fs(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
     let phase = u32(u.s.a.x + 0.5);
     var c = vec3<f32>(0.0);
     if (phase == 1u) {
-        c = lens(r, face(vec2<f32>(r.x, r.y / ROW)));
+        c = lens(r);
     } else if (phase == 2u) {
         c = rotozoom(r.x, r.y / ROW);
     } else if (phase == 3u) {
