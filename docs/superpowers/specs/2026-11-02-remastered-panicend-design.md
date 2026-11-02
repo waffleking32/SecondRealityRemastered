@@ -164,6 +164,8 @@ Both styles use TECHNO's troll frame: units `(x, 0.6·row)` of a 320×400 pictur
 - 4:3 and 16:9: the original's height, centred on x 160;
 - 9:16: the painted columns [44, 277) span the width, at 1.3734 × the 4:3 size.
 
+Classic departs from this where it would crop its own lit pixels (ruling PE-M2, §4.2).
+
 A 320×200 frame's row r covers troll rows 2r and 2r + 1, so 1.2 units. Let `R` be the output's
 half-height in troll rows: `R = eh/(2·0.6)`, with `eh` from `fit_inside(233, 240)`. R is 200
 for 4:3 and 16:9, and 345.2 for 9:16.
@@ -189,8 +191,14 @@ for 4:3 and 16:9, and 345.2 for 9:16.
   - Classic keeps the frame's own black margins (TC6, classic). Beyond the frame, the clamp
     repeats the frame's edge, which is index 0. So above, below and beside the band is black,
     except at tick 1, when entry 0 is white and the flash fills the whole output.
-  - In 9:16 the line's four extra left pixels (x 40–43) fall outside the output, as TECHNO's
-    margins do.
+  - **No lit pixel is cropped** (ruling PE-M2). From tick 4 the band and the line light
+    columns 40–276, four more on the left than the troll's painted 44–276. Wherever the troll
+    transform's output already shows 40–276 (4:3, 16:9 and anything wider than 1:1), classic
+    uses it unchanged. Otherwise classic fits the lit columns instead: `fit_inside(237, 240)`,
+    centred on x 160 or sliding toward their centre, 158.5 (`pass::classic_transform`). In 9:16
+    columns 40–276 span the width exactly. The cost is a 4-unit black sliver beside the tick-0
+    strip, and a scale jump of 233/237 (1.7%) at the classic TECHNO→PANICEND cut, in 9:16
+    only.
 - **Colour:** each entry is divided by 63 and decoded with `srgb_decode`.
 
 ### 4.3 Smooth
@@ -221,8 +229,11 @@ times are in ticks.
   reaches (13, 60) and stays 60.
   - A texel with 6-bit value v shows `(f·63 + v·(64 − f))/64`, without truncation.
   - Index 0 stays black, as the tables' entry 0 does.
-- **Flash `w(t) = max(0, 1 − 2|t − 1.5|)`.** This is classic's one-tick white entry 0, softened
-  into a ramp over ticks 1–2. Index-0 texels and everything outside the band show `w·63`.
+- **Flash `w(t)`** (ruling PE-M3). This is classic's one-tick white entry 0, as a plateau
+  with soft edges: `w = 1` on [1, 2], ramping linearly from 0 at 0.75 to 1 at 1, and from 1 at
+  2 to 0 at 2.25. Index-0 texels and everything outside the band show `w·63`. A one-tick
+  triangle never got above 0.5 at 120 fps or 0.34 at 60 Hz. With the plateau, every frame
+  rate shows at least one full-white frame, and at 120 fps from t = 0 two do.
 - **Sampling.** The squeeze can be 200:1, so a pixel covers many source rows.
   - **Catmull-Rom.** While `H/R ≥ 0.5`, smooth samples as TECHNO's smooth troll does: 4×4
     Catmull-Rom taps, each tap a palette lookup with fade and flash in 6-bit units, decoded
@@ -260,8 +271,9 @@ times are in ticks.
   - Band and line: `colour` is the troll's mean 6-bit colour, faded by `f(t)` and decoded. The
     mean is the plain average of `palette[index]` over every texel in columns 44–276 and rows
     0–399, index-0 texels included (as black). That is the average a fully squeezed band
-    shows, apart from the flash. `k = 0.5·f(t)/60` and `σ = 3` units. So the glow grows as the band
-    whitens.
+    shows, apart from the flash. `k = 0.5·f(t)/60·clamp(ℓ/0.1, 0, 1)` and `σ = 3` units. So the
+    glow grows as the band whitens, and fades with the line's last tenth (from t ≈ 55.5)
+    instead of popping off at 59.5.
   - Dot: `colour` is `b(t)/63` grey, decoded. `k = 0.8` and `σ = 1.5` units.
   - These constants are initial values. They may be tuned once while blessing the goldens; the
     final values go in the commit message.
@@ -298,9 +310,9 @@ per pixel, at most 16 taps and 8 prefix-sum loads. That is lighter than TECHNO's
 |---|---|---|
 | time | whole ticks | continuous |
 | collapse | the port's frames: tick 0 off-centre, then 50, 32, 26 … 4 rows, then the line | log-linear `H(t)` from full output to one row, centred |
-| width | the frame's own pixels: band x 40–276 with the gap at 273–275; black margins | full output width (TC6 painted-edge extension) |
+| width | the frame's own pixels: band x 40–276 with the gap at 273–275, never cropped (PE-M2); black margins | full output width (TC6 painted-edge extension) |
 | fade | `fadepals` steps | continuous `f(t)` |
-| flash | entry 0 white for tick 1 | ramp over ticks 1–2 |
+| flash | entry 0 white for tick 1 | white on [1, 2], 0.25-tick ramps |
 | line | erodes 3 px a tick from x 20 | continuous ends from the output edges to x 160.5 |
 | dot | one cell, index 1, truncated pulse | round spot, continuous pulse |
 | glow | none | band, line and dot |
@@ -338,8 +350,12 @@ per pixel, at most 16 taps and 8 prefix-sum loads. That is lighter than TECHNO's
     tick.
 - **Golden-free assertions:**
   - classic at 1600×1200 (4:3, 5 × 3 output pixels a 320×400 cell, 5 × 6 a 320×200 cell), at
-    ticks 0, 2, 10 and 20: every cell centre equals the replay frame's palette colour within
-    1/255;
+    ticks 0, 1, 2, 10, 20 and 61: every cell centre equals the replay frame's palette colour
+    within 1/255;
+  - classic 9:16 at 468×832, ticks 4–20: every lit cell (columns 40–276) lands inside the
+    output in its replay colour (PE-M2);
+  - classic 9:16 at 466×828, tick 61: the dot's cell shows entry 1's colour;
+  - smooth at 120 fps frame times from t = 0: at least two frames have `w = 1` (PE-M3);
   - black at 60, every pixel in both styles and shapes;
   - classic 320×180 at 1: every pixel outside the band is white;
   - the seam: smooth at t = 0 equals TECHNO's `TechnoPass` smooth at 3967, within the golden
@@ -375,9 +391,22 @@ per pixel, at most 16 taps and 8 prefix-sum loads. That is lighter than TECHNO's
 - **PE5.** Smooth's liberties:
   - tick 0's off-centre squash is dropped;
   - the collapse is log-linear from the full output;
-  - the flash is a ramp over ticks 1–2;
+  - the flash is a plateau over ticks 1–2 with 0.25-tick ramps (PE-M3);
   - the vertical squeeze is box-filtered (prefix sums), mixed in from TECHNO's Catmull-Rom;
   - the dot is a round spot;
   - the analytic CRT glow, with tunable constants.
 
   Cost if wrong: look only.
+
+## 7. Rulings from the final review
+
+- **PE-M1.** Classic keeps nearest sampling. Where one unit is under one output pixel (e.g.
+  180×320), the one-cell dot can vanish; at real output sizes it shows.
+  - Cost if wrong: none at real sizes.
+- **PE-M2.** Classic never crops its lit pixels: it fits columns 40–276 wherever TECHNO's troll
+  transform would crop them (§4.2). 4:3 and 16:9 are unchanged.
+  - Cost: a 4-unit black sliver beside the tick-0 strip, and a 1.7% scale jump at the classic
+    TECHNO→PANICEND cut in 9:16.
+- **PE-M3.** Smooth's flash is `w = 1` on [1, 2] with 0.25-tick ramps (§4.3), not a one-tick
+  triangle, which never reached white at 120 or 60 Hz.
+  - Cost if wrong: the flash is slightly longer than the original's.

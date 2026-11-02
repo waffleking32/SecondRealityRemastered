@@ -2,6 +2,7 @@
 //! target as the player and export create it.
 
 use panicend::Panicend;
+use panicend::pass::classic_transform;
 use srr_core::{Effect, Framing, Style, Time};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
 
@@ -57,9 +58,16 @@ fn after_the_end_the_last_frame_holds() {
         for (w, h) in SHAPES {
             let mut effect = Panicend::new(style);
             let last = render(&gpu, &mut effect, 451.0, w, h);
-            // Classic's dot is one cell: at 180 wide a unit is 0.77 output
-            // pixels, so no pixel centre need fall in it (point sampling).
-            if !(style == Style::Classic && w < 233) {
+            // Classic's dot is one cell, 1 × 1.2 units. Where a unit is
+            // under one output pixel (in both directions: units are square),
+            // e.g. 0.76 px at 180 wide, no pixel centre need fall in it
+            // (point sampling), so the check is skipped there.
+            let k = classic_transform(&Framing {
+                width: w,
+                height: h,
+            });
+            let sub_pixel = k[0] > 1.0 && k[1] > 1.0;
+            if !(style == Style::Classic && sub_pixel) {
                 assert!(last.chunks(4).any(|p| !is_black(p)), "{style:?}: black");
             }
             assert!(render(&gpu, &mut effect, 452.0, w, h) == last, "{style:?}");

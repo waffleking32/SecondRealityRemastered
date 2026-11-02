@@ -1,14 +1,17 @@
 // PANICEND's full-screen pass (spec §4.2–§4.4). `pass.rs` writes the
 // uniform block; its slot order is `U`'s.
 //
-// Coordinates: `view` is `techno::pass::troll_transform`: an output pixel
-// position to the troll's units (x, 0.6·row) of its 320×400 picture. "Rows"
+// Coordinates: `view` is `techno::pass::troll_transform` (smooth) or
+// `pass::classic_transform` (classic): an output pixel position to the
+// troll's units (x, 0.6·row) of its 320×400 picture. "Rows"
 // below are troll rows. Every colour is a 6-bit display value, decoded to
 // linear here.
 
 // The analytic CRT glow (ruling PE5): `colour·k·exp(−(d/σ)²)` outside each
-// shape, d in units. The band's and line's k is BAND_GLOW_K·f/60.
+// shape, d in units. The band's and line's k is BAND_GLOW_K·f/60, and fades
+// out with the line's last GLOW_FADE_L of ℓ, so it does not pop off at 59.5.
 const BAND_GLOW_K: f32 = 0.5;
+const GLOW_FADE_L: f32 = 0.1;
 const BAND_GLOW_SIGMA: f32 = 3.0;
 const DOT_GLOW_K: f32 = 0.8;
 const DOT_GLOW_SIGMA: f32 = 1.5;
@@ -224,7 +227,7 @@ fn band(p: vec2<f32>) -> vec3<f32> {
 
     // The glow, outside the shape only.
     let f = u.curves.x;
-    let k = BAND_GLOW_K * f / 60.0;
+    let k = BAND_GLOW_K * f / 60.0 * clamp(l / GLOW_FADE_L, 0.0, 1.0);
     if (k > 0.0 && cov < 1.0) {
         let lo = vec2<f32>(xl, (c - h) * ROW_UNITS);
         let hi = vec2<f32>(xr, (c + h) * ROW_UNITS);

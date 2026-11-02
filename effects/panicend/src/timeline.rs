@@ -26,33 +26,83 @@ pub fn half_rows(frame: &Framing) -> f64 {
     frame.fit_inside(FIT_W, FIT_H).1 / (2.0 * ROW_UNITS)
 }
 
-/// Piecewise-linear interpolation through `knots` (ascending in t),
-/// clamped to the end values outside them.
-fn lerp_knots(t: f64, knots: &[(f64, f64)]) -> f64 {
-    let (first, last) = (knots[0], knots[knots.len() - 1]);
-    if t <= first.0 {
-        return first.1;
+/// The collapse's knots from tick 2: (2, 50), (k, `COLLAPSE_A[k − 3]`) for
+/// k 3..=12, (13, 1).
+const BAND_KNOTS: [(f64, f64); 12] = {
+    let mut k = [(2.0, 50.0); 12];
+    let mut i = 0;
+    while i < 10 {
+        k[i + 1] = ((i + 3) as f64, COLLAPSE_A[i] as f64);
+        i += 1;
     }
-    if t >= last.0 {
-        return last.1;
+    k[11] = (13.0, 1.0);
+    k
+};
+
+/// The fade's knots: (0, 0), (1, 3), (2, 20), (k, 63 − `COLLAPSE_A[k − 3]`)
+/// for k 3..=12, (13, 60).
+const FADE_KNOTS: [(f64, f64); 14] = {
+    let mut k = [(0.0, 0.0); 14];
+    k[1] = (1.0, 3.0);
+    k[2] = (2.0, 20.0);
+    let mut i = 0;
+    while i < 10 {
+        k[i + 3] = ((i + 3) as f64, (63 - COLLAPSE_A[i]) as f64);
+        i += 1;
+    }
+    k[13] = (13.0, 60.0);
+    k
+};
+
+/// A knot: (t, value).
+type Knot = (f64, f64);
+
+/// The segment of `knots` (ascending in t) holding `t`, and t's fraction
+/// along it; `None` outside the knots.
+fn segment(t: f64, knots: &[Knot]) -> Option<(Knot, Knot, f64)> {
+    if t <= knots[0].0 || t >= knots[knots.len() - 1].0 {
+        return None;
     }
     let i = knots.partition_point(|k| k.0 <= t);
     let (a, b) = (knots[i - 1], knots[i]);
-    a.1 + (b.1 - a.1) * (t - a.0) / (b.0 - a.0)
+    Some((a, b, (t - a.0) / (b.0 - a.0)))
+}
+
+/// The end value of `knots` nearer `t`.
+fn end_value(t: f64, knots: &[(f64, f64)]) -> f64 {
+    if t <= knots[0].0 {
+        knots[0].1
+    } else {
+        knots[knots.len() - 1].1
+    }
+}
+
+/// Piecewise-linear interpolation through `knots`, clamped to the end
+/// values outside them.
+fn lerp_knots(t: f64, knots: &[(f64, f64)]) -> f64 {
+    match segment(t, knots) {
+        Some((a, b, s)) => a.1 + (b.1 - a.1) * s,
+        None => end_value(t, knots),
+    }
+}
+
+/// Interpolation linear in ln v through `knots` (all v > 0), clamped to the
+/// end values outside them.
+fn log_lerp_knots(t: f64, knots: &[(f64, f64)]) -> f64 {
+    match segment(t, knots) {
+        Some((a, b, s)) => (a.1.ln() + (b.1.ln() - a.1.ln()) * s).exp(),
+        None => end_value(t, knots),
+    }
 }
 
 /// `H(t)`: the band's half-height, log-linear through (0, r), (2, 50),
 /// (k, `COLLAPSE_A[k − 3]`) for k 3..=12, (13, 1); 1 after.
 pub fn band_half(t: f64, r: f64) -> f64 {
-    let mut knots = vec![(0.0, r.ln()), (2.0, 50f64.ln())];
-    knots.extend(
-        COLLAPSE_A[..10]
-            .iter()
-            .enumerate()
-            .map(|(k, &a)| ((k + 3) as f64, f64::from(a).ln())),
-    );
-    knots.push((13.0, 0.0));
-    lerp_knots(t, &knots).exp()
+    if t < BAND_KNOTS[0].0 {
+        log_lerp_knots(t, &[(0.0, r), BAND_KNOTS[0]])
+    } else {
+        log_lerp_knots(t, &BAND_KNOTS)
+    }
 }
 
 /// `c(t) = 201 − H/r`: the band's centre row.
@@ -63,21 +113,18 @@ pub fn centre(t: f64, r: f64) -> f64 {
 /// `f(t)`: the fade, linear through (0, 0), (1, 3), (2, 20),
 /// (k, 63 − `COLLAPSE_A[k − 3]`) for k 3..=12, (13, 60); 60 after.
 pub fn fade(t: f64) -> f64 {
-    let mut knots = vec![(0.0, 0.0), (1.0, 3.0), (2.0, 20.0)];
-    knots.extend(
-        COLLAPSE_A[..10]
-            .iter()
-            .enumerate()
-            .map(|(k, &a)| ((k + 3) as f64, f64::from(63 - a))),
-    );
-    knots.push((13.0, 60.0));
-    lerp_knots(t, &knots)
+    lerp_knots(t, &FADE_KNOTS)
 }
 
-/// `w(t) = max(0, 1 − 2|t − 1.5|)`: the flash, classic's white entry 0
-/// at tick 1 as a ramp over ticks 1–2.
+/// The flash's ramps, in ticks, on each side of its plateau.
+const FLASH_RAMP: f64 = 0.25;
+
+/// `w(t)`: the flash, classic's white entry 0 at tick 1 (ruling PE-M3). It
+/// is 1 on [1, 2], with linear ramps 0.75–1 and 2–2.25, so at 120 fps at
+/// least one frame (and from t 0, two) shows full white, and at 60 Hz one.
 pub fn flash(t: f64) -> f64 {
-    (1.0 - 2.0 * (t - 1.5).abs()).max(0.0)
+    let outside = (1.0 - t).max(t - 2.0).max(0.0);
+    (1.0 - outside / FLASH_RAMP).max(0.0)
 }
 
 /// `ℓ(t) = clamp((136.5 − 3(t − 14))/120.5, 0, 1)`: the line's half-length
@@ -147,10 +194,14 @@ mod tests {
 
         for (t, w) in [
             (0.0, 0.0),
-            (1.0, 0.0),
+            (0.75, 0.0),
+            (0.875, 0.5),
+            (1.0, 1.0),
+            (1.25, 1.0),
             (1.5, 1.0),
-            (1.25, 0.5),
-            (2.0, 0.0),
+            (2.0, 1.0),
+            (2.125, 0.5),
+            (2.25, 0.0),
             (3.0, 0.0),
         ] {
             close(flash(t), w, &format!("w({t})"));
@@ -183,5 +234,17 @@ mod tests {
         close(mix(75.0, 200.0), 0.5, "m between");
         close(mix(200.0, 200.0), 0.0, "m at 1");
         close(mix(1.0, 200.0), 1.0, "m at the line");
+    }
+
+    /// Ruling PE-M3: at 120 fps from t 0, at least two frames inside the
+    /// flash show full white.
+    #[test]
+    fn the_flash_reaches_white_at_120_fps() {
+        let step = srr_core::TICK_HZ / 120.0;
+        let white = (0..20)
+            .map(|n| flash(f64::from(n) * step))
+            .filter(|&w| w == 1.0)
+            .count();
+        assert!(white >= 2, "{white} frames at w = 1");
     }
 }

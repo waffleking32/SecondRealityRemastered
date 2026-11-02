@@ -37,10 +37,41 @@ const DOT: f32 = 2.0;
 
 type Uniforms = [[f32; 4]; SLOTS];
 
+/// Classic's lit columns from tick 4, inclusive: the band and the line
+/// span x 40–276 (spec §3).
+pub const LIT: (f64, f64) = (40.0, 276.0);
+/// The reference height, as TECHNO's `REF_H`.
+const REF_H: f64 = 240.0;
+
+/// Classic's placement (ruling PE-M2): TECHNO's troll transform wherever its
+/// output shows all of the lit columns 40–276 (4:3 and wider, so 16:9 is
+/// unchanged); otherwise those columns are fitted, `fit_inside(237, 240)`,
+/// centred on x 160 or sliding toward their centre, so none is cropped.
+pub fn classic_transform(frame: &Framing) -> [f32; 4] {
+    let troll = troll_transform(frame);
+    let left = f64::from(troll[2]);
+    let right = f64::from(frame.width as f32 * troll[0] + troll[2]);
+    if left <= LIT.0 && right >= LIT.1 + 1.0 {
+        return troll;
+    }
+    let (ew, eh) = frame.fit_inside(LIT.1 + 1.0 - LIT.0, REF_H);
+    let cx = 160f64.max(LIT.1 + 1.0 - ew / 2.0).min(LIT.0 + ew / 2.0);
+    [
+        (ew / f64::from(frame.width)) as f32,
+        (eh / f64::from(frame.height)) as f32,
+        (cx - ew / 2.0) as f32,
+        (REF_H / 2.0 - eh / 2.0) as f32,
+    ]
+}
+
 /// The uniform block at time `t` (ticks).
 fn uniforms(t: f64, frame: &Framing, style: Style, mean: [f32; 3]) -> Uniforms {
     let mut u: Uniforms = [[0.0; 4]; SLOTS];
-    let view = troll_transform(frame);
+    let view = if style == Style::Classic {
+        classic_transform(frame)
+    } else {
+        troll_transform(frame)
+    };
     u[VIEW] = view;
     let r = timeline::half_rows(frame);
     let h = timeline::band_half(t, r);
@@ -401,6 +432,40 @@ mod tests {
         assert_eq!(u[SIZE][..2], [320.0, 180.0]);
         assert!((u[SIZE][2] - (160.0 - half)).abs() < 1e-3, "{:?}", u[SIZE]);
         assert!((u[SIZE][3] - (160.0 + half)).abs() < 1e-3, "{:?}", u[SIZE]);
+    }
+
+    /// Ruling PE-M2: classic shows the lit columns 40–276 in every shape;
+    /// where TECHNO's troll transform already does (4:3, 16:9 and wider) it
+    /// is that transform unchanged.
+    #[test]
+    fn classic_never_crops_the_lit_columns() {
+        for (w, h) in [
+            (180, 320),
+            (2160, 3840),
+            (1080, 1920),
+            (466, 828),
+            (300, 320),
+            (320, 320),
+            (320, 240),
+            (320, 180),
+            (3840, 2160),
+            (1600, 1200),
+        ] {
+            let f = frame(w, h);
+            let k = classic_transform(&f);
+            let left = f64::from(k[2]);
+            let right = f64::from(w as f32 * k[0] + k[2]);
+            assert!(left <= LIT.0 + 1e-4, "{w}x{h}: left {left}");
+            assert!(right >= LIT.1 + 1.0 - 1e-4, "{w}x{h}: right {right}");
+            assert!((k[0] - k[1]).abs() < 1e-6, "{w}x{h}: square units");
+            if w * 3 >= h * 4 {
+                assert_eq!(k, troll_transform(&f), "{w}x{h}");
+            }
+        }
+        // 9:16 fits the 237 lit columns exactly: 1.7% smaller than TECHNO's.
+        let k = classic_transform(&frame(180, 320));
+        assert!((f64::from(k[0]) - 237.0 / 180.0).abs() < 1e-5);
+        assert!((f64::from(k[2]) - 40.0).abs() < 1e-4);
     }
 
     #[test]

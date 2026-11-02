@@ -6,11 +6,11 @@
 //! golden-free checks: classic's cells, the black tick 60, classic's flash
 //! and the seam with TECHNO.
 
-use panicend::pass::PanicendPass;
+use panicend::pass::{PanicendPass, classic_transform};
 use panicend::replay::Replay;
 use srr_core::{Framing, Style};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
-use techno::pass::{TechnoPass, troll_transform};
+use techno::pass::TechnoPass;
 use techno::timeline::Timeline;
 use techno::troll::{Picture, decode};
 
@@ -79,7 +79,7 @@ fn panicend_frames_match_their_goldens() {
 fn classic_cells_are_the_replays_colours() {
     let Some(mut rig) = Rig::new() else { return };
     let (w, h) = (1600, 1200);
-    for tick in [0i64, 2, 10, 20] {
+    for tick in [0i64, 1, 2, 10, 20, 61] {
         let rgba = rig.render(tick as f64, Style::Classic, w, h);
         let f = rig.replay.frame(tick).clone();
         let cell_h = 1200 / f.height;
@@ -97,6 +97,83 @@ fn classic_cells_are_the_replays_colours() {
             }
         }
     }
+}
+
+/// The output pixel whose centre is nearest cell (x, y)'s centre in a frame
+/// of `rows` rows, through classic's transform; `None` outside the output.
+fn cell_pixel(
+    k: [f32; 4],
+    w: u32,
+    h: u32,
+    rows: usize,
+    x: usize,
+    y: usize,
+) -> Option<(usize, usize)> {
+    let cell_units = 240.0 / rows as f32;
+    let ux = x as f32 + 0.5;
+    let uy = (y as f32 + 0.5) * cell_units;
+    let (px, py) = ((ux - k[2]) / k[0], (uy - k[3]) / k[1]);
+    let inside = px >= 0.0 && py >= 0.0 && px < w as f32 && py < h as f32;
+    inside.then_some((px as usize, py as usize))
+}
+
+/// Ruling PE-M2: at ticks 4–20, classic 9:16 shows every lit column of the
+/// band and the line (x 40–276), each lit cell in its replay colour.
+#[test]
+fn classic_9_16_crops_no_lit_column() {
+    let Some(mut rig) = Rig::new() else { return };
+    // 9:16, wide enough that a cell is about 2 × 2.4 output pixels.
+    let (w, h) = (468, 832);
+    let k = classic_transform(&Framing {
+        width: w,
+        height: h,
+    });
+    let mut span = (usize::MAX, 0);
+    for tick in 4..=20i64 {
+        let rgba = rig.render(tick as f64, Style::Classic, w, h);
+        let f = rig.replay.frame(tick).clone();
+        for y in 0..f.height {
+            for x in 0..f.width {
+                let index = usize::from(f.indices[y * f.width + x]);
+                if index == 0 {
+                    continue;
+                }
+                span = (span.0.min(x), span.1.max(x));
+                let (px, py) = cell_pixel(k, w, h, f.height, x, y)
+                    .unwrap_or_else(|| panic!("tick {tick} cell ({x}, {y}) is cropped"));
+                let got = pixel(&rgba, w, px, py);
+                for c in 0..3 {
+                    let want = byte(f.dac[3 * index + c]);
+                    assert!(
+                        (f32::from(got[c]) - want).abs() <= 1.0,
+                        "tick {tick} cell ({x}, {y}): {got:?}, want {want} in {c}"
+                    );
+                }
+            }
+        }
+    }
+    assert_eq!(span, (40, 276), "the lit span");
+}
+
+/// Classic 9:16 at a size where a cell is at least one pixel wide: tick
+/// 61's one-cell dot shows, in entry 1's colour, and nothing else is lit.
+#[test]
+fn classic_9_16_shows_the_dot() {
+    let Some(mut rig) = Rig::new() else { return };
+    let (w, h) = (466, 828);
+    let k = classic_transform(&Framing {
+        width: w,
+        height: h,
+    });
+    assert!(k[0] <= 1.0, "a unit is {} px", 1.0 / k[0]);
+    let rgba = rig.render(61.0, Style::Classic, w, h);
+    let f = rig.replay.frame(61).clone();
+    let (px, py) = cell_pixel(k, w, h, f.height, 160, 100).expect("the dot's cell");
+    let want = [0, 1, 2].map(|c| byte(f.dac[3 + c]) as u8);
+    assert_eq!(pixel(&rgba, w, px, py), want);
+    assert!(want != [0; 3]);
+    let lit = rgba.chunks(4).filter(|p| p[..3] != [0; 3]).count();
+    assert!((1..=9).contains(&lit), "{lit} lit pixels");
 }
 
 #[test]
@@ -120,7 +197,7 @@ fn classic_flash_is_white_outside_the_band() {
     let Some(mut rig) = Rig::new() else { return };
     let (w, h) = (320, 180);
     let rgba = rig.render(1.0, Style::Classic, w, h);
-    let k = troll_transform(&Framing {
+    let k = classic_transform(&Framing {
         width: w,
         height: h,
     });
