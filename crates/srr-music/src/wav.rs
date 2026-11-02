@@ -46,11 +46,11 @@ pub fn render_wav(module_bytes: &[u8], start: &Start, seconds: f64, path: &Path)
     let want = frames as usize * usize::from(CHANNELS);
     let mut music = Music::new(module_bytes, start)?;
     let mut samples: Vec<i16> = Vec::with_capacity(want + 4096);
-    music.drain(&mut samples);
-    while samples.len() < want {
-        music.poll();
-        music.drain(&mut samples);
-    }
+    music.opening(&mut samples, want);
+    anyhow::ensure!(
+        samples.len() >= want,
+        "the song fell silent before {seconds} s"
+    );
     samples.truncate(want);
     let mut out = BufWriter::new(File::create(path)?);
     write_header(&mut out)?;

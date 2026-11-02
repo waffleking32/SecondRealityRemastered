@@ -131,6 +131,23 @@ impl Music {
         musplus_from(self.player.zplus(), i32::from(self.player.state().row))
     }
 
+    /// The song's opening samples, as both the export and Live's first callback hear them: drain
+    /// what `new` left pending (the pre-roll's), then poll and drain until `out` holds at least
+    /// `target` samples. Draining first matters when the pre-roll overflows the player's ring
+    /// (TECHNO): polling first would push out one more poll's worth of the oldest samples.
+    /// Stops early on a silent poll.
+    pub(crate) fn opening(&mut self, out: &mut Vec<i16>, target: usize) {
+        self.drain(out);
+        while out.len() < target {
+            let before = out.len();
+            self.poll();
+            self.drain(out);
+            if out.len() == before {
+                break;
+            }
+        }
+    }
+
     /// Append every pending sample (interleaved stereo) to `out`.
     pub fn drain(&mut self, out: &mut Vec<i16>) {
         let mut buf = [0i16; 4096];

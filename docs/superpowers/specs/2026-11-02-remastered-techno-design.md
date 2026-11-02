@@ -155,9 +155,12 @@ TECHNO therefore needs no `skip`.
   the picture runs about 0.2 s ahead of the sound, as in the port.
 - TECHNO is the first part whose pre-roll exceeds the ring. `Music::new` polls 255 times
   without draining, and the ring drops the oldest samples on overflow (`Player::take_samples`'
-  policy). `render_wav` then drains exactly what the ring kept, and `Live`'s audio thread does
-  the same on its first fill. So export and live both start with the same 0.2 s, as the port's
-  device does. No code changes; a test asserts it (plan Task 1).
+  policy). Export and live start the same way, `Music::opening`: drain exactly what the ring
+  kept, then poll. `render_wav` writes that opening, and `Live` primes its ring with it before
+  the audio thread's first fill. Polling first would push out one more poll's oldest samples
+  (about 1,370, 14 ms). So export and live both start with the same 0.2 s, as the port's
+  device does. Tests assert the overflow (plan Task 1) and that the primed ring's samples
+  equal `render_wav`'s for TECHNO and PLZPART.
 
 Anchors: effect tick, then the published (order, row). Each pair is the last tick of one row and
 the first tick of the next.
