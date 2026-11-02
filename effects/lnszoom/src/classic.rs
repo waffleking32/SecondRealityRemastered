@@ -5,13 +5,14 @@
 //! (`frame`): the wipe in closed form, the lens as one clean `draw_lens`
 //! over `back` (spec §4.3: equal to the port's frame at all 715 lens
 //! frames) and the rotozoomer's integer walk ([`crate::rotozoom::Walk`]). [`classic_grid`]
-//! extends the frame over a recomposed output (§4.7, ruling LZ8).
+//! extends the frame over a recomposed output (§4.7, rulings LZ8, LZ9).
 
 use srr_core::Framing;
 
 use crate::data::{HEIGHT, MEMORY, PICTURE_BYTES, WIDTH, data};
 use crate::lens::draw_lens;
 use crate::rotozoom::Walk;
+use crate::textures::{PAINTED_X, PAINTED_Y};
 use crate::timeline::{Phase, phase_at};
 use crate::wipe::classic_span;
 
@@ -55,9 +56,11 @@ pub fn grid_for(frame: &Framing) -> Grid {
 
 /// Classic's `w × h` index cells at whole tick `tick`, row-major. The
 /// rotozoomer walks on over every cell; the face phases show
-/// [`classic_frame`] inside the picture and the picture (`back`, never the
-/// composited frame) clamped to its own edge outside it, which is index 0;
-/// black is 0 everywhere (spec §4.7, ruling LZ8).
+/// [`classic_frame`] inside the picture, exactly the original, and outside
+/// it the painted edge: the cell clamped to the painted bounds (x 47–282,
+/// y 6–189), read from the wipe's frame (so the extension is revealed with
+/// its edge) or, in the lens phase, from the picture without the ball;
+/// black is 0 everywhere (spec §4.7, rulings LZ8, LZ9).
 pub fn classic_grid(tick: i64, grid: &Grid) -> Vec<u8> {
     let (w, h) = (grid.w as usize, grid.h as usize);
     let mut cells = vec![0u8; w * h];
@@ -74,17 +77,24 @@ pub fn classic_grid(tick: i64, grid: &Grid) -> Vec<u8> {
                 }
             }
         }
-        Phase::Wipe { .. } | Phase::Face | Phase::Lens { .. } => {
+        phase @ (Phase::Wipe { .. } | Phase::Face | Phase::Lens { .. }) => {
             let frame = classic_frame(tick);
-            let picture = &data().picture;
+            // Outside the frame: the wipe's frame (its reveal) or, under the
+            // lens, the picture without the ball.
+            let edge = match phase {
+                Phase::Lens { .. } => &data().picture,
+                _ => &frame,
+            };
+            let (px, py) = (PAINTED_X, PAINTED_Y);
             for (row, y) in cells.chunks_exact_mut(w.max(1)).zip(ys) {
                 for (cell, x) in row.iter_mut().zip(xs.clone()) {
-                    let (cx, cy) = (x.clamp(0, WIDTH as i32 - 1), y.clamp(0, HEIGHT as i32 - 1));
-                    let at = cy as usize * WIDTH + cx as usize;
-                    *cell = if (cx, cy) == (x, y) {
-                        frame[at]
+                    let inside = (0..WIDTH as i32).contains(&x) && (0..HEIGHT as i32).contains(&y);
+                    *cell = if inside {
+                        frame[y as usize * WIDTH + x as usize]
                     } else {
-                        picture[at]
+                        let cx = x.clamp(px.0 as i32, px.1 as i32) as usize;
+                        let cy = y.clamp(py.0 as i32, py.1 as i32) as usize;
+                        edge[cy * WIDTH + cx]
                     };
                 }
             }
@@ -341,16 +351,31 @@ mod tests {
                 let border = (0..320).any(|x| frame[x] >= 64 || frame[199 * 320 + x] >= 64);
                 assert!(border, "tick {tick} has lens pixels on the border");
             }
+            // Outside the frame: the painted edge, the picture clamped to
+            // x 47–282, y 6–189 (ruling LZ9), not black.
+            let painted = |x: i32, y: i32| (y.clamp(6, 189) * 320 + x.clamp(47, 282)) as usize;
             for tick in [300, 500, 1000, 1139] {
                 let cells = classic_grid(tick, &grid);
+                let mut lit = false;
                 for y in grid.y0..grid.y0 + grid.h as i32 {
                     for x in grid.x0..grid.x0 + grid.w as i32 {
                         let v = cell(&cells, x, y);
                         if !inside(x, y) {
-                            let at = (y.clamp(0, 199) * 320 + x.clamp(0, 319)) as usize;
-                            assert_eq!(v, data().picture[at], "tick {tick} ({x}, {y})");
-                            assert_eq!(v, 0);
+                            assert_eq!(v, data().picture[painted(x, y)], "tick {tick} ({x}, {y})");
+                            lit |= v != 0;
                         }
+                    }
+                }
+                assert!(lit, "tick {tick}: the extension is all black");
+            }
+            // The wipe reveals the extension with its edge: at tick 20 a
+            // cell outside is the wipe's frame at its clamped cell.
+            let frame = classic_frame(20);
+            let cells = classic_grid(20, &grid);
+            for y in grid.y0..grid.y0 + grid.h as i32 {
+                for x in grid.x0..grid.x0 + grid.w as i32 {
+                    if !inside(x, y) {
+                        assert_eq!(cell(&cells, x, y), frame[painted(x, y)], "wipe ({x}, {y})");
                     }
                 }
             }

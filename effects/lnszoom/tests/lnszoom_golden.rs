@@ -141,8 +141,9 @@ fn smooth_face_is_the_picture() {
     assert!(within(a, b, 6), "{a:?} against {b:?}");
 }
 
-/// Smooth's painted edge reaches above the picture in 9:16, constant up
-/// each column; classic shows the picture's own (black) edge there.
+/// The painted edge reaches above the picture in 9:16, constant up each
+/// column, in both styles (rulings LZ8, LZ9): smooth's filtered, classic's
+/// row 6's cells through the palette.
 #[test]
 fn smooth_extends_the_painted_edge_in_9_16() {
     let Some(gpu) = require_adapter() else { return };
@@ -156,6 +157,14 @@ fn smooth_extends_the_painted_edge_in_9_16() {
     // The last output row still at painted row 6.5 or above: the clamp holds
     // every row above it to its colour.
     let edge = (0..h).rev().find(|&j| row_of(j) <= 6.5).unwrap();
+    // Classic's cell column under output column i, and row 6's colour there.
+    let picture = &lnszoom::data::data().picture;
+    let pal = classic_palette(300);
+    let cell_x = |i: usize| (i as f64 + 0.5) * upp;
+    let row6 = |i: usize| {
+        let x = (cell_x(i).floor() as usize).clamp(47, 282);
+        pal[usize::from(picture[6 * 320 + x])].map(to_rgb8)
+    };
     let above: Vec<u32> = (0..h).filter(|&j| row_of(j) < 0.0).collect();
     assert!(above.len() > 50, "{} rows above the picture", above.len());
     let smooth = render(&gpu, &mut pass, 300, Style::Smooth, w, h);
@@ -167,11 +176,14 @@ fn smooth_extends_the_painted_edge_in_9_16() {
                 pixel(&smooth, w, i, edge as usize),
             );
             assert!(within(got, want, 3), "({i}, {j}): {got:?} against {want:?}");
-            assert_eq!(
-                pixel(&classic, w, i, j as usize),
-                [0; 3],
-                "classic ({i}, {j})"
-            );
+            // Skip a pixel whose centre is on a cell's edge.
+            if (cell_x(i).fract() - 0.5).abs() < 0.49 && row_of(j) < -0.01 {
+                let (got, want) = (pixel(&classic, w, i, j as usize), row6(i));
+                assert!(
+                    within(got, want, 1),
+                    "classic ({i}, {j}): {got:?} against {want:?}"
+                );
+            }
         }
     }
     // Row 6's stone, picture x 266-276: output columns over it.
@@ -179,4 +191,7 @@ fn smooth_extends_the_painted_edge_in_9_16() {
     let lit =
         (column(266.0)..=column(277.0)).any(|i| pixel(&smooth, w, i, above[0] as usize) != [0; 3]);
     assert!(lit, "the stone does not reach the top");
+    let lit =
+        (column(266.0)..=column(277.0)).any(|i| pixel(&classic, w, i, above[0] as usize) != [0; 3]);
+    assert!(lit, "classic's stone does not reach the top");
 }
