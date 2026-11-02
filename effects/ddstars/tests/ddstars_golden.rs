@@ -256,7 +256,7 @@ fn the_comet_count_is_the_cpu_count() {
     let Some(gpu) = require_adapter() else { return };
     let mut pass = DdstarsPass::new(&gpu, timeline());
     let state = timeline().at(5169.0, Style::Smooth);
-    for ((w, h), about) in SHAPES.into_iter().zip([89_000.0, 156_000.0]) {
+    for ((w, h), about) in SHAPES.into_iter().zip([91_450.0, 160_815.0]) {
         render(&gpu, &mut pass, 5169.0, Style::Smooth, w, h);
         let want = comets::on_screen(timeline(), &state, &framing(w, h));
         assert_eq!(pass.comet_count(&gpu), want, "{w}x{h}");
@@ -367,6 +367,37 @@ fn frame_time_at_4k() {
                 "{w}x{h} {name}: mean {mean:.2} ms, median {:.2} ms, min {:.2} ms",
                 times[times.len() / 2],
                 times[0]
+            );
+        }
+    }
+}
+
+/// The mean Rec.709 linear luminance of a decoded RGBA8 frame.
+fn mean_luminance(rgba: &[u8]) -> f64 {
+    let lin = |c: u8| f64::from(srgb::decode(f32::from(c) / 255.0));
+    let sum: f64 = rgba
+        .chunks(4)
+        .map(|p| 0.2126 * lin(p[0]) + 0.7152 * lin(p[1]) + 0.0722 * lin(p[2]))
+        .sum();
+    sum / (rgba.len() / 4) as f64
+}
+
+/// Ruling DS5 (amended): smooth's mean linear luminance is within ±15% of
+/// classic's at 720p in both shapes (the 320×180 goldens are not held to it:
+/// an output pixel spans 1.33-1.78 reference units there).
+#[test]
+fn smooth_is_as_bright_as_classic() {
+    let Some(gpu) = require_adapter() else { return };
+    let mut pass = DdstarsPass::new(&gpu, timeline());
+    for (w, h) in [(1280, 720), (720, 1280)] {
+        for tick in [1000.0, 2900.0, 5000.0] {
+            let smooth = mean_luminance(&render(&gpu, &mut pass, tick, Style::Smooth, w, h));
+            let classic = mean_luminance(&render(&gpu, &mut pass, tick, Style::Classic, w, h));
+            let ratio = smooth / classic;
+            eprintln!("{w}x{h} tick {tick}: smooth / classic {ratio:.3}");
+            assert!(
+                (0.85..=1.15).contains(&ratio),
+                "{w}x{h} tick {tick}: smooth / classic luminance {ratio:.3}"
             );
         }
     }

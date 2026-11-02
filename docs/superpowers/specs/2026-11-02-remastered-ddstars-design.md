@@ -212,6 +212,7 @@ scanline `398 − 2ρ`. Odd scanlines never hold stars.
   - 320×180 (16:9) gives columns −54…373 (428) and scanlines 0…399;
   - 180×320 (9:16) gives columns 0…319 and scanlines −275…674 (950);
   - any 4:3 output gives the original 320 × 400. Compare with a 1e-9 tolerance.
+  - The GPU composite looks a pixel's cell up with a 1/1024-cell bias (§4.4).
 - **Tiles** (DS3). Star `(x, y)` is also drawn at `(x + 1024a, y − 1024b)` for
   `a ∈ [−A, A]` and `b ∈ [0, B]`, with
   `A = max(0, ⌈(hw·1170/288 − 512)/1024⌉)` and `B = max(0, ⌈((100 − ρ_top)·1170/216 − 512)/1024⌉)`.
@@ -249,6 +250,10 @@ scanline `398 − 2ρ`. Odd scanlines never hold stars.
 - The index then takes the faded palette (§4.6). The odd scanlines outside the text are black: the
   original's scanline look is kept.
 - In 4:3 the result is the port's `.idx` frame, cell for cell (§5).
+- The composite finds a pixel's cell as `⌊x + 1/1024⌋` and `⌊y/0.6 + 1/1024⌋`. At some output
+  sizes pixel centres fall exactly on cell edges (at 320×180, every ninth row and every third
+  column), where drivers round differently. The fixed bias keeps every pixel centre off them and
+  moves no cell centre.
 
 ### 4.5 The text wipe
 
@@ -298,10 +303,17 @@ Colours are divided by 63 and decoded with `srr_gpu::srgb` (WGSL via
 - **Position**: `x_ref = 160 + 288·X/D_c` and `ρ = 100 + 216·Y/D_c`, with `D_c = 150 + 4z_c`. The
   top-half centre is at `y = 1.2ρ − 0.3` units and the bottom one at `y = 239.7 − 1.2ρ`. That is
   the mean centre of classic's dots, mirrored about 119.7.
-- **Shape** (liberty): an anti-aliased disc of radius `r = 0.45 + 0.35·(1 − z_c/255)` units, with
-  a **comet tail** to the position at `z_c + 2` (one pass earlier along the same ray), its
-  intensity falling linearly to 0 at the tail. A far star is a round dot; a near one
-  (up to about 52 units a tick at `|x| = 512`, `z = 0`) is a streak.
+- **Shape** (liberty, ruling DS5): an anti-aliased disc of radius `r = 0.37 + 0.10·(1 − z_c/255)`
+  units at full intensity (the head), with a dim **comet tail** to the position at `z_c + 2` (one
+  pass earlier along the same ray). The tail is the capsule of the same radius around the segment,
+  at intensity `TAIL_GAIN·(1 − u)^2` with `TAIL_GAIN = 0.08` and `u` 0 at the head and 1 at the
+  tail. A fragment takes `max(head, tail)` times the gate's opacity. A far star is a round dot;
+  a near one (up to about 52 units a tick at `|x| = 512`, `z = 0`) trails a faint streak.
+- **Ruling DS5 (amended).** smooth's mean linear luminance (Rec.709, of the decoded output) is
+  within ±15% of classic's at ticks 1,000, 2,900 and 5,000, measured at 1280×720 and 720×1280
+  (4K is the target). The 320×180 and 180×320 goldens are not held to it: one output pixel spans
+  1.33–1.78 reference units there. The first shape (`r = 0.45 + 0.35·(1 − z_c/255)`, a linear
+  full-intensity tail) measured 1.8–4.2× classic; the shape above measures 0.87–1.08.
 - **Colour**: entries 1–3 blended by depth, with linear ramps over `z_c ∈ [172, 188]` (1 ↔ 2) and
   `[102, 118]` (2 ↔ 3), in display values, then decoded.
 - **The gate fades in**: opacity `clamp(n − i − limit_c(s + f) + 1, 0, 1)`, where `limit_c` is
@@ -350,7 +362,10 @@ In classic, the vertex shader evaluates it and a culled point (no pass, a respaw
   alpha-blended in the same render pass.
 - **Cost**: at tick 5,169 the members number 280, so there are 280 × 1,024 × 6 ≈ 1.72 M
   evaluations. They are not mostly trivial culls: at 16:9, 1,158,219 pass the gate, respawn and
-  `ρ` tests, and 88,989 are on screen (155,986 in 9:16; fact-check measurement). The compute
+  `ρ` tests, and 91,450 are on screen (160,815 in 9:16), measured on the CPU mirror
+  `comets::on_screen` and equal to the GPU counter. The cull's box is the drawn quad's: the head
+  and tail widened by `r` plus one output pixel. (The fact-check's 88,989 and 155,986 used a box
+  without that widening.) The compute
   pass does the evaluation once, and only the 90–160 k survivors are rasterized. Classic's
   1.72 M points stay a point-list pass (1 pixel each, into a grid of at most about 300 k cells).
   The 4K 120 fps cost of a frame near tick 5,169 is measured and reported in the plan's last
@@ -408,6 +423,9 @@ In classic, the vertex shader evaluates it and a culled point (no pass, a respaw
   - in 9:16 at tick 2900, both styles' lit share in the output's top fifth is within ±30% of
     the middle fifth's;
   - smooth at tick 1600 shows ink-coloured pixels inside the text window and none below the slot.
+  - DS5: smooth's mean linear luminance divided by classic's is within 0.85–1.15 at ticks 1000,
+    2900 and 5000, at 1280×720 and 720×1280;
+  - the smooth comet count read back from the GPU equals `comets::on_screen`.
 - **Golden images**: ticks 600, 1486, 1600 and 2900, at 320×180 and 180×320, both styles
   (16 PNGs). Each blessed PNG is looked at and compared by eye with the port's frame at the same
   tick (`.rgb`, 320×400).

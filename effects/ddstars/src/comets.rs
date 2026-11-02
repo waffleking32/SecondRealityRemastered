@@ -15,6 +15,10 @@ use crate::stars::{STARS, depth, kind, life, limit, respawns, walks};
 use crate::timeline::{DdstarsState, Timeline};
 
 const REF_W: f64 = 320.0;
+/// The comet radius `RADIUS_FAR + RADIUS_NEAR · (1 - z_c / 255)` units
+/// (spec §4.7, ruling DS5), as `ddstars.wgsl` has it.
+pub const RADIUS_FAR: f32 = 0.37;
+pub const RADIUS_NEAR: f32 = 0.10;
 const REF_H: f64 = 240.0;
 
 /// The output's extent in reference units `[left, top, right, bottom]` and
@@ -93,7 +97,7 @@ pub fn comet(
     Some(Comet {
         head: at(d),
         tail: at(d + 8.0),
-        radius: 0.45 + 0.35 * (1.0 - z / 255.0),
+        radius: RADIUS_FAR + RADIUS_NEAR * (1.0 - z / 255.0),
         z,
         opacity,
     })
@@ -175,9 +179,9 @@ mod tests {
                 height: 320,
             },
         );
-        // The spec's fact-check measured 88,989 and 155,986 with a box not
-        // widened by the radius and pixel; this box is the quad's.
-        assert_eq!((wide, tall), (91_628, 161_085));
+        // The quad's box (spec §4.8; the fact-check's 88,989 and 155,986
+        // used a box not widened by the radius and pixel).
+        assert_eq!((wide, tall), (91_450, 160_815));
         assert_eq!(
             on_screen(tl, &tl.at(0.0, srr_core::Style::Smooth), &frame),
             0

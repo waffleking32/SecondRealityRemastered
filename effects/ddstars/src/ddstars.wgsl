@@ -55,6 +55,14 @@ struct Comet {
 
 const STARS: u32 = 1024u;
 const CELL_BIAS: f32 = 1.0 / 1024.0;
+// The comet's shape (spec §4.7, ruling DS5): a full-intensity head disc and
+// a dim tail, `TAIL_GAIN · (1 - t)^TAIL_EXPONENT` along it, so that smooth's
+// mean luminance stays within ±15% of classic's.
+const TAIL_GAIN: f32 = 0.08;
+const TAIL_EXPONENT: f32 = 2.0;
+// The radius `RADIUS_FAR + RADIUS_NEAR · (1 - z / 255)` (mirrored in `comets.rs`).
+const RADIUS_FAR: f32 = 0.37;
+const RADIUS_NEAR: f32 = 0.10;
 
 // 0: no pass; 1: `staradd` (slots 0-511); 2: `staradd2` (0-1023).
 fn kind(s: i32) -> i32 {
@@ -306,7 +314,7 @@ fn cs_comets(
     var c: Comet;
     c.head = project(xf, yf, d, bottom);
     c.tail = project(xf, yf, d + 8.0, bottom);
-    c.radius = 0.45 + 0.35 * (1.0 - z / 255.0);
+    c.radius = RADIUS_FAR + RADIUS_NEAR * (1.0 - z / 255.0);
     c.z = z;
     c.opacity = opacity;
     c.pad = 0.0;
@@ -387,7 +395,8 @@ fn fs_comet(in: CometOut) -> @location(0) vec4<f32> {
     }
     let d = distance(in.p, in.head + seg * t);
     let cover = clamp(0.5 + (in.shape.x - d) / u.misc.y, 0.0, 1.0);
-    let k = cover * (1.0 - t) * in.shape.z;
+    let head = clamp(0.5 + (in.shape.x - distance(in.p, in.head)) / u.misc.y, 0.0, 1.0);
+    let k = max(head, cover * TAIL_GAIN * pow(1.0 - t, TAIL_EXPONENT)) * in.shape.z;
     return vec4<f32>(depth_colour(in.shape.y) * k, k);
 }
 
@@ -416,6 +425,8 @@ fn fs_text(in: FullOut) -> @location(0) vec4<f32> {
     let w = sp - floor(sp);
     var ink = 0.0;
     var col = vec3<f32>(0.0);
+    // The bilinear ink's gradient, in source columns and rows.
+    var grad = vec2<f32>(0.0);
     for (var k = 0; k < 4; k++) {
         let o = vec2<i32>(k & 1, k >> 1u);
         let v = ink_at(base + o);
@@ -424,12 +435,23 @@ fn fs_text(in: FullOut) -> @location(0) vec4<f32> {
         let weight = wx * wy * select(0.0, 1.0, v != 0u);
         ink += weight;
         col += weight * colour(4 + i32(v));
+        let on = select(0.0, 1.0, v != 0u);
+        grad.x += select(-1.0, 1.0, o.x == 1) * wy * on;
+        grad.y += select(-1.0, 1.0, o.y == 1) * wx * on;
     }
     if ink > 0.0 {
         col /= ink;
     }
+    // One output pixel in source units: `px` columns across, `px / 1.2`
+    // rows down (a source row is 1.2 units); the AA width weights them by
+    // the direction the ink changes in.
     let px = u.misc.y;
-    let alpha = smoothstep(0.5 - px, 0.5 + px, ink) * fade;
+    let g = abs(grad);
+    var aa = px;
+    if g.x + g.y > 1e-6 {
+        aa = dot(g, vec2<f32>(px, px / 1.2)) / (g.x + g.y);
+    }
+    let alpha = smoothstep(0.5 - aa, 0.5 + aa, ink) * fade;
     let panel = 0.5 * fade;
     return vec4<f32>(col * alpha, 1.0 - (1.0 - panel) * (1.0 - alpha));
 }

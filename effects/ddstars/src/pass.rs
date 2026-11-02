@@ -489,8 +489,8 @@ impl DdstarsPass {
             u.members[k / 4][k % 4] = s * 4 + family_code(family);
         }
         let n = members.len() as u32 * ((2 * ta + 1) * (tb + 1)) as u32 * STARS as u32;
-        let groups = n / WORKGROUP;
-        let row = groups.min(MAX_GROUPS_X);
+        // The dispatch's row width, as `draw_smooth` dispatches.
+        let row = n.div_ceil(WORKGROUP).min(MAX_GROUPS_X);
         u.sizes = [n, 0, row * WORKGROUP, 0];
         n
     }
@@ -675,6 +675,19 @@ impl DdstarsPass {
             .min(gpu.device.limits().max_buffer_size);
         let most = (limit / COMET_BYTES).min(u64::from(u32::MAX)) as u32;
         let want = n.max(STARS as u32).min(most);
+        if want < n {
+            // Past the capacity `cs_comets` drops records, and which ones it
+            // keeps depends on the append order: the picture is no longer
+            // deterministic. Under the default 128 MiB binding limit this
+            // needs more than 400 members × 6 tiles (A, B <= 1).
+            static WARNED: std::sync::Once = std::sync::Once::new();
+            WARNED.call_once(|| {
+                eprintln!(
+                    "ddstars: {n} star indices exceed the comet capacity {want}; \
+                     comets past it are dropped"
+                );
+            });
+        }
         if self.comets.as_ref().is_some_and(|c| c.capacity >= want) {
             return;
         }
