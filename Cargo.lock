@@ -2450,9 +2450,12 @@ name = "u2e"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "bytemuck",
  "sha2",
  "sr-assets",
  "srr-core",
+ "srr-gpu",
+ "wgpu",
 ]
 
 [[package]]

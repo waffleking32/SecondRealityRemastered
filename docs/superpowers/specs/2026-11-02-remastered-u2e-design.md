@@ -179,8 +179,12 @@ Also asserted: no tick before 280 publishes an order above 18. U2E reads no `mus
 - **Reference coordinates.** A projected point (x′, y′) in the original's pixels maps to
   u = x′ + δx and v = 1.2·(y′ + δy − 25). The window is [0, 320) × [0, 180).
   - δx, δy ∈ {0, 0.5} are the sub-pixel offsets that best align the GPU with the original's filler
-    (its 0x8000 X bias and its increment-before-use rows). Task 4 measures them against the CPU
-    reference and fixes them.
+    (its 0x8000 X bias and its increment-before-use rows). Task 4 measured them against the CPU
+    reference and fixed them at **δx = δy = 0** (`pass::DELTA`): over the nine oracle states the
+    summed share of differing pixels is 47.6% for (0, 0), 48.1% for (0.5, 0), 54.2% for (0, 0.5)
+    and 54.7% for (0.5, 0.5). The residue is not a uniform shift: the original truncates its
+    projected vertices toward the window's centre, skips each polygon's last row, and quantises
+    its Gouraud spans to planar blocks walked from the right edge.
 - **Projection, both styles.**
   - The original's: x′ = 446·X/Z + 159 and y′ = 391·Y/Z + 99, in camera space (x right, y down,
     z forward).
@@ -311,7 +315,8 @@ The replay classifies the 57 instances by whether `r0` ever changes while they a
   states.
   - With the slerp this section specifies (the Python model lerps the rotation entrywise), `s01`
     also hits at 1634, one state before it reappears, so 1634 is dropped too. Instance 52 no
-    longer hits at 1086–1087; those states stay dropped, because instance 52 has no bridge.
+    longer hits at 1086–1087 at whole states (U11's quarter states still hit at 1087.75); those
+    states stay dropped, because instance 52 has no bridge.
   - The check also samples the quarter states s + 0.25, 0.5 and 0.75 with the interpolated
     camera (ruling U11). A bridge sub-state in the frame drops its neighbouring whole states that
     are off the stream. That adds `s01`'s 790 and 1499 and instance 51's 1288 and 1344.
@@ -507,12 +512,15 @@ pixel. Tests use it to compare with the reference.
 | 451 | 1600 | `02d8e813e8099bc64c008573eaddaff109291852473241d79c8c78908b19ae7a` |
 | 951 | 2600 | `8b5d7ab9f8c22c5944140020f6df5b74fa3f526d158160a2b955b8fd6ffac055` |
 | 1000 | 2698 | `cdb03f87a61b4f68c8263e899f035abfe0a91937ed0f45c49d90bcd79da4b9c8` |
+| 1030 | 2758 | `5dcd0b55773d22e51bf33741992774e585ccfe881d8841fc0df01db27be05626` |
 | 1151 | 3000 | `3d0aa80607bcc98f5a7b5e3eab36d431c9b4e21b9f57da99f01b9f2e5bad104c` |
 | 1451 | 3600 | `d287ac4f72ef46f298d356248fd822fa67f9204c5ce1ba599616d1ec2112037d` |
 | 1700 | 4098 | `5102f5be7e43ef3d3b00ef36b7ee16d95a8b9d5866b1f4b554bb42b649413322` |
 | 1801 | 4300 | `5f6d0c6a49fe48b88d18e57f554bd4bb548813859a0ca1d6dc956c37c61fa354` |
 
-  State 1000 is inside the `s01` hack window; 451 has the Gouraud trees. Also exact: state 1801
+  State 1000 is inside the `s01` hack window; 451 has the Gouraud trees. State 1030 is the one
+  where the `s01` distance-1 hack changes the picture (without it the page hashes `ddfe62c8…`);
+  `tests/port_oracle.rs` pins it separately from the nine. Also exact: state 1801
   through classic's fade palettes, as RGB with each 6-bit value v written as `round(v·255/63)`:
 
 | tick | boot | `.rgb` SHA-256 |
@@ -524,7 +532,12 @@ pixel. Tests use it to compare with the reference.
 - **GPU classic against the reference.** Render the nine states through `ORIGINAL_GRID` at
   320 × 150 and compare with the reference's rows 25–174 through the palette:
   the measured share of differing pixels must be ≤ 5% per state. Record the measured shares in
-  the test's comment. Also asserted: the effect picks the stream set at 16:9, 4:3 and 320×200,
+  the test's comment.
+  - Measured (Task 4): the share of pixels more than one ramp entry off is 1.0–4.5% per state and
+    keeps the 5% bound. The colour share (any difference over 3/255) reaches 13.4% at state 451
+    (the Gouraud trees) and 5.4–7.3% at 1151, 1700 and 1801, because the reference's Gouraud spans
+    (planar 2- and 4-pixel blocks, §4.10) put many pixels one ramp entry off; it is bounded at
+    15%. Also asserted: the effect picks the stream set at 16:9, 4:3 and 320×200,
   and the extended set at 9:16 and 21:9.
 - **Golden images:** ticks 85 (the band fading), 284 (the first wall), 1400 (state 560, roofs and
   the ship), 2300 (state 1010, `s01`'s distance forced to 1), 3700 (state 1710, the logo) and 3890 (fade step

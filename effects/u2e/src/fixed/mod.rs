@@ -51,7 +51,10 @@ pub struct DrawFace {
     pub instance: usize,
     /// The index into the instance's object's `polys`.
     pub face: usize,
-    /// `base + light(face normal)`.
+    /// `base + light(face normal)`, for every face. For a Gouraud face this
+    /// is lit too, and is NOT the port's unlit `base` that its Gouraud path
+    /// carries: GPU code must draw Gouraud faces from [`DrawFace::gouraud`]
+    /// and never from `flat`.
     pub flat: u8,
     /// For a Gouraud face, `(base + light(vertex normal)) << 8` per vertex;
     /// entries from `sides` on are 0.
