@@ -30,11 +30,6 @@ const SCREEN_H: i32 = 400;
 // The band's lines: 50-349, two per band row.
 const BAND_TOP: i32 = 50;
 const BAND_BOTTOM: i32 = 350;
-// Some output pixel centres land exactly on a cell boundary (180×320 is 16/9 units a
-// pixel), where f32 rounding would pick the cell differently per GPU. Classic nudges
-// its cell lookups off such ties; on the original grid every centre is at least ¼ of a
-// cell from an edge, so the nudge never moves one there.
-const TIE_BIAS: f32 = 1.0 / 256.0;
 
 @vertex
 fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
@@ -62,8 +57,9 @@ fn mask_level(x: i32, l: i32, layer: i32) -> u32 {
 
 // Classic (spec §4.6): integer maths on the reference's rules.
 fn classic(r: vec2<f32>) -> vec3<f32> {
-    let x = i32(floor(r.x + TIE_BIAS));
-    let l = i32(floor(r.y / 0.6 + 50.0 + TIE_BIAS));
+    // The mask's cell, nudged off ties as the landscape's (LANDSCAPE_TIE_BIAS).
+    let x = i32(floor(r.x + LANDSCAPE_TIE_BIAS));
+    let l = i32(floor(r.y / 0.6 + 50.0 + LANDSCAPE_TIE_BIAS));
     let phase = u.state.x;
     if (phase == 1) {
         // Cards: ⌊T·a/64⌋, a already 64 - a6 while fading out.
@@ -77,11 +73,13 @@ fn classic(r: vec2<f32>) -> vec3<f32> {
     if (phase != 2) {
         return vec3<f32>(0.0);
     }
-    let row = i32(floor(r.y / 1.2 + TIE_BIAS));
-    let index = landscape_classic_index(x + u.land.x, row);
-    if (row < 0 || row >= 150) {
+    // Off the band, black with no text: the band's lines hold no mask there, except
+    // where the biased row and line floors disagree at a tie.
+    let row = landscape_classic_row(r.y);
+    if (row < 0 || row >= LANDSCAPE_ROWS) {
         return vec3<f32>(0.0);
     }
+    let index = landscape_classic_at(r.x, r.y, u.land.x);
     // The picture's fade, ⌊P·k/128⌋.
     let p = landscape_palette(index) * u32(u.land.y) / 128u;
     var level = 0u;
@@ -115,8 +113,7 @@ fn smooth_frag(r: vec2<f32>, px: vec2<i32>) -> vec3<f32> {
     if (phase != 2) {
         return vec3<f32>(0.0);
     }
-    // The view's centre, u = 160, is panorama column 160 + o.
-    let lin = landscape_smooth(r.x + u.sm.x, r.y / 1.2, u.misc.z, 160.0 + u.sm.x);
+    let lin = landscape_view(r.x, r.y, u.sm.x, u.misc.z);
     let e = srgb_encode(lin) * u.sm.y;
     return srgb_decode(e + alpha * u.sm.z * (1.0 - e));
 }

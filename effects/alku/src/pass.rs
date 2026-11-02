@@ -62,14 +62,12 @@ struct Params {
 impl Params {
     fn new(state: &AlkuState, xform: [f32; 4], size: (u32, u32), style: Style) -> Params {
         let (w, h) = size;
-        // Canvas texels are 1 × 1.2 units; one output pixel is this many units.
-        let units_per_px = 2.0 / (xform[0].abs() * w.max(1) as f32);
         let mut p = Params {
             xform,
             misc: [
                 w as f32,
                 h as f32,
-                units_per_px.log2().max(0.0),
+                landscape::canvas_lod(xform, w),
                 f32::from(u8::from(style == Style::Smooth)),
             ],
             state: [BLACK, -1, 0, 0],
@@ -751,9 +749,6 @@ mod tests {
         }
     }
 
-    /// Each glyph's quad is its padded atlas cell about its ink: the ink
-    /// (width × 29 lines from its origin) lies inside with at least 2 units to
-    /// spare, and the quad's texels are the cell's.
     #[test]
     fn the_band_view_is_isotropic() {
         for (w, h) in [
@@ -772,6 +767,9 @@ mod tests {
         assert!(!isotropic(ORIGINAL_GRID, (320, 400)));
     }
 
+    /// Each glyph's quad is its padded atlas cell about its ink: the ink
+    /// (width × 29 lines from its origin) lies inside with at least 2 units to
+    /// spare, and the quad's texels are the cell's.
     #[test]
     fn the_glyph_quads_hold_their_ink() {
         let data = Data::load().unwrap();

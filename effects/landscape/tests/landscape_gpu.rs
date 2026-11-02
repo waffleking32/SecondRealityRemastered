@@ -63,6 +63,20 @@ fn fs_classic(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
     let v = landscape_classic_index(i32(p.x), i32(p.y) - 1);
     return vec4<f32>(srgb_decode(vec3<f32>(landscape_palette(v)) / 63.0), 1.0);
 }
+
+// Classic at view positions on cell ties: pixel (x, j) is u = ⌊x/2⌋ − 4, less 1/1024 on
+// odd x, and v = 1.2·(j − 1) (row j − 1, -1 and 150 off the band), panned 615 columns,
+// so the right end clamps.
+@fragment
+fn fs_classic_at(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
+    let x = i32(p.x);
+    let u = f32(x / 2 - 4) - f32(x & 1) / 1024.0;
+    let v = 1.2 * f32(i32(p.y) - 1);
+    let index = landscape_classic_at(u, v, TIE_PAN);
+    return vec4<f32>(srgb_decode(vec3<f32>(landscape_palette(index)) / 63.0), 1.0);
+}
+
+const TIE_PAN: i32 = 615;
 ";
 
 fn pipeline(gpu: &Gpu, land: &LandscapeGpu, entry: &str) -> wgpu::RenderPipeline {
@@ -165,6 +179,36 @@ fn the_smooth_canvas_mirrors_past_the_ends() {
             a.chunks(4).any(|p| p[..3] != [0; 3]),
             "pair {pair} is black"
         );
+    }
+}
+
+/// Classic at a view position breaks cell ties the same way on every GPU
+/// (`LANDSCAPE_TIE_BIAS`): a position on a column or row boundary, or just
+/// short of it, is the cell after the boundary, panned and clamped, and black
+/// off the band. ALKU and U2A's hand-over depends on it.
+#[test]
+fn classic_at_breaks_ties_upward() {
+    let Some(gpu) = require_adapter() else { return };
+    let panorama = Panorama::decode().unwrap();
+    let land = LandscapeGpu::new(&gpu, &panorama, &canvas::build(&panorama));
+    let (w, h) = (80u32, BAND_ROWS as u32 + 2);
+    let rgba = run(&gpu, &land, "fs_classic_at", w, h);
+    for j in 0..h as usize {
+        for x in 0..w as usize {
+            let col = (x as i32 / 2 - 4 + 615).clamp(0, WIDTH as i32 - 1) as usize;
+            let want = if j == 0 || j == h as usize - 1 {
+                [0; 3]
+            } else {
+                panorama.palette[usize::from(panorama.at(col, j - 1))]
+            };
+            let got = &rgba[(j * w as usize + x) * 4..][..3];
+            for c in 0..3 {
+                assert!(
+                    got[c].abs_diff(to_8bit(want[c])) <= 1,
+                    "({x}, {j}): {got:?} against {want:?}"
+                );
+            }
+        }
     }
 }
 

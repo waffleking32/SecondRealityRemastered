@@ -28,6 +28,26 @@ fn landscape_classic_index(col: i32, row: i32) -> u32 {
     return textureLoad(landscape_panorama, vec2<i32>(c, row), 0).r;
 }
 
+// Some output pixel centres land exactly on a cell boundary (180×320 is 16/9 units a
+// pixel), where f32 rounding would pick the cell differently per GPU. Classic nudges
+// its cell lookups off such ties; on the original grid every centre is at least ¼ of a
+// cell from an edge, so the nudge never moves one there. ALKU and U2A share it so the
+// hand-over between them breaks ties the same way.
+const LANDSCAPE_TIE_BIAS: f32 = 1.0 / 256.0;
+
+// Classic's band row at view position v (reference units, 1.2 a row).
+fn landscape_classic_row(v: f32) -> i32 {
+    return i32(floor(v / 1.2 + LANDSCAPE_TIE_BIAS));
+}
+
+// Classic at view position (u, v) panned by `o` whole columns: the panorama's index at
+// column ⌊u⌋ + o (clamped) and row ⌊v/1.2⌋, both nudged by LANDSCAPE_TIE_BIAS;
+// LANDSCAPE_BLACK off the band.
+fn landscape_classic_at(u: f32, v: f32, o: i32) -> u32 {
+    let x = i32(floor(u + LANDSCAPE_TIE_BIAS));
+    return landscape_classic_index(x + o, landscape_classic_row(v));
+}
+
 // The palette entry `v` (0-63), 6-bit per channel.
 fn landscape_palette(v: u32) -> vec3<u32> {
     return landscape_pal[min(v, 63u)].rgb;
@@ -146,4 +166,11 @@ fn landscape_smooth(X: f32, Y: f32, lod: f32, centre: f32) -> vec3<f32> {
     }
     // De-ringed per level, so already within the texels' range; kept as a guard.
     return clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
+}
+
+// Smooth at view position (u, v) panned by `o` columns: the canvas at panorama position
+// (u + o, v/1.2), the ground magnified about the view's centre u = 160 (column 160 + o).
+// `lod` is `landscape::canvas_lod`'s.
+fn landscape_view(u: f32, v: f32, o: f32, lod: f32) -> vec3<f32> {
+    return landscape_smooth(u + o, v / 1.2, lod, 160.0 + o);
 }

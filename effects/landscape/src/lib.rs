@@ -5,8 +5,8 @@
 //! U2A's 320 × 200 page cut from it. [`canvas`]: smooth's linear-light canvas,
 //! the band with a star-field sky above and the painted ice below, which
 //! `landscape_smooth` continues toward the viewer (ruling AK-M2). [`gpu`]:
-//! both on the GPU, sampled through [`WGSL`]. [`band_transform`]: the view
-//! both parts share.
+//! both on the GPU, sampled through [`WGSL`]. [`band_transform`] and
+//! [`canvas_lod`]: the view both parts share.
 
 pub mod canvas;
 pub mod gpu;
@@ -18,9 +18,12 @@ pub use panorama::Panorama;
 
 use srr_core::Framing;
 
-/// The sampling module: `landscape_classic_index`, `landscape_palette` and
-/// `landscape_smooth`, over [`LandscapeGpu`]'s bindings at
-/// [`gpu::LANDSCAPE_GROUP`]. Prepend it to a part's shader, and the result with
+/// The sampling module over [`LandscapeGpu`]'s bindings at
+/// [`gpu::LANDSCAPE_GROUP`]: classic's `landscape_classic_at` (a view position,
+/// nudged off cell ties by `LANDSCAPE_TIE_BIAS`) and `landscape_classic_index`,
+/// `landscape_palette`, and smooth's `landscape_view` and `landscape_smooth`.
+/// ALKU and U2A both look up through these, so the hand-over between them
+/// matches pixel for pixel. Prepend it to a part's shader, and the result with
 /// `srr_gpu::srgb::with_wgsl`.
 pub const WGSL: &str = include_str!("landscape.wgsl");
 
@@ -41,6 +44,15 @@ pub fn band_transform(frame: &Framing) -> [f32; 4] {
         (-BAND_W / ew) as f32,
         (BAND_H / eh) as f32,
     ]
+}
+
+/// `landscape_smooth`'s level of detail for a view `xform` (as
+/// [`band_transform`]'s) on a target `width` pixels wide: log2 of canvas
+/// texels per output pixel, at least 0. Texels are 1 × 1.2 units, and the
+/// view is isotropic, so the horizontal scale decides.
+pub fn canvas_lod(xform: [f32; 4], width: u32) -> f32 {
+    let units_per_px = 2.0 / (xform[0].abs() * width.max(1) as f32);
+    units_per_px.log2().max(0.0)
 }
 
 #[cfg(test)]
@@ -75,5 +87,29 @@ mod tests {
         let eh = 320.0f32 * 320.0 / 180.0;
         assert!((to_ndc(tall, 0.0, 90.0 - eh / 2.0).1 - 1.0).abs() < 1e-5);
         assert!(((eh - 180.0) / 2.0 - 194.44).abs() < 0.01);
+    }
+
+    #[test]
+    fn the_canvas_lod_counts_texels_per_pixel() {
+        let at = |w, h| {
+            canvas_lod(
+                band_transform(&Framing {
+                    width: w,
+                    height: h,
+                }),
+                w,
+            )
+        };
+        // A unit a pixel or less: magnified, level 0.
+        assert_eq!(at(3840, 2160), 0.0);
+        assert_eq!(at(320, 180), 0.0);
+        // 320 units across 80 pixels: 4 texels a pixel.
+        assert!((at(80, 45) - 2.0).abs() < 1e-6);
+        // A mirrored view counts the same.
+        let x = band_transform(&Framing {
+            width: 80,
+            height: 45,
+        });
+        assert_eq!(canvas_lod([-x[0], x[1], x[2], x[3]], 80), at(80, 45));
     }
 }
