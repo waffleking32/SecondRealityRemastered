@@ -83,6 +83,10 @@ fn backdrop(grid: &Grid) -> Vec<u8> {
 /// Classic's `width × height` index cells for frame `f` (0..=2450) in `grid`.
 /// `f == 0` is the background. In [`Grid::ORIGINAL`] this is the port's frame
 /// byte for byte; any other grid is the extended mode.
+///
+/// # Panics
+///
+/// If `f > 2450`. Callers showing tick `T` clamp `F = min(T − 129, 2450)`.
 pub fn classic(replay: &Replay, f: usize, grid: &Grid) -> Vec<u8> {
     assert!(f <= LAST_FRAME, "frame {f} is past the run");
     if f == 0 {
@@ -281,6 +285,15 @@ mod tests {
             .collect()
     }
 
+    /// An extended grid's core equals the original mode only at the measured
+    /// ticks 532, 832 and 1432, not at every frame before the scatter: the
+    /// extended mode also draws a ball entering from above whose cells fall
+    /// inside the core while its sprite box starts above row 0 (ruling M1:
+    /// every ball is drawn wherever its cells fall), and it erases each ball's
+    /// projected frame-`f − 1` cells instead of the original's stale `old2`
+    /// and garbage `old1` restores, which it does not reproduce. From the
+    /// scatter on the frozen balls differ too: exactly 29 core cells at tick
+    /// 2032 and 111 at tick 2200 (F 2071, 26 frozen balls), in both shapes.
     #[test]
     fn extended_mode_equals_the_original_before_the_scatter() {
         let (wide, tall) = (grid(320, 180), grid(180, 320));
@@ -300,16 +313,19 @@ mod tests {
                 );
             }
         }
-        let f = frame_at(2200);
-        let original = classic(replay(), f, &Grid::ORIGINAL);
-        let idx = classic(replay(), f, &wide);
-        let differ = core(&idx, &wide)
-            .iter()
-            .zip(&original)
-            .filter(|(a, b)| a != b)
-            .count();
-        assert!(differ > 0, "the frozen balls differ");
-        eprintln!("tick 2200: {differ} core cells differ (model: 111)");
+        for (t, want) in [(2032, 29), (2200, 111)] {
+            let f = frame_at(t);
+            let original = classic(replay(), f, &Grid::ORIGINAL);
+            for g in [wide, tall] {
+                let idx = classic(replay(), f, &g);
+                let differ = core(&idx, &g)
+                    .iter()
+                    .zip(&original)
+                    .filter(|(a, b)| a != b)
+                    .count();
+                assert_eq!(differ, want, "tick {t}, {g:?}");
+            }
+        }
     }
 
     #[test]

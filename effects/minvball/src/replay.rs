@@ -379,6 +379,10 @@ impl Replay {
     }
 
     /// Frame `f`: 0 is the initial state, 1..=2450 the state after that frame's draw.
+    ///
+    /// # Panics
+    ///
+    /// If `f > 2450`. Callers showing tick `T` clamp `F = min(T − 129, 2450)`.
     pub fn frame(&self, f: usize) -> &Frame {
         &self.frames[f]
     }

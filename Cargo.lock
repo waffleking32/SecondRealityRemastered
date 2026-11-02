@@ -1155,8 +1155,11 @@ dependencies = [
 name = "minvball"
 version = "0.1.0"
 dependencies = [
+ "bytemuck",
  "sha2",
  "srr-core",
+ "srr-gpu",
+ "wgpu",
 ]
 
 [[package]]
