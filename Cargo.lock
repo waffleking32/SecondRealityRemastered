@@ -794,6 +794,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "glenz"
+version = "0.1.0"
+dependencies = [
+ "srr-core",
+]
+
+[[package]]
 name = "glow"
 version = "0.17.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
