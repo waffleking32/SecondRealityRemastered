@@ -10,6 +10,7 @@ license = "MIT"
 anyhow = "=1.0.100"
 bytemuck = "=1.25.2"
 cpal = { version = "=0.18.2", default-features = true }
+sr-assets = { git = "https://github.com/waffleking32/SecondRealityRust", tag = "v2026-10-31.0" }
 sr-audio = { git = "https://github.com/waffleking32/SecondRealityRust", tag = "v2026-10-31.0" }
 sr-engine = { git = "https://github.com/waffleking32/SecondRealityRust", tag = "v2026-10-31.0" }
 png = "=0.18.1"

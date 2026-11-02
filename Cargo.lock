@@ -964,7 +964,9 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 name = "plzpart"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "bytemuck",
+ "sr-assets",
  "srr-core",
  "srr-gpu",
  "wgpu",
@@ -1220,6 +1222,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d9571ea910ebd84c86af4b3ed27f9dbdc6ad06f17c5f96146b2b671e2976744f"
 dependencies = [
  "bitflags",
+]
+
+[[package]]
+name = "sr-assets"
+version = "0.1.0"
+source = "git+https://github.com/waffleking32/SecondRealityRust?tag=v2026-10-31.0#5d46d3fb9c46c65dfff734a3f9f1cb6ecaf388fa"
+dependencies = [
+ "sr-engine",
 ]
 
 [[package]]
