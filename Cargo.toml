@@ -16,12 +16,14 @@ sr-assets = { git = "https://github.com/waffleking32/SecondRealityRust", tag = "
 sr-audio = { git = "https://github.com/waffleking32/SecondRealityRust", tag = "v2026-10-31.0" }
 sr-engine = { git = "https://github.com/waffleking32/SecondRealityRust", tag = "v2026-10-31.0" }
 png = "=0.18.1"
+sha2 = "=0.10.9"
 pollster = "=1.0.1"
 srr-core = { path = "crates/srr-core" }
 srr-gpu = { path = "crates/srr-gpu" }
 srr-music = { path = "crates/srr-music" }
 glenz = { path = "effects/glenz" }
 plzpart = { path = "effects/plzpart" }
+techno = { path = "effects/techno" }
 tunneli = { path = "effects/tunneli" }
 wgpu = "=30.0.1"
 winit = "=0.30.13"

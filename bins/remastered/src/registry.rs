@@ -36,6 +36,13 @@ pub static EFFECTS: &[EffectEntry] = &[
         music: srr_music::TUNNELI_START,
         make: |style| Box::new(tunneli::Tunneli::new(style)),
     },
+    // MUSIC1 from order 18.
+    EffectEntry {
+        name: "techno",
+        title: "TECHNO - interference, bars and troll",
+        music: srr_music::TECHNO_START,
+        make: |style| Box::new(techno::Techno::new(style)),
+    },
 ];
 
 /// The entry called `name`, or an error that lists the valid names.
@@ -53,8 +60,8 @@ mod tests {
     #[test]
     fn an_unknown_part_lists_the_names() {
         assert_eq!(find("plzpart").unwrap().name, "plzpart");
-        let e = find("techno").err().unwrap();
-        assert!(e.contains("techno"), "{e}");
+        let e = find("minvball").err().unwrap();
+        assert!(e.contains("minvball"), "{e}");
         for entry in EFFECTS {
             assert!(e.contains(entry.name), "{e}");
         }
@@ -79,5 +86,16 @@ mod tests {
         assert_eq!(entry.music.order, 0);
         assert_eq!(entry.music.skip, 3313);
         assert_eq!((entry.make)(srr_core::Style::Smooth).name(), "tunneli");
+    }
+
+    #[test]
+    fn techno_starts_at_music1s_order_18() {
+        let entry = find("techno").unwrap();
+        assert_eq!(entry.name, "techno");
+        assert_eq!(entry.title, "TECHNO - interference, bars and troll");
+        assert_eq!(entry.music.song, "MUSIC1");
+        assert_eq!(entry.music.order, 18);
+        assert_eq!(entry.music.pre_roll, 255);
+        assert_eq!((entry.make)(srr_core::Style::Smooth).name(), "techno");
     }
 }

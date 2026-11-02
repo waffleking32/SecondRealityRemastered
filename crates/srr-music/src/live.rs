@@ -185,9 +185,7 @@ impl Audio {
 
         let shared = Shared::new();
         // Prime the ring so the first callback has audio.
-        let mut primed = VecDeque::new();
-        fill(&mut music, &mut primed, MIN_TARGET_SAMPLES, &shared.stop);
-        *shared.ring.lock().unwrap() = primed;
+        *shared.ring.lock().unwrap() = primed_ring(&mut music);
 
         let make = |config: &StreamConfig| match cfg.sample_format() {
             SampleFormat::F32 => build::<f32>(&device, config, &shared),
@@ -211,6 +209,14 @@ impl Audio {
             .map_err(|e| format!("cannot start stream: {e}"))?;
         Ok(audio)
     }
+}
+
+/// The ring's first contents, the samples the first callback plays: the export's opening
+/// (drain-then-poll, [`Music::opening`]), so live and `render_wav` start on the same sample.
+fn primed_ring(music: &mut Music) -> VecDeque<i16> {
+    let mut primed = Vec::new();
+    music.opening(&mut primed, MIN_TARGET_SAMPLES);
+    primed.into()
 }
 
 /// Poll until `ring` holds `target` samples; stops early on `stop` or a silent poll.
@@ -312,7 +318,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::PLZPART_START;
+    use crate::{PLZPART_START, TECHNO_START, render_wav};
 
     const MUSIC1: &[u8] = include_bytes!("../../../assets/MAIN/MUSIC1.S3M");
 
@@ -323,6 +329,34 @@ mod tests {
         let a = live.time();
         std::thread::sleep(Duration::from_millis(20));
         assert!(live.time() > a);
+    }
+
+    // Live's first samples are the export's: the pre-rolled samples are drained before the first
+    // poll (drain-then-poll), so a pre-roll that overflows the ring (TECHNO) loses nothing more.
+    #[test]
+    fn the_primed_ring_starts_as_the_export() {
+        let dir = std::env::temp_dir().join(format!("srr-music-live-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (name, start) in [("techno", TECHNO_START), ("plzpart", PLZPART_START)] {
+            let primed: Vec<i16> = primed_ring(&mut Music::new(MUSIC1, &start).unwrap()).into();
+            assert!(primed.len() >= MIN_TARGET_SAMPLES);
+            let path = dir.join(format!("{name}.wav"));
+            let seconds = primed.len() as f64 / 2.0 / f64::from(SAMPLE_RATE) + 0.01;
+            render_wav(MUSIC1, &start, seconds, &path).unwrap();
+            let bytes = std::fs::read(&path).unwrap();
+            let wav: Vec<i16> = bytes[44..]
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|&b| i16::from_le_bytes(b))
+                .collect();
+            assert!(wav.len() >= primed.len());
+            assert!(
+                primed == wav[..primed.len()],
+                "{name}: live priming differs from export"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -1,6 +1,6 @@
 # Second Reality Remastered: TUNNELI
 
-Date: 2026-11-02. Status: draft, awaiting spec review. Builds on the foundation spec
+Date: 2026-11-02. Status: implemented (merged 2026-11-02). Builds on the foundation spec
 `docs/superpowers/specs/2026-11-01-remastered-plzpart-design.md` (§1 intent and decisions, §2 the
 `Effect` interface, §3 time, music and output, §5 testing, §6 rules). The one change outside the
 new effect is a field added to `srr_music::Start` (§3.2).

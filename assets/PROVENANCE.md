@@ -6,6 +6,7 @@ The original Second Reality assets are public domain under the Unlicense.
 
 | File | SHA-256 |
 |---|---|
+| `assets/DDSTARS/PIC.EGA` | `c42cf0062e81fa195c516b80b195334cbb9a3c4cda63ae0f3e4c6730dfebe2b0` |
 | `assets/GLENZ/FC.UH` | `c63d6290b66b679440643e003cc879fa8e85c9a78ef723e1a2f913c39e3ac15e` |
 | `assets/GLENZ/MATHSIN.INC` | `6e080ce58bb66d98162cb4a8f902428c78600a6ce17fcab8d8fe89f7f095bda3` |
 | `assets/MAIN/DATA/PLZPART.EXE` | `8813cd19ec7b32178d695b0c171d221c34f9da4ff594d62e6b4f040d6cb5bdfe` |
@@ -15,5 +16,7 @@ The original Second Reality assets are public domain under the Unlicense.
 | `assets/PLZPART/LSINI4.INC` | `e16892a5bb66ede2484e67e3f66724e92ba1618ee7f7733e01135ca966c2a554` |
 | `assets/PLZPART/PSINI.INC` | `05fd03cd4f63fae47ef00414742de0d67936ac69294c10e04053b4cacfa15138` |
 | `assets/PLZPART/PTAU.INC` | `01cc922f6686999e5586bb9ebb2ed428294edb3650a1813c9be435a09a6b96f5` |
+| `assets/TECHNO/CIRCLE2.EGA` | `3920a4fe8556b550d8e353078ceb097af9c734b4e921df1abe276fc1a33a94d7` |
+| `assets/TECHNO/TROLL.UP` | `6a9fe2c5ec513b9dd33912ad7fd7ec6606be0ffce0a0c97332731074bc07032e` |
 | `assets/TUNNELI/SINIT.DAT` | `282ac11e5943b4d0a775f95e67830a244f5872ae92b859278ddd2ed9cd4e31a3` |
 | `assets/TUNNELI/TUNNEL.DAT` | `7ae9ab3ca755a60709451e4e1d8e11944ad49df022e3bc30f3772acb0e698e33` |
