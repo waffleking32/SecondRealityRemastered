@@ -16,6 +16,13 @@ pub struct EffectEntry {
 }
 
 pub static EFFECTS: &[EffectEntry] = &[
+    // The demo's first part: MUSIC0 from order 0, as block 1 starts it.
+    EffectEntry {
+        name: "alku",
+        title: "ALKU - opening credits and landscape",
+        music: srr_music::ALKU_START,
+        make: |style| Box::new(alku::Alku::new(style)),
+    },
     EffectEntry {
         name: "plzpart",
         title: "PLZPART - plasma and cube",
@@ -95,11 +102,24 @@ mod tests {
     #[test]
     fn an_unknown_part_lists_the_names() {
         assert_eq!(find("plzpart").unwrap().name, "plzpart");
-        let e = find("u2a").err().unwrap();
-        assert!(e.contains("u2a"), "{e}");
+        let e = find("pam").err().unwrap();
+        assert!(e.contains("pam"), "{e}");
         for entry in EFFECTS {
             assert!(e.contains(entry.name), "{e}");
         }
+    }
+
+    #[test]
+    fn alku_starts_in_block_ones_music0() {
+        let entry = find("alku").unwrap();
+        assert_eq!(entry.name, "alku");
+        assert_eq!(entry.title, "ALKU - opening credits and landscape");
+        assert_eq!(entry.music.song, "MUSIC0");
+        assert_eq!(entry.music.order, 0);
+        assert_eq!(entry.music.skip, 4);
+        assert_eq!(entry.music.pre_roll, 0);
+        assert_eq!(EFFECTS[0].name, "alku");
+        assert_eq!((entry.make)(srr_core::Style::Smooth).name(), "alku");
     }
 
     #[test]

@@ -4,13 +4,16 @@
 //! [`font`]: `FONA.UH`'s strip. [`text`]: the seven texts, their level masks and glyph
 //! placements. [`Data`]: everything decoded and derived, built once. [`timeline`]: the
 //! state at a time, constants only. [`reference`]: the CPU classic frame, the port's oracle.
-//! [`pass`]: the GPU pass.
+//! [`pass`]: the GPU pass. The whole part, as an `Effect`: [`Alku`].
 
+pub mod effect;
 pub mod font;
 pub mod pass;
 pub mod reference;
 pub mod text;
 pub mod timeline;
+
+pub use effect::Alku;
 
 use font::Strip;
 use text::{Block, Glyph};

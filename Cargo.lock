@@ -1970,6 +1970,7 @@ dependencies = [
 name = "remastered"
 version = "0.1.0"
 dependencies = [
+ "alku",
  "anyhow",
  "clap",
  "ddstars",
@@ -1980,6 +1981,7 @@ dependencies = [
  "plzpart",
  "png",
  "pollster",
+ "sha2",
  "sinfld",
  "srr-core",
  "srr-gpu",
