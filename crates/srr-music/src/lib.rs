@@ -10,6 +10,6 @@ pub use clock::Clock;
 pub use live::Live;
 pub use song::{
     DDSTARS_START, GLENZ_START, LNSZOOM_START, MINVBALL_START, Music, PLZPART_START, SAMPLE_RATE,
-    SINFLD_START, Start, TECHNO_START, TUNNELI_START,
+    SINFLD_START, Start, TECHNO_START, TUNNELI_START, U2E_START,
 };
 pub use wav::render_wav;

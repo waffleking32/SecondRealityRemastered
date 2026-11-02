@@ -122,6 +122,19 @@ pub const DDSTARS_START: Start = Start {
     tick_offset: 1,
 };
 
+/// U2E: MUSIC0 from order 18, the port's `music_for_part("u2e")`. The 10 pre-polls are
+/// `MusicStart::for_part("u2e", Some(418))` (the clock starts at 408). `tick_offset` was found by
+/// search against the port's per-tick CSV (spec section 3.2). No `skip`: this is the demo's own
+/// `SECOND 4` run exactly (`--block 4`); mid-chain runs land 14 ticks later, which ruling U1
+/// accepts.
+pub const U2E_START: Start = Start {
+    song: "MUSIC0",
+    order: 18,
+    skip: 0,
+    pre_roll: 10,
+    tick_offset: 11,
+};
+
 /// A player plus the poll count the effect clock derives from.
 pub struct Music {
     player: Player,
@@ -713,5 +726,45 @@ mod tests {
         let mut out = Vec::new();
         m.drain(&mut out);
         assert_eq!(out.len(), m.player.ring_capacity());
+    }
+
+    // The port's `--part u2e --headless --positions` run (measured 2026-11-02), boot - 418: the
+    // published position at these effect ticks; each pair is the last tick of a row, then the
+    // first of the next.
+    const U2E_ANCHORS: [(i64, (u8, u8)); 13] = [
+        (7, (0, 0)),
+        (8, (18, 1)),
+        (16, (18, 1)),
+        (17, (18, 2)),
+        (279, (18, 31)),
+        (280, (19, 0)),
+        (839, (19, 63)),
+        (840, (20, 0)),
+        (3712, (24, 63)),
+        (3713, (25, 0)),
+        (3895, (25, 20)),
+        (3896, (25, 21)),
+        (3898, (25, 21)),
+    ];
+
+    #[test]
+    fn u2e_effect_ticks_publish_the_ports_positions() {
+        let mut m = Music::new(MUSIC0, &U2E_START).unwrap();
+        for (tick, pos) in U2E_ANCHORS {
+            while m.effect_tick() < tick {
+                m.poll();
+            }
+            assert_eq!(m.position(), pos, "at effect tick {tick}");
+        }
+    }
+
+    #[test]
+    fn the_u2e_gate_opens_on_tick_280() {
+        let mut m = Music::new(MUSIC0, &U2E_START).unwrap();
+        while m.effect_tick() < 280 {
+            assert!(m.position().0 <= 18, "early gate at {}", m.effect_tick());
+            m.poll();
+        }
+        assert_eq!(m.position(), (19, 0));
     }
 }

@@ -21,6 +21,7 @@ srr-gpu.workspace = true
 srr-music.workspace = true
 techno.workspace = true
 tunneli.workspace = true
+u2e.workspace = true
 wgpu.workspace = true
 winit.workspace = true
 

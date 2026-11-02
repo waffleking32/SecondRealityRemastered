@@ -71,6 +71,13 @@ pub static EFFECTS: &[EffectEntry] = &[
         music: srr_music::LNSZOOM_START,
         make: |style| Box::new(lnszoom::Lnszoom::new(style)),
     },
+    // MUSIC0 from order 18, which `assets::module` already serves for DDSTARS.
+    EffectEntry {
+        name: "u2e",
+        title: "U2E - city flight",
+        music: srr_music::U2E_START,
+        make: |style| Box::new(u2e::U2e::new(style)),
+    },
 ];
 
 /// The entry called `name`, or an error that lists the valid names.
@@ -88,8 +95,8 @@ mod tests {
     #[test]
     fn an_unknown_part_lists_the_names() {
         assert_eq!(find("plzpart").unwrap().name, "plzpart");
-        let e = find("u2e").err().unwrap();
-        assert!(e.contains("u2e"), "{e}");
+        let e = find("u2a").err().unwrap();
+        assert!(e.contains("u2a"), "{e}");
         for entry in EFFECTS {
             assert!(e.contains(entry.name), "{e}");
         }
@@ -173,5 +180,17 @@ mod tests {
         assert_eq!(entry.music.pre_roll, 490);
         assert_eq!(entry.music.skip, 0);
         assert_eq!((entry.make)(srr_core::Style::Smooth).name(), "lnszoom");
+    }
+
+    #[test]
+    fn u2e_starts_at_music0s_order_18() {
+        let entry = find("u2e").unwrap();
+        assert_eq!(entry.name, "u2e");
+        assert_eq!(entry.title, "U2E - city flight");
+        assert_eq!(entry.music.song, "MUSIC0");
+        assert_eq!(entry.music.order, 18);
+        assert_eq!(entry.music.pre_roll, 10);
+        assert_eq!(entry.music.skip, 0);
+        assert_eq!((entry.make)(srr_core::Style::Smooth).name(), "u2e");
     }
 }
