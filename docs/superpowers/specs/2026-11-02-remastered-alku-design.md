@@ -346,7 +346,16 @@ One full-screen pass and integer maths, on the reference's own rules:
      Steps 1–3 are `srr_text::build` (§4.7.1); ALKU supplies the coverage.
   4. **The glyph pass.** Instanced quads, one per glyph of the active block, each covering its
      atlas cell's padded extent (≥ 2 units of field around the ink, §4.7.1), are drawn into an output-size `R16Float` coverage target with blend `Max`. Each fragment
-     writes α = clamp(0.5 − d / fwidth(d), 0, 1).
+     writes α = clamp(0.5 − d / s, 0, 1), where s is the reference units per output pixel,
+     taken from the view transform and the target size: s = √(2/(|sx|·w) · 2/(|sy|·h)).
+     Smooth's view is always `band_transform`, which is isotropic, so s is exact for a
+     distance field, and it is the same on every GPU (ruling AK-S1; `fwidth(d)` gave a 0.635%
+     Dozen↔lavapipe difference on a golden).
+     - d is the field averaged over a disc of radius 0.3 units: 9 taps, the centre and eight
+       points on the rim (ruling AK-S2). This removes the 0.28-unit notches the pixel art's
+       0.6-unit rows leave on curves after the 8× upsampling, which read as stair-steps at 4K.
+       Straight edges stay where they are, and strokes with a half-width ≥ 0.3 keep their
+       width. Cost: corners round by up to 0.3 units.
 - **Composite** in display units: cards are α·f; over the landscape, d′ = d + α·f_t·(1 − d).
   This is the original's `palette2` blend, T + P·(1 − T/63), in reals with T = 63·α, without
   the 63/64 dimming of its `>> 6` (ruling AK5). The result is then decoded.
@@ -553,6 +562,16 @@ At most 4 text lines of about 17 glyphs each: the cost is negligible at 4K and �
   ice toward the viewer in perspective (§4.2), at the band's last row's brightness, blurring
   with nearness, instead of a per-column constant. Shared, so U2A gets it. Cost if wrong: look
   only.
+- **AK-S1 — the glyph AA ramp uses the view's pixel scale** (Task 6): α = clamp(0.5 − d/s, 0, 1)
+  with s the units per output pixel from the view transform, not `fwidth(d)` (§4.7 step 4).
+  Deterministic across GPUs; `fwidth` gave 0.635% of a golden's pixels differing between Dozen
+  and lavapipe, over the 0.5% rule. Cost if wrong: none for smooth's isotropic view.
+- **AK-S2 — the glyph field is averaged over a 0.3-unit disc** (9 taps, Task 6), removing the
+  0.28-unit row notches that read as stair-steps at 4K. Cost if wrong: corners round slightly
+  (by up to 0.3 units).
+- **AK-S3 — `landscape_smooth` de-rings its Catmull–Rom** (Task 6): each level's result is
+  clamped to the range of the 2 × 2 texels it interpolates, as CRED's CR4. Without it,
+  undershoot around stars clamped to black. Shared, so U2A gets it. Cost if wrong: look only.
 - **AK4 — continuous time in smooth.** The pan is o = (t − P)/9; the fades are linear in display
   units. Classic keeps the whole-tick steps (a pixel every 9 ticks, which is 12 output pixels at
   4K). Cost if wrong: classic's pan judders at 4K, as the original does.

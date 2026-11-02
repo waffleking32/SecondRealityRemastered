@@ -43,8 +43,10 @@ fn vs(
     out.pos = vec4<f32>(p * g.xform.xy + g.xform.zw, 0.0, 1.0);
     out.uv = rect.xy + c * rect.zw;
     out.per_unit = rect.zw / quad.zw;
-    // One output pixel is 2/(|sx|·w) units across and 2/(|sy|·h) down; the band's view
-    // keeps the two equal, and their geometric mean covers any other.
+    // One output pixel is 2/(|sx|·w) units across and 2/(|sy|·h) down. Smooth's view is
+    // always `band_transform`, which is isotropic, so the two are equal and this is exact
+    // (`AlkuPass::draw` debug-asserts it); for an anisotropic view it would only be the
+    // geometric mean.
     let px = 2.0 / (abs(g.xform.xy) * max(g.misc.xy, vec2<f32>(1.0)));
     out.units_per_px = sqrt(px.x * px.y);
     return out;

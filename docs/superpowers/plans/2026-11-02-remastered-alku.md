@@ -193,8 +193,11 @@ const ALKU_ANCHORS: [(i64, (u8, u8)); 18] = [
   - rows EXTEND..EXTEND + 150 are the band;
   - above: index 47, or a star when `lowbias32(col | row << 16) % 40_430` falls below the
     cumulative counts;
-  - below: per column, the mean of band rows 140–149 (linear), then a 9-column box blur clamped
-    at 0 and 639, repeated for every row.
+  - below: ~~per column, the mean of band rows 140–149 (linear), then a 9-column box blur
+    clamped at 0 and 639, repeated for every row~~ **superseded by AK-M2:** the 400 rows below
+    the band are band rows 149…122 (the clean ice), mirror-repeating, each scaled per channel
+    so that its mean over columns 64–575 equals band row 149's; `landscape_smooth` then lays
+    them out in perspective toward the viewer.
 
   The mips are a 2×2 box in linear light (`Canvas::mips()`).
 
@@ -207,7 +210,9 @@ const ALKU_ANCHORS: [(i64, (u8, u8)); 18] = [
   - `the_canvas_extends_the_painted_edge`:
     - the band rows equal the decoded picture;
     - above, the non-47 share is 959/40,430 ± 0.4 points, and every such texel is a star colour;
-    - below, there is no black texel and the rows are equal row to row.
+    - below, there is no black texel ~~and the rows are equal row to row~~ (superseded by
+      AK-M2: `the_ground_continues_the_ice_at_the_edges_level` checks the row mapping, ground
+      row 0 against band row 149, and each row's level).
 
   (The mirror property is a GPU test, in Task 5.)
 - [ ] **Step 2:** Run `cargo test -p landscape`. Expected: FAIL to compile.
@@ -395,7 +400,9 @@ const ALKU_ANCHORS: [(i64, (u8, u8)); 18] = [
   through the inverse of `xform`; the atlas texture is `R16Float` from `Atlas::texels`.
   - Its target is an output-size `R16Float` coverage texture, created lazily per size.
   - Blend: `Max`, cleared to 0.
-  - The fragment computes α = clamp(0.5 − d/fwidth(d), 0, 1) from the atlas.
+  - The fragment computes α = clamp(0.5 − d/s, 0, 1) from the atlas, with s the units per
+    output pixel from `xform` and the target size, not `fwidth(d)` (ruling AK-S1), and d the
+    field averaged over a 9-tap disc of radius 0.3 units (ruling AK-S2).
   - The pass is skipped when no text is visible.
 - The composite fragment:
   - Card: srgb_decode(α·f).

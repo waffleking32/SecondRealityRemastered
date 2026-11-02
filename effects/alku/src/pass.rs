@@ -525,6 +525,10 @@ impl AlkuPass {
         if size.0 == 0 || size.1 == 0 {
             return;
         }
+        debug_assert!(
+            style != Style::Smooth || isotropic(xform, size),
+            "smooth's glyph pass needs an isotropic view, got {xform:?} at {size:?}"
+        );
         let mut p = Params::new(state, xform, size, style);
         let text = (style == Style::Smooth)
             .then(|| visible_text(state))
@@ -563,6 +567,15 @@ impl AlkuPass {
         pass.set_bind_group(COVERAGE_GROUP, coverage_bind, &[]);
         pass.draw(0..3, 0..1);
     }
+}
+
+/// Whether `xform` at `size` maps one output pixel to the same number of units
+/// across and down, as `band_transform` does: the glyph pass's pixel scale
+/// (`glyphs.wgsl`'s `units_per_px`) is exact only then.
+fn isotropic(xform: [f32; 4], (w, h): (u32, u32)) -> bool {
+    let across = xform[0].abs() * w as f32;
+    let down = xform[1].abs() * h as f32;
+    (across - down).abs() <= 1e-4 * across.max(down)
 }
 
 /// The glyph pass's pipeline (`glyphs.wgsl`) and its bind group: `params`
@@ -741,6 +754,24 @@ mod tests {
     /// Each glyph's quad is its padded atlas cell about its ink: the ink
     /// (width × 29 lines from its origin) lies inside with at least 2 units to
     /// spare, and the quad's texels are the cell's.
+    #[test]
+    fn the_band_view_is_isotropic() {
+        for (w, h) in [
+            (320, 180),
+            (180, 320),
+            (420, 180),
+            (3840, 2160),
+            (2160, 3840),
+        ] {
+            let xform = landscape::band_transform(&srr_core::Framing {
+                width: w,
+                height: h,
+            });
+            assert!(isotropic(xform, (w, h)), "{w}x{h}");
+        }
+        assert!(!isotropic(ORIGINAL_GRID, (320, 400)));
+    }
+
     #[test]
     fn the_glyph_quads_hold_their_ink() {
         let data = Data::load().unwrap();
