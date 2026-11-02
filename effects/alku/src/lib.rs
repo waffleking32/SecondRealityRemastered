@@ -2,10 +2,13 @@
 //! `docs/superpowers/specs/2026-11-02-remastered-alku-design.md`.
 //!
 //! [`font`]: `FONA.UH`'s strip. [`text`]: the seven texts, their level masks and glyph
-//! placements. [`Data`]: everything decoded and derived, built once.
+//! placements. [`Data`]: everything decoded and derived, built once. [`timeline`]: the
+//! state at a time, constants only. [`reference`]: the CPU classic frame, the port's oracle.
 
 pub mod font;
+pub mod reference;
 pub mod text;
+pub mod timeline;
 
 use font::Strip;
 use text::{Block, Glyph};
