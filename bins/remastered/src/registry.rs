@@ -50,6 +50,14 @@ pub static EFFECTS: &[EffectEntry] = &[
         music: srr_music::TECHNO_START,
         make: |style| Box::new(techno::Techno::new(style)),
     },
+    // Block 2's MUSIC1 from order 0, 8,362 polls in: PANICEND continues
+    // GLENZ's song where TECHNO hands over (ruling PE1).
+    EffectEntry {
+        name: "panicend",
+        title: "PANICEND - the fake ending",
+        music: srr_music::PANICEND_START,
+        make: |style| Box::new(panicend::Panicend::new(style)),
+    },
     // MUSIC1 from order 75.
     EffectEntry {
         name: "minvball",
@@ -110,8 +118,8 @@ mod tests {
     #[test]
     fn an_unknown_part_lists_the_names() {
         assert_eq!(find("plzpart").unwrap().name, "plzpart");
-        let e = find("panicend").err().unwrap();
-        assert!(e.contains("panicend"), "{e}");
+        let e = find("mntscrl").err().unwrap();
+        assert!(e.contains("mntscrl"), "{e}");
         for entry in EFFECTS {
             assert!(e.contains(entry.name), "{e}");
         }
@@ -160,6 +168,20 @@ mod tests {
         assert_eq!(entry.music.order, 18);
         assert_eq!(entry.music.pre_roll, 255);
         assert_eq!((entry.make)(srr_core::Style::Smooth).name(), "techno");
+    }
+
+    #[test]
+    fn panicend_continues_block_2s_music() {
+        let entry = find("panicend").unwrap();
+        assert_eq!(entry.name, "panicend");
+        assert_eq!(entry.title, "PANICEND - the fake ending");
+        assert_eq!(entry.music.song, "MUSIC1");
+        assert_eq!(entry.music.order, 0);
+        assert_eq!(entry.music.skip, 8362);
+        assert_eq!(entry.music.pre_roll, 0);
+        let at = |name| EFFECTS.iter().position(|e| e.name == name).unwrap();
+        assert_eq!(at("panicend"), at("techno") + 1);
+        assert_eq!((entry.make)(srr_core::Style::Smooth).name(), "panicend");
     }
 
     #[test]

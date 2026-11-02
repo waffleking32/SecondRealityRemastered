@@ -28,6 +28,7 @@ glenz = { path = "effects/glenz" }
 landscape = { path = "effects/landscape" }
 lnszoom = { path = "effects/lnszoom" }
 minvball = { path = "effects/minvball" }
+panicend = { path = "effects/panicend" }
 plzpart = { path = "effects/plzpart" }
 sinfld = { path = "effects/sinfld" }
 techno = { path = "effects/techno" }
