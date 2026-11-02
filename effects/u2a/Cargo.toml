@@ -15,4 +15,5 @@ visu.workspace = true
 wgpu.workspace = true
 
 [dev-dependencies]
+alku.workspace = true
 sha2.workspace = true

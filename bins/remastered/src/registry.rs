@@ -85,6 +85,14 @@ pub static EFFECTS: &[EffectEntry] = &[
         music: srr_music::U2E_START,
         make: |style| Box::new(u2e::U2e::new(style)),
     },
+    // Block 1's MUSIC0 from order 0, 5,556 polls in: U2A follows ALKU in the
+    // same song (ruling UA1).
+    EffectEntry {
+        name: "u2a",
+        title: "U2A - ships over the landscape",
+        music: srr_music::U2A_START,
+        make: |style| Box::new(u2a::U2a::new(style)),
+    },
 ];
 
 /// The entry called `name`, or an error that lists the valid names.
@@ -102,8 +110,8 @@ mod tests {
     #[test]
     fn an_unknown_part_lists_the_names() {
         assert_eq!(find("plzpart").unwrap().name, "plzpart");
-        let e = find("pam").err().unwrap();
-        assert!(e.contains("pam"), "{e}");
+        let e = find("panicend").err().unwrap();
+        assert!(e.contains("panicend"), "{e}");
         for entry in EFFECTS {
             assert!(e.contains(entry.name), "{e}");
         }
@@ -212,5 +220,17 @@ mod tests {
         assert_eq!(entry.music.pre_roll, 10);
         assert_eq!(entry.music.skip, 0);
         assert_eq!((entry.make)(srr_core::Style::Smooth).name(), "u2e");
+    }
+
+    #[test]
+    fn u2a_starts_in_block_ones_music0() {
+        let entry = find("u2a").unwrap();
+        assert_eq!(entry.name, "u2a");
+        assert_eq!(entry.title, "U2A - ships over the landscape");
+        assert_eq!(entry.music.song, "MUSIC0");
+        assert_eq!(entry.music.order, 0);
+        assert_eq!(entry.music.skip, 5556);
+        assert_eq!(entry.music.pre_roll, 0);
+        assert_eq!((entry.make)(srr_core::Style::Smooth).name(), "u2a");
     }
 }
