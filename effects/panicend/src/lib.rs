@@ -6,9 +6,13 @@
 //! The picture, its palette and its placement are TECHNO's
 //! (`techno::troll`, `techno::pass::troll_transform`). PANICEND's own:
 //! classic's [`replay`] of the port's 121 ticks (§4.2), smooth's
-//! closed-form curves ([`timeline`], §4.3) and its per-column prefix sums
-//! ([`sums`], §4.3).
+//! closed-form curves ([`timeline`], §4.3), its per-column prefix sums
+//! ([`sums`], §4.3), and the full-screen [`pass`] (§4.4).
 
+pub mod effect;
+pub mod pass;
 pub mod replay;
 pub mod sums;
 pub mod timeline;
+
+pub use effect::{DURATION_TICKS, Panicend};

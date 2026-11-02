@@ -1991,6 +1991,7 @@ dependencies = [
  "glenz",
  "lnszoom",
  "minvball",
+ "panicend",
  "plzpart",
  "png",
  "pollster",
