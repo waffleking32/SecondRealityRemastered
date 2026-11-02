@@ -6,5 +6,6 @@ license.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+cpal.workspace = true
 sr-audio.workspace = true
 sr-engine.workspace = true
