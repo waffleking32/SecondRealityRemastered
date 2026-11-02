@@ -7,13 +7,16 @@
 //! closed-form index frame and integer palette, the port oracle
 //! ([`classic`], §4.3). Smooth's fitted surface ([`surface`], §4.4), its
 //! continuous palette, strip coordinate and sky level ([`smooth`], §4.5–4.7),
-//! and the per-style state of a tick ([`timeline`], §3).
+//! and the per-style state of a tick ([`timeline`], §3). The passes
+//! ([`pass`], §4.8) and the whole effect ([`Mntscrl`]).
 
 pub mod classic;
 pub mod data;
+mod effect;
 pub mod pass;
 pub mod smooth;
 pub mod surface;
 pub mod timeline;
 
+pub use effect::{DURATION_TICKS, Mntscrl};
 pub use timeline::{MntscrlState, Timeline};

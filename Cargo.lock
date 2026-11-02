@@ -2004,6 +2004,7 @@ dependencies = [
  "glenz",
  "lnszoom",
  "minvball",
+ "mntscrl",
  "panicend",
  "plzpart",
  "png",

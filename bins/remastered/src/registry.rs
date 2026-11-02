@@ -101,6 +101,13 @@ pub static EFFECTS: &[EffectEntry] = &[
         music: srr_music::U2A_START,
         make: |style| Box::new(u2a::U2a::new(style)),
     },
+    // MUSIC1 from order 42, which `assets::module` already serves.
+    EffectEntry {
+        name: "mntscrl",
+        title: "MNTSCRL - tree and sky scroller",
+        music: srr_music::MNTSCRL_START,
+        make: |style| Box::new(mntscrl::Mntscrl::new(style)),
+    },
 ];
 
 /// The entry called `name`, or an error that lists the valid names.
@@ -118,8 +125,8 @@ mod tests {
     #[test]
     fn an_unknown_part_lists_the_names() {
         assert_eq!(find("plzpart").unwrap().name, "plzpart");
-        let e = find("mntscrl").err().unwrap();
-        assert!(e.contains("mntscrl"), "{e}");
+        let e = find("rayscrl").err().unwrap();
+        assert!(e.contains("rayscrl"), "{e}");
         for entry in EFFECTS {
             assert!(e.contains(entry.name), "{e}");
         }
@@ -254,5 +261,17 @@ mod tests {
         assert_eq!(entry.music.skip, 5556);
         assert_eq!(entry.music.pre_roll, 0);
         assert_eq!((entry.make)(srr_core::Style::Smooth).name(), "u2a");
+    }
+
+    #[test]
+    fn mntscrl_starts_at_music1s_order_42() {
+        let entry = find("mntscrl").unwrap();
+        assert_eq!(entry.name, "mntscrl");
+        assert_eq!(entry.title, "MNTSCRL - tree and sky scroller");
+        assert_eq!(entry.music.song, "MUSIC1");
+        assert_eq!(entry.music.order, 42);
+        assert_eq!(entry.music.pre_roll, 11);
+        assert_eq!(entry.music.skip, 0);
+        assert_eq!((entry.make)(srr_core::Style::Smooth).name(), "mntscrl");
     }
 }
