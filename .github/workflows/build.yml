@@ -1,0 +1,120 @@
+# Checks Second Reality Remastered on Linux, Windows and macOS, and on a v* tag publishes the three
+# packages as a GitHub Release. The player is wgpu and winit with no native libraries to bundle
+# (assets come from the sr-assets git dependency, fetched over HTTPS), so a package is the
+# executable and the docs.
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            name: linux-x64
+          - os: windows-latest
+            name: windows-x64
+          - os: macos-26
+            name: macos-arm64
+    runs-on: ${{ matrix.os }}
+    env:
+      # The oldest macOS the binary runs on. No SDL here, so none of the port's libclang_rt
+      # link workaround is needed. Linux and Windows ignore it.
+      MACOSX_DEPLOYMENT_TARGET: '11.0'
+    steps:
+      - uses: actions/checkout@v7
+
+      # rust-toolchain.toml pins the channel; rustup installs it on first use.
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      # libasound2-dev: cpal's ALSA backend compiles on Linux even with its pulseaudio feature.
+      # mesa-vulkan-drivers: lavapipe, the software Vulkan adapter the GPU tests run on.
+      # ffmpeg: lets the video export test run instead of skipping.
+      - name: Install Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libasound2-dev ffmpeg
+
+      # Linux must have a GPU adapter (lavapipe), so a missing one fails instead of skipping.
+      # macOS and Windows runners may have none; there the GPU tests skip.
+      - name: Select lavapipe
+        if: runner.os == 'Linux'
+        run: |
+          echo "SRR_REQUIRE_GPU=1" >> "$GITHUB_ENV"
+          echo "VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json" >> "$GITHUB_ENV"
+
+      - name: Format
+        if: runner.os == 'Linux'
+        run: cargo fmt --check
+
+      - name: Clippy
+        if: runner.os == 'Linux'
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Test
+        run: cargo test --workspace --locked
+
+      - name: Build release
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: cargo build --release --locked -p remastered
+
+      - name: Package
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          out=dist/Remastered
+          mkdir -p "$out"
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp target/release/remastered.exe "$out/"
+          else
+            cp target/release/remastered "$out/"
+          fi
+          cp README.md LICENSE "$out/"
+          if [ "$RUNNER_OS" = Windows ]; then
+            (cd dist && 7z a -tzip "../remastered-${{ matrix.name }}.zip" Remastered)
+          else
+            tar -C dist -czf "remastered-${{ matrix.name }}.tar.gz" Remastered
+          fi
+
+      # The tarball keeps the executable bit that an Actions artifact zip would drop.
+      - uses: actions/upload-artifact@v7
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: remastered-${{ matrix.name }}
+          path: remastered-${{ matrix.name }}.*
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          path: artifacts
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes \
+            artifacts/remastered-windows-x64/remastered-windows-x64.zip \
+            artifacts/remastered-linux-x64/remastered-linux-x64.tar.gz \
+            artifacts/remastered-macos-arm64/remastered-macos-arm64.tar.gz

@@ -1,5 +1,53 @@
 # Second Reality Remastered
 
-A GPU remaster of the 1993 Future Crew demo *Second Reality*, re-rendering its effects at any resolution and aspect ratio while keeping the original timing and music.
+A GPU remaster of the 1993 Future Crew demo *Second Reality*. Each effect is re-rendered with
+wgpu at any resolution, aspect ratio and refresh rate, keeping the original timing and music. So
+far one effect is done: PLZPART (the plasma). The original data and music come from the
+[faithful Rust port](https://github.com/waffleking32/SecondRealityRust).
 
-Build: `cargo build --workspace --release`
+## Building
+
+Rust 1.99 (pinned by `rust-toolchain.toml`).
+
+    cargo build --workspace --release
+
+On Linux, install the ALSA headers (`libasound2-dev` on Debian and Ubuntu) and a Vulkan driver
+(`mesa-vulkan-drivers`, or your GPU's). Tests need a GPU adapter; CI uses Mesa's software
+Vulkan (lavapipe). `SRR_REQUIRE_GPU=1` makes the GPU tests fail instead of skip when there is no
+adapter.
+
+## Running
+
+    cargo run --release -p remastered -- --part plzpart
+
+- `--part NAME`: the effect to play. With none, a menu of the effects (arrows and Enter).
+- `--aspect W:H`: window shape: `16:9` (default), `9:16`, `4:3` or any W:H.
+- `--style smooth|classic`: smooth (default) or the original look.
+- `--fullscreen`: borderless fullscreen on the current monitor.
+- `--no-audio`: play without sound, timed by the system clock.
+
+ESC leaves the effect and returns to the menu when you came from the menu; otherwise, and from
+the menu itself, it quits.
+
+## Exporting
+
+    remastered --part plzpart --export plz.mp4 --size 3840x2160 --fps 120
+
+Exports run without a window and need `ffmpeg` (and `ffprobe` for the tests) on `PATH`.
+
+- `--export FILE`: write a video with the music.
+- `--frames DIR`: write PNG frames instead of a video (with the audio).
+- `--size WxH` (default 3840x2160), `--fps N` (default 120).
+- `--codec NAME`: `hevc_nvenc` is chosen when ffmpeg lists it, else `libx264`. Pass
+  `--codec libx264` if the GPU encoder is listed but unavailable.
+- `--crf N`: constant rate factor.
+- `SRR_EXPORT_LIMIT=SECONDS`: export only the first seconds, for quick tests.
+
+## Notes
+
+- On WSL the window runs through X11 by default. Unset `DISPLAY` to use Wayland. WSLg does not
+  throttle vsync, so the frame rate there is not meaningful.
+
+## Licence
+
+MIT; see `LICENSE`.
