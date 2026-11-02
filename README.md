@@ -3,8 +3,8 @@
 A GPU remaster of the 1993 Future Crew demo *Second Reality*. Each effect is re-rendered with
 wgpu at any resolution, aspect ratio and refresh rate, keeping the original timing and music. The
 effects done so far are PLZPART (the plasma and cube), GLENZ (the glass polyhedra), TUNNELI
-(the dot tunnel), TECHNO (the interference rings, the bars and the troll) and MINVBALL (the mini
-vector balls). The original data and music come from the
+(the dot tunnel), TECHNO (the interference rings, the bars and the troll), MINVBALL (the mini
+vector balls) and 3DSINFLD (the sinus field flight). The original data and music come from the
 [faithful Rust port](https://github.com/waffleking32/SecondRealityRust).
 
 ## Building
@@ -22,7 +22,7 @@ adapter.
 
     cargo run --release -p remastered -- --part plzpart
 
-- `--part NAME`: the effect to play (`plzpart`, `glenz`, `tunneli`, `techno`, `minvball`). With none, a menu of the effects (arrows and Enter).
+- `--part NAME`: the effect to play (`plzpart`, `glenz`, `tunneli`, `techno`, `minvball`, `3dsinfld`). With none, a menu of the effects (arrows and Enter).
 - `--aspect W:H`: window shape: `16:9` (default), `9:16`, `4:3` or any W:H.
 - `--style smooth|classic`: smooth (default) or the original look.
 - `--fullscreen`: borderless fullscreen on the current monitor.

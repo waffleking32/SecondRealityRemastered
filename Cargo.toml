@@ -24,6 +24,7 @@ srr-music = { path = "crates/srr-music" }
 glenz = { path = "effects/glenz" }
 minvball = { path = "effects/minvball" }
 plzpart = { path = "effects/plzpart" }
+sinfld = { path = "effects/sinfld" }
 techno = { path = "effects/techno" }
 tunneli = { path = "effects/tunneli" }
 wgpu = "=30.0.1"

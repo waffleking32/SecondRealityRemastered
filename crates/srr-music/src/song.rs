@@ -83,6 +83,19 @@ pub const MINVBALL_START: Start = Start {
     tick_offset: 257,
 };
 
+/// 3DSINFLD: MUSIC1 from order 91 (the port's `music_for_part("3dsinfld")`). The 527 pre-roll is
+/// the port's `coman::MUSIC_PRE_ROLL`: it leaves the published row at 91:63, and the effect's
+/// tick 0 reads 93:0, where `MAIN.C:56`'s gate opens. It overflows the player's ring, as the
+/// port's does. `tick_offset` was found by search against the port's per-tick CSV (spec section
+/// 3.1). No `skip`: block 3 is the `--part` run shifted by 14,615 ticks (spec section 3.1).
+pub const SINFLD_START: Start = Start {
+    song: "MUSIC1",
+    order: 91,
+    skip: 0,
+    pre_roll: 527,
+    tick_offset: 528,
+};
+
 /// A player plus the poll count the effect clock derives from.
 pub struct Music {
     player: Player,
@@ -508,6 +521,69 @@ mod tests {
     #[test]
     fn the_minvball_pre_roll_fills_the_ring() {
         let mut m = Music::new(MUSIC1, &MINVBALL_START).unwrap();
+        let mut s = Vec::new();
+        m.drain(&mut s);
+        assert_eq!(s.len(), m.player.ring_capacity());
+    }
+
+    // The port's `--part 3dsinfld --headless --positions` run (measured 2026-11-02): the published
+    // position at these effect ticks. Each pair is the last tick of a row, then the first of the next.
+    const SINFLD_ANCHORS: [(i64, (u8, u8)); 14] = [
+        (-1, (91, 63)),
+        (0, (93, 0)),
+        (7, (93, 0)),
+        (8, (93, 1)),
+        (516, (93, 63)),
+        (517, (94, 0)),
+        (1034, (94, 63)),
+        (1035, (95, 0)),
+        (1551, (95, 63)),
+        (1552, (96, 0)),
+        (1834, (96, 34)),
+        (1835, (96, 35)),
+        (2012, (96, 56)),
+        (2013, (96, 57)),
+    ];
+
+    #[test]
+    fn sinfld_effect_ticks_publish_the_ports_positions() {
+        let mut m = Music::new(MUSIC1, &SINFLD_START).unwrap();
+        for (tick, pos) in SINFLD_ANCHORS {
+            while m.effect_tick() < tick {
+                m.poll();
+            }
+            assert_eq!(m.position(), pos, "at effect tick {tick}");
+        }
+    }
+
+    #[test]
+    fn the_sinfld_gate_sink_and_break_read_musplus() {
+        let mut m = Music::new(MUSIC1, &SINFLD_START).unwrap();
+        assert_eq!(m.effect_tick(), -1);
+        assert_eq!(m.musplus(), -1); // the gate is still shut
+        m.poll();
+        assert_eq!(m.musplus(), 0); // tick 0: MAIN.C:56 passes
+        while m.effect_tick() < 1835 {
+            let p = m.musplus();
+            assert!(
+                !(p > -30 && p < 0),
+                "early sink cue {p} at {}",
+                m.effect_tick()
+            );
+            m.poll();
+        }
+        assert_eq!(m.musplus(), -29); // tick 1835: 96:35, the sink's cue
+        while m.effect_tick() < 2013 {
+            let p = m.musplus();
+            assert!(!(p > -8 && p < 0), "early break {p} at {}", m.effect_tick());
+            m.poll();
+        }
+        assert_eq!(m.musplus(), -7); // tick 2013: 96:57; the render at 2014 breaks
+    }
+
+    #[test]
+    fn the_sinfld_pre_roll_fills_the_ring() {
+        let mut m = Music::new(MUSIC1, &SINFLD_START).unwrap();
         let mut s = Vec::new();
         m.drain(&mut s);
         assert_eq!(s.len(), m.player.ring_capacity());
