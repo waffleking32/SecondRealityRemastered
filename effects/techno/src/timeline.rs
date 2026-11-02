@@ -65,7 +65,7 @@ pub enum Scene {
     Wipe(wipe::Wipe),
     Bars(BarsState),
     /// `slide` is σ = (320 − xpos)/320; `fade` the 6-bit palette offset;
-    /// `rest` is set once the pan has reached 320 (ruling TC5).
+    /// `rest` is set once the pan has reached 320 (ruling TC6).
     Troll {
         slide: f64,
         fade: f64,

@@ -164,8 +164,9 @@ fn texel(w: u32, h: u32, px: usize, py: usize) -> (i64, i64) {
 }
 
 /// Ruling TC4: in 9:16 the rows above the picture repeat its top row (no
-/// flat band). Ruling TC5: at rest, in 16:9 the columns left of the picture
-/// repeat its painted column 44 on that row.
+/// flat band). Ruling TC6: at rest, smooth extends the painted columns 44 and
+/// 276 over the asset's index-0 margins in every shape, 4:3 included;
+/// classic keeps the original's black margins.
 #[test]
 fn the_troll_extends_its_edges_at_rest() {
     let Some(mut rig) = Rig::new() else { return };
@@ -184,6 +185,7 @@ fn the_troll_extends_its_edges_at_rest() {
     );
     assert_colour(pixel(&rgba, w, 90, 0), colour(tx, 0), "9:16 top row");
 
+    // Classic 16:9 at rest: the original's black margins, clamped beyond.
     let (w, h) = (320, 180);
     let rgba = rig.render(3600.0, Style::Classic, w, h);
     let (tx, ty) = texel(w, h, 0, 90);
@@ -193,16 +195,45 @@ fn the_troll_extends_its_edges_at_rest() {
         0,
         "row {ty} column 44 is painted"
     );
-    assert_colour(pixel(&rgba, w, 0, 90), colour(44, ty), "16:9 left column");
-    let (tx, ty) = texel(w, h, 319, 90);
-    assert!(tx > 319, "column 319 is right of the picture: {tx}");
-    assert_colour(
+    assert_eq!(pixel(&rgba, w, 0, 90), [0; 3], "classic 16:9 left column");
+    assert_eq!(
         pixel(&rgba, w, 319, 90),
-        colour(276, ty),
-        "16:9 right column",
+        [0; 3],
+        "classic 16:9 right column"
     );
 
+    // Smooth at 4:3: a texel centre is a pixel centre, so the bicubic is the
+    // texel itself; the margins carry columns 44 and 276 on every row.
+    let (w, h) = (1600, 1200);
+    let rgba = rig.render(3600.0, Style::Smooth, w, h);
+    for y in 0..400usize {
+        let py = 3 * y + 1;
+        let yi = y as i64;
+        for x in [0usize, 10, 43] {
+            assert_colour(
+                pixel(&rgba, w, 5 * x + 2, py),
+                colour(44, yi),
+                &format!("smooth ({x}, {y})"),
+            );
+        }
+        for x in [277usize, 300, 319] {
+            assert_colour(
+                pixel(&rgba, w, 5 * x + 2, py),
+                colour(276, yi),
+                &format!("smooth ({x}, {y})"),
+            );
+        }
+        assert_colour(
+            pixel(&rgba, w, 5 * 160 + 2, py),
+            colour(160, yi),
+            &format!("smooth (160, {y})"),
+        );
+    }
+
     // During the pan the sides stay the picture's own (black) edge.
-    let rgba = rig.render(3480.0, Style::Classic, w, h);
-    assert_eq!(pixel(&rgba, w, 0, 90), [0; 3], "16:9 left column mid-pan");
+    let (w, h) = (320, 180);
+    for style in [Style::Classic, Style::Smooth] {
+        let rgba = rig.render(3480.0, style, w, h);
+        assert_eq!(pixel(&rgba, w, 0, 90), [0; 3], "{style:?} 16:9 mid-pan");
+    }
 }

@@ -416,12 +416,17 @@ piecewise linear through the table's points.
 - **Picture.** `TROLL.UP`, decoded with `sr_assets::load_any`, is 320×400. It uses indices
   0–95 only, so the port's 170-entry upload quirk is invisible. Its 6-bit palette includes
   entry 23 = (28, 34, 40), 44 = (28, 13, 7) and 69 = (38, 34, 34). Index 0 is black.
-- **Outside the picture** (rulings TC4, TC5). A texel outside 0–319 × 0–399 takes the nearest
-  edge texel (clamp to edge), in both styles and per Catmull-Rom tap. Once the pan has reached
-  `xpos` 320 (tick 3497 on), a texel left of column 0 takes painted column 44 of its row and one
-  right of column 319 takes painted column 276, so 16:9's sides continue the painting. Inside
-  the 320 columns the picture is untouched, so 4:3 is the original. Before 3497 the sides are
-  the clamped edge columns 0 and 319, index 0 (with the fade), as before.
+- **Outside the picture** (rulings TC4, TC6). A texel outside 0–319 × 0–399 takes the nearest
+  edge texel (clamp to edge), in both styles and per Catmull-Rom tap, so 9:16 repeats the top
+  and bottom rows.
+  - Ruling TC6, at rest (from tick 3497, when the pan first reaches `xpos` 320, through the
+    ripple and the hold). `smooth` extends the painted edge over the asset's index-0 margins
+    in every shape, 4:3 included: a texel left of column 44 takes column 44 of its row, one right
+    of column 276 takes column 276, then the clamp beyond the frame. So no flat side bands.
+  - `classic` keeps the asset's own margins exactly (the original artwork), with clamp-to-edge
+    beyond the frame. So classic 16:9 shows the original's black margins at rest (grey under
+    the fade).
+  - Before 3497 both styles show the clamped edge columns 0 and 319, index 0 (with the fade).
 - **Pan.** From 3445, `xpos = 0` and `xa = 0`. Each tick runs `xpos += xa/4`; if `xpos > 320`,
   clamp it, else `xa += 1`. The values are 0 at 3445, 40 at 3464, 45 at 3465 (first paint), 144
   at 3480 and 320 at 3497. Before 3445, `xpos = 0`, so the picture is just off the right edge.

@@ -36,7 +36,7 @@ struct U {
     axes: array<vec4<f32>, 8>,
     // Per layer, 11 quads.
     corners: array<Quad, 44>,
-    // x: the slide in troll units; y: the fade; z: 1 = at rest (TC5).
+    // x: the slide in troll units; y: the fade; z: 1 = at rest (TC6).
     troll: vec4<f32>,
     // The output's width and height in pixels.
     size: vec4<f32>,
@@ -256,18 +256,13 @@ fn bars_smooth(r: vec2<f32>) -> vec3<f32> {
 
 // Texel (x, y)'s linear colour after the fade. Outside the picture the
 // edge extends (ruling TC4: clamp to edge, so 9:16 repeats the top and
-// bottom rows). At rest (ruling TC5) columns left of the picture take its
-// painted column 44 and columns right of it column 276, on the same row,
-// so 16:9's sides continue the painting; inside the 320 columns the picture
-// is untouched, so 4:3 is the original.
+// bottom rows). Ruling TC6: at rest, smooth also extends the painted columns
+// over the asset's index-0 margins (left of 44 takes 44, right of 276 takes
+// 276, on the same row) in every shape; classic keeps the original margins.
 fn troll_texel(t: vec2<i32>) -> vec3<f32> {
     var c = clamp(t, vec2<i32>(0, 0), vec2<i32>(319, 399));
-    if (u.troll.z > 0.5) {
-        if (t.x < 0) {
-            c.x = 44;
-        } else if (t.x > 319) {
-            c.x = 276;
-        }
+    if (u.troll.z > 0.5 && u.misc.y < 0.5) {
+        c.x = clamp(t.x, 44, 276);
     }
     let index = textureLoad(troll_pic, c, 0).r;
     let v = vec3<f32>(tables.palette[index].rgb) + u.troll.y;
