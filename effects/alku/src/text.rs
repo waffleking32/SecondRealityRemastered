@@ -227,7 +227,6 @@ mod tests {
     use super::*;
     use sha2::{Digest, Sha256};
 
-    /// Spec §4.3's table: level 1/2/3 counts, lines, columns and SHA-256.
     /// A mask's block, level 1/2/3 counts, lines, columns and SHA-256.
     type Expected = (Block, [usize; 3], [usize; 2], [usize; 2], &'static str);
 

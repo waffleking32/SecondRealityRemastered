@@ -350,7 +350,10 @@ coverage bitmaps into one signed-distance atlas:
   2. separable Catmull–Rom upsampling ×8 at sample centres `(j + 0.5)/8 − 0.5` source pixels;
   3. threshold at 0.5;
   4. an exact two-pass EDT (Felzenszwalb–Huttenlocher) with spacing `pixel/8`, signed (negative
-     inside), clamped to ±2 units;
+     inside), clamped to ±2 units. A sample's distance is to the nearest sample centre on the other
+     side, minus half the finer sample spacing, so the field's zero lies exactly on an
+     axis-aligned edge; on non-square font pixels this biases the magnitude near an edge by at
+     most ½·|sx − sy| (sx, sy the sample spacings; ALKU: 0.025 units);
   5. shelf-packed, rows of glyphs in input order, 1 texel apart, at the 8× resolution.
 - `srr_text::Atlas { width: u32, height: u32, texels: Vec<u16>, cells: [Option<Cell>; 256] }`:
   `texels` are `R16Float` bit patterns (a local f32 → f16 conversion), ready for

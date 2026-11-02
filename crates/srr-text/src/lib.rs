@@ -28,6 +28,9 @@ pub const THRESHOLD: f64 = 0.5;
 pub const FIELD_RANGE: f32 = 2.0;
 /// The widest atlas [`build`] packs: shelves wrap before this many texels.
 pub const MAX_ATLAS_WIDTH: u32 = 4096;
+/// The tallest atlas [`build`] packs: past it, it panics. With [`MAX_ATLAS_WIDTH`] it keeps
+/// the atlas within a texture side every wgpu device supports by default (8,192).
+pub const MAX_ATLAS_HEIGHT: u32 = 4096;
 
 /// One glyph's coverage: `width` × `rows` font pixels, row-major, each 0–1.
 #[derive(Clone, Debug, PartialEq)]
@@ -78,6 +81,9 @@ impl std::fmt::Debug for Atlas {
 }
 
 /// [`mask_stats`]'s measurements of the thresholded masks against the coverage.
+///
+/// On a font with no ink at all, the ratios have nothing to measure: `area_ratio` is NaN
+/// (0/0), `min_ratio` is +∞ and `max_ratio` is −∞. The cell counts are still exact.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Stats {
     /// Σ mask area / Σ coverage over every glyph with ink, areas in font pixels.
@@ -286,8 +292,9 @@ fn field(mask: &Mask, pixel: [f32; 2]) -> Vec<f32> {
 ///
 /// # Panics
 ///
-/// When two glyphs share a `ch`, when a glyph's coverage is not `width` × `rows`, or when a
-/// padded cell is wider than [`MAX_ATLAS_WIDTH`].
+/// When two glyphs share a `ch`, when a glyph's coverage is not `width` × `rows`, when a
+/// padded cell is wider than [`MAX_ATLAS_WIDTH`], or when the packed atlas is taller than
+/// [`MAX_ATLAS_HEIGHT`].
 pub fn build(font: &Font) -> Atlas {
     let pad = pad(font.pixel);
     let mut cells: [Option<Cell>; 256] = [None; 256];
@@ -329,6 +336,10 @@ pub fn build(font: &Font) -> Atlas {
         x += w + 1;
     }
     let (width, height) = (used_width, if fields.is_empty() { 0 } else { y + shelf });
+    assert!(
+        height <= MAX_ATLAS_HEIGHT,
+        "the atlas is {height} texels tall, past {MAX_ATLAS_HEIGHT}"
+    );
     let mut texels = vec![f32_to_f16(FIELD_RANGE); width as usize * height as usize];
     for ([cx, cy, w, h], field) in fields {
         for row in 0..h as usize {
@@ -506,7 +517,11 @@ mod tests {
                     let ey = uy.min(4.0 - uy);
                     let edge = ex.min(ey);
                     if ex.max(ey) < 1.0 {
-                        assert!(d < 0.5, "({x}, {y}) near a corner: {d}");
+                        // Rounded, but never by more than 0.2 (measured worst: +0.177).
+                        assert!(
+                            -edge - 1.0 / 16.0 <= d && d <= -edge + 0.2,
+                            "({x}, {y}) near a corner: {d} vs −{edge}"
+                        );
                         continue;
                     }
                     assert!((d + edge).abs() <= 1.0 / 16.0, "({x}, {y}): {d} vs −{edge}");
