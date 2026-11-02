@@ -6,6 +6,7 @@ The original Second Reality assets are public domain under the Unlicense.
 
 | File | SHA-256 |
 |---|---|
+| `assets/ALKU/HOI.U` | `eb4e2c96f5f437c0e39cb581f8e464abae0bdc9761e977cdb142fd78ca65064b` |
 | `assets/COMAN/W1DTA.BIN` | `3cca133f1eaa7b1dd714688959d477fad401919270cb2cbaaf3faea42db42410` |
 | `assets/COMAN/W2DTA.BIN` | `dcff14a8420a66603b5e17fa93a232187c74dc944cb7cf96c58c90e0ae387d61` |
 | `assets/DDSTARS/PIC.EGA` | `c42cf0062e81fa195c516b80b195334cbb9a3c4cda63ae0f3e4c6730dfebe2b0` |
