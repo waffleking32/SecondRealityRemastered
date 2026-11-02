@@ -135,8 +135,15 @@ impl Lives {
         Lives { offset, xy }
     }
 
-    /// The `(x, y)` of slot `i`'s life `l`.
+    /// The `(x, y)` of slot `i`'s life `l`. The replay must cover the pass
+    /// the life is asked for: [`Lives::replay`]`(last)` holds the lives of
+    /// passes up to `last` only, and a later life would read the next slot's
+    /// (checked in debug builds).
     pub fn at(&self, i: usize, l: u32) -> [i16; 2] {
+        debug_assert!(
+            self.offset[i] + l < self.offset[i + 1],
+            "slot {i} life {l}: the replay does not cover the pass"
+        );
         self.xy[(self.offset[i] + l) as usize]
     }
 }
@@ -196,6 +203,8 @@ pub fn project(z: u8, x: i32, y: i32, extended: bool) -> Option<(i32, i32)> {
 /// position in reference units: `x = 160 + 288 X / D`, `y = 1.2 ρ - 0.3` with
 /// `ρ = 100 + 216 Y / D` and `D = 150 + 4 z_c` (the bottom half mirrors it
 /// about 119.7). `None` when pass `s` does not walk the slot or respawns it.
+/// It ignores the gate (`limit`): smooth draws a gated member with opacity 0
+/// (spec §4.7), which the caller applies.
 pub fn smooth_position(
     lives: &Lives,
     i: usize,
@@ -378,6 +387,14 @@ mod tests {
             assert_eq!(&ours, writes, "pass {s}");
         }
         assert!(index.next().is_none());
+    }
+
+    #[test]
+    #[cfg(debug_assertions)]
+    #[should_panic(expected = "the replay does not cover the pass")]
+    fn a_life_past_the_replay_is_caught() {
+        let short = Lives::replay(1000);
+        short.at(0, life(0, walks(0, LAST_PASS)));
     }
 
     #[test]

@@ -5,8 +5,10 @@
 //! and tiles ([`grid`], §4.3) and the times ([`timeline`], §3). Spec
 //! `docs/superpowers/specs/2026-11-02-remastered-ddstars-design.md`.
 
+pub mod comets;
 pub mod frame;
 pub mod grid;
+pub mod pass;
 pub mod stars;
 pub mod tables;
 pub mod text;

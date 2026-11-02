@@ -58,8 +58,9 @@ impl Timeline {
     }
 
     /// The state at `ticks` (effect ticks, 70.086 a second). From 5,170 on
-    /// this is the state at 5,169.999; before 0, the state at 0.
+    /// this is the state at 5,169.999; before 0, and for NaN, the state at 0.
     pub fn at(&self, ticks: f64, style: Style) -> DdstarsState {
+        let ticks = if ticks.is_nan() { 0.0 } else { ticks };
         let tau = ticks.clamp(0.0, LAST_INSTANT);
         let t = tau.floor() as i64;
         match style {
@@ -151,6 +152,7 @@ mod tests {
             assert_eq!(tl.at(9000.0, style), tl.at(5169.999, style));
             assert_eq!(tl.at(5170.0, style), tl.at(5169.999, style));
             assert_eq!(tl.at(-3.0, style), tl.at(0.0, style));
+            assert_eq!(tl.at(f64::NAN, style), tl.at(0.0, style));
         }
         assert_eq!(tl.at(9000.0, Style::Classic).t, 5169);
         assert!(tl.at(0.0, Style::Classic).members.is_empty());
