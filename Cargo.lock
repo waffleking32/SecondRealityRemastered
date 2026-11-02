@@ -1957,6 +1957,7 @@ dependencies = [
  "srr-music",
  "techno",
  "tunneli",
+ "u2e",
  "wgpu",
  "winit",
 ]

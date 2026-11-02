@@ -330,9 +330,11 @@ impl U2ePass {
 impl U2ePass {
     /// Smooth's city: the world, then the mesh with depth.
     fn draw_smooth(&self, enc: &mut wgpu::CommandEncoder, target: &Target, mesh: &[Vertex]) {
-        let (view, resolve) = match &target.msaa_view {
-            Some(msaa) => (msaa, Some(&target.view)),
-            None => (&target.view, None),
+        // The multisampled colour is only needed for the resolve, so it is
+        // discarded after it (bandwidth at 4K/120); a 1-sample `view` is kept.
+        let (view, resolve, store) = match &target.msaa_view {
+            Some(msaa) => (msaa, Some(&target.view), wgpu::StoreOp::Discard),
+            None => (&target.view, None, wgpu::StoreOp::Store),
         };
         let pipelines = &self.smooth[usize::from(target.samples() > 1)];
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -343,7 +345,7 @@ impl U2ePass {
                 resolve_target: resolve,
                 ops: wgpu::Operations {
                     load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                    store: wgpu::StoreOp::Store,
+                    store,
                 },
             })],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {

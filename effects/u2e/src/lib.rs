@@ -9,9 +9,10 @@
 //! §4.3, §4.7). The VISU integer pipeline ([`fixed`], §4.5) and the CPU
 //! reference renderer ([`reference`]), exact against the port. The GPU
 //! side: the frame's [`mesh`] and the intro and object passes ([`pass`],
-//! §4.8).
+//! §4.8). The whole part, as an `Effect`: [`U2e`].
 
 pub mod coplanar;
+pub mod effect;
 pub mod extended;
 pub mod fixed;
 pub mod mesh;
@@ -21,3 +22,5 @@ pub mod replay;
 pub mod rotation;
 pub mod scene;
 pub mod timeline;
+
+pub use effect::U2e;
