@@ -29,5 +29,6 @@ plzpart = { path = "effects/plzpart" }
 sinfld = { path = "effects/sinfld" }
 techno = { path = "effects/techno" }
 tunneli = { path = "effects/tunneli" }
+u2e = { path = "effects/u2e" }
 wgpu = "=30.0.1"
 winit = "=0.30.13"
