@@ -281,7 +281,10 @@ centre size over the run's depths.
 perspective-correct quad, so it is an ellipse on screen. With `h = max(0, 8105 − y)` (the
 bottom's height above the floor), radius `R·(1 + h/4000)` and strength
 `0.6/(1 + h/2000)`, with a smoothstep falloff over the outer half. The floor's colour is multiplied
-by `1 − strength·falloff`. The original's fixed 2-pixel dot of index 87 is lighter than the floor
+by `1 − α`, where α is the **largest** `strength·falloff` of the shadows over the pixel: overlapping
+shadows are bounded, never multiplied toward black (ruling M5). The shadow quads write
+`max(α)` into the raw texture's alpha (the floor's α is 0; colour untouched, blend `Max`), then one
+full-screen step sets `colour = dst·(1 − dst α)` and α back to 0, before the spheres. The original's fixed 2-pixel dot of index 87 is lighter than the floor
 above row 123 and darker below; smooth's shadow always darkens (part of M3).
 
 **The floor**, continuous: `a = row − 100.5` at the pixel centre (row r spans [r, r + 1)),
@@ -325,8 +328,9 @@ them.
   (`R8Uint`, `Grid`-sized, re-uploaded each frame, recreated when the grid's size changes) and the
   256-entry palette in the uniform block.
 - **smooth**: the raw texture (4 samples, resolved, recreated when the target's size changes, never
-  per frame) receives a full-screen floor, the shadow quads (instanced, 512 at most) and the sphere
-  quads (instanced, sorted); then the composite into `view`.
+  per frame) receives a full-screen floor, the shadow quads (instanced, 512 at most, max α), the
+  full-screen darkening step (M5) and the sphere quads (instanced, sorted); then the composite into
+  `view`.
 
 Per frame the CPU writes one uniform block (style, the reference-to-output transform, the grid's
 origin and size, the palette or the effect parameters `b`, `a`, the white level) and, in smooth,
@@ -379,6 +383,7 @@ the two instance buffers. The cost is trivial at 4K and ≥ 120 fps.
     `decode(pal[index]/63)` of the CPU original mode within 1/255;
   - in 9:16 at tick 1432, every pixel below reference row 290 has a channel ≥ 16/255 (the floor
     is 6-bit 15 there; smooth's darkest shadow leaves 6).
+  - smooth (M5): two shadows over the same pixels darken exactly as much as the stronger alone.
   - Every blessed PNG is looked at and compared by eye with the port's frame at the same tick.
 - **Export:** the registry entry exports like any other; no new export test.
 - **By hand:** live smoothness at 120 Hz and above, on a native desktop.
@@ -397,3 +402,7 @@ the two instance buffers. The cost is trivial at 4K and ≥ 120 fps.
 - **M4.** No `Start::skip`: the `--part` run is the original's music alignment; the port's block
   chain is 3 ticks early (A53). Cost if wrong: the remaster's music is 3 ticks (43 ms) off a
   future demo-timeline seam.
+- **M5.** Smooth's shadows are bounded: a pixel is darkened by the strongest shadow over it
+  (max α), not by the product of all of them, so the dense clusters under the emitter (tick 532)
+  and the fountain (1432) stay grey, never black. Cost if wrong: overlapping shadows are lighter
+  than a multiplicative model would make them.

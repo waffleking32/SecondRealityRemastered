@@ -5,7 +5,8 @@
 // - classic: `fs_classic`, one full-screen pass into the target: the grid's index under the pixel
 //   centre, its palette entry (the fades already applied), /63, decoded.
 // - smooth, into an effect-owned 4-sample `Rgba16Float` texture holding raw 6-bit values / 63:
-//   `fs_floor` (the continuous ramp, black sky), the shadow quads (`dst·(1 − α)`), the sphere
+//   `fs_floor` (the continuous ramp, black sky, α 0), the shadow quads (max α into the alpha,
+//   ruling M5), `fs_darken` (`dst·(1 − dst α)`, α back to 0), the sphere
 //   quads (premultiplied "over", sorted far to near); then `fs_composite` applies the palette
 //   effect per pixel, /63, decodes, into the target.
 
@@ -77,7 +78,8 @@ fn fs_floor(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
         let c = 64.0 - 256.0 / (a + 4.0);
         v = c * c / 256.0;
     }
-    return vec4<f32>(vec3<f32>(v / 63.0), 1.0);
+    // α 0: the shadows' max α starts from nothing.
+    return vec4<f32>(vec3<f32>(v / 63.0), 0.0);
 }
 
 fn quad_corner(vi: u32) -> u32 {
@@ -120,12 +122,19 @@ fn vs_shadow(
     return out;
 }
 
-// Blended `dst · (1 − α)`: α is the strength with a smoothstep falloff over the outer half.
+// Blended into the alpha only, by max (ruling M5: overlaps never multiply toward black): α is the
+// strength with a smoothstep falloff over the outer half.
 @fragment
 fn fs_shadow(in: ShadowOut) -> @location(0) vec4<f32> {
     let r = length(in.local);
     let a = in.strength * (1.0 - smoothstep(0.5, 1.0, r));
     return vec4<f32>(0.0, 0.0, 0.0, a);
+}
+
+// Full-screen, blended `colour = dst · (1 − dst α)`, `α = 0`: the output is unused.
+@fragment
+fn fs_darken() -> @location(0) vec4<f32> {
+    return vec4<f32>(0.0);
 }
 
 struct BallOut {

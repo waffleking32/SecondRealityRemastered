@@ -184,3 +184,64 @@ fn the_view_transform_centres_the_4_3_frame() {
     assert!((ndc(t, 0.0, top).1 - 1.0).abs() < 1e-5);
     assert!((top / 1.2 + 137.0).abs() < 0.1);
 }
+
+/// Ruling M5: smooth's shadows are bounded. Two shadows over the same floor
+/// pixels darken no more than the darker one alone (max α), never toward
+/// black; one shadow still darkens.
+#[test]
+fn overlapping_shadows_darken_no_more_than_one() {
+    use minvball::palette::Fx;
+    use minvball::smooth::Shadow;
+    let Some(gpu) = require_adapter() else { return };
+    let mut pass = MinvballPass::new(&gpu);
+    let (w, h) = (320u32, 180u32);
+    let frame = framing(w, h);
+    // A floor quad around reference (160, 200) (row ≈ 167), at the eye depth.
+    let quad = |strength: f32| Shadow {
+        dot: 0,
+        corners: [
+            [120.0, 185.0, 36000.0],
+            [200.0, 185.0, 36000.0],
+            [200.0, 215.0, 36000.0],
+            [120.0, 215.0, 36000.0],
+        ],
+        strength,
+    };
+    let draw = |pass: &mut MinvballPass, shadows: &[Shadow]| {
+        render_to_rgba_samples(&gpu, w, h, SAMPLES, |enc, target| {
+            pass.draw_scene(&gpu, enc, target, &frame, Fx::Normal, &[], shadows)
+        })
+    };
+    let floor = draw(&mut pass, &[]);
+    let one = draw(&mut pass, &[quad(0.6)]);
+    let two = draw(&mut pass, &[quad(0.6), quad(0.6)]);
+    let weak_then_strong = draw(&mut pass, &[quad(0.3), quad(0.6)]);
+    let strong_then_weak = draw(&mut pass, &[quad(0.6), quad(0.3)]);
+    // The quad's centre: reference (160, 200) is output pixel
+    // ((160 + 53.3) · 0.75, 200 · 0.75) at 320×180.
+    let at = |rgba: &[u8]| {
+        let (px, py) = (160usize, 150usize);
+        let i = (py * w as usize + px) * 4;
+        [rgba[i], rgba[i + 1], rgba[i + 2]]
+    };
+    assert!(
+        at(&one)[0] < at(&floor)[0],
+        "{:?} {:?}",
+        at(&one),
+        at(&floor)
+    );
+    assert!(at(&one)[0] > 0, "{:?}", at(&one));
+    assert!(two == one, "two shadows {:?}, one {:?}", at(&two), at(&one));
+    assert!(
+        weak_then_strong == one,
+        "{:?} {:?}",
+        at(&weak_then_strong),
+        at(&one)
+    );
+    assert!(
+        strong_then_weak == one,
+        "{:?} {:?}",
+        at(&strong_then_weak),
+        at(&one)
+    );
+}

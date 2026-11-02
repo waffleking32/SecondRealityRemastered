@@ -153,7 +153,7 @@ pub fn scene_into(replay: &Replay, f: f64, balls: &mut Vec<Ball>, shadows: &mut 
             shadows.push(s);
         }
     }
-    balls.sort_by(|p, q| q.w.total_cmp(&p.w));
+    balls.sort_unstable_by(|p, q| q.w.total_cmp(&p.w));
 }
 
 fn lerp_i32(p: i32, q: i32, t: f64) -> f64 {

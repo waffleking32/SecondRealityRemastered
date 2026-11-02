@@ -5,7 +5,8 @@
 //!   [`Grid::for_framing`]) uploaded as an `R8Uint` texture each frame and
 //!   drawn full-screen, single-sample, into the target's resolved `view`
 //!   through the 256 faded palette entries;
-//! - smooth: the floor, the shadow quads and the sorted sphere quads into an
+//! - smooth: the floor, the shadow quads (max α, then one darkening step,
+//!   ruling M5) and the sorted sphere quads into an
 //!   effect-owned 4-sample `Rgba16Float` texture of raw 6-bit values / 63,
 //!   resolved, then the composite (the palette effect, the decode) into the
 //!   target's `view`.
@@ -130,6 +131,7 @@ pub struct MinvballPass {
     classic: wgpu::RenderPipeline,
     floor: wgpu::RenderPipeline,
     shadow: wgpu::RenderPipeline,
+    darken: wgpu::RenderPipeline,
     ball: wgpu::RenderPipeline,
     composite: wgpu::RenderPipeline,
     ball_buffer: wgpu::Buffer,
@@ -272,16 +274,28 @@ impl MinvballPass {
                 cache: None,
             })
         };
+        use wgpu::BlendFactor::{One, OneMinusDstAlpha, OneMinusSrcAlpha, Zero};
         let component = |src_factor, dst_factor| wgpu::BlendComponent {
             src_factor,
             dst_factor,
             operation: wgpu::BlendOperation::Add,
         };
-        let over = component(wgpu::BlendFactor::One, wgpu::BlendFactor::OneMinusSrcAlpha);
-        // `dst · (1 − α)`, the alpha kept.
-        let darken = wgpu::BlendState {
-            color: component(wgpu::BlendFactor::Zero, wgpu::BlendFactor::OneMinusSrcAlpha),
-            alpha: component(wgpu::BlendFactor::Zero, wgpu::BlendFactor::One),
+        let over = component(One, OneMinusSrcAlpha);
+        // Ruling M5, bounded shadows in two steps. Each shadow leaves the
+        // colour and keeps the largest α at the pixel (the floor's is 0)...
+        let shadow_max = wgpu::BlendState {
+            color: component(Zero, One),
+            alpha: wgpu::BlendComponent {
+                src_factor: One,
+                dst_factor: One,
+                operation: wgpu::BlendOperation::Max,
+            },
+        };
+        // ...then one full-screen step darkens by it, `dst · (1 − dst α)`,
+        // and resets α to 0 before the spheres.
+        let unshadow = wgpu::BlendState {
+            color: component(Zero, OneMinusDstAlpha),
+            alpha: component(Zero, Zero),
         };
         let classic = pipeline(Spec {
             label: "minvball classic",
@@ -316,7 +330,17 @@ impl MinvballPass {
                 ],
             })],
             format: RAW_FORMAT,
-            blend: Some(darken),
+            blend: Some(shadow_max),
+            samples: RAW_SAMPLES,
+        });
+        let darken = pipeline(Spec {
+            label: "minvball darken",
+            layout: &params_only,
+            vs: "vs_full",
+            fs: "fs_darken",
+            buffers: &[],
+            format: RAW_FORMAT,
+            blend: Some(unshadow),
             samples: RAW_SAMPLES,
         });
         let ball = pipeline(Spec {
@@ -354,6 +378,7 @@ impl MinvballPass {
             classic,
             floor,
             shadow,
+            darken,
             ball,
             composite,
             ball_buffer,
@@ -398,11 +423,13 @@ impl MinvballPass {
         frame: &Framing,
         style: Style,
     ) {
-        let grid = Grid::for_framing(frame);
-        fill_uniforms(&mut self.uniforms, frame, &grid, state.fx);
         match style {
-            Style::Classic => self.draw_classic(gpu, enc, target, timeline, state, &grid),
-            Style::Smooth => self.draw_smooth(gpu, enc, target, timeline, state),
+            Style::Classic => {
+                let grid = Grid::for_framing(frame);
+                fill_uniforms(&mut self.uniforms, frame, &grid, state.fx);
+                self.draw_classic(gpu, enc, target, timeline, state, &grid)
+            }
+            Style::Smooth => self.draw_smooth(gpu, enc, target, timeline, state, frame),
         }
     }
 
@@ -459,22 +486,50 @@ impl MinvballPass {
         target: &Target,
         timeline: &Timeline,
         state: &MinvballState,
+        frame: &Framing,
     ) {
+        let mut balls = std::mem::take(&mut self.balls);
+        let mut shadows = std::mem::take(&mut self.shadows);
+        balls.clear();
+        shadows.clear();
+        if let Some(f) = state.frame {
+            smooth::scene_into(timeline.replay(), f, &mut balls, &mut shadows);
+        }
+        self.draw_scene(gpu, enc, target, frame, state.fx, &balls, &shadows);
+        self.balls = balls;
+        self.shadows = shadows;
+    }
+
+    /// Smooth's two stages for a given scene: the floor, `shadows`, `balls`
+    /// (sorted far to near) into the raw texture, then the composite with
+    /// `fx` into `target`'s resolved `view`. [`MinvballPass::draw`] calls it
+    /// with the timeline's scene; tests call it with their own.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_scene(
+        &mut self,
+        gpu: &Gpu,
+        enc: &mut wgpu::CommandEncoder,
+        target: &Target,
+        frame: &Framing,
+        fx: Fx,
+        balls: &[Ball],
+        shadows: &[Shadow],
+    ) {
+        assert!(
+            balls.len() <= DOTS && shadows.len() <= DOTS,
+            "at most {DOTS} balls and shadows"
+        );
+        fill_uniforms(&mut self.uniforms, frame, &Grid::for_framing(frame), fx);
         gpu.queue
             .write_buffer(&self.params, 0, bytemuck::cast_slice(&self.uniforms[..PAL]));
-        self.balls.clear();
-        self.shadows.clear();
-        if let Some(f) = state.frame {
-            smooth::scene_into(timeline.replay(), f, &mut self.balls, &mut self.shadows);
-        }
         self.ball_data.clear();
         self.ball_data.extend(
-            self.balls
+            balls
                 .iter()
                 .map(|b| [b.centre[0], b.centre[1], b.radius, b.group]),
         );
         self.shadow_data.clear();
-        self.shadow_data.extend(self.shadows.iter().map(|s| {
+        self.shadow_data.extend(shadows.iter().map(|s| {
             let c = s.corners;
             ShadowInstance([
                 [c[0][0], c[0][1], c[0][2], s.strength],
@@ -505,6 +560,8 @@ impl MinvballPass {
                 pass.set_pipeline(&self.shadow);
                 pass.set_vertex_buffer(0, self.shadow_buffer.slice(..));
                 pass.draw(0..QUAD_VERTICES, 0..self.shadow_data.len() as u32);
+                pass.set_pipeline(&self.darken);
+                pass.draw(0..3, 0..1);
             }
             if !self.ball_data.is_empty() {
                 pass.set_pipeline(&self.ball);

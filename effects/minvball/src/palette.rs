@@ -6,6 +6,8 @@
 
 use srr_core::Style;
 
+use crate::timeline::MAIN_FIRST_TICK;
+
 /// `MAIN.C:127-147` (port `build_palette`): 16 groups of 4 at 0–63 (black,
 /// then `cols[]` with G and B × `(100 + 9g)/256`, truncated), the floor's 100
 /// greys at 64–163 and entry 255. Entries 164–254 are the live DAC in the port
@@ -49,8 +51,6 @@ pub enum Fx {
     Flat(f64),
 }
 
-/// The fade-in's first tick of the main loop (`MAIN.C:171-183`'s 130 ticks).
-const MAIN_FIRST_TICK: f64 = 130.0;
 /// The ramp's `a = T − 2490` (palette after frame `F − 1 = T − 130`, `a = F − 2360`).
 const RAMP_ZERO: f64 = 2490.0;
 /// The flat fade's first tick: `63 − 2(T − 2530)`.
@@ -63,7 +63,7 @@ pub fn fx_at(ticks: f64, style: Style) -> Fx {
         Style::Classic => ticks.floor(),
         Style::Smooth => ticks,
     };
-    if t < MAIN_FIRST_TICK {
+    if t < MAIN_FIRST_TICK as f64 {
         let b = match style {
             // Port `fade`: odd tick t uploads `pal − (64 − (t−1)/2)`, held
             // over the next even tick.

@@ -6,7 +6,7 @@ use srr_core::Style;
 use crate::palette::{Fx, fx_at};
 use crate::replay::{LAST_FRAME, Replay};
 
-/// The main loop's first tick: frame 1.
+/// The main loop's first tick: frame 1, after `MAIN.C:171-183`'s 130-tick fade-in.
 pub const MAIN_FIRST_TICK: i64 = 130;
 /// Main-loop frame F is drawn at tick `FRAME_ORIGIN + F`.
 pub const FRAME_ORIGIN: i64 = 129;
