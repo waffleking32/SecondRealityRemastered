@@ -2,5 +2,6 @@
 //! timeline the shader consumes). Spec §4 "The plasma".
 
 pub mod palette;
+pub mod plasma;
 pub mod tables;
 pub mod timeline;
