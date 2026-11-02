@@ -136,9 +136,10 @@ pub const U2E_START: Start = Start {
 };
 
 /// ALKU: block 1's MUSIC0 from order 0. Block 1's MUSIC0 starts at boot 400 and ALKU's first
-/// frame is boot 404, so four polls are skipped (silent, uncounted). `--part alku` and
-/// `--block 1` are the same run in the port. `tick_offset` was found by search against the
-/// port's per-tick CSV (spec section 3.1).
+/// frame is boot 404, so four polls are skipped (silent, uncounted). In the port,
+/// `--part alku` and `--block 1` are the same run through effect tick 5551, ALKU's last;
+/// after it the two diverge. `tick_offset` was found by search against the port's per-tick
+/// CSV (spec section 3.1).
 pub const ALKU_START: Start = Start {
     song: "MUSIC0",
     order: 0,
@@ -781,7 +782,7 @@ mod tests {
     }
 
     // The port's `--part alku --headless --positions` run (measured 2026-11-02; identical to
-    // `--block 1`): the published position at these effect ticks (t = boot - 404). Pairs are the
+    // `--block 1` through t = 5551): the published position at these effect ticks (t = boot - 404). Pairs are the
     // last tick of a row, then the first of the next.
     const ALKU_ANCHORS: [(i64, (u8, u8)); 18] = [
         (0, (0, 0)),

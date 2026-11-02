@@ -3,10 +3,10 @@
 //! rows to continue the ground from (ruling AK-M2): `landscape_smooth`
 //! samples them in perspective toward the viewer.
 //!
-//! The canvas is U2A's (`.superpowers/drafts/2026-11-02-remastered-u2a.md`
-//! Task 6), widened to the whole panorama: its star statistics are the
-//! panorama's sky ([`STAR_COUNTS`]), and the star field is in panorama
-//! columns, so it pans with the band. The mip chain is LNS&ZOOM's
+//! This canvas is the source for both parts: U2A samples it too, at its pan
+//! of 320, instead of building its own. It spans the whole panorama: its star
+//! statistics are the panorama's sky ([`STAR_COUNTS`]), and the star field is
+//! in panorama columns, so it pans with the band. The mip chain is LNS&ZOOM's
 //! (`effects/lnszoom/src/textures.rs`, `mip_chain`).
 
 use srr_gpu::srgb;

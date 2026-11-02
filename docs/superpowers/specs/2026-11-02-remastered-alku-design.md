@@ -225,8 +225,9 @@ screen is. So:
 - wider shapes show the panorama's real neighbouring columns, which are painted, and repeat the
   edge column past 0 or 639 (ruling AK3).
 
-**Smooth** samples a **canvas** built once on the CPU in linear light. It is U2A's §4.2 canvas,
-widened to the panorama:
+**Smooth** samples a **canvas** built once on the CPU in linear light. It spans the whole
+panorama and is the source for both parts: U2A samples this canvas at its pan of 320 instead of
+building its own. It holds:
 
 - the band, rows 0–149, as the picture;
 - **above the band**, `EXTEND = 400` rows of sky. Each cell is index 47, or a star drawn from the
@@ -413,8 +414,8 @@ coverage bitmaps into one signed-distance atlas:
 | the page | `panorama::page(&Panorama, column: usize) -> Vec<u8>`: 320 × 200 indices, `pixels + 192` in rows 25–174, 192 in rows 0–24 and 175–179, 0 below; `panorama::page_rgb(&Panorama, column) -> Vec<u8>` through the palette | U2A's `Clear::Picture` oracle page (a test asserts it equals `U2ABG.UH`'s pixels) |
 | the canvas | `canvas::{EXTEND, STAR_COUNTS, SKY_CELLS}`; `canvas::build(&Panorama) -> Canvas` (640 × 950 linear texels; `Canvas::mips()`) | its smooth landscape, sampled at X = u + 320 |
 | the GPU side | `gpu::LandscapeGpu::new(gpu, &Panorama, &Canvas)`, with `layout()`, `bind_group()` and two samplers (canvas: mirror-repeat in u, clamp in v) | its landscape pass |
-| the WGSL | `landscape::WGSL`: `landscape_classic_index(col: i32, row: i32) -> u32`, `landscape_palette(v: u32) -> vec3<u32>` (6-bit), `landscape_smooth(X: f32, Y: f32, lod: f32, centre: f32) -> vec3<f32>` (linear; `centre` is the panorama column at the view's centre: ALKU 160 + o, U2A 480) | its classic and smooth landscape fragments |
-| the view | `band_transform(frame: &Framing) -> [f32; 4]`: fit_inside(320, 180) about (160, 90), output pixel to (u, v) | the same view, so ALKU's end and U2A's start line up pixel for pixel |
+| the WGSL | `landscape::WGSL`: `landscape_classic_at(u: f32, v: f32, o: i32) -> u32` (the index at column ⌊u⌋ + o, clamped, and row ⌊v/1.2⌋, both floors nudged off cell ties by `LANDSCAPE_TIE_BIAS` = 1/256; `LANDSCAPE_BLACK` off the band), `landscape_classic_index(col: i32, row: i32) -> u32`, `landscape_palette(v: u32) -> vec3<u32>` (6-bit), `landscape_view(u: f32, v: f32, o: f32, lod: f32) -> vec3<f32>` (`landscape_smooth(u + o, v/1.2, lod, 160 + o)`), `landscape_smooth(X: f32, Y: f32, lod: f32, centre: f32) -> vec3<f32>` (linear; `centre` is the panorama column at the view's centre: ALKU 160 + o, U2A 480) | its classic and smooth landscape fragments: `landscape_classic_at(u, v, 320)` and `landscape_view(u, v, 320.0, lod)`, the rules ALKU's pass uses, so the hand-over breaks ties the same way (about 14% of 180 × 320's pixel centres sit on cell boundaries) |
+| the view | `band_transform(frame: &Framing) -> [f32; 4]`: fit_inside(320, 180) about (160, 90), output pixel to (u, v); `canvas_lod(xform, width) -> f32`: log2 of canvas texels per output pixel, at least 0 | the same view and level of detail, so ALKU's end and U2A's start line up pixel for pixel |
 
 The amendments to the U2A draft follow. If U2A's plan has not been executed, they are edits to
 its spec and plan. If it has been, ALKU's plan migrates U2A (plan Task 8).
@@ -471,7 +472,9 @@ At most 4 text lines of about 17 glyphs each: the cost is negligible at 4K and �
     no black texel. Ground row g is band row `ground_source_row(g)` (149…122, mirror-repeating),
     scaled per channel to band row 149's mean over the ice; ground row 0 is band row 149.
 - **GPU landscape test:** `landscape_smooth` at X and 1280 − X (X a position), with `centre` 480
-  and 800, agrees within 1/255 (the mirror).
+  and 800, agrees within 1/255 (the mirror). `landscape_classic_at` on column and row boundaries,
+  and 1/1024 short of them, is the cell after the boundary, panned 615 (so clamped at the right
+  end), and black off the band.
 - **CPU unit tests** (`effects/alku`):
   - the strip has 76 runs, and the release's row 29 is as §4.3 says;
   - each of the seven masks has §4.3's SHA-256;
@@ -558,20 +561,6 @@ At most 4 text lines of about 17 glyphs each: the cost is negligible at 4K and �
     the viewer below (AK-M2), and mirrors past the panorama's ends.
 
   Cost if wrong: look only.
-- **AK-M2 — the ground below the band (controller ruling, Task 6).** Smooth continues the painted
-  ice toward the viewer in perspective (§4.2), at the band's last row's brightness, blurring
-  with nearness, instead of a per-column constant. Shared, so U2A gets it. Cost if wrong: look
-  only.
-- **AK-S1 — the glyph AA ramp uses the view's pixel scale** (Task 6): α = clamp(0.5 − d/s, 0, 1)
-  with s the units per output pixel from the view transform, not `fwidth(d)` (§4.7 step 4).
-  Deterministic across GPUs; `fwidth` gave 0.635% of a golden's pixels differing between Dozen
-  and lavapipe, over the 0.5% rule. Cost if wrong: none for smooth's isotropic view.
-- **AK-S2 — the glyph field is averaged over a 0.3-unit disc** (9 taps, Task 6), removing the
-  0.28-unit row notches that read as stair-steps at 4K. Cost if wrong: corners round slightly
-  (by up to 0.3 units).
-- **AK-S3 — `landscape_smooth` de-rings its Catmull–Rom** (Task 6): each level's result is
-  clamped to the range of the 2 × 2 texels it interpolates, as CRED's CR4. Without it,
-  undershoot around stars clamped to black. Shared, so U2A gets it. Cost if wrong: look only.
 - **AK4 — continuous time in smooth.** The pan is o = (t − P)/9; the fades are linear in display
   units. Classic keeps the whole-tick steps (a pixel every 9 ticks, which is 12 output pixels at
   4K). Cost if wrong: classic's pan judders at 4K, as the original does.
@@ -590,3 +579,30 @@ At most 4 text lines of about 17 glyphs each: the cost is negligible at 4K and �
   visible.
 - **AK8 — the text stays at its original screen position**, centred on u = 160 at its original
   lines, in every shape, with no rescaling for 9:16. Cost if wrong: look only.
+- **AK-M1 — the mirror test uses 1280 − X** (Task 5). X is a position (column c spans
+  [c, c + 1)), so mirroring past column 640 takes X to 1280 − X; the plan's 1279 − X was off by
+  one. Cost if wrong: none (a test's formula).
+- **AK-M2 — the ground below the band (controller ruling, Task 6).** Smooth continues the painted
+  ice toward the viewer in perspective (§4.2), at the band's last row's brightness, blurring
+  with nearness, instead of a per-column constant. Shared, so U2A gets it. Cost if wrong: look
+  only.
+- **AK-M2a — the ground's source rows and parallax** (controller ruling, Task 6). The ground
+  below the band repeats band rows 122–149 (clean ice), brightness-matched to row 149.
+  `landscape_smooth` takes a `centre` argument, the panorama column at the view's centre that the
+  ground is magnified about: ALKU 160 + o, U2A 480. The near ground's parallax reaches 3.7× the
+  band's at the bottom of 9:16, as a translating viewer would see it. Cost if wrong: the ground's
+  motion reads too fast. Pending the user's motion check of
+  `/home/ew/.cache/srr-scratch/alku-export/alku-smooth-2160x3840-t3000-3100.mp4`.
+- **AK-M2b — the mirror-turn chevron** (controller ruling, Task 6). Where the mirror-repeated
+  source rows turn (ground rows g = 28 and 56), the ground shows a chevron; it reads as a path
+  curving away and is accepted. Cost if wrong: a visible symmetry artefact in 9:16.
+- **AK-S1 — the glyph AA ramp uses the view's pixel scale** (Task 6): α = clamp(0.5 − d/s, 0, 1)
+  with s the units per output pixel from the view transform, not `fwidth(d)` (§4.7 step 4).
+  Deterministic across GPUs; `fwidth` gave 0.635% of a golden's pixels differing between Dozen
+  and lavapipe, over the 0.5% rule. Cost if wrong: none for smooth's isotropic view.
+- **AK-S2 — the glyph field is averaged over a 0.3-unit disc** (9 taps, Task 6), removing the
+  0.28-unit row notches that read as stair-steps at 4K. Cost if wrong: corners round slightly
+  (by up to 0.3 units).
+- **AK-S3 — `landscape_smooth` de-rings its Catmull–Rom** (Task 6): each level's result is
+  clamped to the range of the 2 × 2 texels it interpolates, as CRED's CR4. Without it,
+  undershoot around stars clamped to black. Shared, so U2A gets it. Cost if wrong: look only.
