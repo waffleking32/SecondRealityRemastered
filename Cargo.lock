@@ -1226,6 +1226,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "mntscrl"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "sha2",
+ "sr-assets",
+ "srr-core",
+ "srr-gpu",
+ "wgpu",
+]
+
+[[package]]
 name = "naga"
 version = "30.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -12,6 +12,11 @@ The original Second Reality assets are public domain under the Unlicense.
 | `assets/COMAN/W2DTA.BIN` | `dcff14a8420a66603b5e17fa93a232187c74dc944cb7cf96c58c90e0ae387d61` |
 | `assets/DDSTARS/PIC.EGA` | `c42cf0062e81fa195c516b80b195334cbb9a3c4cda63ae0f3e4c6730dfebe2b0` |
 | `assets/DDSTARS/TEXTS.16` | `4a582ca51442dc2afb7f822c9b655c13361c86b4fc5dd22bcbda2805eab37912` |
+| `assets/FOREST/HILLBACK.CLX` | `505186e04211e0588beb187fa03f8a34a1e339c5dba5e186e49aa16415cf3ac4` |
+| `assets/FOREST/O2.SCI` | `81693b533a77bca4ededc840042486693920b108e1d032d46cab6f81df40386e` |
+| `assets/FOREST/POS1.DAT` | `1ccaefce6474102a4cb2c9b094946a5daf8cd88061af3bb8f53ef2775ea4b5d7` |
+| `assets/FOREST/POS2.DAT` | `73f6a5db6cd580352ba96ea29045149be49500e986e831a369ddda48b8be4980` |
+| `assets/FOREST/POS3.DAT` | `6ae248adaf228f35cb39644f699d6d0f25bcbe80d14a98fe41cbe945755f3b84` |
 | `assets/GLENZ/FC.UH` | `c63d6290b66b679440643e003cc879fa8e85c9a78ef723e1a2f913c39e3ac15e` |
 | `assets/GLENZ/MATHSIN.INC` | `6e080ce58bb66d98162cb4a8f902428c78600a6ce17fcab8d8fe89f7f095bda3` |
 | `assets/LENS/LENS.EX0` | `ab4e2ac886fd12bce80d6d5aa897d98b946b9f22485ba823d9ecba4595bcd4c3` |
