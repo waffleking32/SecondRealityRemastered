@@ -32,8 +32,6 @@ pub const TROLL_PAN: i64 = 3445;
 pub const RIPPLE: i64 = 3498;
 /// The last frame.
 pub const LAST: i64 = 3967;
-/// The part's length.
-pub const DURATION_TICKS: f64 = 3968.0;
 
 /// One bar layer's geometry in reference pixels. Classic fills `corners`
 /// (the 11 integer-cornered quads) and leaves the rest zero; smooth fills

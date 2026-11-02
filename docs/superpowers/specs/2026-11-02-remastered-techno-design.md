@@ -285,6 +285,8 @@ offset 0. It differs at 60,496 pixels and is not reproduced (ruling candidate TC
 - `fade` without truncation, with `d = clamp(2n, 0, 512)`;
 - the flash amount i piecewise linear through (1246, 0), (1247, 32), (1248, 64), (1249, 192),
   (1250, 256).
+- so smooth's flash ramps across 1246→1247 and 1249→1250 (into the wipe's white) rather than
+  cutting there. The spec wins over the plan's "hard cuts" list, which names both boundaries.
 
 The bands stay crisp: colour = `PAL[⌊φ − k⌋ mod 8]`. They move continuously and are
 antialiased with 4 samples. Interpolating between palette entries would blur the single blue
@@ -415,6 +417,8 @@ Measured:
 
 In smooth, the iteration count `n = t − S_b + 1` is fractional, so `z = n(n+1)/2`. a is
 piecewise linear through the table's points.
+So smooth's first wipe starts falling during 1302→1303 (n runs 0 to 1), not as a cut at 1303;
+the spec wins over the plan's "hard cuts".
 
 ### 4.6 The troll (ticks 3396–3967)
 
