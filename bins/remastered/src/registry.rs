@@ -29,6 +29,13 @@ pub static EFFECTS: &[EffectEntry] = &[
         music: srr_music::GLENZ_START,
         make: |style| Box::new(glenz::Glenz::new(style)),
     },
+    // MUSIC1 too, from GLENZ's end.
+    EffectEntry {
+        name: "tunneli",
+        title: "TUNNELI - dot tunnel",
+        music: srr_music::TUNNELI_START,
+        make: |style| Box::new(tunneli::Tunneli::new(style)),
+    },
 ];
 
 /// The entry called `name`, or an error that lists the valid names.
@@ -61,5 +68,16 @@ mod tests {
         assert_eq!(entry.music.song, "MUSIC1");
         assert_eq!(entry.music.order, 0);
         assert_eq!((entry.make)(srr_core::Style::Smooth).name(), "glenz");
+    }
+
+    #[test]
+    fn tunneli_starts_in_glenzs_music_where_glenz_ends() {
+        let entry = find("tunneli").unwrap();
+        assert_eq!(entry.name, "tunneli");
+        assert_eq!(entry.title, "TUNNELI - dot tunnel");
+        assert_eq!(entry.music.song, "MUSIC1");
+        assert_eq!(entry.music.order, 0);
+        assert_eq!(entry.music.skip, 3313);
+        assert_eq!((entry.make)(srr_core::Style::Smooth).name(), "tunneli");
     }
 }
