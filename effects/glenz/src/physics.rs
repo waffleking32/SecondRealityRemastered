@@ -274,7 +274,7 @@ impl MainState {
 
 /// The frame-786 `backpal` rebuild (`MAIN.C:557-584`): R = 10·bit0 +
 /// 30·bit1 + 20·bit2, plus 16 grey for bit 3, clamped to 63.
-fn rebuilt_backpal(a: usize) -> [u8; 3] {
+pub(crate) fn rebuilt_backpal(a: usize) -> [u8; 3] {
     let mut rgb = [0u8; 3];
     if a & 1 != 0 {
         rgb[0] += 10;
@@ -362,7 +362,7 @@ const SIN1024: [i16; 1024] = [
 ];
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// `FC.UH`'s entries 0..15 (spec §4.3).

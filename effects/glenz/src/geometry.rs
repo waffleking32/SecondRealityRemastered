@@ -212,26 +212,7 @@ pub fn shade(cross: f64, lightshift: i16, style: Style) -> f64 {
 mod tests {
     use super::*;
     use crate::model::{POINTS, POINTSB, TRIANGLES};
-    use crate::physics::{MainFrame, replay};
-
-    const FC_BACKPAL: [[u8; 3]; 16] = [
-        [0, 0, 0],
-        [13, 9, 13],
-        [16, 11, 16],
-        [18, 13, 18],
-        [20, 15, 20],
-        [22, 16, 22],
-        [24, 18, 24],
-        [26, 20, 27],
-        [24, 18, 27],
-        [22, 16, 25],
-        [20, 15, 23],
-        [18, 14, 21],
-        [16, 13, 19],
-        [14, 11, 17],
-        [12, 10, 15],
-        [11, 9, 13],
-    ];
+    use crate::physics::{MainFrame, replay, tests::FC_BACKPAL};
 
     fn frames() -> Vec<MainFrame> {
         replay(FC_BACKPAL)

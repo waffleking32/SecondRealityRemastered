@@ -6,3 +6,4 @@ license.workspace = true
 
 [dependencies]
 srr-core.workspace = true
+anyhow.workspace = true
