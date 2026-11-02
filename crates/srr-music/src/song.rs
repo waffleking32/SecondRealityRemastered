@@ -31,6 +31,15 @@ pub const PLZPART_START: Start = Start {
     tick_offset: 9,
 };
 
+/// GLENZ: MUSIC1 from order 0 (port `music_for_part("glenz")`), no part pre-roll.
+/// `tick_offset` found by trying 0..=20 against the port's per-tick CSV (spec section 3).
+pub const GLENZ_START: Start = Start {
+    song: "MUSIC1",
+    order: 0,
+    pre_roll: 0,
+    tick_offset: 1,
+};
+
 /// A player plus the poll count the effect clock derives from.
 pub struct Music {
     player: Player,
@@ -145,5 +154,55 @@ mod tests {
             m.poll();
         }
         assert_eq!(m.musplus(), -4);
+    }
+
+    // The port's `--part glenz --headless --positions` run (measured 2026-11-02): the published
+    // position at these effect ticks; (14,(0,1)) and (18,(0,2)) are the first ticks of a row.
+    const GLENZ_ANCHORS: [(i64, (u8, u8)); 10] = [
+        (13, (0, 0)),
+        (14, (0, 1)),
+        (17, (0, 1)),
+        (18, (0, 2)),
+        (267, (0, 63)),
+        (268, (1, 0)),
+        (708, (2, 44)),
+        (709, (2, 45)),
+        (3311, (13, 48)),
+        (3312, (13, 49)),
+    ];
+
+    #[test]
+    fn glenz_effect_ticks_publish_the_ports_positions() {
+        let mut m = Music::new(MUSIC1, &GLENZ_START).unwrap();
+        for (tick, pos) in GLENZ_ANCHORS {
+            while m.effect_tick() < tick {
+                m.poll();
+            }
+            assert_eq!(m.position(), pos, "at effect tick {tick}");
+        }
+    }
+
+    #[test]
+    fn the_glenz_gate_and_exit_read_musplus() {
+        let mut m = Music::new(MUSIC1, &GLENZ_START).unwrap();
+        while m.effect_tick() < 708 {
+            m.poll();
+        }
+        assert_eq!(m.musplus(), -20);
+        m.poll();
+        assert_eq!(m.musplus(), -19); // tick 709: the wait ends
+        while m.effect_tick() < 1159 {
+            m.poll();
+        }
+        while m.effect_tick() < 3312 {
+            let p = m.musplus();
+            assert!(
+                !(p < 0 && p > -16),
+                "early exit cue {p} at tick {}",
+                m.effect_tick()
+            );
+            m.poll();
+        }
+        assert_eq!(m.musplus(), -15); // tick 3312: the exit
     }
 }
