@@ -207,10 +207,12 @@ The remaster reads no music at run time. These tests tie its fixed ticks to the 
   black. At 4:3 that is the original's `320 − offset`. In every shape the field leaves through
   the output's right edge exactly when the original's does.
 - **The troll**: the picture is 320 × 240 units, with rows 0.6 units. Its painted columns are
-  44–276; the rest is index 0. It is placed with `fit_inside(234.0, 240.0)`, centred on
-  x 160.
-  - 4:3 and 16:9 show it at the original's height.
-  - 9:16 scales it so the painted area spans the width: 1.37 × the 4:3 size. It is then
+  44–276, units [44, 277): 233 wide, centred on x 160.5; the rest is index 0. It is placed
+  with `fit_inside(233.0, 240.0)`, centred on x 160 (the original) wherever the output's
+  width covers the painted columns, sliding toward 160.5 where it barely does.
+  - 4:3 and 16:9 show it at the original's height, centred on x 160.
+  - 9:16 scales it so the painted area spans the width exactly, [44, 277) centred on 160.5:
+    320/233 ≈ 1.3734 × the 4:3 size, so no black margin column shows. It is then about
     185/320 of the height. Above and below it the picture's top and bottom rows extend
     (clamp to edge, ruling TC4): no flat bands.
   - The slide moves the picture right by `σ·(out_right − frame_left)`, with

@@ -163,6 +163,32 @@ fn texel(w: u32, h: u32, px: usize, py: usize) -> (i64, i64) {
     (x.floor() as i64, y.floor() as i64)
 }
 
+/// Spec §4.1: classic 9:16 at rest fits the painted columns 44–276 to the
+/// width exactly, so its first and last columns are painted, not the asset's
+/// black margin, on every row within the picture.
+#[test]
+fn classic_9_16_troll_has_no_black_side_columns() {
+    let Some(mut rig) = Rig::new() else { return };
+    let (w, h) = (180, 320);
+    let rgba = rig.render(3600.0, Style::Classic, w, h);
+    let mut rows = 0;
+    for py in 0..h as usize {
+        let (_, ty) = texel(w, h, 0, py);
+        if !(0..400).contains(&ty) {
+            continue;
+        }
+        rows += 1;
+        for px in [0, w as usize - 1] {
+            assert_ne!(
+                pixel(&rgba, w, px, py),
+                [0; 3],
+                "column {px} row {py} is black"
+            );
+        }
+    }
+    assert!(rows > 150, "{rows} rows within the picture");
+}
+
 /// Ruling TC4: in 9:16 the rows above the picture repeat its top row (no
 /// flat band). Ruling TC6: at rest, smooth extends the painted columns 44 and
 /// 276 over the asset's index-0 margins in every shape, 4:3 included;

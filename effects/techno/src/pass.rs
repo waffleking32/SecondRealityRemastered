@@ -19,8 +19,10 @@ use crate::{bars, wipe};
 /// The reference frame, 320 × 240 units (a 320×200 row is 1.2 units).
 const REF_W: f64 = 320.0;
 const REF_H: f64 = 240.0;
-/// The troll's painted columns, 44–276, fitted: 234 × 240 units.
-const TROLL_FIT_W: f64 = 234.0;
+/// The troll's painted columns, 44–276: units [44, 277), 233 wide, centred
+/// on x 160.5. Fitted: 233 × 240 units.
+const TROLL_PAINTED: (f64, f64) = (44.0, 277.0);
+const TROLL_FIT_W: f64 = TROLL_PAINTED.1 - TROLL_PAINTED.0;
 
 /// The uniform block's `vec4<f32>` slots (see `techno.wgsl`'s `U`).
 const VIEW: usize = 0;
@@ -51,12 +53,12 @@ const TROLL_SCENE: f32 = 4.0;
 
 type Uniforms = [[f32; 4]; SLOTS];
 
-fn transform(frame: &Framing, fit_w: f64) -> [f32; 4] {
+fn transform(frame: &Framing, fit_w: f64, cx: f64) -> [f32; 4] {
     let (ew, eh) = frame.fit_inside(fit_w, REF_H);
     [
         (ew / f64::from(frame.width)) as f32,
         (eh / f64::from(frame.height)) as f32,
-        (REF_W / 2.0 - ew / 2.0) as f32,
+        (cx - ew / 2.0) as f32,
         (REF_H / 2.0 - eh / 2.0) as f32,
     ]
 }
@@ -65,13 +67,19 @@ fn transform(frame: &Framing, fit_w: f64) -> [f32; 4] {
 /// reference units `(x, 1.2·row)`, `ref = p · k + c`, through
 /// `fit_inside(320, 240)` centred on (160, 120).
 pub fn view_transform(frame: &Framing) -> [f32; 4] {
-    transform(frame, REF_W)
+    transform(frame, REF_W, REF_W / 2.0)
 }
 
-/// The same for the troll, through `fit_inside(234, 240)` centred on x 160:
-/// units `(x, 0.6·row)` of the 320×400 picture.
+/// The same for the troll, through `fit_inside(233, 240)`: units
+/// `(x, 0.6·row)` of the 320×400 picture. It is centred on x 160, as the
+/// original, wherever the output's width still covers the painted columns;
+/// a narrower output slides toward their centre, 160.5, which 9:16 reaches
+/// (the painted columns span the width exactly).
 pub fn troll_transform(frame: &Framing) -> [f32; 4] {
-    transform(frame, TROLL_FIT_W)
+    let (ew, _) = frame.fit_inside(TROLL_FIT_W, REF_H);
+    let (left, right) = TROLL_PAINTED;
+    let cx = (REF_W / 2.0).max(right - ew / 2.0).min(left + ew / 2.0);
+    transform(frame, TROLL_FIT_W, cx)
 }
 
 fn rgb(c: [f32; 3]) -> [f32; 4] {
@@ -377,19 +385,21 @@ mod tests {
         assert!(near((top + bottom) / 2.0, 120.0));
     }
 
-    /// Spec §4.1: in 9:16 the troll's painted columns span the width, 180/234
-    /// output pixels a unit: 320/234 ≈ 1.37 × the 4:3 fit's 180/320. In 16:9
-    /// it keeps the height fit, 0.75.
+    /// Spec §4.1: in 9:16 the troll's painted columns, 44–276 (units
+    /// [44, 277), centred on 160.5), span the width, 180/233 output pixels a
+    /// unit: 320/233 ≈ 1.3734 × the 4:3 fit's 180/320. In 16:9 it keeps the
+    /// height fit, 0.75, centred on 160.
     #[test]
     fn the_troll_fits_its_painted_columns() {
         let tall = troll_transform(&frame(180, 320));
-        assert!(near(1.0 / tall[0], 180.0 / 234.0));
-        assert!(near(1.0 / tall[1], 180.0 / 234.0));
+        assert!(near(1.0 / tall[0], 180.0 / 233.0));
+        assert!(near(1.0 / tall[1], 180.0 / 233.0));
         let ratio = (1.0 / tall[0]) / (180.0 / 320.0);
-        assert!((ratio - 320.0 / 234.0).abs() < 1e-4 && (ratio - 1.37).abs() < 0.005);
-        let (l, _) = apply(tall, 0.0, 0.0);
-        let (r, _) = apply(tall, 180.0, 0.0);
-        assert!(near(l, 43.0) && near(r, 277.0));
+        assert!((ratio - 320.0 / 233.0).abs() < 1e-4 && (ratio - 1.3734).abs() < 1e-4);
+        let (l, top) = apply(tall, 0.0, 0.0);
+        let (r, bottom) = apply(tall, 180.0, 320.0);
+        assert!(near(l, 44.0) && near(r, 277.0), "{l} {r}");
+        assert!(near((top + bottom) / 2.0, 120.0));
         let wide = troll_transform(&frame(320, 180));
         assert!(near(1.0 / wide[0], 0.75) && near(1.0 / wide[1], 0.75));
         assert_eq!(
