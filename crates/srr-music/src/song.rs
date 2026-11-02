@@ -187,6 +187,22 @@ pub const MNTSCRL_START: Start = Start {
     tick_offset: 12,
 };
 
+/// RAYSCRL: MUSIC1 from order 86, the port's `music_for_part("rayscrl")`. Playing through the
+/// `254` marker at order-list entry 87 sets `zplus` bit 1, which the part's init gate
+/// (`musplus >= 0`) needs. The 268 pre-roll is the port's `MUSIC_PRE_ROLL`: `play_song(86)`
+/// publishes 88:0 on its 269th poll, the part's tick 0; the pre-roll overflows the player's ring,
+/// as TECHNO's does (`Music::opening` handles it). `tick_offset` was found by search against the
+/// port's per-tick CSV (spec section 3.2). No `skip`: the port's fidelity doc pins the `--part`
+/// start to the reference trace, and block 3 is the same music shifted by the gate's wait
+/// (ruling RS1).
+pub const RAYSCRL_START: Start = Start {
+    song: "MUSIC1",
+    order: 86,
+    skip: 0,
+    pre_roll: 268,
+    tick_offset: 269,
+};
+
 /// A player plus the poll count the effect clock derives from.
 pub struct Music {
     player: Player,
@@ -1048,5 +1064,69 @@ mod tests {
             m.poll();
         }
         assert_eq!(m.musplus(), -11);
+    }
+
+    // The port's `--part rayscrl --headless --positions` run (measured 2026-11-02): the published
+    // position at these effect ticks. Each pair is the last tick of a row, then the first of the
+    // next.
+    const RAYSCRL_ANCHORS: [(i64, (u8, u8)); 11] = [
+        (0, (88, 0)),
+        (7, (88, 0)),
+        (8, (88, 1)),
+        (646, (89, 15)),
+        (647, (89, 16)),
+        (1980, (91, 52)),
+        (1981, (91, 53)),
+        (1988, (91, 53)),
+        (1989, (91, 54)),
+        (2045, (91, 60)),
+        (2046, (91, 61)),
+    ];
+
+    #[test]
+    fn rayscrl_effect_ticks_publish_the_ports_positions() {
+        let mut m = Music::new(MUSIC1, &RAYSCRL_START).unwrap();
+        for (tick, pos) in RAYSCRL_ANCHORS {
+            while m.effect_tick() < tick {
+                m.poll();
+            }
+            assert_eq!(m.position(), pos, "at effect tick {tick}");
+        }
+    }
+
+    #[test]
+    fn the_rayscrl_gates_read_musplus() {
+        let mut m = Music::new(MUSIC1, &RAYSCRL_START).unwrap();
+        while m.effect_tick() < 0 {
+            m.poll();
+        }
+        for t in 0..=6 {
+            while m.effect_tick() < t {
+                m.poll();
+            }
+            assert!(m.musplus() >= 0, "DEMO.PAS:98-104 init gate at {t}");
+        }
+        let mut run = 0;
+        while m.effect_tick() < 1981 {
+            if m.effect_tick() >= 654 {
+                run = if m.musplus() == -11 { run + 1 } else { 0 };
+                assert!(run < 7, "the cue would fire early at {}", m.effect_tick());
+            }
+            m.poll();
+        }
+        for t in 1981..=1988 {
+            while m.effect_tick() < t {
+                m.poll();
+            }
+            assert_eq!(m.musplus(), -11, "at {t}");
+        }
+    }
+
+    #[test]
+    fn the_rayscrl_pre_roll_fills_the_ring() {
+        let mut m = Music::new(MUSIC1, &RAYSCRL_START).unwrap();
+        let mut s = Vec::new();
+        m.drain(&mut s);
+        assert_eq!(s.len(), m.player.ring_capacity());
     }
 }
