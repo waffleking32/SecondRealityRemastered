@@ -57,6 +57,19 @@ pub const TUNNELI_START: Start = Start {
     tick_offset: 1,
 };
 
+/// TECHNO: MUSIC1 from order 18 (the port's `music_for_part("techno")`). The 255 pre-roll is the
+/// port's 253 entry polls plus its two `extra_polls` on ticks 1 and 2, folded together. It
+/// overflows the player's ring, as the port's does. `tick_offset` was found by search against the
+/// port's per-tick CSV (spec section 3.2). No `skip`: block 2's music is this music shifted by 20
+/// ticks (spec section 3.1).
+pub const TECHNO_START: Start = Start {
+    song: "MUSIC1",
+    order: 18,
+    skip: 0,
+    pre_roll: 255,
+    tick_offset: 256,
+};
+
 /// A player plus the poll count the effect clock derives from.
 pub struct Music {
     player: Player,
@@ -292,5 +305,124 @@ mod tests {
         }
         assert!(sa.len() > 4000, "three polls drained {}", sa.len());
         assert_eq!(sa, sb);
+    }
+
+    // The port's `--part techno --headless --positions` run (measured 2026-11-02): the published
+    // position at these effect ticks. Each pair is the last tick of a row, then the first of the
+    // next.
+    const TECHNO_ANCHORS: [(i64, (u8, u8)); 14] = [
+        (4, (18, 61)),
+        (5, (18, 62)),
+        (12, (18, 63)),
+        (13, (20, 0)),
+        (1294, (24, 60)),
+        (1295, (24, 61)),
+        (1302, (24, 62)),
+        (1303, (24, 63)),
+        (1463, (28, 6)),
+        (1464, (28, 7)),
+        (3444, (35, 48)),
+        (3445, (35, 49)),
+        (3965, (37, 49)),
+        (3966, (37, 50)),
+    ];
+
+    #[test]
+    fn techno_effect_ticks_publish_the_ports_positions() {
+        let mut m = Music::new(MUSIC1, &TECHNO_START).unwrap();
+        for (tick, pos) in TECHNO_ANCHORS {
+            while m.effect_tick() < tick {
+                m.poll();
+            }
+            assert_eq!(m.position(), pos, "at effect tick {tick}");
+        }
+    }
+
+    #[test]
+    fn the_techno_gates_read_musplus() {
+        let mut m = Music::new(MUSIC1, &TECHNO_START).unwrap();
+        while m.effect_tick() < 1294 {
+            m.poll();
+        }
+        assert_eq!(m.musplus(), -4);
+        m.poll();
+        assert_eq!(m.musplus(), -3); // tick 1295: KOE.C:275's wait ends
+        while m.effect_tick() < 3548 {
+            m.poll();
+        }
+        while m.effect_tick() <= 3966 {
+            let p = m.musplus();
+            assert!(
+                !(p > -6 && p < 16),
+                "final wait would end early ({p}) at {}",
+                m.effect_tick()
+            );
+            m.poll();
+        }
+    }
+
+    // The first ticks of rows with row & 7 == 7 between the second gate and the troll: the wipe
+    // beats and the bars' BEATS (spec sections 4.4, 4.5).
+    #[test]
+    fn the_beats_are_the_rows_ending_in_seven() {
+        let mut m = Music::new(MUSIC1, &TECHNO_START).unwrap();
+        while m.effect_tick() < 1294 {
+            m.poll();
+        }
+        let mut last = m.position();
+        let mut beats = Vec::new();
+        while m.effect_tick() < 3395 {
+            m.poll();
+            let p = m.position();
+            if p != last && p.1 & 7 == 7 {
+                beats.push(m.effect_tick());
+            }
+            last = p;
+        }
+        let mut want = vec![1303, 1335, 1367, 1400, 1432];
+        want.extend([
+            1464, 1497, 1529, 1561, 1594, 1626, 1658, 1691, 1723, 1755, 1788, 1820, 1852, 1885,
+            1917, 1949, 1982, 2014, 2046, 2079, 2111, 2143, 2176, 2208, 2240, 2273, 2305, 2337,
+            2370, 2402, 2434, 2467, 2499, 2531, 2564, 2596, 2629, 2661, 2693, 2726, 2758, 2790,
+            2823, 2855, 2887, 2920, 2952, 2984, 3017, 3049, 3081, 3114, 3146, 3178, 3211, 3243,
+            3275, 3308, 3340, 3372,
+        ]);
+        assert_eq!(beats, want);
+    }
+
+    // The 255-poll pre-roll overflows the player's ring, as the port's does: the newest samples
+    // are kept, the oldest dropped.
+    #[test]
+    fn the_pre_roll_overflows_the_ring_as_the_port() {
+        let mut a = Music::new(MUSIC1, &TECHNO_START).unwrap();
+        let mut sa = Vec::new();
+        a.drain(&mut sa);
+        let cap = a.player.ring_capacity();
+        assert_eq!(cap, 19_660);
+        assert_eq!(sa.len(), cap);
+
+        // The reference: polled 255 times, drained after every poll, all samples kept.
+        let mut c = Music::new(
+            MUSIC1,
+            &Start {
+                pre_roll: 0,
+                ..TECHNO_START
+            },
+        )
+        .unwrap();
+        let mut hist = Vec::new();
+        for _ in 0..255 {
+            c.poll();
+            c.drain(&mut hist);
+        }
+        assert_eq!(sa, hist[hist.len() - cap..]);
+
+        a.poll();
+        c.poll();
+        let (mut na, mut nc) = (Vec::new(), Vec::new());
+        a.drain(&mut na);
+        c.drain(&mut nc);
+        assert!(!na.is_empty());
+        assert_eq!(na, nc);
     }
 }
