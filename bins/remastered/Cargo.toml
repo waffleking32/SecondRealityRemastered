@@ -8,6 +8,7 @@ license.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 font8x8.workspace = true
+glenz.workspace = true
 plzpart.workspace = true
 png.workspace = true
 pollster.workspace = true

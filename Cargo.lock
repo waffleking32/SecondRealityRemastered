@@ -1863,6 +1863,7 @@ dependencies = [
  "anyhow",
  "clap",
  "font8x8",
+ "glenz",
  "plzpart",
  "png",
  "pollster",
