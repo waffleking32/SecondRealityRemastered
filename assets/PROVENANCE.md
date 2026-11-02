@@ -89,3 +89,8 @@ The original Second Reality assets are public domain under the Unlicense.
 | `assets/VISU/C/SCENE/U2E.0AA` | `b15348c8f462384c01e83b6d499c6faf3f96808f5aa07c6bab4b65b36b4445d4` |
 | `assets/VISU/C/SCENE/U2E.0AB` | `b62428bee7c0b18322f1d8441fdb043716194bffe63f684bf3559559bd24a313` |
 | `assets/VISU/C/U2ABG.UH` | `3016e5b28ae4b06842a87fa1637d57e7277221d035d84a4f16cad6459b786da2` |
+| `assets/WATER/BKG.CLX` | `d911d7f64d5dc5bc412e172177bcfe77fa2d2a03961a1cded774387cdc9523e3` |
+| `assets/WATER/MIEKKA.SCI` | `3c98ad931328605c9009c4b078b7b29e74575f9a8bbcea0446d4009dcf4a48a2` |
+| `assets/WATER/WAT1.DAT` | `4a454f4e529fe1617c1b6cafcd0b7852f198eb870e37f52da510f2dc5201e800` |
+| `assets/WATER/WAT2.DAT` | `dc513b4f06d2876a28963f4d1e8b1c509d4fff1c65b28460f031d1ce6210f3e7` |
+| `assets/WATER/WAT3.DAT` | `b7af775c7247e2eed95800a68f8901ab641e735d896bbf7a79c85731cd38e27b` |
