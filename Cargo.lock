@@ -1927,6 +1927,7 @@ dependencies = [
  "plzpart",
  "png",
  "pollster",
+ "sinfld",
  "srr-core",
  "srr-gpu",
  "srr-music",
