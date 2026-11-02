@@ -22,11 +22,17 @@ pub enum Set {
     Extended,
 }
 
+/// How much wider than the exporter's 320 units a shape may be and still
+/// draw the stream set (ruling U10): near-16:9 shapes such as 1366 × 768 or
+/// 1920 × 1079 show at most a sliver beyond the on flags' frame.
+pub const STREAM_WIDTH_SLACK: f64 = 1.02;
+
 /// [`Set::Stream`] when the shape's `fit_inside(320, 180)` extent lies within
-/// the exporter's 320 × 240 units, else [`Set::Extended`].
+/// the exporter's 320 × 240 units, its width within [`STREAM_WIDTH_SLACK`]
+/// (ruling U10), else [`Set::Extended`].
 pub fn set_for(frame: &Framing) -> Set {
     let (width, height) = frame.fit_inside(320.0, 180.0);
-    if width <= 320.0 + 1e-9 && height <= 240.0 + 1e-9 {
+    if width <= 320.0 * STREAM_WIDTH_SLACK + 1e-9 && height <= 240.0 + 1e-9 {
         Set::Stream
     } else {
         Set::Extended
@@ -52,14 +58,18 @@ pub const VEHICLES: [usize; 4] = [28, 35, 51, 52];
 pub const MAX_GAP: u32 = 160;
 /// The bridged states that would enter the exporter's frame, as `(instance,
 /// first, last)`. Spec §4.4 lists the Python model's 17, whose rotation is an
-/// entrywise lerp; with the spec's slerp, `s01` also enters it at 1634, one
-/// state before it reappears, so 1634 is excluded too.
-pub const EXCLUDED: [(usize, u32, u32); 7] = [
+/// entrywise lerp, at whole states only. With the spec's slerp, `s01` also
+/// enters it at 1634, one state before it reappears. Ruling U11 also checks
+/// the quarter states with the interpolated camera: a hit between two whole
+/// states excludes both where they are off the stream, which adds `s01`'s
+/// 790 and 1499 and instance 51's 1288 and 1344.
+pub const EXCLUDED: [(usize, u32, u32); 8] = [
     (28, 648, 648),
-    (28, 791, 792),
-    (28, 1_498, 1_498),
+    (28, 790, 792),
+    (28, 1_498, 1_499),
     (28, 1_634, 1_634),
-    (51, 1_287, 1_287),
+    (51, 1_287, 1_288),
+    (51, 1_344, 1_344),
     (52, 1_084, 1_091),
     (52, 1_097, 1_100),
 ];
@@ -467,7 +477,7 @@ mod tests {
         // Measured worst entries: s01 7.7e-5 at 647, 1.2e-3 at 793, 8.7e-3 at
         // 1497 and 1.2e-2 at 1635, where its rows' norms are 0.998–1.002;
         // instance 51 1.3e-3 at both ends (a uniform 0.9987 scale). Every
-        // s01 end is next to an absent state (648, 791–792, 1498, 1634), so
+        // s01 end is next to an absent state (648, 790–792, 1498–1499, 1634), so
         // its switch never shows between two drawn states.
         for (i, s) in [
             (28, 647.0),
@@ -493,7 +503,7 @@ mod tests {
         assert!(near(ext.bridge_at(28, 792.0), ext.pose(28, 793.0)) < 400.0);
         // Mid-bridge, s01's rotation stays mirrored and orthonormal.
         let mid = ext.pose(28, 720.0).unwrap();
-        assert!((crate::rotation::det(&mid.m) + 1.0).abs() < 1e-2);
+        assert!((crate::rotation::det(&mid.m) + 1.0).abs() < 1e-9);
     }
 
     #[test]
@@ -539,25 +549,42 @@ mod tests {
         assert_eq!(ext.stream_pose(28, 700.0), None);
     }
 
-    /// The projected vertices of `instance` at state `n` with `pose`, in the
+    /// A world-to-camera transform.
+    type View = Box<dyn Fn([f64; 3]) -> [f64; 3]>;
+
+    /// The replay's integer camera at whole state `n`.
+    fn whole_view(replay: &Replay, n: u32) -> View {
+        let cam = replay.cam[n as usize];
+        let c = crate::rotation::mat3(&cam);
+        let ct = [cam.x as f64, cam.y as f64, cam.z as f64];
+        Box::new(move |w| {
+            std::array::from_fn(|r| (0..3).map(|j| c[r * 3 + j] * w[j]).sum::<f64>() + ct[r])
+        })
+    }
+
+    /// The interpolated camera at `s` (spec §4.3): `X = r·(w − p)`.
+    fn sub_view(replay: &Replay, s: f64) -> View {
+        let pose = crate::timeline::camera_at(replay, s);
+        Box::new(move |w| {
+            let d: [f64; 3] = std::array::from_fn(|j| w[j] - pose.p[j]);
+            std::array::from_fn(|r| (0..3).map(|j| pose.r[r * 3 + j] * d[j]).sum())
+        })
+    }
+
+    /// The vertices of `instance` with `pose` that `view` puts in the
     /// exporter's frame (spec §4.4): x′ = 446X/Z + 160, y′ = 391Y/Z + 100,
     /// Z > 256, x′ ∈ [0, 320), y′ ∈ [0, 200).
-    fn hits(scene: &Scene, replay: &Replay, instance: usize, n: usize, pose: &Pose) -> usize {
-        let object = &scene.objects[scene.instances[instance].object];
-        let cam = &replay.cam[n];
-        let c = crate::rotation::mat3(cam);
-        let ct = [cam.x as f64, cam.y as f64, cam.z as f64];
+    fn hits(scene: &Scene, instance: usize, pose: &Pose, view: &View) -> usize {
+        let object = scene.object(instance).expect("a vehicle has geometry");
         object
             .vertices
             .iter()
             .filter(|v| {
                 let v = [v.x as f64, v.y as f64, v.z as f64];
-                let w: Vec<f64> = (0..3)
-                    .map(|r| (0..3).map(|j| pose.m[r * 3 + j] * v[j]).sum::<f64>() + pose.t[r])
-                    .collect();
-                let p: Vec<f64> = (0..3)
-                    .map(|r| (0..3).map(|j| c[r * 3 + j] * w[j]).sum::<f64>() + ct[r])
-                    .collect();
+                let w: [f64; 3] = std::array::from_fn(|r| {
+                    (0..3).map(|j| pose.m[r * 3 + j] * v[j]).sum::<f64>() + pose.t[r]
+                });
+                let p = view(w);
                 if p[2] <= 256.0 {
                     return false;
                 }
@@ -568,6 +595,11 @@ mod tests {
             .count()
     }
 
+    /// The quarter states between whole states (ruling U11).
+    const QUARTERS: [f64; 3] = [0.25, 0.5, 0.75];
+
+    /// The whole states where `ext` draws a vehicle off the stream inside the
+    /// exporter's frame.
     fn hit_states(scene: &Scene, replay: &Replay, ext: &Extended) -> Vec<(usize, u32)> {
         let mut found = Vec::new();
         for &instance in &VEHICLES {
@@ -577,7 +609,7 @@ mod tests {
                     continue;
                 }
                 if let Some(pose) = ext.pose(instance, n as f64)
-                    && hits(scene, replay, instance, n as usize, &pose) > 0
+                    && hits(scene, instance, &pose, &whole_view(replay, n)) > 0
                 {
                     found.push((instance, n));
                 }
@@ -586,41 +618,140 @@ mod tests {
         found
     }
 
+    /// The quarter states `n + q` where `ext` draws a vehicle off the stream
+    /// inside the exporter's frame, as `(instance, n, q)`.
+    fn drawn_sub_hits(scene: &Scene, replay: &Replay, ext: &Extended) -> Vec<(usize, u32, f64)> {
+        let mut found = Vec::new();
+        for &instance in &VEHICLES {
+            for n in 1..1_801u32 {
+                if ext.stream_on(instance, n) {
+                    continue;
+                }
+                for q in QUARTERS {
+                    let s = n as f64 + q;
+                    if let Some(pose) = ext.pose(instance, s)
+                        && hits(scene, instance, &pose, &sub_view(replay, s)) > 0
+                    {
+                        found.push((instance, n, q));
+                    }
+                }
+            }
+        }
+        found
+    }
+
+    /// Every quarter state strictly inside a bridge whose curve enters the
+    /// exporter's frame, whatever the exclusions, as `(instance, n, q)`.
+    fn bridge_sub_hits(scene: &Scene, replay: &Replay, ext: &Extended) -> Vec<(usize, u32, f64)> {
+        let mut found = Vec::new();
+        for &instance in &VEHICLES {
+            for bridge in &ext.bridges[instance] {
+                for n in bridge.a..bridge.b {
+                    for q in QUARTERS {
+                        let s = n as f64 + q;
+                        if hits(scene, instance, &bridge.at(s), &sub_view(replay, s)) > 0 {
+                            found.push((instance, n, q));
+                        }
+                    }
+                }
+            }
+        }
+        found
+    }
+
+    fn excluded(instance: usize, n: u32) -> bool {
+        EXCLUDED
+            .iter()
+            .any(|&(e, lo, hi)| e == instance && (lo..=hi).contains(&n))
+    }
+
     #[test]
     fn bridges_stay_out_of_the_exporters_frame() {
         let (scene, replay) = build();
         let ext = Extended::new(&replay);
         assert_eq!(hit_states(&scene, &replay, &ext), []);
+        // Ruling U11: nor at the quarter states, with the interpolated camera.
+        assert_eq!(drawn_sub_hits(&scene, &replay, &ext), []);
 
-        // Without the exclusions, the bridges enter the frame at the states
-        // [`EXCLUDED`] lists. The Python model (an entrywise-lerped rotation)
-        // found 17 (spec §4.4); with the slerp, s01 also hits at 1634 and
-        // instance 52 misses 1086 and 1087, which stay excluded because spec
-        // §4.4 gives instance 52 no bridge.
+        // Without the exclusions, the bridges enter the frame at whole states
+        // and quarter states; each hit excludes its neighbouring whole states
+        // that are not on. The Python model (an entrywise-lerped rotation,
+        // whole states only) found 17 (spec §4.4). With the slerp, s01 also
+        // hits at 1634, and instance 52 misses 1086 and 1087, which stay
+        // excluded because spec §4.4 gives instance 52 no bridge.
         let unexcluded = Extended::with_exclusions(&replay, &[]);
+        let whole = hit_states(&scene, &replay, &unexcluded);
         let mut expected: Vec<(usize, u32)> = Vec::new();
         expected.extend([648, 791, 792, 1_498, 1_634].map(|n| (28, n)));
         expected.push((51, 1_287));
         expected.extend([1_084, 1_085].map(|n| (52, n)));
         expected.extend((1_088..=1_091).chain(1_097..=1_100).map(|n| (52, n)));
-        let found = hit_states(&scene, &replay, &unexcluded);
-        assert_eq!(found, expected);
-        for (instance, n) in found {
-            assert!(
-                EXCLUDED
-                    .iter()
-                    .any(|&(e, lo, hi)| e == instance && (lo..=hi).contains(&n))
-            );
+        assert_eq!(whole, expected);
+
+        // The quarter-state hits (ruling U11): every quarter of the listed
+        // states, and the single ones.
+        let sub = bridge_sub_hits(&scene, &replay, &unexcluded);
+        let every = |instance: usize, states: &[u32]| {
+            states
+                .iter()
+                .flat_map(move |&n| QUARTERS.map(|q| (instance, n, q)))
+                .collect::<Vec<_>>()
+        };
+        let mut expected = every(28, &[647, 790, 791, 792, 1_497, 1_498, 1_634]);
+        expected.extend(every(51, &[1_286]));
+        expected.push((51, 1_287, 0.25));
+        expected.extend(every(51, &[1_344]));
+        expected.extend(every(52, &[1_083, 1_084, 1_085]));
+        expected.push((52, 1_087, 0.75));
+        expected.extend(every(
+            52,
+            &[
+                1_088, 1_089, 1_090, 1_091, 1_096, 1_097, 1_098, 1_099, 1_100,
+            ],
+        ));
+        assert_eq!(sub, expected);
+
+        let mut needed: Vec<(usize, u32)> = whole.clone();
+        for &(instance, n, _) in &sub {
+            for m in [n, n + 1] {
+                if !replay.on[m as usize][instance] {
+                    needed.push((instance, m));
+                }
+            }
+        }
+        needed.sort_unstable();
+        needed.dedup();
+        for &(instance, n) in &needed {
+            assert!(excluded(instance, n), "{instance} at {n} is not excluded");
+        }
+        // EXCLUDED holds nothing else, except instance 52's 1086–1087.
+        for &(instance, lo, hi) in &EXCLUDED {
+            for n in lo..=hi {
+                assert!(
+                    needed.contains(&(instance, n))
+                        || (instance == 52 && (1_086..=1_087).contains(&n)),
+                    "{instance} at {n} is excluded without a hit"
+                );
+            }
         }
     }
 
     #[test]
     fn the_shape_picks_the_set() {
         let set = |width, height| set_for(&Framing { width, height });
-        for (w, h) in [(320, 180), (1_920, 1_080), (320, 240), (320, 200)] {
+        for (w, h) in [
+            (320, 180),
+            (1_920, 1_080),
+            (320, 240),
+            (320, 200),
+            // Ruling U10: within 2% of 16:9's width.
+            (1_366, 768),
+            (1_920, 1_079),
+            (1_958, 1_080),
+        ] {
             assert_eq!(set(w, h), Set::Stream, "{w}x{h}");
         }
-        for (w, h) in [(180, 320), (2_560, 1_080)] {
+        for (w, h) in [(180, 320), (2_560, 1_080), (1_960, 1_080), (1_080, 1_081)] {
             assert_eq!(set(w, h), Set::Extended, "{w}x{h}");
         }
     }

@@ -277,8 +277,9 @@ written pose.
   objects: 9:16's extra height, and the sides of shapes wider than 16:9. There, a view built from
   the on flags alone would show buildings popping in and out at its edges.
 - **The rule.** The remaster draws the **stream set** (the on flags and the replay's poses) when
-  the output extent lies inside 320 × 240 units. Otherwise it draws the **extended set** below
-  (ruling U5).
+  the output extent lies inside 320 × 240 units. Near-16:9 shapes whose extent is at most
+  320 · 1.02 units wide (1366 × 768, 1920 × 1079) also draw it (ruling U10). Otherwise it draws
+  the **extended set** below (ruling U5).
 
 The replay classifies the 57 instances by whether `r0` ever changes while they are on:
 
@@ -290,9 +291,9 @@ The replay classifies the 57 instances by whether `r0` ever changes while they a
 |---|---|---|---|
 | 2 | `BuildingH` (turns 26°→32° and drifts about 15 units a state) | 602–720 | holds its first and last pose |
 | 57 | `fcirto01` (drifts 1–2 units a state) | 167–242 | holds its first and last pose |
-| 28 | `s01`, the ship | 14–647, 793–1497, 1635–1762 | bridged over 649–790 and 1499–1634; absent at 648, 791, 792 and 1498, before 14 and after 1762 |
+| 28 | `s01`, the ship | 14–647, 793–1497, 1635–1762 | bridged over 649–789 and 1500–1633; absent at 648, 790–792, 1498–1499 and 1634, before 14 and after 1762 |
 | 35 | `Car02` | 191–228, 1353–1450 | absent (the gap is 1,124 states) |
-| 51 | `Car02` | 177–216, 1271–1286, 1345–1415 | bridged over 1288–1344; absent at 1287 and elsewhere |
+| 51 | `Car02` | 177–216, 1271–1286, 1345–1415 | bridged over 1289–1343; absent at 1287–1288, 1344 and elsewhere |
 | 52 | `Car02` | 596–642, 1051–1083, 1092–1096, 1101–1105 | absent (both short gaps, 1084–1091 and 1097–1100, fall inside the exporter's frame) |
 
 - **Bridges.** A vehicle's gap of at most 160 states is bridged:
@@ -307,7 +308,15 @@ The replay classifies the 57 instances by whether `r0` ever changes while they a
   - `s01` at 648, 791, 792 and 1498;
   - instance 51 at 1287.
   The table drops those states: instance 52 has no bridge, and the others are absent at those
-  states. Task 2 asserts zero hits over every remaining bridged state.
+  states.
+  - With the slerp this section specifies (the Python model lerps the rotation entrywise), `s01`
+    also hits at 1634, one state before it reappears, so 1634 is dropped too. Instance 52 no
+    longer hits at 1086–1087; those states stay dropped, because instance 52 has no bridge.
+  - The check also samples the quarter states s + 0.25, 0.5 and 0.75 with the interpolated
+    camera (ruling U11). A bridge sub-state in the frame drops its neighbouring whole states that
+    are off the stream. That adds `s01`'s 790 and 1499 and instance 51's 1288 and 1344.
+  - Task 2 asserts zero hits over every remaining bridged state, and Task 3 over their quarter
+    states.
 - **In 9:16 the extended set is drawn everywhere, the 4:3 frame included**, so
   classic's central 4:3 region can differ slightly from the stream-set picture where an extra
   static object paints in the painter's order. Classic 16:9 and 4:3 use the stream set and match
@@ -477,8 +486,11 @@ pixel. Tests use it to compare with the reference.
   - the replay: the classification is exactly the six moving instances of §4.4, with those spans;
     camera step ≤ 801 units, forward axis ≤ 3.2°, full rotation ≤ 4.5°; lerp + Gram–Schmidt
     within 1e-3 rad of a slerp at every midpoint;
-  - the bridges: they pass through their end poses exactly. No vertex of a bridged state lands in
-    the exporter's frame (x′ ∈ [0, 320), y′ ∈ [0, 200), Z > 256, centre (160, 100));
+  - the bridges: they pass through their end poses, the translation exactly and the rotation
+    within 2e-2 of the raw integer matrix (the slerp is of the normalised rotations). No vertex
+    of a bridged state lands in the exporter's frame (x′ ∈ [0, 320), y′ ∈ [0, 200), Z > 256,
+    centre (160, 100)), at whole states or at quarter states with the interpolated camera
+    (ruling U11);
   - `fixed`: `camera_angle(0x1c00, 225) == (446, 391)`; `window(0,319,25,174,…)` centre (159, 99);
     the port's `math.rs` and `draw.rs` unit-test vectors, adapted;
   - the timeline: s(282) = 1, s(3882) = 1801, s(5000) = 1801; the phase at 48 / 49 / 98 / 99 /
@@ -560,3 +572,9 @@ pixel. Tests use it to compare with the reference.
 - **U9 — classic interpolates geometry** at s, and takes its decisions (order, lists, shades) from
   the integer pipeline at ⌊s⌋. Facing is float at s. Cost if wrong: shades step at 35 Hz while
   positions glide.
+- **U10 — near-16:9 shapes draw the stream set.** A shape whose `fit_inside(320, 180)` width is at
+  most 320 · 1.02 (1366 × 768, 1920 × 1079) uses the stream set, like 16:9. Cost if wrong: a
+  sliver of extra side margin shows only the stream's objects.
+- **U11 — the bridges are checked at quarter states too.** Any bridge sub-state
+  (s + 0.25 / 0.5 / 0.75, with the interpolated camera) that enters the exporter's frame drops the
+  neighbouring whole states. Cost if wrong: a vehicle is absent a little longer in 9:16.
