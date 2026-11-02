@@ -38,6 +38,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "alku"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "landscape",
+ "sha2",
+ "sr-assets",
+ "srr-core",
+ "srr-gpu",
+ "srr-text",
+ "wgpu",
+]
+
+[[package]]
 name = "allocator-api2"
 version = "0.2.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1055,6 +1070,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
+name = "landscape"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "sha2",
+ "sr-assets",
+ "srr-core",
+ "srr-gpu",
+ "srr-text",
+ "wgpu",
+]
+
+[[package]]
 name = "libc"
 version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1941,6 +1970,7 @@ dependencies = [
 name = "remastered"
 version = "0.1.0"
 dependencies = [
+ "alku",
  "anyhow",
  "clap",
  "ddstars",
@@ -1951,6 +1981,7 @@ dependencies = [
  "plzpart",
  "png",
  "pollster",
+ "sha2",
  "sinfld",
  "srr-core",
  "srr-gpu",
@@ -2241,6 +2272,10 @@ dependencies = [
  "sr-audio",
  "sr-engine",
 ]
+
+[[package]]
+name = "srr-text"
+version = "0.1.0"
 
 [[package]]
 name = "static_assertions"

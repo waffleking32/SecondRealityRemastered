@@ -85,6 +85,32 @@ fn exporting_frames_writes_every_frame_and_the_audio() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Two one-second exports of ALKU (as `SRR_EXPORT_LIMIT=1` asks) write the same frames and the
+/// same one-second WAV, byte for byte.
+#[test]
+fn alku_exports_are_deterministic() {
+    let Some(_gpu) = require_adapter() else {
+        return;
+    };
+    let entry = registry::find("alku").unwrap();
+    let mut runs = Vec::new();
+    for name in ["alku-a", "alku-b"] {
+        let dir = scratch(name);
+        let written =
+            export::run(&job((160, 90), 30, 1.0, Output::Frames(dir.clone())), entry).unwrap();
+        assert_eq!(written, 30);
+        let wav = std::fs::read(dir.join("audio.wav")).unwrap();
+        assert_eq!(wav.len(), 44 + 48_000 * 4);
+        let frames: Vec<_> = (0..30)
+            .map(|i| read_png(&dir.join(format!("{i:06}.png"))))
+            .collect();
+        runs.push((frames, wav));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    assert!(runs[0].0 == runs[1].0, "the two exports' frames differ");
+    assert!(runs[0].1 == runs[1].1, "the two exports' WAVs differ");
+}
+
 #[test]
 fn a_missing_ffmpeg_is_reported() {
     let dir = scratch("noffmpeg");

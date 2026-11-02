@@ -135,6 +135,19 @@ pub const U2E_START: Start = Start {
     tick_offset: 11,
 };
 
+/// ALKU: block 1's MUSIC0 from order 0. Block 1's MUSIC0 starts at boot 400 and ALKU's first
+/// frame is boot 404, so four polls are skipped (silent, uncounted). In the port,
+/// `--part alku` and `--block 1` are the same run through effect tick 5551, ALKU's last;
+/// after it the two diverge. `tick_offset` was found by search against the port's per-tick
+/// CSV (spec section 3.1).
+pub const ALKU_START: Start = Start {
+    song: "MUSIC0",
+    order: 0,
+    skip: 4,
+    pre_roll: 0,
+    tick_offset: 1,
+};
+
 /// A player plus the poll count the effect clock derives from.
 pub struct Music {
     player: Player,
@@ -766,5 +779,49 @@ mod tests {
             m.poll();
         }
         assert_eq!(m.position(), (19, 0));
+    }
+
+    // The port's `--part alku --headless --positions` run (measured 2026-11-02; identical to
+    // `--block 1` through t = 5551): the published position at these effect ticks (t = boot - 404). Pairs are the
+    // last tick of a row, then the first of the next.
+    const ALKU_ANCHORS: [(i64, (u8, u8)); 18] = [
+        (0, (0, 0)),
+        (13, (0, 0)),
+        (14, (0, 1)),
+        (1134, (2, 0)),
+        (1135, (2, 1)),
+        (1695, (3, 0)),
+        (1696, (3, 1)),
+        (2115, (3, 48)),
+        (2116, (3, 49)),
+        (2667, (4, 47)),
+        (2668, (4, 48)),
+        (3227, (5, 47)),
+        (3228, (5, 48)),
+        (4909, (8, 47)),
+        (4910, (8, 48)),
+        (5548, (9, 56)),
+        (5549, (9, 57)),
+        (5551, (9, 57)),
+    ];
+
+    #[test]
+    fn alku_effect_ticks_publish_the_ports_positions() {
+        let mut m = Music::new(MUSIC0, &ALKU_START).unwrap();
+        for (tick, pos) in ALKU_ANCHORS {
+            while m.effect_tick() < tick {
+                m.poll();
+            }
+            assert_eq!(m.position(), pos, "at effect tick {tick}");
+        }
+    }
+
+    #[test]
+    fn alkus_skip_is_silent() {
+        let mut m = Music::new(MUSIC0, &ALKU_START).unwrap();
+        assert_eq!(m.polls(), 0);
+        let mut out = Vec::new();
+        m.drain(&mut out);
+        assert!(out.is_empty(), "skipped samples leaked: {}", out.len());
     }
 }

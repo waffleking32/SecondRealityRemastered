@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+alku.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 ddstars.workspace = true
@@ -27,3 +28,4 @@ winit.workspace = true
 
 [dev-dependencies]
 png.workspace = true
+sha2.workspace = true
