@@ -8,5 +8,5 @@ pub mod wav;
 
 pub use clock::Clock;
 pub use live::Live;
-pub use song::{GLENZ_START, Music, PLZPART_START, SAMPLE_RATE, Start};
+pub use song::{GLENZ_START, Music, PLZPART_START, SAMPLE_RATE, Start, TUNNELI_START};
 pub use wav::render_wav;
