@@ -3,13 +3,14 @@
 //! main-loop replay ([`physics`]), the solids' transform, projection, facing
 //! and shade ([`geometry`]), the plate picture ([`plate`]), the palettes
 //! ([`palette`]), classic's slot replay ([`slots`]) and the part as a
-//! function of time ([`timeline`]). Spec
+//! function of time ([`timeline`]); the GPU passes ([`pass`]). Spec
 //! `docs/superpowers/specs/2026-11-02-remastered-glenz-design.md`.
 
 pub mod geometry;
 pub mod intro;
 pub mod model;
 pub mod palette;
+pub mod pass;
 pub mod physics;
 pub mod plate;
 pub mod slots;

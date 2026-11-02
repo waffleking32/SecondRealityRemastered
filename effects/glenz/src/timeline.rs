@@ -246,14 +246,17 @@ fn wipe(n: f64, style: Style) -> (f64, f64, f64) {
 }
 
 /// The erase at display frame `f`: rows `150 ≤ row < erase_row` are cleared,
-/// `152 + 2(F − 765)` from frame 765 (classic whole frames, smooth
-/// continuous), infinite from 200 on (ruling G1); 0 before.
+/// `152 + 2(F − 765)` from frame 765 (classic whole frames), smooth the
+/// same line continuous from 150 at frame 764; infinite from 200 on (ruling
+/// G1); 0 before.
 fn erase_row(f: f64, style: Style) -> f64 {
-    let f = match style {
-        Style::Classic => f.floor(),
-        Style::Smooth => f,
+    // Smooth's ramp starts one frame early, at 150 (nothing hidden), so it
+    // is continuous (spec §4.5); classic steps in whole frames from 765.
+    let (f, first) = match style {
+        Style::Classic => (f.floor(), ERASE_FIRST),
+        Style::Smooth => (f, ERASE_FIRST - 1.0),
     };
-    if f < ERASE_FIRST {
+    if f < first {
         return 0.0;
     }
     let row = ERASE_START_ROW + 2.0 * (f - ERASE_FIRST);
@@ -335,6 +338,11 @@ mod tests {
         assert_eq!(erase(2500.0), f64::INFINITY);
         assert_eq!(t.at(1000.0, Style::Classic).erase_row, 0.0);
         let smooth = |ticks: f64| t.at(ticks, Style::Smooth).erase_row;
+        // Smooth's ramp is continuous: 150 (nothing hidden) at F 764.
+        assert_eq!(smooth(1922.9), 0.0);
+        assert_eq!(smooth(1923.0), 150.0);
+        assert_eq!(smooth(1923.5), 151.0);
+        assert_eq!(smooth(1924.0), 152.0);
         assert_eq!(smooth(1924.5), 153.0);
         assert_eq!(smooth(1948.0), f64::INFINITY);
     }

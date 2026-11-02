@@ -71,7 +71,8 @@ fn blue(word: u16) -> bool {
 
 /// A visible face's group base: `(R₀, shade/2, shade)` for a bit-1 word,
 /// else grey `(shade, shade, shade)`; R₀ is 7 at `lightshift` 9, else 10.
-/// The source's `shade >> 1` is this G floored.
+/// The source's `shade >> 1` is this G floored: classic callers floor G
+/// themselves (the timeline does); smooth keeps the fraction.
 pub fn base(word: u16, shade: f64, lightshift: i16) -> [f32; 3] {
     let shade = shade as f32;
     if blue(word) {
