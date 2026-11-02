@@ -258,12 +258,22 @@ fn bars_smooth(r: vec2<f32>) -> vec3<f32> {
 // edge extends (ruling TC4: clamp to edge, so 9:16 repeats the top and
 // bottom rows). Ruling TC6: at rest, smooth also extends the painted columns
 // over the asset's index-0 margins (left of 44 takes 44, right of 276 takes
-// 276, on the same row) in every shape; classic keeps the original margins.
+// 276, on the same row) in every shape, mixed in by the weight `troll.z`
+// (smooth ramps it over 3497–3505); classic keeps the original margins.
 fn troll_texel(t: vec2<i32>) -> vec3<f32> {
-    var c = clamp(t, vec2<i32>(0, 0), vec2<i32>(319, 399));
-    if (u.troll.z > 0.5 && u.misc.y < 0.5) {
-        c.x = clamp(t.x, 44, 276);
+    let c = clamp(t, vec2<i32>(0, 0), vec2<i32>(319, 399));
+    let own = troll_colour(c);
+    if (u.troll.z > 0.0 && u.misc.y < 0.5) {
+        let e = vec2<i32>(clamp(t.x, 44, 276), c.y);
+        if (e.x != c.x) {
+            return mix(own, troll_colour(e), u.troll.z);
+        }
     }
+    return own;
+}
+
+// Texel c's linear colour after the fade; c is inside the picture.
+fn troll_colour(c: vec2<i32>) -> vec3<f32> {
     let index = textureLoad(troll_pic, c, 0).r;
     let v = vec3<f32>(tables.palette[index].rgb) + u.troll.y;
     return decode6(min(v, vec3<f32>(63.0)));

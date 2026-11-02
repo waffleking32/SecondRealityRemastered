@@ -1918,6 +1918,7 @@ dependencies = [
  "srr-core",
  "srr-gpu",
  "srr-music",
+ "techno",
  "tunneli",
  "wgpu",
  "winit",

@@ -230,6 +230,19 @@ fn the_troll_extends_its_edges_at_rest() {
         );
     }
 
+    // Smooth fades the extension in over 3497–3505: at 3497 (no fade, at
+    // rest) the margins are still black.
+    let rgba = rig.render(3497.0, Style::Smooth, w, h);
+    for y in [100usize, 200, 300] {
+        for x in [0usize, 10, 319] {
+            assert_eq!(
+                pixel(&rgba, w, 5 * x + 2, 3 * y + 1),
+                [0; 3],
+                "smooth 3497 ({x}, {y})"
+            );
+        }
+    }
+
     // During the pan the sides stay the picture's own (black) edge.
     let (w, h) = (320, 180);
     for style in [Style::Classic, Style::Smooth] {

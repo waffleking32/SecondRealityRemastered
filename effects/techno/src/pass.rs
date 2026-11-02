@@ -112,8 +112,7 @@ fn uniforms(scene: &Scene, frame: &Framing, style: Style) -> Uniforms {
         Scene::Troll { slide, fade, rest } => {
             let out_right = w * tview[0] + tview[2];
             // The picture's x 0 at rest is unit 0.
-            let rest = if *rest { 1.0 } else { 0.0 };
-            u[TROLL] = [*slide as f32 * out_right, *fade as f32, rest, 0.0];
+            u[TROLL] = [*slide as f32 * out_right, *fade as f32, *rest as f32, 0.0];
             TROLL_SCENE
         }
     };

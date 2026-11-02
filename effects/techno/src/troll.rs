@@ -21,6 +21,9 @@ pub const PAN_TICK: i64 = 3445;
 /// The pan's last tick: `xpos` first reaches 320, and the picture is at
 /// rest (ruling TC6: smooth extends its painted edges sideways from here).
 pub const REST_TICK: i64 = RIPPLE_TICK - 1;
+/// Smooth fades the edge extension in over this many ticks from
+/// `REST_TICK`, so the margins do not pop from black in one tick.
+pub const REST_FADE_TICKS: f64 = 8.0;
 /// The ripple's first tick, the frame after the pan reaches 320.
 pub const RIPPLE_TICK: i64 = 3498;
 /// The ripple's 50 frames end; `xpos` holds at 320 from here.
@@ -134,6 +137,18 @@ pub fn fade(ticks: f64, style: Style) -> f64 {
     }
 }
 
+/// The edge extension's weight (ruling TC6): 0 before `REST_TICK`, then 1
+/// in classic (which ignores it) and a linear ramp over `REST_FADE_TICKS`
+/// (3497–3505) in smooth.
+pub fn rest(ticks: f64, style: Style) -> f64 {
+    let since = ticks - REST_TICK as f64;
+    match style {
+        _ if since < 0.0 => 0.0,
+        Style::Classic => 1.0,
+        Style::Smooth => (since / REST_FADE_TICKS).min(1.0),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -188,5 +203,18 @@ mod tests {
         assert_eq!(xpos(3464.5, Style::Smooth), 42.5);
         assert_eq!(fade(3498.5, Style::Smooth), 43.5);
         assert_eq!(fade(3498.5, Style::Classic), 45.0);
+    }
+
+    /// Spec §4.6: classic switches the extension on at 3497; smooth fades it
+    /// in over 3497–3505.
+    #[test]
+    fn the_edge_extension_fades_in() {
+        let c = |t: f64| rest(t, Style::Classic);
+        assert_eq!((c(3496.9), c(3497.0), c(3600.0)), (0.0, 1.0, 1.0));
+        let s = |t: f64| rest(t, Style::Smooth);
+        assert_eq!(
+            (s(3496.9), s(3497.0), s(3501.0), s(3505.0), s(3600.0)),
+            (0.0, 0.0, 0.5, 1.0, 1.0)
+        );
     }
 }

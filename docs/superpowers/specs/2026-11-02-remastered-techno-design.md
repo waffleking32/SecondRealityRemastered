@@ -1,6 +1,6 @@
 # Second Reality Remastered: TECHNO
 
-Date: 2026-11-02. Status: approved by controller under the user's autonomy grant (2026-11-02). Builds on the foundation spec
+Date: 2026-11-02. Status: implemented (branch `remaster-techno`, 2026-11-02; approved by controller under the user's autonomy grant). Builds on the foundation spec
 `docs/superpowers/specs/2026-11-01-remastered-plzpart-design.md` (§1 intent and decisions, §2 the
 `Effect` interface, §3 time, music and output, §5 testing, §6 rules). Nothing here changes the
 foundation. The only change outside the new effect is a new constant, `srr_music::TECHNO_START`.
@@ -427,6 +427,9 @@ piecewise linear through the table's points.
     beyond the frame. So classic 16:9 shows the original's black margins at rest (grey under
     the fade).
   - Before 3497 both styles show the clamped edge columns 0 and 319, index 0 (with the fade).
+  - Smooth fades the extension in over 3497–3505 (weight `(T − 3497)/8`, mixed per tap in
+    linear light), so the margins do not pop from black in one tick; classic switches at 3497.
+    The weight is 1 from 3505, so the 3505 goldens are unchanged.
 - **Pan.** From 3445, `xpos = 0` and `xa = 0`. Each tick runs `xpos += xa/4`; if `xpos > 320`,
   clamp it, else `xa += 1`. The values are 0 at 3445, 40 at 3464, 45 at 3465 (first paint), 144
   at 3480 and 320 at 3497. Before 3445, `xpos = 0`, so the picture is just off the right edge.
