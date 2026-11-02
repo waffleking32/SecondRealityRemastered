@@ -11,6 +11,7 @@
 
 pub mod classic;
 pub mod data;
+pub mod pass;
 pub mod smooth;
 pub mod surface;
 pub mod timeline;

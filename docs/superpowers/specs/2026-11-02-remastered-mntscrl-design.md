@@ -358,8 +358,11 @@ Inside the frame each is Catmull-Rom filtered from the 320×200 grid, with each 
 colour decoded to linear before weighting (as TECHNO's troll). Outside the frame (ruling MS3),
 with d the distance from the frame rectangle in reference units:
 
-- the same three are sampled mirror-repeated (`AddressMode::MirrorRepeat`) and trilinearly from
-  their mip chains at level `λ = log2(1 + d/8)`, so the mirror image goes out of focus;
+- the same three are sampled mirror-repeated (`AddressMode::MirrorRepeat`) from their mip chains
+  at level `λ = log2(1 + d/8)`, blending the two nearest levels, so the mirror image goes out of
+  focus. Each level is read with the same Catmull-Rom as inside (nine bilinear taps through the
+  mirror sampler), not bilinearly, so at d = 0 the extension equals the inside exactly and the
+  frame edge leaves no seam (Task 4);
 - the result is darkened by `1 − 0.4·smoothstep(0, 96, d)` (B only).
 
 Starting values for the two constants (8, and 0.4 over 96 units) are tuned by eye on the

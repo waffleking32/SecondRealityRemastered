@@ -1,0 +1,262 @@
+//! Golden frames of the MNTSCRL passes (spec §4.8, §5): ticks 12 (the leaves
+//! fading in), 200 (the sky and the lettering fading in), 681, 1281 and 1881
+//! (the scroll), and 2010 (the fade-out), in both styles, landscape and
+//! portrait, rendered through `MntscrlPass` into a 4-sample target as the
+//! player and export create it (the passes draw single-sample into the
+//! resolved `view`). Smooth's 1281 is at 1281.5, between whole ticks.
+//!
+//! Also the golden-free checks: black frames, classic's cells against the
+//! CPU, smooth's surface target against `Surface::invert`, and the nearer
+//! surface winning at a fold.
+
+use mntscrl::Timeline;
+use mntscrl::classic;
+use mntscrl::data::{HEIGHT, WIDTH};
+use mntscrl::pass::MntscrlPass;
+use mntscrl::smooth::LEAF_INDEX;
+use mntscrl::surface::{MESH_U_MAX, MESH_U_MIN, V_MAX};
+use srr_core::{Framing, Style};
+use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
+
+const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
+const STYLES: [(Style, &str); 2] = [(Style::Smooth, "smooth"), (Style::Classic, "classic")];
+const TICKS: [i64; 6] = [12, 200, 681, 1281, 1881, 2010];
+
+/// The golden's tick: smooth's 1281 at 1281.5, between whole ticks.
+fn golden_tick(tick: i64, style: Style) -> (f64, String) {
+    match (tick, style) {
+        (1281, Style::Smooth) => (1281.5, "1281.5".into()),
+        _ => (tick as f64, tick.to_string()),
+    }
+}
+
+fn framing(width: u32, height: u32) -> Framing {
+    Framing { width, height }
+}
+
+struct Rig {
+    gpu: Gpu,
+    timeline: Timeline,
+    pass: MntscrlPass,
+}
+
+impl Rig {
+    fn new() -> Option<Rig> {
+        let gpu = require_adapter()?;
+        let timeline = Timeline::new().expect("timeline");
+        let pass = MntscrlPass::new(&gpu, &timeline);
+        Some(Rig {
+            gpu,
+            timeline,
+            pass,
+        })
+    }
+
+    fn render(&mut self, tick: f64, style: Style, w: u32, h: u32) -> Vec<u8> {
+        let frame = framing(w, h);
+        let state = self.timeline.at(tick, style);
+        let (gpu, pass) = (&self.gpu, &mut self.pass);
+        render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
+            pass.draw(gpu, enc, target, &state, &frame, style)
+        })
+    }
+}
+
+/// A 6-bit display value through decode and encode, as the tonemap writes it.
+fn byte(v: u8) -> f32 {
+    (255.0 * srgb::encode(srgb::decode(f32::from(v) / 63.0))).round()
+}
+
+fn pixel(rgba: &[u8], w: u32, x: usize, y: usize) -> [u8; 3] {
+    let at = (y * w as usize + x) * 4;
+    [rgba[at], rgba[at + 1], rgba[at + 2]]
+}
+
+#[test]
+fn mntscrl_frames_match_their_goldens() {
+    let Some(mut rig) = Rig::new() else { return };
+    for tick in TICKS {
+        for (style, style_name) in STYLES {
+            for (w, h) in SHAPES {
+                let (t, name) = golden_tick(tick, style);
+                let rgba = rig.render(t, style, w, h);
+                golden::check(&format!("mntscrl-{name}-{style_name}-{w}x{h}"), w, h, &rgba);
+            }
+        }
+    }
+}
+
+/// Black before the leaves (0, 1), at the end (2043) and past it (2100,
+/// clamped), in both styles and shapes.
+#[test]
+fn black_frames() {
+    let Some(mut rig) = Rig::new() else { return };
+    for tick in [0.0, 1.0, 2043.0, 2100.0] {
+        for (style, _) in STYLES {
+            for (w, h) in SHAPES {
+                let rgba = rig.render(tick, style, w, h);
+                let brightest = rgba.chunks(4).flat_map(|p| p[..3].to_vec()).max();
+                assert!(
+                    brightest <= Some(1),
+                    "{tick} {style:?} {w}x{h}: a channel at {brightest:?}"
+                );
+            }
+        }
+    }
+}
+
+/// At 4:3 an original pixel is 5 × 6 output pixels; its centre is the CPU
+/// classic colour, `palette(T)[index_frame(T)[cell]]`, the closed form the
+/// port's dumps hash to.
+#[test]
+fn classic_cells_equal_the_cpu() {
+    let Some(mut rig) = Rig::new() else { return };
+    let (w, h) = (1600, 1200);
+    for tick in [500i64, 1881] {
+        let rgba = rig.render(tick as f64, Style::Classic, w, h);
+        let data = &rig.timeline.data;
+        let index = classic::index_frame(data, tick);
+        let palette = classic::palette(data, tick);
+        for y in 0..HEIGHT {
+            for x in 0..WIDTH {
+                let want = palette[usize::from(index[y * WIDTH + x])];
+                let got = pixel(&rgba, w, 5 * x + 2, 6 * y + 3);
+                for c in 0..3 {
+                    let b = byte(want[c]);
+                    assert!(
+                        (f32::from(got[c]) - b).abs() <= 1.0,
+                        "tick {tick} cell ({x}, {y}): {got:?}, want 6-bit {want:?} \
+                         ({b} in channel {c})"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// An output pixel's centre at 320×240 (1 unit a pixel), in reference
+/// pixels (x, row).
+fn reference_pixel(i: usize, j: usize) -> (f64, f64) {
+    (i as f64 + 0.5, (j as f64 + 0.5) / 1.2)
+}
+
+/// At every covered pixel of the surface target, the (u, v) written is the
+/// fitted map's inverse at the pixel's centre, within 0.05, at ≥ 99 % of the
+/// covered pixels. (The mesh is the map sampled every 0.5 and interpolated
+/// linearly in each triangle; the cell-hit rate is Task 3's CPU test.)
+#[test]
+fn the_surface_pass_matches_the_lists() {
+    let Some(mut rig) = Rig::new() else { return };
+    let (w, h) = (320usize, 240usize);
+    let state = rig.timeline.at(1000.0, Style::Smooth);
+    let texels = rig
+        .pass
+        .surface_texels(&rig.gpu, &state, &framing(w as u32, h as u32));
+    let surface = &rig.timeline.surface;
+    let (mut covered, mut close, mut worst) = (0usize, 0usize, 0.0f64);
+    for j in 0..h {
+        for i in 0..w {
+            let t = texels[j * w + i];
+            if t[3] == 0.0 {
+                continue;
+            }
+            assert_eq!(t[3], 1.0, "pixel ({i}, {j})");
+            covered += 1;
+            let (gu, gv) = (f64::from(t[0]), f64::from(t[1]));
+            let (x, y) = reference_pixel(i, j);
+            let (u, v) = surface.invert(x, y, (gu, gv));
+            let err = (u - gu).abs().max((v - gv).abs());
+            worst = worst.max(err);
+            if err <= 0.05 {
+                close += 1;
+            }
+        }
+    }
+    let share = close as f64 / covered as f64;
+    eprintln!(
+        "surface: {covered} covered pixels, {:.3} % within 0.05 (worst {worst:.3})",
+        100.0 * share
+    );
+    assert!(covered > 10_000, "{covered} covered pixels");
+    assert!(share >= 0.99, "{:.3} % within 0.05", 100.0 * share);
+}
+
+/// Every (u, v) in the mesh's domain that the fitted map takes to (x, y),
+/// by Newton from a grid of starts around `near`.
+fn preimages(rig: &Rig, (x, y): (f64, f64), near: (f64, f64)) -> Vec<(f64, f64)> {
+    let surface = &rig.timeline.surface;
+    let mut out: Vec<(f64, f64)> = Vec::new();
+    for du in -24..=24 {
+        for dv in -8..=8 {
+            let start = (near.0 + f64::from(du) * 0.5, near.1 + f64::from(dv) * 0.5);
+            let (u, v) = surface.invert(x, y, start);
+            let (fx, fy) = surface.map(u, v);
+            let inside = (MESH_U_MIN..=MESH_U_MAX).contains(&u) && (0.0..=V_MAX).contains(&v);
+            if inside
+                && (fx - x).hypot(fy - y) < 1e-6
+                && out.iter().all(|&(a, b)| (a - u).hypot(b - v) > 0.05)
+            {
+                out.push((u, v));
+            }
+        }
+    }
+    out
+}
+
+/// At the folds over sky (Task 3's fold list, u ∈ [119, 237], where the
+/// picture is not leaves), the surface overlaps itself: where an output
+/// pixel's centre has several preimages on the mesh, the target holds the
+/// one with the smallest u.
+#[test]
+fn the_nearer_surface_wins() {
+    let Some(mut rig) = Rig::new() else { return };
+    let (w, h) = (320usize, 240usize);
+    let state = rig.timeline.at(1000.0, Style::Smooth);
+    let texels = rig
+        .pass
+        .surface_texels(&rig.gpu, &state, &framing(w as u32, h as u32));
+    let folds = rig.timeline.surface.folds();
+    let mut seen = std::collections::HashSet::new();
+    let (mut checked, mut nearer) = (0usize, 0usize);
+    for &(fu, fv) in folds.iter().filter(|&&(u, _)| u >= 119.0) {
+        let (x, y) = rig.timeline.surface.map(fu, fv);
+        let (i, j) = (x.floor() as i64, (y * 1.2).floor() as i64);
+        if !(0..w as i64).contains(&i) || !(0..h as i64).contains(&j) {
+            continue;
+        }
+        let (i, j) = (i as usize, j as usize);
+        let (px, py) = reference_pixel(i, j);
+        let cell = py.floor() as usize * WIDTH + px.floor() as usize;
+        if rig.timeline.data.bg[cell] >= LEAF_INDEX || !seen.insert((i, j)) {
+            continue;
+        }
+        let mut pre = preimages(&rig, (px, py), (fu, fv));
+        if pre.len() < 2 {
+            continue;
+        }
+        pre.sort_by(|a, b| a.0.total_cmp(&b.0));
+        // Only where the sheets are well apart, so the mesh's linear
+        // interpolation cannot blur which one is drawn.
+        if pre[1].0 - pre[0].0 < 0.5 {
+            continue;
+        }
+        let t = texels[j * w + i];
+        assert_eq!(t[3], 1.0, "fold pixel ({i}, {j}) is covered");
+        checked += 1;
+        let gu = f64::from(t[0]);
+        let best = pre
+            .iter()
+            .map(|p| (p.0 - gu).abs())
+            .enumerate()
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .expect("two preimages");
+        if best.0 == 0 {
+            nearer += 1;
+        } else {
+            eprintln!("pixel ({i}, {j}): drawn u {gu:.3}, preimages {pre:?}");
+        }
+    }
+    eprintln!("folds over sky: {checked} pixels with two sheets, {nearer} drew the nearer");
+    assert!(checked >= 5, "only {checked} fold pixels found");
+    assert_eq!(nearer, checked);
+}
