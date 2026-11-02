@@ -6,7 +6,7 @@ use std::process::Command;
 use remastered::export::{self, Job, Output};
 use remastered::registry;
 use srr_core::{Framing, Style, Time};
-use srr_gpu::{render_to_rgba_samples, require_adapter};
+use srr_gpu::{SAMPLES, render_to_rgba_samples, require_adapter};
 
 fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("srr-export-{}-{name}", std::process::id()));
@@ -76,7 +76,7 @@ fn exporting_frames_writes_every_frame_and_the_audio() {
         let t = Time {
             seconds: i as f64 / 30.0,
         };
-        let expected = render_to_rgba_samples(&gpu, 160, 90, 4, |_, target| {
+        let expected = render_to_rgba_samples(&gpu, 160, 90, SAMPLES, |_, target| {
             effect.render(&gpu, target, &t, &frame)
         });
         let (_, _, got) = read_png(&dir.join(format!("{i:06}.png")));
@@ -98,6 +98,64 @@ fn a_missing_ffmpeg_is_reported() {
         "ffmpeg not found on PATH (needed for --export; use --frames to write PNGs instead)"
     );
     assert!(!dir.join("out.mp4").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_non_empty_frames_directory_is_refused() {
+    let dir = scratch("nonempty");
+    std::fs::write(dir.join("000099.png"), b"stale").unwrap();
+    let entry = registry::find("plzpart").unwrap();
+    let err =
+        export::run(&job((160, 90), 30, 1.0, Output::Frames(dir.clone())), entry).unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(msg.contains("is not empty"), "{msg}");
+    assert!(msg.contains(&dir.display().to_string()), "{msg}");
+    // Nothing was written.
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// An ffmpeg that lists NVENC, fails the NVENC probe, and then exits early (as a real one does
+/// when its encoder will not open) without reading the frames.
+#[cfg(unix)]
+#[test]
+fn an_ffmpeg_that_exits_early_is_reported_with_its_stderr() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let Some(_gpu) = require_adapter() else {
+        return;
+    };
+    let dir = scratch("earlyexit");
+    let bin = dir.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let script = bin.join("ffmpeg");
+    std::fs::write(
+        &script,
+        "#!/bin/sh\n\
+         case \"$*\" in *-encoders*) echo ' V....D libx264   libx264 H.264'; \
+         echo ' V....D hevc_nvenc  NVIDIA NVENC hevc encoder'; exit 0;; esac\n\
+         echo '[enc @ 0x1] OpenEncodeSessionEx failed: unsupported device (2)' >&2\n\
+         echo 'Error while opening encoder - maybe incorrect parameters' >&2\n\
+         exit 187\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let entry = registry::find("plzpart").unwrap();
+    let job = job((320, 180), 30, 1.0, Output::Video(dir.join("out.mp4")));
+    let err = export::run_with_path(&job, entry, Some(bin.as_os_str())).unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(msg.contains("ffmpeg exited with"), "{msg}");
+    assert!(msg.contains("187"), "{msg}");
+    assert!(
+        msg.contains("Error while opening encoder - maybe incorrect parameters"),
+        "{msg}"
+    );
+    // The broken pipe is a consequence of the exit, not reported as the cause.
+    assert!(!msg.to_lowercase().contains("broken pipe"), "{msg}");
+    // The failed probe fell back to libx264, so there is no NVENC hint.
+    assert!(!msg.contains("chosen automatically"), "{msg}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

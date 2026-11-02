@@ -42,7 +42,7 @@ pub struct Cli {
     #[arg(long, default_value_t = 120, value_parser = clap::value_parser!(u32).range(1..))]
     pub fps: u32,
 
-    /// Export video codec (default: hevc_nvenc when ffmpeg has it, else libx264).
+    /// Export video codec (default: hevc_nvenc when ffmpeg has it and it opens, else libx264).
     #[arg(long)]
     pub codec: Option<String>,
 

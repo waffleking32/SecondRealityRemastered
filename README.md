@@ -38,8 +38,8 @@ Exports run without a window and need `ffmpeg` (and `ffprobe` for the tests) on 
 - `--export FILE`: write a video with the music.
 - `--frames DIR`: write PNG frames instead of a video (with the audio).
 - `--size WxH` (default 3840x2160), `--fps N` (default 120).
-- `--codec NAME`: `hevc_nvenc` is chosen when ffmpeg lists it, else `libx264`. Pass
-  `--codec libx264` if the GPU encoder is listed but unavailable.
+- `--codec NAME`: `hevc_nvenc` is chosen when ffmpeg lists it and a one-frame probe opens it,
+  else `libx264`. Pass `--codec libx264` if the GPU encoder still fails.
 - `--crf N`: constant rate factor.
 - `SRR_EXPORT_LIMIT=SECONDS`: export only the first seconds, for quick tests.
 

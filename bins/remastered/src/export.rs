@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, anyhow, bail, ensure};
 use srr_core::{Framing, Style, Time};
-use srr_gpu::{Gpu, Readback, RgbaOut, Target};
+use srr_gpu::{Gpu, Readback, RgbaOut, SAMPLES, Target};
 
 use crate::assets;
 use crate::registry::EffectEntry;
@@ -38,8 +38,6 @@ const DEFAULT_QUALITY: u32 = 18;
 const CHANNEL_DEPTH: usize = 4;
 /// ffmpeg stderr lines kept for error messages.
 const STDERR_LINES: usize = 20;
-/// The 4x MSAA the effects draw with.
-const SAMPLES: u32 = 4;
 
 /// Where the frames go.
 #[derive(Debug, Clone, PartialEq)]
@@ -56,7 +54,8 @@ pub struct Job {
     pub size: (u32, u32),
     pub fps: u32,
     pub style: Style,
-    /// The ffmpeg video encoder; by default `hevc_nvenc` when ffmpeg lists it, else `libx264`.
+    /// The ffmpeg video encoder; by default `hevc_nvenc` when ffmpeg lists it and it opens on this
+    /// machine (probed), else `libx264`.
     pub codec: Option<String>,
     /// `-cq` (NVENC) or `-crf` (anything else); default 18.
     pub crf: Option<u32>,
@@ -72,14 +71,59 @@ pub fn frame_count(duration_s: f64, fps: u32) -> u64 {
     (n - 1e-9).ceil().max(0.0) as u64
 }
 
-/// The ffmpeg command line (after the program name) that encodes raw RGBA frames from stdin,
-/// muxed with `wav`. `encoders` is the output of `ffmpeg -hide_banner -encoders`.
-pub fn ffmpeg_args(job: &Job, wav: &Path, encoders: &str) -> anyhow::Result<Vec<String>> {
+/// The video encoder an export uses.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Codec {
+    pub name: String,
+    /// Chosen by [`choose_codec`] rather than given with `--codec`.
+    pub auto: bool,
+}
+
+impl Codec {
+    /// A line to add to an ffmpeg failure: an automatically chosen NVENC may still fail.
+    pub fn hint(&self) -> Option<&'static str> {
+        (self.auto && self.name == "hevc_nvenc")
+            .then_some("hevc_nvenc was chosen automatically; try `--codec libx264`")
+    }
+}
+
+/// The encoder: `explicit` if given; else `hevc_nvenc` when `encoders` (the output of
+/// `ffmpeg -hide_banner -encoders`) lists it and `nvenc_opens` says it opens here; else
+/// `libx264`. Stock ffmpeg builds list NVENC on any hardware, hence the probe, which is only
+/// run when NVENC is listed and no codec was given.
+pub fn choose_codec(
+    explicit: Option<&str>,
+    encoders: &str,
+    nvenc_opens: impl FnOnce() -> bool,
+) -> Codec {
+    if let Some(name) = explicit {
+        return Codec {
+            name: name.into(),
+            auto: false,
+        };
+    }
+    let listed = encoders
+        .lines()
+        .any(|l| l.split_whitespace().nth(1) == Some("hevc_nvenc"));
+    let name = if listed && nvenc_opens() {
+        "hevc_nvenc"
+    } else {
+        "libx264"
+    };
+    Codec {
+        name: name.into(),
+        auto: true,
+    }
+}
+
+/// The ffmpeg command line (after the program name) that encodes raw RGBA frames from stdin
+/// with `codec`, muxed with `wav`.
+pub fn ffmpeg_args(job: &Job, wav: &Path, codec: &Codec) -> anyhow::Result<Vec<String>> {
     let Output::Video(out) = &job.out else {
         bail!("ffmpeg_args needs a video output");
     };
     check_even(job.size)?;
-    let codec = choose_codec(job, encoders);
+    let codec = &codec.name;
     let quality = job.crf.unwrap_or(DEFAULT_QUALITY).to_string();
     let (w, h) = job.size;
     let mut args: Vec<String> = [
@@ -109,7 +153,7 @@ pub fn ffmpeg_args(job: &Job, wav: &Path, encoders: &str) -> anyhow::Result<Vec<
         "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,\
          setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv",
         "-c:v",
-        &codec,
+        codec,
     ]
     .iter()
     .map(|s| s.to_string())
@@ -154,6 +198,22 @@ pub fn ffmpeg_args(job: &Job, wav: &Path, encoders: &str) -> anyhow::Result<Vec<
     Ok(args)
 }
 
+/// Refuses a `--frames` directory that already holds files, so no stale `NNNNNN.png` from a
+/// longer export can survive among the new frames. A missing directory is fine.
+fn check_empty(dir: &Path) -> anyhow::Result<()> {
+    let mut entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(anyhow::Error::new(e).context(format!("read {}", dir.display()))),
+    };
+    ensure!(
+        entries.next().is_none(),
+        "--frames directory {} is not empty; give a new or empty directory",
+        dir.display()
+    );
+    Ok(())
+}
+
 /// Refuses odd sizes, which yuv420 cannot hold, suggesting the even size below.
 fn check_even((w, h): (u32, u32)) -> anyhow::Result<()> {
     if w % 2 == 0 && h % 2 == 0 {
@@ -161,22 +221,6 @@ fn check_even((w, h): (u32, u32)) -> anyhow::Result<()> {
     }
     let even = |v: u32| (v & !1).max(2);
     bail!("yuv420 needs even dimensions; try {}x{}", even(w), even(h))
-}
-
-fn choose_codec(job: &Job, encoders: &str) -> String {
-    if let Some(codec) = &job.codec {
-        return codec.clone();
-    }
-    let listed = |name: &str| {
-        encoders
-            .lines()
-            .any(|l| l.split_whitespace().nth(1) == Some(name))
-    };
-    if listed("hevc_nvenc") {
-        "hevc_nvenc".into()
-    } else {
-        "libx264".into()
-    }
 }
 
 /// Runs `job`, finding ffmpeg on this process's `PATH`. Returns the frames written.
@@ -192,12 +236,20 @@ pub fn run_with_path(job: &Job, entry: &EffectEntry, path: Option<&OsStr>) -> an
         "export needs a size and an fps"
     );
     // Everything that can be refused is refused before any rendering.
-    let encoders = match &job.out {
+    let codec = match &job.out {
         Output::Video(_) => {
             check_even(job.size)?;
-            Some(ffmpeg_encoders(path)?)
+            let encoders = ffmpeg_encoders(path)?;
+            let codec = choose_codec(job.codec.as_deref(), &encoders, || nvenc_opens(path));
+            if codec.auto {
+                eprintln!("export: codec {}", codec.name);
+            }
+            Some(codec)
         }
-        Output::Frames(_) => None,
+        Output::Frames(dir) => {
+            check_empty(dir)?;
+            None
+        }
     };
     let mut effect = (entry.make)(job.style);
     let mut duration = effect.duration().seconds;
@@ -251,7 +303,8 @@ pub fn run_with_path(job: &Job, entry: &EffectEntry, path: Option<&OsStr>) -> an
             let wav = TempFile(temp_wav_path(out));
             srr_music::render_wav(module, &entry.music, audio_seconds, &wav.0)
                 .with_context(|| format!("write {}", wav.0.display()))?;
-            let args = ffmpeg_args(job, &wav.0, encoders.as_deref().unwrap_or(""))?;
+            let codec = codec.expect("chosen for a video");
+            let args = ffmpeg_args(job, &wav.0, &codec)?;
             eprintln!("export: ffmpeg {}", args.join(" "));
             let mut ffmpeg = Ffmpeg::spawn(&args, path)?;
             let mut stdin = ffmpeg.child.stdin.take().expect("piped stdin");
@@ -259,7 +312,7 @@ pub fn run_with_path(job: &Job, entry: &EffectEntry, path: Option<&OsStr>) -> an
                 // Moved in, so ffmpeg sees EOF as soon as the writer ends.
                 stdin.write_all(px).context("write a frame to ffmpeg")
             });
-            ffmpeg.finish(written)
+            ffmpeg.finish(written, codec.hint())
         }
     }
 }
@@ -426,6 +479,32 @@ fn ffmpeg_encoders(path: Option<&OsStr>) -> anyhow::Result<String> {
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
+/// Whether `hevc_nvenc` opens on this machine: one tiny frame encoded to nowhere.
+fn nvenc_opens(path: Option<&OsStr>) -> bool {
+    ffmpeg_command(path)
+        .args([
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=s=256x256:d=0.1",
+            "-frames:v",
+            "1",
+            "-c:v",
+            "hevc_nvenc",
+            "-f",
+            "null",
+            "-",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
 /// A running encoder, with its stderr tail collected on a thread so the pipe never fills.
 struct Ffmpeg {
     child: Child,
@@ -448,9 +527,10 @@ impl Ffmpeg {
         })
     }
 
-    /// Waits for ffmpeg (its stdin must already be closed) and turns a failed write or a
-    /// non-zero exit into an error quoting its last stderr lines.
-    fn finish(mut self, written: anyhow::Result<u64>) -> anyhow::Result<u64> {
+    /// Waits for ffmpeg (its stdin must already be closed) and turns a non-zero exit or a failed
+    /// write into an error quoting its last stderr lines, plus `hint` if given. A non-zero exit
+    /// is the cause: the broken pipe the writer then saw is a consequence, and is not reported.
+    fn finish(mut self, written: anyhow::Result<u64>, hint: Option<&str>) -> anyhow::Result<u64> {
         let status = self.child.wait().context("wait for ffmpeg")?;
         let lines = self
             .stderr
@@ -463,13 +543,16 @@ impl Ffmpeg {
                 s.push_str("\n  ");
                 s.push_str(l);
             }
+            if let Some(hint) = hint {
+                s.push('\n');
+                s.push_str(hint);
+            }
             s
         };
-        match written {
-            Err(e) => Err(e.context(format!("ffmpeg ({status})\n{}", quoted()))),
-            Ok(_) if !status.success() => Err(anyhow!("ffmpeg exited with {status}\n{}", quoted())),
-            Ok(n) => Ok(n),
+        if !status.success() {
+            bail!("ffmpeg exited with {status}\n{}", quoted());
         }
+        written.map_err(|e| e.context(format!("ffmpeg ({status})\n{}", quoted())))
     }
 }
 
@@ -531,9 +614,73 @@ mod tests {
         args.get(i + 1).map(String::as_str)
     }
 
+    /// The codec for `job` given `encoders` and an NVENC probe that answers `works`, asserting
+    /// whether the probe was run.
+    fn chosen(job: &Job, encoders: &str, works: bool, probed: bool) -> Codec {
+        let mut ran = false;
+        let codec = choose_codec(job.codec.as_deref(), encoders, || {
+            ran = true;
+            works
+        });
+        assert_eq!(ran, probed, "probe run");
+        codec
+    }
+
+    fn args_for(job: &Job, encoders: &str) -> anyhow::Result<Vec<String>> {
+        let codec = chosen(
+            job,
+            encoders,
+            true,
+            job.codec.is_none() && encoders == WITH_NVENC,
+        );
+        ffmpeg_args(job, Path::new("a.wav"), &codec)
+    }
+
     #[test]
-    fn nvenc_is_chosen_when_listed() {
-        let args = ffmpeg_args(&job((3840, 2160)), Path::new("a.wav"), WITH_NVENC).unwrap();
+    fn nvenc_is_chosen_when_listed_and_the_probe_opens_it() {
+        let c = chosen(&job((3840, 2160)), WITH_NVENC, true, true);
+        assert_eq!(
+            c,
+            Codec {
+                name: "hevc_nvenc".into(),
+                auto: true
+            }
+        );
+        assert!(c.hint().unwrap().contains("try `--codec libx264`"));
+    }
+
+    #[test]
+    fn a_listed_nvenc_that_fails_its_probe_falls_back_to_x264() {
+        let c = chosen(&job((3840, 2160)), WITH_NVENC, false, true);
+        assert_eq!(c.name, "libx264");
+        assert!(c.auto);
+        assert_eq!(c.hint(), None);
+    }
+
+    #[test]
+    fn an_unlisted_nvenc_is_not_probed() {
+        let c = chosen(&job((3840, 2160)), WITHOUT_NVENC, true, false);
+        assert_eq!(c.name, "libx264");
+    }
+
+    #[test]
+    fn an_explicit_codec_is_not_probed_and_gets_no_hint() {
+        let mut j = job((3840, 2160));
+        j.codec = Some("hevc_nvenc".into());
+        let c = chosen(&j, WITH_NVENC, false, false);
+        assert_eq!(
+            c,
+            Codec {
+                name: "hevc_nvenc".into(),
+                auto: false
+            }
+        );
+        assert_eq!(c.hint(), None);
+    }
+
+    #[test]
+    fn nvenc_args() {
+        let args = args_for(&job((3840, 2160)), WITH_NVENC).unwrap();
         assert_eq!(after(&args, "-c:v"), Some("hevc_nvenc"));
         assert_eq!(after(&args, "-cq"), Some("18"));
         assert_eq!(after(&args, "-crf"), None);
@@ -565,7 +712,7 @@ mod tests {
 
     #[test]
     fn x264_otherwise() {
-        let args = ffmpeg_args(&job((3840, 2160)), Path::new("a.wav"), WITHOUT_NVENC).unwrap();
+        let args = args_for(&job((3840, 2160)), WITHOUT_NVENC).unwrap();
         assert_eq!(after(&args, "-c:v"), Some("libx264"));
         assert_eq!(after(&args, "-crf"), Some("18"));
         assert_eq!(after(&args, "-cq"), None);
@@ -576,22 +723,22 @@ mod tests {
         let mut j = job((3840, 2160));
         j.codec = Some("libx265".into());
         j.crf = Some(22);
-        let args = ffmpeg_args(&j, Path::new("a.wav"), WITH_NVENC).unwrap();
+        let args = args_for(&j, WITH_NVENC).unwrap();
         assert_eq!(after(&args, "-c:v"), Some("libx265"));
         assert_eq!(after(&args, "-crf"), Some("22"));
         j.codec = Some("h264_nvenc".into());
-        let args = ffmpeg_args(&j, Path::new("a.wav"), WITHOUT_NVENC).unwrap();
+        let args = args_for(&j, WITHOUT_NVENC).unwrap();
         assert_eq!(after(&args, "-c:v"), Some("h264_nvenc"));
         assert_eq!(after(&args, "-cq"), Some("22"));
     }
 
     #[test]
     fn odd_sizes_are_refused_for_yuv420() {
-        let e = ffmpeg_args(&job((1081, 1921)), Path::new("a.wav"), WITH_NVENC).unwrap_err();
+        let e = args_for(&job((1081, 1921)), WITH_NVENC).unwrap_err();
         assert_eq!(e.to_string(), "yuv420 needs even dimensions; try 1080x1920");
-        let e = ffmpeg_args(&job((1920, 1081)), Path::new("a.wav"), WITH_NVENC).unwrap_err();
+        let e = args_for(&job((1920, 1081)), WITH_NVENC).unwrap_err();
         assert!(e.to_string().ends_with("try 1920x1080"), "{e}");
-        assert!(ffmpeg_args(&job((1080, 1920)), Path::new("a.wav"), WITH_NVENC).is_ok());
+        assert!(args_for(&job((1080, 1920)), WITH_NVENC).is_ok());
     }
 
     #[test]
