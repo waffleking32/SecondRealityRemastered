@@ -18,6 +18,7 @@ panicend.workspace = true
 plzpart.workspace = true
 png.workspace = true
 pollster.workspace = true
+rayscrl.workspace = true
 sinfld.workspace = true
 srr-core.workspace = true
 srr-gpu.workspace = true
