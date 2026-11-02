@@ -174,6 +174,19 @@ pub const U2A_START: Start = Start {
     tick_offset: 1,
 };
 
+/// MNTSCRL: MUSIC1 from order 42, block 3's `restartmus` row (`MAIN/U2.ASM:856-863`), the port's
+/// `music_for_part("mntscrl")`. The 11 pre-roll is the port's `MUSIC_PRE_ROLL` (boot 419 minus
+/// the clock's 408). `tick_offset` was found by search against the port's per-tick CSV (spec
+/// section 3.2). No `skip`: the `--part` run is the port's `--block 3` run, which matches the
+/// reference's `second3` trace (ruling MS1).
+pub const MNTSCRL_START: Start = Start {
+    song: "MUSIC1",
+    order: 42,
+    skip: 0,
+    pre_roll: 11,
+    tick_offset: 12,
+};
+
 /// A player plus the poll count the effect clock derives from.
 pub struct Music {
     player: Player,
@@ -991,5 +1004,49 @@ mod tests {
     #[test]
     fn u2a_continues_alkus_music() {
         assert_eq!(U2A_START.skip, ALKU_START.skip + 5552);
+    }
+
+    // The port's `--part mntscrl --headless --positions` run (measured 2026-11-02): the published
+    // position at these effect ticks. Each pair is the last tick of a row, then the first of the next.
+    const MNTSCRL_ANCHORS: [(i64, (u8, u8)); 10] = [
+        (6, (0, 0)),
+        (7, (42, 1)),
+        (78, (42, 9)),
+        (79, (42, 10)),
+        (135, (42, 16)),
+        (136, (42, 17)),
+        (1978, (45, 52)),
+        (1979, (45, 53)),
+        (2043, (45, 60)),
+        (2044, (45, 61)),
+    ];
+
+    #[test]
+    fn mntscrl_effect_ticks_publish_the_ports_positions() {
+        let mut m = Music::new(MUSIC1, &MNTSCRL_START).unwrap();
+        for (tick, pos) in MNTSCRL_ANCHORS {
+            while m.effect_tick() < tick {
+                m.poll();
+            }
+            assert_eq!(m.position(), pos, "at effect tick {tick}");
+        }
+    }
+
+    #[test]
+    fn the_mntscrl_cue_fires_first_at_1979() {
+        let mut m = Music::new(MUSIC1, &MNTSCRL_START).unwrap();
+        while m.effect_tick() < 263 {
+            m.poll();
+        }
+        while m.effect_tick() < 1979 {
+            assert_ne!(
+                m.musplus(),
+                -11,
+                "READ2.PAS:200 would fire at {}",
+                m.effect_tick()
+            );
+            m.poll();
+        }
+        assert_eq!(m.musplus(), -11);
     }
 }
