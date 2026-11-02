@@ -57,6 +57,13 @@ pub static EFFECTS: &[EffectEntry] = &[
         music: srr_music::SINFLD_START,
         make: |style| Box::new(sinfld::Sinfld::new(style)),
     },
+    // The hidden part, MUSIC0 from order 70: the first MUSIC0 effect.
+    EffectEntry {
+        name: "ddstars",
+        title: "DDSTARS - hidden starfield",
+        music: srr_music::DDSTARS_START,
+        make: |style| Box::new(ddstars::Ddstars::new(style)),
+    },
 ];
 
 /// The entry called `name`, or an error that lists the valid names.
@@ -74,8 +81,8 @@ mod tests {
     #[test]
     fn an_unknown_part_lists_the_names() {
         assert_eq!(find("plzpart").unwrap().name, "plzpart");
-        let e = find("ddstars").err().unwrap();
-        assert!(e.contains("ddstars"), "{e}");
+        let e = find("lnszoom").err().unwrap();
+        assert!(e.contains("lnszoom"), "{e}");
         for entry in EFFECTS {
             assert!(e.contains(entry.name), "{e}");
         }
@@ -135,5 +142,17 @@ mod tests {
         assert_eq!(entry.music.pre_roll, 527);
         assert_eq!(entry.music.skip, 0);
         assert_eq!((entry.make)(srr_core::Style::Smooth).name(), "3dsinfld");
+    }
+
+    #[test]
+    fn ddstars_starts_at_music0s_order_70() {
+        let entry = find("ddstars").unwrap();
+        assert_eq!(entry.name, "ddstars");
+        assert_eq!(entry.title, "DDSTARS - hidden starfield");
+        assert_eq!(entry.music.song, "MUSIC0");
+        assert_eq!(entry.music.order, 70);
+        assert_eq!(entry.music.skip, 0);
+        assert_eq!(entry.music.pre_roll, 0);
+        assert_eq!((entry.make)(srr_core::Style::Smooth).name(), "ddstars");
     }
 }
