@@ -6,7 +6,7 @@ use sha2::{Digest, Sha256};
 use u2e::extended::Extended;
 use u2e::reference;
 use u2e::replay::Replay;
-use u2e::scene::Scene;
+use u2e::scene::{Scene, load};
 use u2e::timeline::fade_dac;
 
 fn sha(bytes: &[u8]) -> String {
@@ -17,7 +17,7 @@ fn sha(bytes: &[u8]) -> String {
 }
 
 fn build() -> (Scene, Extended) {
-    let scene = Scene::load().unwrap();
+    let scene = load().unwrap();
     let extended = Extended::new(&Replay::new(&scene));
     (scene, extended)
 }

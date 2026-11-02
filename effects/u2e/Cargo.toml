@@ -11,6 +11,7 @@ srr-core.workspace = true
 srr-gpu.workspace = true
 wgpu.workspace = true
 bytemuck.workspace = true
+visu.workspace = true
 
 [dev-dependencies]
 sha2.workspace = true

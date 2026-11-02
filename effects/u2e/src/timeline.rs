@@ -5,10 +5,11 @@
 
 use srr_core::Style;
 
+pub use visu::poses::{CameraPose, camera_at};
+
 use crate::coplanar::Layers;
 use crate::extended::Extended;
 use crate::replay::Replay;
-use crate::rotation::{gram_schmidt, mat3};
 use crate::scene::Scene;
 
 /// MUSIC0 19:0 is first published: the gate opens (`U2E.C:357-366`).
@@ -34,14 +35,6 @@ pub enum Phase {
     City,
     /// State 1801 fading to white (ticks 3882–3898).
     Fade,
-}
-
-/// The camera at a state: `r` rotates world into camera space (orthonormal
-/// rows) and `p` is its world position.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct CameraPose {
-    pub r: [f64; 9],
-    pub p: [f64; 3],
 }
 
 /// Everything the effect draws at one tick.
@@ -78,7 +71,7 @@ impl Default for Timeline {
 impl Timeline {
     /// Load the embedded scene and run the replay once.
     pub fn new() -> Timeline {
-        let scene = Scene::load().expect("the embedded U2E scene loads");
+        let scene = crate::scene::load().expect("the embedded U2E scene loads");
         let replay = Replay::new(&scene);
         assert_eq!(replay.last_state(), LAST_STATE);
         let extended = Extended::new(&replay);
@@ -148,42 +141,24 @@ impl Timeline {
     }
 }
 
-/// The camera of `replay` at `s` (spec §4.3): the world position lerped, the
-/// rotation lerped entrywise and re-orthonormalised by Gram–Schmidt over its
-/// rows.
-pub fn camera_at(replay: &Replay, s: f64) -> CameraPose {
-    let s = s.clamp(0.0, f64::from(replay.last_state()));
-    let n = s.floor() as usize;
-    let u = s - n as f64;
-    let next = (n + 1).min(replay.cam.len() - 1);
-    let (ra, rb) = (mat3(&replay.cam[n]), mat3(&replay.cam[next]));
-    let (pa, pb) = (position(&replay.cam[n]), position(&replay.cam[next]));
-    CameraPose {
-        r: gram_schmidt(std::array::from_fn(|i| ra[i] + (rb[i] - ra[i]) * u)),
-        p: std::array::from_fn(|i| pa[i] + (pb[i] - pa[i]) * u),
-    }
-}
-
 /// Classic's DAC at fade step `n` (spec §4.7, `U2E.C:541-555`): step 0 is the
 /// main palette ([`crate::scene::palette`]); from step 1 every component is
 /// `min(63, c + 4n)` and the write from entry 255 rotates it, so entry
 /// `j < 255` shows the faded `main[j + 1]` and entry 255 the faded `main[0]`.
 /// Steps past 16 are 16's.
 pub fn fade_dac(n: u32) -> [[u8; 3]; 256] {
-    let main = crate::scene::palette();
+    fade_dac_of(&crate::scene::palette(), n)
+}
+
+/// [`fade_dac`] over `main` in place of the main palette (the pass fades
+/// whatever palette it was given).
+pub fn fade_dac_of(main: &[[u8; 3]; 256], n: u32) -> [[u8; 3]; 256] {
     if n == 0 {
-        return main;
+        return *main;
     }
     let add = 4 * n.min(FADE_STEPS as u32);
     let faded = |entry: [u8; 3]| entry.map(|c| (u32::from(c) + add).min(63) as u8);
     std::array::from_fn(|j| faded(main[(j + 1) % 256]))
-}
-
-/// The camera's world position `p = -Rᵀ·t`, with R = `cam.m` / 16384.
-fn position(cam: &crate::replay::Mat) -> [f64; 3] {
-    let r = mat3(cam);
-    let t = [cam.x as f64, cam.y as f64, cam.z as f64];
-    std::array::from_fn(|j| -(0..3).map(|i| r[i * 3 + j] * t[i]).sum::<f64>())
 }
 
 /// The intro's (column, sides) at `t` (spec §4.2): classic's column appears

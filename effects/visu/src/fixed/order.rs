@@ -1,5 +1,5 @@
-//! The painter's order and the face-list choice: U2E's `order_instances`
-//! with its name hacks, and `pick_list`.
+//! The painter's order and the face-list choice: `order_instances` with
+//! U2E's name hacks or none, and `pick_list`.
 //!
 //! Adapted from the port's `bins/secondreality/src/parts/visu/mod.rs`
 //! (`Driver::order_instances`, `pick_list`), which transliterate
@@ -26,23 +26,39 @@ pub struct Ordered {
     pub distance: i32,
 }
 
+/// The part-specific distance overrides `order_instances` applies.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OrderHacks {
+    /// Every candidate at its `single_z` distance.
+    None,
+    /// U2E's (`U2E.C:405-416`): a quoted name starting `"_` at 1e9, and
+    /// `s01` at 1 while `1800 < currframe < 2200`.
+    U2e,
+}
+
 /// The distance `name[1] == '_'` forces (`U2E.C:408`).
 pub const UNDERSCORE_DISTANCE: i32 = 1_000_000_000;
 
 /// `order[]` (`U2E.C:399-424`): each candidate's `r` is `r0` after
 /// `calc_applyrmatrix(r, &cam)`, its distance the `single_z` of its `ORD0`
-/// centre vertex, or 1e9 for a quoted name starting `"_`. While
-/// `1800 < currframe < 2200`, an `s01` gets distance 1. Then a stable
-/// descending insertion sort. `candidates` are in instance order, the
-/// camera excluded.
-pub fn order_instances(candidates: &[Candidate<'_>], cam: &Matrix, currframe: i32) -> Vec<Ordered> {
+/// centre vertex; with [`OrderHacks::U2e`], 1e9 for a quoted name starting
+/// `"_`, and while `1800 < currframe < 2200` an `s01` gets distance 1. Then
+/// a stable descending insertion sort. `candidates` are in instance order,
+/// the camera excluded.
+pub fn order_instances(
+    candidates: &[Candidate<'_>],
+    cam: &Matrix,
+    hacks: OrderHacks,
+    currframe: i32,
+) -> Vec<Ordered> {
+    let u2e = hacks == OrderHacks::U2e;
     let mut order: Vec<Ordered> = candidates
         .iter()
         .map(|candidate| {
             let mut r = candidate.r0;
             apply_matrix(&mut r, cam);
             let object = candidate.object;
-            let distance = if object.name.get(1) == Some(&b'_') {
+            let distance = if u2e && object.name.get(1) == Some(&b'_') {
                 // The stored name keeps its opening quote.
                 UNDERSCORE_DISTANCE
             } else {
@@ -61,7 +77,7 @@ pub fn order_instances(candidates: &[Candidate<'_>], cam: &Matrix, currframe: i3
         })
         .collect();
 
-    if currframe > 900 * 2 && currframe < 1100 * 2 {
+    if u2e && currframe > 900 * 2 && currframe < 1100 * 2 {
         // `U2E.C:410-416`: the quoted name's `s01`, after the `_` hack.
         for (entry, candidate) in order.iter_mut().zip(candidates) {
             if candidate.object.name.get(1..4) == Some(b"s01") {
@@ -151,7 +167,7 @@ mod tests {
                 r0: identity(),
             })
             .collect();
-        order_instances(&candidates, &identity(), currframe)
+        order_instances(&candidates, &identity(), OrderHacks::U2e, currframe)
             .iter()
             .map(|entry| entry.instance)
             .collect()
@@ -189,6 +205,7 @@ mod tests {
                 r0: identity(),
             }],
             &cam,
+            OrderHacks::U2e,
             0,
         );
         assert_eq!(ordered.len(), 1);

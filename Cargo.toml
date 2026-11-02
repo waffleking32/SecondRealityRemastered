@@ -33,5 +33,6 @@ sinfld = { path = "effects/sinfld" }
 techno = { path = "effects/techno" }
 tunneli = { path = "effects/tunneli" }
 u2e = { path = "effects/u2e" }
+visu = { path = "effects/visu" }
 wgpu = "=30.0.1"
 winit = "=0.30.13"
