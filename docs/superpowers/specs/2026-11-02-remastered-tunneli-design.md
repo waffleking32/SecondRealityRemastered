@@ -246,11 +246,14 @@ shader with `srgb_decode` (ruling R12).
   rings), with the integer greys above. Reference values: d = 80 gives k = 62, Bright 2 and
   Dim 1; d = 40 gives k = 31, Bright 33 and Dim 19; d = 6 gives k = 5, Bright 59 and Dim 35.
 - **smooth:** `grey_bright = 64 − d/1.3` and `grey_dim = 0.6 · grey_bright`, both continuous,
-  times two linear fades:
-  - `clamp(81 − d, 0, 1)` at the far end (a record fades in over its first tick, instead of
-    popping in at grey 2);
-  - `clamp(d − 5, 0, 1)` at the camera (it fades out over its last unit of depth, instead of
-    the original's black ring 5).
+  with two linear fades:
+  - `clamp(81 − d, 0, 1)` at the far end, on the grey (a record fades in over its first tick,
+    instead of popping in at grey 2). A grey fade is right here: the farthest ring is drawn
+    first, over black, so it occludes nothing;
+  - `clamp(d − 5, 0, 1)` at the camera, on the **opacity**, not the grey (it fades out over its
+    last unit of depth, instead of the original's black ring 5). The nearest ring is drawn last,
+    over the far rings, so a grey fade would paint near-black opaque dots across them (ruling
+    T3). At d = 5.5 a dot has its un-faded grey and alpha ½. Classic dots are always opaque.
 
 The bands are per record, so a ring's grey never blends with its neighbour's band.
 
@@ -294,10 +297,10 @@ the port's painter's order: a near ring's dot covers a far ring's dot.
   output pixel in units. A dot whose radius is below 0.7 output pixels is drawn at 0.7 pixels,
   with its alpha scaled by the area ratio, so sub-pixel dots do not shimmer. The colour is
   premultiplied and blended "over" (`One`, `OneMinusSrcAlpha`) in linear light, in the far-to-near
-  order.
+  order, with the dot's opacity (§4.3) multiplying its coverage.
 
-One instance a dot: at most 76 records × 64 = 4,864. The CPU builds them per frame (16 bytes
-each: x, y, size, grey) into a fixed instance buffer, and one draw renders them as quads. Neither
+One instance a dot: at most 76 records × 64 = 4,864. The CPU builds them per frame (20 bytes
+each: x, y, size, grey, alpha) into a fixed instance buffer, and one draw renders them as quads. Neither
 style needs MSAA, so the pass draws single-sample straight into the target's `view`. The cost is
 negligible at 4K and ≥ 120 fps.
 
@@ -325,7 +328,7 @@ negligible at 4K and ≥ 120 fps.
 | ellipses | `pcalc` rows chosen by integer `sade(d)` | continuous `z(d)` and exact sines |
 | camera between ticks | linear | Catmull–Rom |
 | dot | the original pixel cell, opaque, snapped to the 320×200 grid | round, AA, sub-pixel, size grows with nearness |
-| grey | integer k, 6-bit ramps, 3/5 dim ramp | continuous; ends fade |
+| grey | integer k, 6-bit ramps, 3/5 dim ramp | continuous; far end fades the grey, camera end the opacity |
 | rings drawn | d ∈ [5.85, 80] | d ∈ [5, 81) |
 
 ## 5. Testing

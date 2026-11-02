@@ -63,8 +63,9 @@ fn the_frame_is_black_before_and_after() {
     }
 }
 
-/// At 4:3 each original cell is exactly 5 × 6 output pixels, and its centre
-/// pixel is lit exactly where the CPU raster is, with its grey.
+/// At 4:3 each original cell is exactly 5 × 6 output pixels: its centre and
+/// its four corner pixels are lit exactly where the CPU raster is, with its
+/// grey, and are black where it is not.
 #[test]
 fn classic_at_4_3_is_the_ports_grid() {
     let Some(gpu) = require_adapter() else { return };
@@ -75,24 +76,77 @@ fn classic_at_4_3_is_the_ports_grid() {
     let mut lit = 0;
     for y in 0..HEIGHT {
         for x in 0..WIDTH {
-            let (px, py) = (5 * x + 2, 6 * y + 3);
-            let at = (py * w as usize + px) * 4;
-            let p = &rgba[at..at + 4];
             let grey = raster[y * WIDTH + x];
-            if grey == 0 {
-                assert!(is_black(p), "({x}, {y}) is lit: {:?}", &p[..3]);
-                continue;
+            if grey != 0 {
+                lit += 1;
             }
-            lit += 1;
             let want = (255.0 * srgb::encode(srgb::decode(f32::from(grey) / 63.0))).round();
-            assert!(
-                (f32::from(p[0]) - want).abs() <= 1.0,
-                "({x}, {y}) grey {grey}: red {} not {want}",
-                p[0]
-            );
+            for (px, py) in [
+                (5 * x + 2, 6 * y + 3),
+                (5 * x, 6 * y),
+                (5 * x + 4, 6 * y),
+                (5 * x, 6 * y + 5),
+                (5 * x + 4, 6 * y + 5),
+            ] {
+                let at = (py * w as usize + px) * 4;
+                let p = &rgba[at..at + 4];
+                if grey == 0 {
+                    assert!(
+                        is_black(p),
+                        "({x}, {y}) pixel ({px}, {py}) is lit: {:?}",
+                        &p[..3]
+                    );
+                    continue;
+                }
+                assert!(
+                    (f32::from(p[0]) - want).abs() <= 1.0,
+                    "({x}, {y}) pixel ({px}, {py}) grey {grey}: red {} not {want}",
+                    p[0]
+                );
+            }
         }
     }
     assert_eq!(lit, 3_924);
+}
+
+/// A smooth dot's alpha is its opacity (ruling T3): a black dot at alpha ½
+/// over a white one leaves the centre at linear ½, not black.
+#[test]
+fn a_smooth_dots_alpha_is_its_opacity() {
+    let Some(gpu) = require_adapter() else { return };
+    let pass = TunneliPass::new(&gpu);
+    let (w, h) = (320, 240);
+    let at = |x: f32, y: f32, grey: f32, alpha: f32| Dot {
+        x,
+        y,
+        size: 20.0,
+        grey,
+        alpha,
+    };
+    let rgba = draw(
+        &gpu,
+        &pass,
+        &[at(160.0, 120.0, 63.0, 1.0), at(160.0, 120.0, 0.0, 0.5)],
+        Style::Smooth,
+        w,
+        h,
+    );
+    let p = &rgba[(120 * w as usize + 160) * 4..][..4];
+    let want = (255.0 * srgb::encode(0.5)).round();
+    assert!(
+        (f32::from(p[0]) - want).abs() <= 1.0,
+        "red {} not {want}",
+        p[0]
+    );
+    let rgba = draw(
+        &gpu,
+        &pass,
+        &[at(160.0, 120.0, 63.0, 0.0)],
+        Style::Smooth,
+        w,
+        h,
+    );
+    assert!(rgba.chunks(4).all(is_black), "an alpha-0 dot drew");
 }
 
 /// A classic cell is widened to at least one output pixel: at 160×90
@@ -107,6 +161,7 @@ fn a_classic_cell_is_at_least_one_pixel() {
             y: 120.6 + delta,
             size: 1.0,
             grey: 63.0,
+            alpha: 1.0,
         };
         let rgba = draw(&gpu, &pass, &[dot], Style::Classic, 160, 90);
         let lit = rgba.chunks(4).filter(|p| !is_black(p)).count();

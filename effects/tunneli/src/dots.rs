@@ -13,7 +13,7 @@ use srr_core::Style;
 use crate::rings::{Ring, rings_at};
 use crate::tables::{DOTS, sade, tables};
 
-/// One dot, as the GPU instance reads it (16 bytes).
+/// One dot, as the GPU instance reads it (20 bytes).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
 pub struct Dot {
@@ -25,6 +25,8 @@ pub struct Dot {
     pub size: f32,
     /// A 6-bit display value (0..=63).
     pub grey: f32,
+    /// The opacity, 0..=1 (classic ignores it: its rings are all opaque).
+    pub alpha: f32,
 }
 
 /// At most 76 rings of 64 dots.
@@ -56,7 +58,7 @@ fn smooth_z(d: f64) -> f64 {
 
 /// The dots of `rings` (from [`rings_at`] at time `s` in `style`), in ring
 /// order and then a = 0..63. The rings already carry `s` in their depths and
-/// offsets. Smooth skips rings of grey 0 (the camera's ring at d = 5).
+/// offsets. Smooth skips rings of alpha or grey 0 (the camera's ring at d = 5).
 pub fn dots(rings: &[Ring], _s: f64, style: Style) -> Vec<Dot> {
     let mut out = Vec::with_capacity(rings.len() * DOTS);
     for ring in rings {
@@ -67,11 +69,13 @@ pub fn dots(rings: &[Ring], _s: f64, style: Style) -> Vec<Dot> {
                 y: (ROW * (y as f64 + 0.5)) as f32,
                 size: 1.0,
                 grey,
+                alpha: 1.0,
             })),
             Style::Smooth => {
-                if ring.grey <= 0.0 {
+                if ring.grey <= 0.0 || ring.alpha <= 0.0 {
                     continue;
                 }
+                let alpha = ring.alpha as f32;
                 let z = smooth_z(ring.depth);
                 let size = (ROW * (z / smooth_z(80.0)).sqrt()) as f32;
                 out.extend((0..DOTS).map(|a| {
@@ -83,6 +87,7 @@ pub fn dots(rings: &[Ring], _s: f64, style: Style) -> Vec<Dot> {
                         y: (ROW * (row + 0.5)) as f32,
                         size,
                         grey,
+                        alpha,
                     }
                 }));
             }
@@ -201,6 +206,36 @@ mod tests {
             s += 7.3;
         }
         assert!(checked > 100_000, "{checked}");
+    }
+
+    #[test]
+    fn the_camera_ring_fades_its_opacity_not_its_grey() {
+        // Record 206 is at d = 206 + 100 − 300.5 = 5.5.
+        let s = 300.5;
+        let rings = rings_at(s, Style::Smooth);
+        let ring = rings.iter().find(|r| r.depth == 5.5).unwrap();
+        let d = dots(std::slice::from_ref(ring), s, Style::Smooth);
+        assert_eq!(d.len(), DOTS);
+        let bright = 64.0 - 5.5 / 1.3;
+        let want = match ring.ramp {
+            crate::chain::Ramp::Bright => bright,
+            crate::chain::Ramp::Dim => 0.6 * bright,
+        } as f32;
+        for dot in &d {
+            assert_eq!(dot.alpha, 0.5, "{dot:?}");
+            assert_eq!(dot.grey, want, "{dot:?}");
+        }
+        // Classic dots are always opaque; so are smooth's away from the camera.
+        for dot in dots(&rings_at(s, Style::Classic), s, Style::Classic) {
+            assert_eq!(dot.alpha, 1.0, "{dot:?}");
+        }
+        let far: Vec<_> = rings_at(s, Style::Smooth)
+            .into_iter()
+            .filter(|r| r.depth >= 6.0)
+            .collect();
+        for dot in dots(&far, s, Style::Smooth) {
+            assert_eq!(dot.alpha, 1.0, "{dot:?}");
+        }
     }
 
     #[test]

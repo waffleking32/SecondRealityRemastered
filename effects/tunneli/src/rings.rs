@@ -35,6 +35,8 @@ pub struct Ring {
     pub ramp: Ramp,
     /// A 6-bit display value (0..=63).
     pub grey: f64,
+    /// The opacity, 0..=1: smooth's camera fade, 1 elsewhere.
+    pub alpha: f64,
 }
 
 /// Classic's depth level, the port's `round(x / 1.3)`.
@@ -45,8 +47,8 @@ fn classic_k(d: f64) -> i64 {
 /// The grey of a record of ramp `ramp` at depth `d`, a 6-bit display value.
 /// Classic: the integer ramps at `k = ⌊d/1.3 + ½⌋`, Bright `64 − k`, Dim
 /// `(64 − k)·3 div 5` (the release's 3/5 ramp). Smooth: `64 − d/1.3`, Dim
-/// 0.6 of it, times the far fade `clamp(81 − d, 0, 1)` and the near fade
-/// `clamp(d − 5, 0, 1)`.
+/// 0.6 of it, times the far fade `clamp(81 − d, 0, 1)`. The camera end fades
+/// the opacity instead ([`alpha`]).
 pub fn grey(d: f64, ramp: Ramp, style: Style) -> f64 {
     match style {
         Style::Classic => {
@@ -62,8 +64,19 @@ pub fn grey(d: f64, ramp: Ramp, style: Style) -> f64 {
                 Ramp::Bright => bright,
                 Ramp::Dim => 0.6 * bright,
             };
-            base * (SMOOTH_FAR - d).clamp(0.0, 1.0) * (d - SMOOTH_NEAR).clamp(0.0, 1.0)
+            base * (SMOOTH_FAR - d).clamp(0.0, 1.0)
         }
+    }
+}
+
+/// The opacity of a record at depth `d`. Smooth: the camera fade
+/// `clamp(d − 5, 0, 1)`, an opacity so that the ring nearest the camera does
+/// not paint near-black dots over the far rings behind it (the far fade can
+/// stay a grey: the farthest ring is drawn first, over black). Classic: 1.
+pub fn alpha(d: f64, style: Style) -> f64 {
+    match style {
+        Style::Classic => 1.0,
+        Style::Smooth => (d - SMOOTH_NEAR).clamp(0.0, 1.0),
     }
 }
 
@@ -97,6 +110,7 @@ pub fn rings_at(s: f64, style: Style) -> Vec<Ring> {
                 offset: [hx as f64 - cam[0], hy as f64 - cam[1]],
                 ramp,
                 grey: grey(depth, ramp, style),
+                alpha: alpha(depth, style),
             })
         })
         .collect()
@@ -160,11 +174,15 @@ mod tests {
             grey(80.5, Ramp::Bright, Style::Smooth),
             0.5 * (64.0 - 80.5 / 1.3)
         );
-        assert_eq!(
-            grey(5.5, Ramp::Bright, Style::Smooth),
-            0.5 * (64.0 - 5.5 / 1.3)
-        );
-        assert_eq!(grey(5.0, Ramp::Bright, Style::Smooth), 0.0);
+        // The camera end fades the opacity, not the grey (ruling T3): a
+        // near-black opaque ring would occlude the far dots behind it.
+        assert_eq!(grey(5.5, Ramp::Bright, Style::Smooth), 64.0 - 5.5 / 1.3);
+        assert_eq!(grey(5.0, Ramp::Bright, Style::Smooth), 64.0 - 5.0 / 1.3);
+        assert_eq!(alpha(5.5, Style::Smooth), 0.5);
+        assert_eq!(alpha(5.0, Style::Smooth), 0.0);
+        assert_eq!(alpha(6.0, Style::Smooth), 1.0);
+        assert_eq!(alpha(80.5, Style::Smooth), 1.0);
+        assert_eq!(alpha(5.85, Style::Classic), 1.0);
     }
 
     #[test]

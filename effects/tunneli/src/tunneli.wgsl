@@ -6,7 +6,8 @@
 // - classic: the original pixel cell, 1 × 1.2 units, widened to one output pixel when smaller;
 //   flat and opaque.
 // - smooth: a round dot of radius max(size/2, 0.7 px) with one pixel of margin; analytic
-//   coverage, its alpha scaled by the area ratio when the radius was raised.
+//   coverage, its alpha scaled by the dot's opacity and by the area ratio when the radius was
+//   raised.
 
 struct View {
     // Reference units (x, 1.2·row) to NDC: `ndc = p · scale + offset`, where p is (x, y), or
@@ -37,13 +38,18 @@ fn corner(i: u32) -> vec2<f32> {
 }
 
 @vertex
-fn vs_dot(@builtin(vertex_index) vi: u32, @location(0) d: vec4<f32>) -> DotOut {
+fn vs_dot(
+    @builtin(vertex_index) vi: u32,
+    // (x, y, size, grey) and the opacity.
+    @location(0) d: vec4<f32>,
+    @location(1) opacity: f32,
+) -> DotOut {
     let px = view.misc.x;
     let rotate = view.misc.y > 0.5;
     let classic = view.misc.z > 0.5;
     var half: vec2<f32>;
     var radius = 0.0;
-    var alpha = 1.0;
+    var alpha = opacity;
     if classic {
         // At least half an output pixel each way (a hair more, so a one-pixel cell can never
         // fall between two pixel centres by rounding).
@@ -53,7 +59,7 @@ fn vs_dot(@builtin(vertex_index) vi: u32, @location(0) d: vec4<f32>) -> DotOut {
         let floor_r = 0.7 * px;
         radius = max(r, floor_r);
         if r < floor_r {
-            alpha = (r / floor_r) * (r / floor_r);
+            alpha *= (r / floor_r) * (r / floor_r);
         }
         half = vec2<f32>(radius + px);
     }
