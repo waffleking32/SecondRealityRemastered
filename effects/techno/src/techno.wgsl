@@ -1,0 +1,331 @@
+// TECHNO's full-screen pass (spec §4.7): one branch per scene. `pass.rs`
+// writes the uniform block; its slot order is `U`'s.
+//
+// Coordinates: `view` maps an output pixel position to reference units
+// (x, 1.2·row); a reference cell is (x, row) of the original 320×200 screen.
+// `troll_view` maps to the troll's units (x, 0.6·row) of its 320×400 picture.
+// Every colour is a 6-bit display value, decoded to linear here.
+
+struct Quad {
+    a: vec4<f32>, // corners 0 and 1
+    b: vec4<f32>, // corners 2 and 3
+};
+
+struct U {
+    view: vec4<f32>,
+    troll_view: vec4<f32>,
+    // x: scene (0 black, 1 rings, 2 wipe, 3 bars, 4 troll); y: 1 = classic;
+    // z: 1 = the rings' second pass.
+    misc: vec4<f32>,
+    // scrn.xy, over.xy
+    rings_a: vec4<f32>,
+    // wobble, power (sp), shift
+    rings_b: vec4<f32>,
+    lo: array<vec4<f32>, 8>,
+    hi: array<vec4<f32>, 8>,
+    // Each column's cleared share of the height.
+    cleared: vec4<f32>,
+    wipe_zero: vec4<f32>,
+    wipe_page: vec4<f32>,
+    // x: the scroll's shift in units; y: the field's left edge (black left of it).
+    bars: vec4<f32>,
+    // 1 where layer i is present.
+    present: vec4<f32>,
+    bar_colours: array<vec4<f32>, 5>,
+    // Per layer: (centre.xy, h.xy), (v.xy, -, -).
+    axes: array<vec4<f32>, 8>,
+    // Per layer, 11 quads.
+    corners: array<Quad, 44>,
+    // x: the slide in troll units; y: the fade.
+    troll: vec4<f32>,
+    // The output's width and height in pixels.
+    size: vec4<f32>,
+};
+
+struct Tables {
+    sin: array<i32, 1024>,
+    palette: array<vec4<i32>, 256>,
+};
+
+@group(0) @binding(0) var<uniform> u: U;
+@group(0) @binding(1) var<storage, read> tables: Tables;
+@group(0) @binding(2) var lut: texture_2d<u32>;
+@group(0) @binding(3) var troll_pic: texture_2d<u32>;
+
+const TAU: f32 = 6.283185307179586;
+const LUT_SIDE: i32 = 512;
+// Some output pixel centres land exactly on a cell boundary (180×320 is
+// 40/27 rows a pixel), where f32 rounding would pick the cell differently per
+// GPU. Classic nudges its cell lookups off such ties.
+const TIE_BIAS: f32 = 1.0 / 256.0;
+// Rotated-grid sample offsets, in output pixels.
+const RGSS: array<vec2<f32>, 4> = array<vec2<f32>, 4>(
+    vec2<f32>(-0.125, -0.375),
+    vec2<f32>(0.375, -0.125),
+    vec2<f32>(0.125, 0.375),
+    vec2<f32>(-0.375, 0.125),
+);
+
+@vertex
+fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
+    return vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
+}
+
+fn decode6(c: vec3<f32>) -> vec3<f32> {
+    return srgb_decode(clamp(c, vec3<f32>(0.0), vec3<f32>(63.0)) / 63.0);
+}
+
+// Output pixel position to reference cell space (x, row).
+fn to_cell(p: vec2<f32>) -> vec2<f32> {
+    let r = p * u.view.xy + u.view.zw;
+    return vec2<f32>(r.x, r.y / 1.2);
+}
+
+// ---- Rings (spec §4.2) ----
+
+fn sin_table(i: i32) -> i32 {
+    return tables.sin[u32(i & 1023)];
+}
+
+fn dist2(x: i32, y: i32) -> i32 {
+    let dx = select(x - 319, 320 - x, x <= 319);
+    let dy = select(y - 199, 200 - y, y <= 199);
+    return dx * dx + dy * dy;
+}
+
+fn isqrt(d2: i32) -> i32 {
+    var r = i32(sqrt(f32(d2)));
+    if (r * r > d2) {
+        r -= 1;
+    }
+    if ((r + 1) * (r + 1) <= d2) {
+        r += 1;
+    }
+    return r;
+}
+
+fn classic_phase(d2: i32) -> i32 {
+    if (d2 < LUT_SIDE * LUT_SIDE) {
+        return i32(textureLoad(lut, vec2<i32>(d2 % LUT_SIDE, d2 / LUT_SIDE), 0).r & 7u);
+    }
+    return i32(floor(pow(f32(d2), 0.7) / 16.0)) & 7;
+}
+
+fn classic_ring(d2: i32) -> i32 {
+    if (d2 < LUT_SIDE * LUT_SIDE) {
+        return i32(textureLoad(lut, vec2<i32>(d2 % LUT_SIDE, d2 / LUT_SIDE), 0).r >> 3u);
+    }
+    return (isqrt(d2) / 12) & 1;
+}
+
+fn power0(sp: i32, v: i32) -> i32 {
+    if (sp == 15) {
+        return v;
+    }
+    return v * sp / 15;
+}
+
+fn ring_colour(entry: i32, under: bool) -> vec3<f32> {
+    let e = u32(entry & 7);
+    return decode6(select(u.lo[e].rgb, u.hi[e].rgb, under));
+}
+
+// The original's integer model at reference cell c.
+fn rings_classic(c: vec2<i32>) -> vec3<f32> {
+    let scrn = vec2<i32>(u.rings_a.xy);
+    let shift = i32(u.rings_b.z);
+    let phase = classic_phase(dist2(scrn.x + c.x, scrn.y + c.y));
+    var under = false;
+    if (u.misc.z > 0.5) {
+        let over = vec2<i32>(u.rings_a.zw);
+        let v = sin_table(i32(u.rings_b.x) + 9 * (c.y + 1)) >> 3u;
+        let ox = c.x + over.x - 7 + power0(i32(u.rings_b.y), v);
+        under = classic_ring(dist2(ox, c.y + over.y)) == 1;
+    }
+    return ring_colour(phase - shift, under);
+}
+
+// The continuous mirrored distance²: at integer X, Y it is `dist2`.
+fn dist2_f(x: f32, y: f32) -> f32 {
+    let dx = abs(x - 319.5) + 0.5;
+    let dy = abs(y - 199.5) + 0.5;
+    return dx * dx + dy * dy;
+}
+
+// Continuous position q in cell space (q = cell index at a cell's centre).
+fn rings_smooth(q: vec2<f32>) -> vec3<f32> {
+    let phi = pow(dist2_f(u.rings_a.x + q.x, u.rings_a.y + q.y), 0.7) / 16.0;
+    let entry = i32(floor(phi - u.rings_b.z));
+    var under = false;
+    if (u.misc.z > 0.5) {
+        let turn = fract((u.rings_b.x + 9.0 * (q.y + 1.0)) / 1024.0);
+        let dx = 32.0 * sin(TAU * turn) * u.rings_b.y / 15.0;
+        let r = sqrt(dist2_f(q.x + u.rings_a.z - 7.0 + dx, q.y + u.rings_a.w));
+        under = (i32(floor(r / 12.0)) & 1) == 1;
+    }
+    return ring_colour(entry, under);
+}
+
+// ---- Wipe (spec §4.5) ----
+
+fn wipe(p: vec2<f32>) -> vec3<f32> {
+    let col = u32(clamp(floor(4.0 * p.x / u.size.x), 0.0, 3.0));
+    let cleared = p.y < u.cleared[col] * u.size.y;
+    return decode6(select(u.wipe_page.rgb, u.wipe_zero.rgb, cleared));
+}
+
+// ---- Bars (spec §4.4) ----
+
+fn edge(a: vec2<f32>, b: vec2<f32>, p: vec2<f32>) -> f32 {
+    let e = b - a;
+    let d = p - a;
+    return e.x * d.y - e.y * d.x;
+}
+
+// Whether p is inside the quad (either winding, edges included). A
+// degenerate quad covers nothing.
+fn in_quad(q: Quad, p: vec2<f32>) -> bool {
+    let c0 = q.a.xy;
+    let c1 = q.a.zw;
+    let c2 = q.b.xy;
+    let c3 = q.b.zw;
+    let area = edge(c0, c1, c2) + edge(c0, c2, c3);
+    if (area == 0.0) {
+        return false;
+    }
+    let s = sign(area);
+    return s * edge(c0, c1, p) >= 0.0 && s * edge(c1, c2, p) >= 0.0
+        && s * edge(c2, c3, p) >= 0.0 && s * edge(c3, c0, p) >= 0.0;
+}
+
+fn bar_colour(count: u32) -> vec3<f32> {
+    return decode6(u.bar_colours[count].rgb);
+}
+
+fn bars_classic(p: vec2<f32>) -> vec3<f32> {
+    let r = to_cell(p);
+    if (r.x + TIE_BIAS < u.bars.y) {
+        return vec3<f32>(0.0);
+    }
+    let centre = floor(vec2<f32>(r.x - u.bars.x, r.y) + TIE_BIAS) + 0.5;
+    var count = 0u;
+    for (var i = 0u; i < 4u; i++) {
+        if (u.present[i] < 0.5) {
+            continue;
+        }
+        for (var q = 0u; q < 11u; q++) {
+            if (in_quad(u.corners[11u * i + q], centre)) {
+                count += 1u;
+                break;
+            }
+        }
+    }
+    return bar_colour(count);
+}
+
+fn bars_smooth(r: vec2<f32>) -> vec3<f32> {
+    if (r.x < u.bars.y) {
+        return vec3<f32>(0.0);
+    }
+    let p = vec2<f32>(r.x - u.bars.x, r.y);
+    var count = 0u;
+    for (var i = 0u; i < 4u; i++) {
+        if (u.present[i] < 0.5) {
+            continue;
+        }
+        let c = u.axes[2u * i].xy;
+        let h = u.axes[2u * i].zw;
+        let v = u.axes[2u * i + 1u].xy;
+        let det = h.x * v.y - h.y * v.x;
+        if (det == 0.0) {
+            continue;
+        }
+        let d = p - c;
+        let a = (d.x * v.y - d.y * v.x) / det;
+        let b = (h.x * d.y - h.y * d.x) / det;
+        let m = (b + 1.0) - 4.0 * floor((b + 1.0) / 4.0);
+        if (abs(a) <= 1.0 && abs(b) <= 21.0 && m < 2.0) {
+            count += 1u;
+        }
+    }
+    return bar_colour(count);
+}
+
+// ---- Troll (spec §4.6) ----
+
+// Texel (x, y)'s linear colour after the fade; index 0 outside the picture.
+fn troll_texel(t: vec2<i32>) -> vec3<f32> {
+    var index = 0u;
+    if (t.x >= 0 && t.x < 320 && t.y >= 0 && t.y < 400) {
+        index = textureLoad(troll_pic, t, 0).r;
+    }
+    let c = vec3<f32>(tables.palette[index].rgb) + u.troll.y;
+    return decode6(min(c, vec3<f32>(63.0)));
+}
+
+// Catmull-Rom weights for taps −1, 0, 1, 2 at fraction t.
+fn catmull_rom(t: f32) -> vec4<f32> {
+    let t2 = t * t;
+    let t3 = t2 * t;
+    return 0.5 * vec4<f32>(
+        -t3 + 2.0 * t2 - t,
+        3.0 * t3 - 5.0 * t2 + 2.0,
+        -3.0 * t3 + 4.0 * t2 + t,
+        t3 - t2,
+    );
+}
+
+fn troll(p: vec2<f32>, classic: bool) -> vec3<f32> {
+    let r = p * u.troll_view.xy + u.troll_view.zw;
+    let t = vec2<f32>(r.x - u.troll.x, r.y / 0.6);
+    if (classic) {
+        return troll_texel(vec2<i32>(floor(t + TIE_BIAS)));
+    }
+    let q = t - 0.5;
+    let base = floor(q);
+    let wx = catmull_rom(q.x - base.x);
+    let wy = catmull_rom(q.y - base.y);
+    let b = vec2<i32>(base);
+    var sum = vec3<f32>(0.0);
+    for (var j = 0; j < 4; j++) {
+        var row = vec3<f32>(0.0);
+        for (var i = 0; i < 4; i++) {
+            row += wx[i] * troll_texel(b + vec2<i32>(i - 1, j - 1));
+        }
+        sum += wy[j] * row;
+    }
+    return max(sum, vec3<f32>(0.0));
+}
+
+@fragment
+fn fs(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
+    let scene = u32(u.misc.x);
+    let classic = u.misc.y > 0.5;
+    let p = frag.xy;
+    var c = vec3<f32>(0.0);
+    if (scene == 4u) {
+        c = troll(p, classic);
+    } else if (scene != 0u && classic) {
+        if (scene == 1u) {
+            c = rings_classic(vec2<i32>(floor(to_cell(p) + TIE_BIAS)));
+        } else if (scene == 2u) {
+            c = wipe(p);
+        } else {
+            c = bars_classic(p);
+        }
+    } else if (scene != 0u) {
+        for (var s = 0; s < 4; s++) {
+            let ps = p + RGSS[s];
+            if (scene == 1u) {
+                c += rings_smooth(to_cell(ps) - 0.5);
+            } else if (scene == 2u) {
+                c += wipe(ps);
+            } else {
+                c += bars_smooth(to_cell(ps));
+            }
+        }
+        c *= 0.25;
+    }
+    return vec4<f32>(c, 1.0);
+}

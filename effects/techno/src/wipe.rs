@@ -28,27 +28,31 @@ pub struct Wipe {
 
 /// The flash's knots (tick, a); a is piecewise linear between them, 256
 /// before the first and after the last.
-fn knots() -> Vec<(f64, f64)> {
-    let mut k = vec![(WHITE_TICK as f64, 256.0)];
-    for (s, w) in WIPE_STARTS.into_iter().zip(WIPE_BEATS) {
-        let (s, w) = (s as f64, w as f64);
-        k.push((s + 1.0, 256.0));
-        k.push((s + 9.0, 0.0));
-        k.push((w, 0.0));
-        k.push((w + 1.0, 32.0));
-        k.push((w + 2.0, 64.0));
-        k.push((w + 3.0, 192.0));
-        k.push((w + 4.0, 256.0));
+const KNOTS: [(f64, f64); 29] = knots();
+
+const fn knots() -> [(f64, f64); 29] {
+    let mut k = [(WHITE_TICK as f64, 256.0); 29];
+    let mut b = 0;
+    while b < 4 {
+        let (s, w) = (WIPE_STARTS[b] as f64, WIPE_BEATS[b] as f64);
+        let at = 1 + 7 * b;
+        k[at] = (s + 1.0, 256.0);
+        k[at + 1] = (s + 9.0, 0.0);
+        k[at + 2] = (w, 0.0);
+        k[at + 3] = (w + 1.0, 32.0);
+        k[at + 4] = (w + 2.0, 64.0);
+        k[at + 5] = (w + 3.0, 192.0);
+        k[at + 6] = (w + 4.0, 256.0);
+        b += 1;
     }
     k
 }
 
 fn smooth_flash(t: f64) -> f64 {
-    let k = knots();
-    if t <= k[0].0 {
-        return k[0].1;
+    if t <= KNOTS[0].0 {
+        return KNOTS[0].1;
     }
-    for w in k.windows(2) {
+    for w in KNOTS.windows(2) {
         let ((t0, a0), (t1, a1)) = (w[0], w[1]);
         if t <= t1 {
             return a0 + (a1 - a0) * (t - t0) / (t1 - t0);

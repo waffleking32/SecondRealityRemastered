@@ -1,0 +1,143 @@
+//! Golden frames of the TECHNO full-screen pass (spec §4.7, §5): ticks 100
+//! (first pass), 1000 (interference), 1248 (the flash), 1320 (a wipe), 1480
+//! (doit1), 2750 (doit3's spiral), 3370 (the scroll) and 3505 (the troll's
+//! ripple), in both styles, landscape and portrait, rendered through
+//! `TechnoPass` into a 4-sample target as the player and export create it
+//! (the pass draws single-sample into the resolved `view`).
+
+use srr_core::{Framing, Style};
+use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
+use techno::pass::TechnoPass;
+use techno::rings;
+use techno::timeline::Timeline;
+
+const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
+const STYLES: [(Style, &str); 2] = [(Style::Smooth, "smooth"), (Style::Classic, "classic")];
+const TICKS: [i64; 8] = [100, 1000, 1248, 1320, 1480, 2750, 3370, 3505];
+
+struct Rig {
+    gpu: Gpu,
+    timeline: Timeline,
+    pass: TechnoPass,
+}
+
+impl Rig {
+    fn new() -> Option<Rig> {
+        let gpu = require_adapter()?;
+        let timeline = Timeline::new().expect("timeline");
+        let pass = TechnoPass::new(&gpu, timeline.picture());
+        Some(Rig {
+            gpu,
+            timeline,
+            pass,
+        })
+    }
+
+    fn render(&mut self, tick: f64, style: Style, w: u32, h: u32) -> Vec<u8> {
+        let frame = Framing {
+            width: w,
+            height: h,
+        };
+        let scene = self.timeline.at(tick, style);
+        let (gpu, pass) = (&self.gpu, &mut self.pass);
+        render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
+            pass.draw(gpu, enc, target, &scene, &frame, style)
+        })
+    }
+}
+
+/// A 6-bit display value through decode and encode, as the tonemap writes it.
+fn byte(v: u8) -> f32 {
+    (255.0 * srgb::encode(srgb::decode(f32::from(v) / 63.0))).round()
+}
+
+fn pixel(rgba: &[u8], w: u32, x: usize, y: usize) -> [u8; 3] {
+    let at = (y * w as usize + x) * 4;
+    [rgba[at], rgba[at + 1], rgba[at + 2]]
+}
+
+fn assert_colour(got: [u8; 3], want: [u8; 3], what: &str) {
+    for c in 0..3 {
+        let w = byte(want[c]);
+        assert!(
+            (f32::from(got[c]) - w).abs() <= 1.0,
+            "{what}: {got:?}, want 6-bit {want:?} ({w} in channel {c})"
+        );
+    }
+}
+
+#[test]
+fn techno_frames_match_their_goldens() {
+    let Some(mut rig) = Rig::new() else { return };
+    for tick in TICKS {
+        for (style, style_name) in STYLES {
+            for (w, h) in SHAPES {
+                let rgba = rig.render(tick as f64, style, w, h);
+                golden::check(&format!("techno-{tick}-{style_name}-{w}x{h}"), w, h, &rgba);
+            }
+        }
+    }
+}
+
+#[test]
+fn black_and_white_holds() {
+    let Some(mut rig) = Rig::new() else { return };
+    for (tick, value) in [(1.0, 0u8), (3420.0, 0), (200.0, 255), (1280.0, 255)] {
+        for (style, _) in STYLES {
+            for (w, h) in SHAPES {
+                let rgba = rig.render(tick, style, w, h);
+                assert!(
+                    rgba.chunks(4).all(|p| p[..3] == [value; 3]),
+                    "{tick} {style:?} {w}x{h}: not all {value}"
+                );
+            }
+        }
+    }
+}
+
+/// At 4:3 an original pixel is 5 × 6 output pixels; its centre is the CPU
+/// model's colour.
+#[test]
+fn classic_rings_are_the_cpu_model() {
+    let Some(mut rig) = Rig::new() else { return };
+    let (w, h) = (1600, 1200);
+    for tick in [100i64, 1000] {
+        let rgba = rig.render(tick as f64, Style::Classic, w, h);
+        for y in 0..200usize {
+            for x in 0..320usize {
+                let want = rings::classic_colour(tick, x as i64, y as i64);
+                let got = pixel(&rgba, w, 5 * x + 2, 6 * y + 3);
+                assert_colour(got, want, &format!("tick {tick} cell ({x}, {y})"));
+            }
+        }
+    }
+}
+
+/// At 4:3 a troll pixel is 5 × 3 output pixels, its palette colour.
+#[test]
+fn classic_troll_is_its_palette() {
+    let Some(mut rig) = Rig::new() else { return };
+    let (w, h) = (1600, 1200);
+    let rgba = rig.render(3600.0, Style::Classic, w, h);
+    let picture = rig.timeline.picture().clone();
+    for y in 0..400usize {
+        for x in 0..320usize {
+            let want = picture.palette[usize::from(picture.pixels[y * 320 + x])];
+            let got = pixel(&rgba, w, 5 * x + 2, 3 * y + 1);
+            assert_colour(got, want, &format!("troll ({x}, {y})"));
+        }
+    }
+}
+
+/// At 3395 the port's first ink is column 280 (offset 40).
+#[test]
+fn the_doit3_field_slides_right() {
+    let Some(mut rig) = Rig::new() else { return };
+    let (w, h) = (320, 240);
+    let rgba = rig.render(3395.0, Style::Classic, w, h);
+    let ink = |x: usize| (0..h as usize).any(|y| pixel(&rgba, w, x, y) != [0; 3]);
+    for x in 0..280 {
+        assert!(!ink(x), "column {x} has ink");
+    }
+    assert!(ink(280), "column 280 has no ink");
+}

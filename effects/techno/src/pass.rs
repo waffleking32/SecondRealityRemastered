@@ -1,0 +1,422 @@
+//! TECHNO's GPU side (spec §4.1, §4.7): one full-screen pass, drawn
+//! single-sample into the target's resolved `view`, with a branch per scene
+//! (black, rings, wipe, bars, troll).
+//!
+//! Its resources: a uniform block written per draw; a storage buffer with
+//! `SIN1024` (i32) and the troll's 6-bit palette; the classic rings' 512×512
+//! `R8Uint` d² lookup ([`rings::lut`]) and `TROLL.UP`'s 320×400 `R8Uint`
+//! indices.
+
+use srr_core::{Framing, Style};
+use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
+
+use crate::rings::{self, LUT_SIDE, Pass};
+use crate::sin1024::SIN1024;
+use crate::timeline::{BarsState, Scene};
+use crate::troll::{self, Picture};
+use crate::{bars, wipe};
+
+/// The reference frame, 320 × 240 units (a 320×200 row is 1.2 units).
+const REF_W: f64 = 320.0;
+const REF_H: f64 = 240.0;
+/// The troll's painted columns, 44–276, fitted: 234 × 240 units.
+const TROLL_FIT_W: f64 = 234.0;
+
+/// The uniform block's `vec4<f32>` slots (see `techno.wgsl`'s `U`).
+const VIEW: usize = 0;
+const TROLL_VIEW: usize = 1;
+const MISC: usize = 2;
+const RINGS_A: usize = 3;
+const RINGS_B: usize = 4;
+const LO: usize = 5;
+const HI: usize = 13;
+const WIPE_CLEARED: usize = 21;
+const WIPE_ZERO: usize = 22;
+const WIPE_PAGE: usize = 23;
+const BARS_MISC: usize = 24;
+const BARS_PRESENT: usize = 25;
+const BAR_COLOURS: usize = 26;
+const AXES: usize = 31;
+const CORNERS: usize = 39;
+const TROLL: usize = 127;
+const SIZE: usize = 128;
+const SLOTS: usize = 129;
+
+/// The scene codes of `misc.x`.
+const BLACK: f32 = 0.0;
+const RINGS: f32 = 1.0;
+const WIPE: f32 = 2.0;
+const BARS: f32 = 3.0;
+const TROLL_SCENE: f32 = 4.0;
+
+type Uniforms = [[f32; 4]; SLOTS];
+
+fn transform(frame: &Framing, fit_w: f64) -> [f32; 4] {
+    let (ew, eh) = frame.fit_inside(fit_w, REF_H);
+    [
+        (ew / f64::from(frame.width)) as f32,
+        (eh / f64::from(frame.height)) as f32,
+        (REF_W / 2.0 - ew / 2.0) as f32,
+        (REF_H / 2.0 - eh / 2.0) as f32,
+    ]
+}
+
+/// `[kx, ky, cx, cy]`: an output pixel position (pixels, y down) to
+/// reference units `(x, 1.2·row)`, `ref = p · k + c`, through
+/// `fit_inside(320, 240)` centred on (160, 120).
+pub fn view_transform(frame: &Framing) -> [f32; 4] {
+    transform(frame, REF_W)
+}
+
+/// The same for the troll, through `fit_inside(234, 240)` centred on x 160:
+/// units `(x, 0.6·row)` of the 320×400 picture.
+pub fn troll_transform(frame: &Framing) -> [f32; 4] {
+    transform(frame, TROLL_FIT_W)
+}
+
+fn rgb(c: [f32; 3]) -> [f32; 4] {
+    [c[0], c[1], c[2], 0.0]
+}
+
+/// The uniform block for `scene`.
+fn uniforms(scene: &Scene, frame: &Framing, style: Style) -> Uniforms {
+    let mut u: Uniforms = [[0.0; 4]; SLOTS];
+    let view = view_transform(frame);
+    let tview = troll_transform(frame);
+    u[VIEW] = view;
+    u[TROLL_VIEW] = tview;
+    let classic = if style == Style::Classic { 1.0 } else { 0.0 };
+    let (w, h) = (frame.width as f32, frame.height as f32);
+    let code = match scene {
+        Scene::Black => BLACK,
+        Scene::Rings(p) => {
+            u[RINGS_A] = [p.scrn[0], p.scrn[1], p.over[0], p.over[1]].map(|v| v as f32);
+            u[RINGS_B] = [p.wobble as f32, p.power as f32, p.shift as f32, 0.0];
+            for e in 0..8 {
+                u[LO + e] = rgb(p.lo[e]);
+                u[HI + e] = rgb(p.hi[e]);
+            }
+            RINGS
+        }
+        Scene::Wipe(wp) => {
+            u[WIPE_CLEARED] = wp.cleared.map(|z| (z / 200.0) as f32);
+            let (zero, page) = wipe::colours(wp.flash, style);
+            u[WIPE_ZERO] = rgb(zero);
+            u[WIPE_PAGE] = rgb(page);
+            WIPE
+        }
+        Scene::Bars(b) => {
+            bars_uniforms(&mut u, b, view, w);
+            BARS
+        }
+        Scene::Troll { slide, fade } => {
+            let out_right = w * tview[0] + tview[2];
+            // The picture's x 0 at rest is unit 0.
+            u[TROLL] = [*slide as f32 * out_right, *fade as f32, 0.0, 0.0];
+            TROLL_SCENE
+        }
+    };
+    let second = matches!(scene, Scene::Rings(p) if p.pass == Pass::Second);
+    u[MISC] = [code, classic, if second { 1.0 } else { 0.0 }, 0.0];
+    u[SIZE] = [w, h, 0.0, 0.0];
+    u
+}
+
+fn bars_uniforms(u: &mut Uniforms, b: &BarsState, view: [f32; 4], w: f32) {
+    let width = w * view[0];
+    let out_left = view[2];
+    let shift = b.scroll as f32 * width;
+    u[BARS_MISC] = [shift, out_left + shift, 0.0, 0.0];
+    for n in 0..5 {
+        u[BAR_COLOURS + n] = rgb(bars::colour(b.block, n as u32));
+    }
+    for (i, layer) in b.layers.iter().enumerate() {
+        let Some(l) = layer else { continue };
+        u[BARS_PRESENT][i] = 1.0;
+        u[AXES + 2 * i] = [l.centre[0], l.centre[1], l.h[0], l.h[1]];
+        u[AXES + 2 * i + 1] = [l.v[0], l.v[1], 0.0, 0.0];
+        for (q, quad) in l.corners.iter().enumerate() {
+            let at = CORNERS + 22 * i + 2 * q;
+            u[at] = [quad[0][0], quad[0][1], quad[1][0], quad[1][1]];
+            u[at + 1] = [quad[2][0], quad[2][1], quad[3][0], quad[3][1]];
+        }
+    }
+}
+
+/// The pass: its pipeline, uniform buffer, tables and textures.
+pub struct TechnoPass {
+    pipeline: wgpu::RenderPipeline,
+    bind_group: wgpu::BindGroup,
+    params: wgpu::Buffer,
+}
+
+impl TechnoPass {
+    /// Builds the pipeline and uploads the lookup, the troll's indices, and
+    /// `SIN1024` with the troll's palette.
+    pub fn new(gpu: &Gpu, picture: &Picture) -> TechnoPass {
+        let device = &gpu.device;
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("techno"),
+            source: wgpu::ShaderSource::Wgsl(srgb::with_wgsl(include_str!("techno.wgsl")).into()),
+        });
+        let params = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("techno params"),
+            size: std::mem::size_of::<Uniforms>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut tables: Vec<i32> = SIN1024.iter().map(|&v| i32::from(v)).collect();
+        for c in &picture.palette {
+            tables.extend([i32::from(c[0]), i32::from(c[1]), i32::from(c[2]), 0]);
+        }
+        let tables_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("techno tables"),
+            size: (tables.len() * 4) as u64,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        gpu.queue
+            .write_buffer(&tables_buffer, 0, bytemuck::cast_slice(&tables));
+        let lut = upload_u8(gpu, "techno d² lookup", LUT_SIDE, LUT_SIDE, &rings::lut());
+        let troll = upload_u8(
+            gpu,
+            "techno TROLL.UP",
+            troll::WIDTH as u32,
+            troll::HEIGHT as u32,
+            &picture.pixels,
+        );
+
+        let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty,
+            count: None,
+        };
+        let buffer = |ty| wgpu::BindingType::Buffer {
+            ty,
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        };
+        let texture = wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Uint,
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        };
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("techno"),
+            entries: &[
+                entry(0, buffer(wgpu::BufferBindingType::Uniform)),
+                entry(
+                    1,
+                    buffer(wgpu::BufferBindingType::Storage { read_only: true }),
+                ),
+                entry(2, texture),
+                entry(3, texture),
+            ],
+        });
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("techno"),
+            layout: &layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: params.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: tables_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&lut),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&troll),
+                },
+            ],
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("techno"),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("techno"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs"),
+                compilation_options: Default::default(),
+                targets: &[Some(COLOR_FORMAT.into())],
+            }),
+            primitive: Default::default(),
+            depth_stencil: None,
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+        TechnoPass {
+            pipeline,
+            bind_group,
+            params,
+        }
+    }
+
+    /// Draws `scene` over the whole of `target.view` (single-sample).
+    ///
+    /// The uniforms are written with `queue.write_buffer`, so draw at most
+    /// once per submitted encoder.
+    pub fn draw(
+        &mut self,
+        gpu: &Gpu,
+        enc: &mut wgpu::CommandEncoder,
+        target: &Target,
+        scene: &Scene,
+        frame: &Framing,
+        style: Style,
+    ) {
+        let u = uniforms(scene, frame, style);
+        gpu.queue
+            .write_buffer(&self.params, 0, bytemuck::cast_slice(&u));
+        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("techno"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &target.view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(&self.pipeline);
+        pass.set_bind_group(0, &self.bind_group, &[]);
+        pass.draw(0..3, 0..1);
+    }
+}
+
+/// A `w`×`h` `R8Uint` texture of `data`, row-major.
+fn upload_u8(gpu: &Gpu, label: &str, w: u32, h: u32, data: &[u8]) -> wgpu::TextureView {
+    assert_eq!(data.len(), (w * h) as usize, "{label}");
+    let size = wgpu::Extent3d {
+        width: w,
+        height: h,
+        depth_or_array_layers: 1,
+    };
+    let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::R8Uint,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    gpu.queue.write_texture(
+        wgpu::TexelCopyTextureInfo {
+            texture: &texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        data,
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(w),
+            rows_per_image: Some(h),
+        },
+        size,
+    );
+    texture.create_view(&Default::default())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn frame(width: u32, height: u32) -> Framing {
+        Framing { width, height }
+    }
+
+    fn apply(k: [f32; 4], px: f32, py: f32) -> (f32, f32) {
+        (px * k[0] + k[2], py * k[1] + k[3])
+    }
+
+    fn near(a: f32, b: f32) -> bool {
+        (a - b).abs() < 1e-4
+    }
+
+    #[test]
+    fn the_view_is_the_4_3_frame_centred() {
+        let k = view_transform(&frame(1600, 1200));
+        assert_eq!(apply(k, 0.0, 0.0), (0.0, 0.0));
+        let (x, y) = apply(k, 1600.0, 1200.0);
+        assert!(near(x, 320.0) && near(y, 240.0));
+        // 16:9 gains the sides, 9:16 rows −137 to 337.
+        let (l, _) = apply(view_transform(&frame(320, 180)), 0.0, 0.0);
+        assert!(near(l, 160.0 - 240.0 * 16.0 / 9.0 / 2.0));
+        let tall = view_transform(&frame(180, 320));
+        let (x0, top) = apply(tall, 0.0, 0.0);
+        let (x1, bottom) = apply(tall, 180.0, 320.0);
+        assert!(near(x0, 0.0) && near(x1, 320.0));
+        assert!((top / 1.2 + 137.0).abs() < 0.3, "{}", top / 1.2);
+        assert!((bottom / 1.2 - 337.0).abs() < 0.3, "{}", bottom / 1.2);
+        assert!(near((top + bottom) / 2.0, 120.0));
+    }
+
+    /// Spec §4.1: in 9:16 the troll's painted columns span the width, 180/234
+    /// output pixels a unit: 320/234 ≈ 1.37 × the 4:3 fit's 180/320. In 16:9
+    /// it keeps the height fit, 0.75.
+    #[test]
+    fn the_troll_fits_its_painted_columns() {
+        let tall = troll_transform(&frame(180, 320));
+        assert!(near(1.0 / tall[0], 180.0 / 234.0));
+        assert!(near(1.0 / tall[1], 180.0 / 234.0));
+        let ratio = (1.0 / tall[0]) / (180.0 / 320.0);
+        assert!((ratio - 320.0 / 234.0).abs() < 1e-4 && (ratio - 1.37).abs() < 0.005);
+        let (l, _) = apply(tall, 0.0, 0.0);
+        let (r, _) = apply(tall, 180.0, 0.0);
+        assert!(near(l, 43.0) && near(r, 277.0));
+        let wide = troll_transform(&frame(320, 180));
+        assert!(near(1.0 / wide[0], 0.75) && near(1.0 / wide[1], 0.75));
+        assert_eq!(
+            troll_transform(&frame(320, 180)),
+            view_transform(&frame(320, 180))
+        );
+    }
+
+    #[test]
+    fn the_uniforms_carry_the_scene() {
+        let t = crate::timeline::Timeline::new().unwrap();
+        let f = frame(320, 240);
+        let u = uniforms(&t.at(3395.0, Style::Classic), &f, Style::Classic);
+        assert_eq!(u[MISC][0], BARS);
+        assert_eq!(u[BARS_MISC][..2], [280.0, 280.0]);
+        assert_eq!(u[BAR_COLOURS + 4][..3], bars::colour(t_block(&t), 4));
+        let u = uniforms(&t.at(1000.0, Style::Classic), &f, Style::Classic);
+        assert_eq!((u[MISC][0], u[MISC][2]), (RINGS, 1.0));
+        assert_eq!(u[RINGS_A], [116.0, 53.0, 223.0, 91.0]);
+        let u = uniforms(&t.at(3505.0, Style::Classic), &f, Style::Classic);
+        assert_eq!(u[TROLL], [5.0, 24.0, 0.0, 0.0]);
+    }
+
+    fn t_block(t: &crate::timeline::Timeline) -> f64 {
+        match t.at(3395.0, Style::Classic) {
+            Scene::Bars(b) => b.block,
+            _ => unreachable!(),
+        }
+    }
+}
