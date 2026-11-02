@@ -1,9 +1,11 @@
 //! Classic outside the frame (spec §4.6, ruling candidate RS6): the
 //! reference grid continued past 320×200 with the scene model, one sample a
 //! cell. Inside the frame a cell is the original's (`pixel_map`, `bg`);
-//! outside, the model's background quantised to the picture's own palette
-//! entries, and the strip cell its ray reaches as the maps were traced
-//! (with the reflections' fog shift, map 0's timing).
+//! outside, the model's background dithered between two of the picture's
+//! own palette entries in the picture's checker (ruling RS-M1: flat
+//! quantisation showed a seam against the dithered picture), and the strip
+//! cell its ray reaches as the maps were traced (with the reflections' fog
+//! shift, map 0's timing).
 //!
 //! Not adapted from the port: the port has no margins.
 
@@ -110,10 +112,43 @@ impl From<&Framing> for GridExtent {
     }
 }
 
-/// The nearest of the picture's 190 indices to a model colour, at the full
-/// palette (6-bit RGB, Euclidean, the lowest index on a tie).
+/// The picture's 190 indices, and the model colour's quantisation to them
+/// (6-bit RGB, Euclidean, the lowest index on a tie).
 pub struct Quantiser {
     entries: Vec<(u8, [f64; 3])>,
+    /// Per edge (left, right, top, bottom), whether the darker entry of a
+    /// checker pair sits on even `x + y` (see [`Quantiser::dithered`]).
+    darker_even: [bool; 4],
+}
+
+/// How many of a colour's nearest entries [`Quantiser::dithered`] pairs.
+pub const DITHER_CANDIDATES: usize = 4;
+/// The band along each edge in which the picture's checker phase is
+/// measured, in cells.
+pub const PHASE_BAND: usize = 8;
+
+/// An entry's brightness for ordering a checker pair: `3R + 6G + B`, then
+/// the lower index counts as the lighter.
+fn lighter(pal: &[[u8; 3]; 256], a: u8, b: u8) -> bool {
+    let lum = |i: u8| {
+        let [r, g, b] = pal[usize::from(i)].map(u32::from);
+        3 * r + 6 * g + b
+    };
+    (lum(a), std::cmp::Reverse(a)) > (lum(b), std::cmp::Reverse(b))
+}
+
+/// The edge an outside cell continues: 0 left, 1 right, 2 top, 3 bottom (a
+/// corner counts as the left or right edge's).
+fn edge(x: i32, y: i32) -> usize {
+    if x < 0 {
+        0
+    } else if x >= WIDTH as i32 {
+        1
+    } else if y < 0 {
+        2
+    } else {
+        3
+    }
 }
 
 impl Quantiser {
@@ -124,7 +159,10 @@ impl Quantiser {
             .filter(|&i| used[usize::from(i)])
             .map(|i| (i, data.pal[usize::from(i)].map(f64::from)))
             .collect();
-        Quantiser { entries }
+        Quantiser {
+            entries,
+            darker_even: checker_phases(data),
+        }
     }
 
     pub fn len(&self) -> usize {
@@ -137,15 +175,104 @@ impl Quantiser {
 
     /// `c` in 6-bit units (the model's colour · 63).
     pub fn nearest(&self, c: [f64; 3]) -> u8 {
-        let mut best = (f64::INFINITY, 0u8);
+        self.ranked(c, 1)[0].1
+    }
+
+    /// The `k` entries nearest `c`, nearest first (the lowest index first
+    /// on a tie).
+    fn ranked(&self, c: [f64; 3], k: usize) -> Vec<(f64, u8)> {
+        let mut near: Vec<(f64, u8)> = Vec::with_capacity(k + 1);
         for &(i, p) in &self.entries {
-            let d = (0..3).map(|k| (p[k] - c[k]).powi(2)).sum::<f64>();
-            if d < best.0 {
-                best = (d, i);
+            let d = (0..3).map(|q| (p[q] - c[q]).powi(2)).sum::<f64>();
+            if near.len() == k && d >= near[k - 1].0 {
+                continue;
+            }
+            // Entries come in index order, so a tie stays behind.
+            let at = near.partition_point(|&(e, _)| e <= d);
+            near.insert(at, (d, i));
+            near.truncate(k);
+        }
+        near
+    }
+
+    /// The checker pair for `c` (ruling RS-M1): of `c`'s
+    /// [`DITHER_CANDIDATES`] nearest entries, the two (possibly the same one
+    /// twice) whose even mix is nearest `c`, as (lighter, darker).
+    pub fn pair(&self, c: [f64; 3], pal: &[[u8; 3]; 256]) -> (u8, u8) {
+        let near = self.ranked(c, DITHER_CANDIDATES);
+        let colour = |i: u8| pal[usize::from(i)].map(f64::from);
+        let mut best = (f64::INFINITY, near[0].1, near[0].1);
+        for (n, &(_, a)) in near.iter().enumerate() {
+            for &(_, b) in &near[n..] {
+                let (pa, pb) = (colour(a), colour(b));
+                let d = (0..3)
+                    .map(|k| ((pa[k] + pb[k]) / 2.0 - c[k]).powi(2))
+                    .sum::<f64>();
+                if d < best.0 {
+                    best = (d, a, b);
+                }
             }
         }
-        best.1
+        let (_, a, b) = best;
+        if lighter(pal, b, a) { (b, a) } else { (a, b) }
     }
+
+    /// Outside cell (x, y)'s index for model colour `c`: [`Quantiser::pair`]
+    /// laid out in the picture's checker, with the phase the picture shows
+    /// along the edge the cell continues.
+    pub fn dithered(&self, c: [f64; 3], pal: &[[u8; 3]; 256], x: i32, y: i32) -> u8 {
+        let (light, dark) = self.pair(c, pal);
+        let even = (x + y).rem_euclid(2) == 0;
+        if even == self.darker_even[edge(x, y)] {
+            dark
+        } else {
+            light
+        }
+    }
+
+    /// Per edge (left, right, top, bottom), whether the darker entry sits on
+    /// even `x + y`.
+    pub fn darker_even(&self) -> [bool; 4] {
+        self.darker_even
+    }
+}
+
+/// The picture's checker phase along each edge: over the 2×2 checker blocks
+/// (`a b / b a`, a ≠ b) whose top-left cell lies within [`PHASE_BAND`] cells
+/// of it, whether the darker entry sits on even `x + y` more often. A tie
+/// takes the whole picture's majority.
+pub fn checker_phases(data: &Data) -> [bool; 4] {
+    let at = |x: usize, y: usize| data.bg[y * WIDTH + x];
+    let count = |xs: std::ops::Range<usize>, ys: std::ops::Range<usize>| {
+        let (mut dark, mut light) = (0u32, 0u32);
+        for y in ys {
+            for x in xs.clone() {
+                let (a, b) = (at(x, y), at(x + 1, y));
+                if a != b && a == at(x + 1, y + 1) && b == at(x, y + 1) {
+                    let (even, odd) = if (x + y) % 2 == 0 { (a, b) } else { (b, a) };
+                    if lighter(&data.pal, odd, even) {
+                        dark += 1;
+                    } else {
+                        light += 1;
+                    }
+                }
+            }
+        }
+        (dark, light)
+    };
+    let (w, h, band) = (WIDTH - 1, HEIGHT - 1, PHASE_BAND);
+    let (all_dark, all_light) = count(0..w, 0..h);
+    [
+        count(0..band, 0..h),
+        count(w - band..w, 0..h),
+        count(0..w, 0..band),
+        count(0..w, h - band..h),
+    ]
+    .map(|(dark, light)| match dark.cmp(&light) {
+        std::cmp::Ordering::Greater => true,
+        std::cmp::Ordering::Less => false,
+        std::cmp::Ordering::Equal => all_dark > all_light,
+    })
 }
 
 /// The strip cell of reference cell (x, y), as the maps were traced: a
@@ -215,7 +342,8 @@ fn cell(data: &Data, quantiser: &Quantiser, x: i32, y: i32) -> (u16, u8) {
     }
     let (fx, fy) = (f64::from(x), f64::from(y));
     let c = shade(CAM_L, camera_ray(fx, fy), 0.0);
-    (strip_cell(fx, fy), quantiser.nearest(c.map(|v| v * 63.0)))
+    let bg = quantiser.dithered(c.map(|v| v * 63.0), &data.pal, x, y);
+    (strip_cell(fx, fy), bg)
 }
 
 /// The last grid built, rebuilt only when the extent changes.
@@ -250,6 +378,7 @@ impl GridCache {
 mod tests {
     use super::*;
     use crate::data::MAP_STRIDE;
+    use crate::scene::shade;
     use crate::strip::tests::data;
     use std::time::Instant;
 
@@ -412,5 +541,109 @@ mod tests {
         assert_eq!(cache.builds(), 1);
         assert_eq!(cache.get(data, &tall).extent, et);
         assert_eq!(cache.builds(), 2);
+    }
+
+    /// The share of horizontally adjacent cells that differ, and the mean
+    /// 6-bit distance of 2×2 block means from the original's, over the
+    /// frame.
+    fn texture(data: &Data, img: &[u8]) -> (f64, f64) {
+        let at = |x: usize, y: usize| img[y * WIDTH + x];
+        let colour = |i: u8| data.pal[usize::from(i)].map(f64::from);
+        let mut differ = 0;
+        for y in 0..HEIGHT {
+            for x in 0..WIDTH - 1 {
+                differ += usize::from(at(x, y) != at(x + 1, y));
+            }
+        }
+        let (mut err, mut blocks) = (0.0, 0.0);
+        for y in (0..HEIGHT).step_by(2) {
+            for x in (0..WIDTH).step_by(2) {
+                let mean = |f: &dyn Fn(usize, usize) -> u8, k: usize| {
+                    [(0, 0), (1, 0), (0, 1), (1, 1)]
+                        .iter()
+                        .map(|&(dx, dy)| colour(f(x + dx, y + dy))[k])
+                        .sum::<f64>()
+                        / 4.0
+                };
+                let orig = |x: usize, y: usize| data.bg[y * WIDTH + x];
+                err += (0..3)
+                    .map(|k| (mean(&at, k) - mean(&orig, k)).abs())
+                    .sum::<f64>()
+                    / 3.0;
+                blocks += 1.0;
+            }
+        }
+        (differ as f64 / (HEIGHT * (WIDTH - 1)) as f64, err / blocks)
+    }
+
+    #[test]
+    fn the_extension_dithers_like_the_picture() {
+        let data = data();
+        let quantiser = Quantiser::new(data);
+        // The picture's checker phase, measured along each edge: the left
+        // edge's blocks put the lighter entry on even x + y 93 to 47, the
+        // top's the darker 77 to 59, the bottom's the lighter 156 to 139;
+        // the right edge ties at 59 and takes the picture's majority
+        // (darker 2,689 to 2,468).
+        assert_eq!(quantiser.darker_even(), [false, true, true, false]);
+
+        // Inside the frame, against the original: the model flat-quantised
+        // changes between horizontal neighbours far less often than the
+        // picture; dithered it is as busy, and its 2×2 tone is closer.
+        let model: Vec<[f64; 3]> = (0..WIDTH * HEIGHT)
+            .map(|i| {
+                let (x, y) = ((i % WIDTH) as f64, (i / WIDTH) as f64);
+                shade(CAM_L, camera_ray(x, y), 0.0).map(|v| v * 63.0)
+            })
+            .collect();
+        let flat: Vec<u8> = model.iter().map(|&c| quantiser.nearest(c)).collect();
+        let dithered: Vec<u8> = model
+            .iter()
+            .enumerate()
+            .map(|(i, &c)| {
+                let (x, y) = ((i % WIDTH) as i32, (i / WIDTH) as i32);
+                quantiser.dithered(c, &data.pal, x, y)
+            })
+            .collect();
+        let (orig_busy, _) = texture(data, &data.bg);
+        let (flat_busy, flat_err) = texture(data, &flat);
+        let (dith_busy, dith_err) = texture(data, &dithered);
+        eprintln!(
+            "neighbours differing: picture {orig_busy:.3}, flat {flat_busy:.3}, \
+             dithered {dith_busy:.3}; 2x2 tone error: flat {flat_err:.3}, dithered {dith_err:.3}"
+        );
+        assert!((0.55..0.70).contains(&orig_busy), "{orig_busy}");
+        assert!(flat_busy < 0.30, "{flat_busy}");
+        assert!((0.55..0.80).contains(&dith_busy), "{dith_busy}");
+        assert!(dith_err < flat_err, "{dith_err} {flat_err}");
+
+        // A pair's even mix is never further from the colour than the
+        // nearest entry alone.
+        for &c in model.iter().step_by(97) {
+            let (a, b) = quantiser.pair(c, &data.pal);
+            let mix = |p: [f64; 3]| (0..3).map(|k| (p[k] - c[k]).powi(2)).sum::<f64>();
+            let colour = |i: u8| data.pal[usize::from(i)].map(f64::from);
+            let even = [0, 1, 2].map(|k| (colour(a)[k] + colour(b)[k]) / 2.0);
+            assert!(mix(even) <= mix(colour(quantiser.nearest(c))) + 1e-12);
+            assert!(!lighter(&data.pal, b, a));
+        }
+
+        // Outside the 16:9 frame's left edge the cells are as busy as the
+        // picture's, and every one is one of the picture's indices.
+        let g = build(data, GridExtent::from(&framing(1920, 1080)));
+        let (mut differ, mut pairs) = (0, 0);
+        for y in 0..HEIGHT as i32 {
+            for x in -48..-1 {
+                let (a, b) = (g.bg[g.extent.index(x, y)], g.bg[g.extent.index(x + 1, y)]);
+                differ += usize::from(a != b);
+                pairs += 1;
+            }
+        }
+        let busy = differ as f64 / f64::from(pairs);
+        eprintln!("left of column 0: neighbours differing {busy:.3}");
+        assert!((0.5..0.85).contains(&busy), "{busy}");
+        let mut used = [false; 256];
+        data.bg.iter().for_each(|&i| used[usize::from(i)] = true);
+        assert!(g.bg.iter().all(|&i| used[usize::from(i)]));
     }
 }

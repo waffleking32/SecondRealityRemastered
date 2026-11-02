@@ -57,7 +57,7 @@ The foundation's binding decisions apply unchanged:
 - **Classic is the original, exactly, inside the 320×200 frame.** Its index frame is a closed
   form of `DEMO.PAS`'s blit and scroll (0 differing indices against the port at 24 dumped ticks,
   §4.2). Outside the frame (16:9's sides, 9:16's top and bottom) the classic grid continues with
-  the same scene model, one sample per reference pixel, quantised to the picture's own palette
+  the same scene model, one sample per reference pixel, dithered between the picture's own palette
   entries (ruling candidate RS6). `BKG.CLX` has no margins of its own to keep.
 - **Smooth's liberties** (ruling candidates RS3–RS5, RS7, RS8): physical reflections of the strip,
   the strip also reflected in the water, the ripples moving slowly outward, a bicubic strip, and
@@ -430,9 +430,22 @@ Classic draws on the reference grid: one cell a reference pixel, the cell's colo
 pixel's centre (nearest). Inside 0..319 × 0..199 the cell is §4.2–4.3 exactly. Outside, the grid
 continues (ruling candidate RS6):
 
-- **Background**: the model's colour (§4.4, φ = 0) at the cell's centre, quantised to the nearest
-  of the 190 indices `BKG.CLX` uses, at the full palette (6-bit RGB, Euclidean, lowest index on a
-  tie). It then fades with the palette like any picture pixel.
+- **Background** (ruling RS-M1): the model's colour c (§4.4, φ = 0) at the cell's centre, in
+  6-bit units, dithered in the picture's own checker. `BKG.CLX` is checker-dithered, so a flat
+  quantisation showed a seam at the frame edge (a texture change at 4K, a tone step at tick 500).
+  - Of c's 4 nearest among the 190 indices `BKG.CLX` uses (full palette, 6-bit RGB, Euclidean,
+    lowest index on a tie), take the two, possibly the same one twice, whose even mix is nearest
+    c. Order them by brightness 3R + 6G + B (lower index counts as lighter on a tie).
+  - Lay them out by the parity of x + y. The phase continues the picture's: over the picture's
+    2×2 checker blocks within 8 cells of the edge the cell lies beyond (left for x < 0, right for
+    x ≥ 320, else top or bottom), whichever of lighter or darker sits on even x + y more often;
+    a tie takes the whole picture's majority. Measured: left lighter-even (93 : 47), right a tie
+    (59 : 59) so darker-even (picture 2,689 : 2,468), top darker-even (77 : 59), bottom
+    lighter-even (156 : 139).
+  - Over the frame, against `BKG.CLX`: horizontal neighbours differ at 62.6 % of the picture's
+    cells, 23.3 % of the flat-quantised model's and 70.3 % of the dithered model's; the 2×2 block
+    mean's distance from the picture's is 0.73 6-bit units flat and 0.67 dithered.
+  - The cell then fades with the palette like any picture pixel.
 - **Strip**: the cell's ray is traced as the maps were (direct, or through spheres only; ≤ 5
   reflections; a water hit or a miss means no strip). If it reaches the box at (a, b) with
   a ≤ 100: `red = round(k · col⁺(a, b))`, `green = round(k · (row(a, b) + 1))` (k = 1 for the
@@ -446,8 +459,13 @@ continues (ruling candidate RS6):
   edge cells repeat). A build must take < 0.25 s in release at the clamp limits. The build is
   synchronous on the first render at a new extent, so export stays deterministic.
 
-The seam at the frame edge is the model-versus-picture residue of §4.4: a mean 6-bit distance of
-1.75 between quantised and original entries (1.41 on the border).
+The remaining seam at the frame edge is the model-versus-picture residue of §4.4: a mean 6-bit
+distance of 1.75 between quantised and original entries (1.41 on the border). Two parts of it are
+the picture's own: its column 0 is darker than column 1 (mean brightness 4.02 against 4.72 6-bit
+units, the model 4.95) and so is its row 0 (1.65 against 2.23); and along the left edge the
+model runs about 0.35 units brighter than the picture, with ring bands that do not line up
+exactly. Inside the frame stays the original's, so these show as a faint line, not a texture
+change.
 
 ### 4.7 Smooth
 
@@ -535,7 +553,7 @@ TECHNO's), recording and submitting its own encoder.
 | | classic | smooth (default) |
 |---|---|---|
 | time | whole ticks: the three-map interleave, one shift every 3 ticks | continuous scroll, N_s = (t − 656)/3 |
-| picture | `BKG.CLX` inside the frame; the model quantised to its 190 entries outside | the ray-traced scene everywhere, 4 samples a pixel |
+| picture | `BKG.CLX` inside the frame; the model dithered between its 190 entries outside (RS-M1) | the ray-traced scene everywhere, 4 samples a pixel |
 | strip | the lists inside, nearest texels; the model with the fog shift outside | a textured plane, Catmull-Rom with a crisp edge |
 | reflections | the spheres', as listed (shifted up to ≈ 10 columns by fog) | physical: spheres and water, with ripples |
 | water | still | rings moving outward, 5 units/s |
@@ -609,9 +627,10 @@ Each is a choice this spec makes; the cost if wrong is stated.
   second; 0 = the original's still water). `SCRIPT` calls the part "vesisinus", water sine.
   Cost if wrong: the still hold and the scroll show moving water.
 - **RS6 — classic outside the frame** continues with the model on the reference grid (background
-  quantised to the picture's entries, strip with the fog-shift and map 0's timing). Cost if
-  wrong: a faint seam (≈ 1.75 6-bit units) and a strip whose three-map moiré stops at the frame
-  edge.
+  dithered between two of the picture's entries in its checker, ruling RS-M1; strip with the
+  fog-shift and map 0's timing). Cost if wrong: a faint seam (≈ 1.75 6-bit units, and the
+  picture's own darker column 0) and a strip whose three-map moiré stops at the frame edge.
+  RS-M1's cost if wrong: the extension is slightly busier than a flat quantisation.
 - **RS7 — smooth's strip filter**: premultiplied Catmull-Rom with a crisp antialiased edge, so the
   near sword's big blocks become smooth shapes; unfogged and unlit, as the original's blit. Cost
   if wrong: the blocky pixel-art character near the camera is lost (classic keeps it).
