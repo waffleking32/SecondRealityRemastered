@@ -1,8 +1,9 @@
 //! The windowed player: a winit `ApplicationHandler` that plays one effect, or shows the menu.
 //!
-//! - The surface is configured `Fifo` with a maximum frame latency of 2, and is always drawn
-//!   through a non-sRGB view ([`choose_format`]), so the tonemap shader does the sRGB encode
-//!   exactly as export and the goldens do.
+//! - The surface is configured `Fifo` with a maximum frame latency of 2 and, wherever the
+//!   surface allows it, drawn through a non-sRGB view ([`choose_format`]), so the tonemap shader
+//!   does the sRGB encode exactly as export and the goldens do. (A surface offering only sRGB
+//!   formats without view-format support falls back to the hardware encode.)
 //! - Each redraw takes `t` from [`Live`], renders the effect into a 4x MSAA [`Target`] at the
 //!   surface's physical size, tonemaps, presents and asks for the next redraw. Presenting blocks
 //!   on vsync, so this never spins.
@@ -53,13 +54,78 @@ pub fn surface_config_for(width: u32, height: u32) -> Option<(u32, u32)> {
     (width > 0 && height > 0).then_some((width, height))
 }
 
+/// What `Surface::get_current_texture` returned, without the texture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Acquired {
+    Success,
+    Suboptimal,
+    Timeout,
+    Validation,
+    Occluded,
+    Outdated,
+    Lost,
+}
+
+/// What the redraw does about an [`Acquired`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SurfaceAction {
+    /// Draw and present.
+    Draw,
+    /// Draw, present, then reconfigure (the first `Suboptimal` since a configure).
+    DrawThenReconfigure,
+    /// Skip this frame and ask for another (the acquire itself waited).
+    Retry,
+    /// Skip and wait for the window to say it is visible again.
+    Wait,
+    /// Reconfigure, then ask for another frame.
+    Reconfigure,
+    /// Recreate the surface from the window, configure it, ask for another frame.
+    Recreate,
+    /// `Lost` straight after a recreate: give up rather than loop.
+    Fail,
+}
+
+/// Decides each acquire's [`SurfaceAction`], remembering just enough not to loop:
+/// `Lost` twice in a row fails, and `Suboptimal` reconfigures only once per configure.
+#[derive(Debug, Default)]
+pub struct SurfaceHealth {
+    lost_last: bool,
+    suboptimal_handled: bool,
+}
+
+impl SurfaceHealth {
+    /// The surface was configured for a new size, after `Outdated`, or after a recreate.
+    pub fn configured(&mut self) {
+        self.suboptimal_handled = false;
+    }
+
+    pub fn on(&mut self, acquired: Acquired) -> SurfaceAction {
+        let lost_before = std::mem::replace(&mut self.lost_last, acquired == Acquired::Lost);
+        match acquired {
+            Acquired::Success => SurfaceAction::Draw,
+            Acquired::Suboptimal if self.suboptimal_handled => SurfaceAction::Draw,
+            Acquired::Suboptimal => {
+                self.suboptimal_handled = true;
+                SurfaceAction::DrawThenReconfigure
+            }
+            Acquired::Timeout | Acquired::Validation => SurfaceAction::Retry,
+            Acquired::Occluded => SurfaceAction::Wait,
+            Acquired::Outdated => SurfaceAction::Reconfigure,
+            Acquired::Lost if lost_before => SurfaceAction::Fail,
+            Acquired::Lost => SurfaceAction::Recreate,
+        }
+    }
+}
+
 /// Runs the player until it quits.
 pub fn run(options: Options) -> anyhow::Result<()> {
     let mut builder = EventLoop::builder();
     #[cfg(target_os = "linux")]
     if under_wsl() {
         // WSLg's compositor drops the connection ("Broken pipe") as soon as winit commits its
-        // client-side decorations; its X server works.
+        // client-side decorations; its X server works. To try Wayland anyway, run with DISPLAY
+        // unset (`env -u DISPLAY remastered ...`): `under_wsl` then says no and winit picks
+        // Wayland from WAYLAND_DISPLAY.
         use winit::platform::x11::EventLoopBuilderExtX11;
         builder.with_x11();
     }
@@ -98,8 +164,9 @@ struct Gfx {
     window: Arc<Window>,
     gpu: Gpu,
     config: wgpu::SurfaceConfiguration,
-    /// The view format every pass writes through (the configured format's non-sRGB twin).
+    /// The view format every pass writes through (from [`choose_format`]).
     view_format: wgpu::TextureFormat,
+    health: SurfaceHealth,
     tonemap: Tonemap,
     menu: MenuBlit,
 }
@@ -199,6 +266,7 @@ impl App {
             gpu,
             config,
             view_format,
+            health: SurfaceHealth::default(),
         })
     }
 
@@ -281,33 +349,60 @@ impl App {
         }
     }
 
-    fn redraw(&mut self) {
+    fn redraw(&mut self) -> anyhow::Result<()> {
         let (Some(gfx), Some(scene)) = (&mut self.gfx, &mut self.scene) else {
-            return;
+            return Ok(());
         };
         let size = gfx.window.inner_size();
         // A minimised or zero-sized window: skip; a Resized event brings the next redraw.
         let Some((w, h)) = surface_config_for(size.width, size.height) else {
-            return;
+            return Ok(());
         };
         if (w, h) != (gfx.config.width, gfx.config.height) {
             gfx.config.width = w;
             gfx.config.height = h;
             gfx.surface.configure(&gfx.gpu.device, &gfx.config);
+            gfx.health.configured();
         }
-        let (frame, suboptimal) = match gfx.surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(t) => (t, false),
-            wgpu::CurrentSurfaceTexture::Suboptimal(t) => (t, true),
-            wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Validation => {
+        use wgpu::CurrentSurfaceTexture as C;
+        let (acquired, frame) = match gfx.surface.get_current_texture() {
+            C::Success(t) => (Acquired::Success, Some(t)),
+            C::Suboptimal(t) => (Acquired::Suboptimal, Some(t)),
+            C::Timeout => (Acquired::Timeout, None),
+            C::Validation => (Acquired::Validation, None),
+            C::Occluded => (Acquired::Occluded, None),
+            C::Outdated => (Acquired::Outdated, None),
+            C::Lost => (Acquired::Lost, None),
+        };
+        let action = gfx.health.on(acquired);
+        let frame = match (action, frame) {
+            (SurfaceAction::Draw | SurfaceAction::DrawThenReconfigure, Some(frame)) => frame,
+            (SurfaceAction::Retry, _) => {
                 gfx.window.request_redraw();
-                return;
+                return Ok(());
             }
             // Hidden: wait for `Occluded(false)` rather than spinning.
-            wgpu::CurrentSurfaceTexture::Occluded => return,
-            wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
+            (SurfaceAction::Wait, _) => return Ok(()),
+            (SurfaceAction::Reconfigure, _) => {
                 gfx.surface.configure(&gfx.gpu.device, &gfx.config);
+                gfx.health.configured();
                 gfx.window.request_redraw();
-                return;
+                return Ok(());
+            }
+            (SurfaceAction::Recreate, _) => {
+                gfx.surface = srr_gpu::instance()
+                    .create_surface(gfx.window.clone())
+                    .context("recreating the lost surface")?;
+                gfx.surface.configure(&gfx.gpu.device, &gfx.config);
+                gfx.health.configured();
+                gfx.window.request_redraw();
+                return Ok(());
+            }
+            (SurfaceAction::Fail, _) => {
+                anyhow::bail!("the surface was lost again right after it was recreated")
+            }
+            (SurfaceAction::Draw | SurfaceAction::DrawThenReconfigure, None) => {
+                unreachable!("only Success and Suboptimal draw, and both carry a texture")
             }
         };
         let view = frame.texture.create_view(&wgpu::TextureViewDescriptor {
@@ -358,12 +453,14 @@ impl App {
         gpu.queue.submit([enc.finish()]);
         gfx.window.pre_present_notify();
         gpu.queue.present(frame);
-        if suboptimal {
+        if action == SurfaceAction::DrawThenReconfigure {
+            // Not `health.configured()`: if it stays suboptimal, it is not reconfigured again.
             gfx.surface.configure(&gpu.device, &gfx.config);
         }
         if again {
             gfx.window.request_redraw();
         }
+        Ok(())
     }
 }
 
@@ -401,7 +498,11 @@ impl ApplicationHandler for App {
                     },
                 ..
             } => self.key(event_loop, &logical_key),
-            WindowEvent::RedrawRequested => self.redraw(),
+            WindowEvent::RedrawRequested => {
+                if let Err(e) = self.redraw() {
+                    self.fail(event_loop, e);
+                }
+            }
             _ => {}
         }
     }
@@ -508,6 +609,44 @@ mod tests {
             Some((Bgra8Unorm, Bgra8Unorm))
         );
         assert_eq!(choose_format(&[], true), None);
+    }
+
+    #[test]
+    fn a_lost_surface_is_recreated_once_then_fails() {
+        let mut h = SurfaceHealth::default();
+        assert_eq!(h.on(Acquired::Lost), SurfaceAction::Recreate);
+        h.configured();
+        assert_eq!(h.on(Acquired::Lost), SurfaceAction::Fail);
+        let mut h = SurfaceHealth::default();
+        assert_eq!(h.on(Acquired::Lost), SurfaceAction::Recreate);
+        h.configured();
+        assert_eq!(h.on(Acquired::Success), SurfaceAction::Draw);
+        assert_eq!(
+            h.on(Acquired::Lost),
+            SurfaceAction::Recreate,
+            "not in a row"
+        );
+        assert_eq!(h.on(Acquired::Outdated), SurfaceAction::Reconfigure);
+        assert_eq!(h.on(Acquired::Occluded), SurfaceAction::Wait);
+        assert_eq!(h.on(Acquired::Timeout), SurfaceAction::Retry);
+        assert_eq!(h.on(Acquired::Validation), SurfaceAction::Retry);
+    }
+
+    #[test]
+    fn suboptimal_reconfigures_once_per_configure() {
+        let mut h = SurfaceHealth::default();
+        assert_eq!(
+            h.on(Acquired::Suboptimal),
+            SurfaceAction::DrawThenReconfigure
+        );
+        assert_eq!(h.on(Acquired::Suboptimal), SurfaceAction::Draw);
+        assert_eq!(h.on(Acquired::Success), SurfaceAction::Draw);
+        assert_eq!(h.on(Acquired::Suboptimal), SurfaceAction::Draw);
+        h.configured();
+        assert_eq!(
+            h.on(Acquired::Suboptimal),
+            SurfaceAction::DrawThenReconfigure
+        );
     }
 
     #[test]

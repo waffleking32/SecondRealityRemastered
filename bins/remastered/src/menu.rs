@@ -112,12 +112,24 @@ impl Image {
     }
 }
 
+/// The menu texture's format for a destination view of `out`: the image holds sRGB-encoded
+/// bytes, so they pass through unchanged onto a non-sRGB view, and are decoded (then re-encoded
+/// by the destination) for an sRGB one.
+pub fn texture_format(out: wgpu::TextureFormat) -> wgpu::TextureFormat {
+    if out.is_srgb() {
+        wgpu::TextureFormat::Rgba8UnormSrgb
+    } else {
+        wgpu::TextureFormat::Rgba8Unorm
+    }
+}
+
 /// The GPU side: one texture of the current image, drawn over the window.
 pub struct MenuBlit {
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     current: Option<(wgpu::BindGroup, (u32, u32))>,
+    texture_format: wgpu::TextureFormat,
 }
 
 impl MenuBlit {
@@ -187,6 +199,7 @@ impl MenuBlit {
             layout,
             sampler,
             current: None,
+            texture_format: texture_format(out_format),
         }
     }
 
@@ -203,7 +216,7 @@ impl MenuBlit {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
+            format: self.texture_format,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
@@ -279,6 +292,13 @@ mod tests {
         one.down();
         one.up();
         assert_eq!(one.selected, 0);
+    }
+
+    #[test]
+    fn the_menu_bytes_are_encoded_once() {
+        use wgpu::TextureFormat::{Bgra8Unorm, Bgra8UnormSrgb, Rgba8Unorm, Rgba8UnormSrgb};
+        assert_eq!(texture_format(Bgra8Unorm), Rgba8Unorm);
+        assert_eq!(texture_format(Bgra8UnormSrgb), Rgba8UnormSrgb);
     }
 
     #[test]
