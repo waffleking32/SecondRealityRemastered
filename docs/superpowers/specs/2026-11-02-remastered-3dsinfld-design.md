@@ -134,7 +134,8 @@ original's alignment, within the A26 drift, and no `skip` is needed.
 - `tick_offset` is found the PLZPART way: search 520..=535 for the one value under which every
   anchor holds. Expect 528 (pre-roll + 1, as PLZPART's 8 → 9 and GLENZ's 0 → 1).
 - The pre-roll exceeds the player's 0.2 s ring, as TECHNO's and MINVBALL's do; the same
-  ring-capacity check applies.
+  ring-capacity check applies. The 527-poll pre-roll keeps only the ring's last ~14 polls, so the
+  picture runs about 0.2 s ahead of the sound, as in the port (live and export alike).
 
 Anchors: effect tick, then the published (order, row). Each pair is the last tick of one row and
 the first tick of the next. Order 92 is the song's `254` marker.
@@ -216,7 +217,8 @@ The cursors are unbounded `i32`; the march masks them (`& 0xFFFE`, 16-bit).
   the model, classic: the first ink is at tick 48 in 4:3 and 16:9 and 42 in 9:16; the screen is
   black from 1948 in 4:3, 1950 in 16:9 (the extra columns show slightly higher hills) and 1958 in
   9:16.
-- Above the terrain the sky is black, in every shape.
+- Above the terrain the sky is black in classic, in every shape; smooth has a dim night sky
+  (§4.6, ruling SF8).
 
 ### 4.3 Classic
 
@@ -323,6 +325,15 @@ continuous, not `>> 3`), the cursors and `sr`.
 - **The far edge.** The original stops at step 192 with a hard, stair-stepped edge against the
   black sky. Smooth fades to black over j 168–192 (`smoothstep(192, 168, j)`) and discards beyond
   192. The LOD's double stride past step 64 is not reproduced.
+- **The sky** (ruling SF8). Before the terrain, in the same pass, a full-screen triangle (no depth
+  test or write, so the terrain draws over it) paints a night-sky gradient in every shape:
+  near-black (6-bit (0, 0.25, 1)) at the output's top edge rising to a faint deep-blue glow
+  (6-bit (2, 3, 10)) at the horizon row `79.5 + shift` (the principal-point row, mapped through
+  the view transform) and held below it. The glow falls off as `exp(−a/45)·smoothstep(0, 1,
+  1 − a/A)`, with a the rows above the horizon and A the horizon's distance from the top edge, so
+  the top edge is always the near-black colour. The sky is scaled by `max(0, 1 − sr/112)`: full
+  when risen, black from `sr` 112 (the original's black-out, §3) and above, so it is black at
+  ticks 20 and 1990 and through the end, as the terrain is.
 - **Antialiasing and depth:** the target's 4 samples and its depth buffer (`Depth32Float`), near
   plane 50 bytes, far 31,000.
 - **The rise:** the principal point moves down by `shift` (§4.2), continuous.
@@ -352,8 +363,8 @@ no fades: the part's palette is constant.
 - **classic**: one full-screen pass into the target's `view`, 1 sample. Per pixel: the cell
   `(⌊x_ref/2⌋ − a0, ⌊row⌋ − row0)` of the `R8Uint` grid texture (re-uploaded when the picture
   changes, recreated when the grid's size changes), the palette entry, `/63`, decode.
-- **smooth**: the terrain patches into the target's `msaa_view` (or `view` with 1 sample) with
-  `depth_view`, cleared to black, resolved into `view`. The heights live in two read-only storage
+- **smooth**: the sky (SF8), then the terrain patches, into the target's `msaa_view` (or `view`
+  with 1 sample) with `depth_view`, cleared to black, resolved into `view`. The heights live in two read-only storage
   buffers of 32,768 `f32` (the averaged tables), shared by the vertex and fragment stages. The
   palette's first 128 entries are in the uniform block.
 
@@ -373,6 +384,7 @@ The cost is small at 4K and ≥ 120 fps: 2,048 triangles a patch (32 × 32 quads
 | geometry | the march: pinhole plus the drop `d(n)` of one unit a label | the same pinhole and `d(n)`, continuous |
 | lighting | none (height and distance only) | relief light, flat ground unchanged |
 | far edge | hard cut at step 192; double stride past 64 | faded over steps 168–192 |
+| sky | black | a dim night-sky gradient, near-black to deep blue at the horizon (SF8) |
 | rise and sink | integer `shift`, whole rows | continuous `shift` |
 
 ### 4.10 Out of scope
@@ -380,7 +392,7 @@ The cost is small at 4K and ≥ 120 fps: 2,048 triangles a patch (32 × 32 quads
 - The demo's 17 black gate-wait ticks before tick 0 (§3.1) and the A26 drift.
 - The dead `combg` background, `cameralevel`, the frame cap, the `CALCW12` generator.
 - ESC inside the part (the player handles ESC).
-- HDR, bloom, motion blur and other post effects; a sky.
+- HDR, bloom, motion blur and other post effects; a sky beyond SF8's gradient (stars, moon).
 
 ## 5. Testing
 
@@ -404,6 +416,9 @@ The cost is small at 4K and ≥ 120 fps: 2,048 triangles a patch (32 × 32 quads
     `decode(pal[index]/63)` of the CPU original mode within 1/255;
   - in 9:16 at tick 500, both styles: the rows below reference row 300 are terrain (no black
     pixel in classic; fewer than 1% black in smooth).
+  - smooth's sky (SF8), 180×320 at tick 500: the top rows are not all black but stay within 6-bit 3
+    a channel; the rows just above the horizon are brighter than the top rows; classic's top rows
+    are black.
   - Every blessed PNG is looked at and compared by eye with the port's frame at the same tick.
 - **Export:** the registry entry exports like any other; no new export test.
 - **By hand:** live smoothness at 120 Hz and above, on a native desktop.
@@ -435,3 +450,8 @@ The cost is small at 4K and ≥ 120 fps: 2,048 triangles a patch (32 × 32 quads
   127, as smooth does. Otherwise the near foreground of 9:16 shows a black hole of about
   55 × 95 px at ticks 1018–1051. Cost if wrong: the recomposed classic frame lacks a wrap the
   original's algorithm would produce there; the original region is unchanged (the port's hashes hold).
+- **SF8.** Smooth replaces the black sky with a dim night-sky gradient in every shape (§4.6):
+  near-black at the top of the output, a faint deep-blue glow (6-bit (2, 3, 10)) just above the
+  horizon row `79.5 + shift`, drawn under the terrain and scaled by `max(0, 1 − sr/112)` so it
+  rises and sinks with the terrain and is black whenever the terrain's black-out is. Classic stays
+  black. Cost if wrong: smooth's sky differs from the original's black; look only.

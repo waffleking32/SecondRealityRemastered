@@ -7,7 +7,8 @@
 // - smooth: the instanced terrain patches (33 × 33 vertices, 48 bytes apart), depth-tested, into
 //   the target's samples. `vs_terrain` places each vertex on the ground `ground_z(h, j)` through
 //   the march's pinhole; `fs_terrain` evaluates the colour formula, the relief light and the far
-//   fade at the fragment's world point.
+//   fade at the fragment's world point. Before it, `fs_sky` paints the night sky (ruling SF8)
+//   full-screen into the same samples, below the terrain (no depth test or write).
 
 struct U {
     // Reference units to NDC: `ndc = ref · view.xy + view.zw`.
@@ -18,7 +19,7 @@ struct U {
     grid: vec4<f32>,
     // Smooth's eye: (P mod 65,536, Q mod 65,536) in bytes, (cos ψ, sin ψ).
     eye: vec4<f32>,
-    // (shift in rows, -, -, -).
+    // (shift in rows, the sky's fade 0..1, -, -).
     misc: vec4<f32>,
     // The light in world (X, Y, up), unit length; w is 1 / its up component.
     light: vec4<f32>,
@@ -191,5 +192,26 @@ fn fs_terrain(in: TerrainOut) -> @location(0) vec4<f32> {
     let lit = 0.6 + 0.4 * max(0.0, dot(n, u.light.xyz)) * u.light.w;
     let fade = 1.0 - smoothstep(J_FADE, J_MAX, j);
     let c = min(colour * lit, vec3<f32>(63.0)) * fade;
+    return vec4<f32>(srgb_decode(c / 63.0), 1.0);
+}
+
+// ---- smooth's sky (ruling SF8) ----
+
+// 6-bit colours: near-black at the top of the output, a faint deep-blue glow at the horizon row.
+const SKY_TOP: vec3<f32> = vec3<f32>(0.0, 0.25, 1.0);
+const SKY_GLOW: vec3<f32> = vec3<f32>(2.0, 3.0, 10.0);
+// The glow's falloff above the horizon, in 200-line rows.
+const SKY_ROWS: f32 = 45.0;
+
+@fragment
+fn fs_sky(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    let row = to_reference(pos.xy).y / ROW_UNITS;
+    let top = u.to_ref.w / ROW_UNITS;
+    let horizon = HORIZON_ROW + u.misc.x;
+    // 0 at the output's top edge (or anywhere far above the horizon), 1 at the horizon and below.
+    let above = max(horizon - row, 0.0);
+    let span = max(horizon - top, 1.0);
+    let g = exp(-above / SKY_ROWS) * smoothstep(0.0, 1.0, 1.0 - above / span);
+    let c = mix(SKY_TOP, SKY_GLOW, g) * u.misc.y;
     return vec4<f32>(srgb_decode(c / 63.0), 1.0);
 }

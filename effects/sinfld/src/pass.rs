@@ -9,9 +9,13 @@
 //! - smooth: the instanced terrain patches ([`world::patches_into`]), depth
 //!   tested against the target's `depth_view`, into its `msaa_view` resolved
 //!   into `view` (or `view` with one sample). The averaged height tables live
-//!   in two read-only storage buffers, uploaded once.
+//!   in two read-only storage buffers, uploaded once. Before the terrain,
+//!   in the same pass, a full-screen night sky (ruling SF8): near-black at
+//!   the top rising to a faint deep-blue glow at the horizon row, scaled by
+//!   [`sky_fade`] so it is black whenever the risen terrain is.
 //!
-//! Before tick 2 (`picture` is `None`) both styles clear to black.
+//! Before tick 2 (`picture` is `None`) both styles clear to black; classic's
+//! sky stays black.
 
 use bytemuck::{Pod, Zeroable};
 use srr_core::{Framing, Style};
@@ -35,6 +39,9 @@ const PATCH_INDICES: u32 = PATCH_QUADS * PATCH_QUADS * 6;
 const ENTRIES: usize = 128;
 /// The light, in (right, forward, up) before normalising (spec §4.6).
 const LIGHT: [f64; 3] = [-0.4, -0.45, 0.8];
+/// The `startrise` at and above which smooth's sky is black: the screen is
+/// black from `sr` 112 in the original (spec §3).
+const SKY_BLACK_SR: f64 = 112.0;
 
 /// The uniform block's `vec4<f32>` slots (see `sinfld.wgsl`'s `U`).
 const VIEW: usize = 0;
@@ -91,6 +98,13 @@ fn light(psi: f64) -> [f32; 4] {
     [l[0] as f32, l[1] as f32, l[2] as f32, (1.0 / l[2]) as f32]
 }
 
+/// Smooth's sky brightness for `startrise` `sr` (ruling SF8): 1 when fully
+/// risen, falling linearly to 0 at `sr` 112 (the terrain's black-out) and
+/// above, so the sky rises and sinks with the terrain.
+pub fn sky_fade(sr: f64) -> f64 {
+    (1.0 - sr / SKY_BLACK_SR).clamp(0.0, 1.0)
+}
+
 /// Classic's grid texture for one grid size.
 struct GridTexture {
     size: (u32, u32),
@@ -110,8 +124,8 @@ pub struct SinfldPass {
     classic: wgpu::RenderPipeline,
     terrain_layout: wgpu::PipelineLayout,
     shader: wgpu::ShaderModule,
-    /// Smooth's pipelines, by sample count.
-    terrain: Vec<(u32, wgpu::RenderPipeline)>,
+    /// Smooth's (sky, terrain) pipelines, by sample count.
+    terrain: Vec<(u32, wgpu::RenderPipeline, wgpu::RenderPipeline)>,
     indices: wgpu::Buffer,
     instances: wgpu::Buffer,
     grid: Option<GridTexture>,
@@ -311,11 +325,45 @@ impl SinfldPass {
         self.grid_builds
     }
 
-    /// Smooth's pipeline for `samples` samples, built on first use.
+    /// Smooth's sky and terrain pipelines for `samples` samples, built on
+    /// first use.
     fn terrain_pipeline(&mut self, gpu: &Gpu, samples: u32) -> usize {
-        if let Some(i) = self.terrain.iter().position(|(s, _)| *s == samples) {
+        if let Some(i) = self.terrain.iter().position(|(s, _, _)| *s == samples) {
             return i;
         }
+        let sky = gpu
+            .device
+            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("sinfld sky"),
+                layout: Some(&self.terrain_layout),
+                vertex: wgpu::VertexState {
+                    module: &self.shader,
+                    entry_point: Some("vs_full"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &self.shader,
+                    entry_point: Some("fs_sky"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(COLOR_FORMAT.into())],
+                }),
+                primitive: Default::default(),
+                // Under everything: no depth test, no depth write.
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: DEPTH_FORMAT,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(wgpu::CompareFunction::Always),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: wgpu::MultisampleState {
+                    count: samples,
+                    ..Default::default()
+                },
+                multiview_mask: None,
+                cache: None,
+            });
         let pipeline = gpu
             .device
             .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -355,7 +403,7 @@ impl SinfldPass {
                 multiview_mask: None,
                 cache: None,
             });
-        self.terrain.push((samples, pipeline));
+        self.terrain.push((samples, sky, pipeline));
         self.terrain.len() - 1
     }
 
@@ -455,7 +503,8 @@ impl SinfldPass {
             cam.psi.cos() as f32,
             cam.psi.sin() as f32,
         ];
-        self.uniforms[MISC] = [cam.shift as f32, 0.0, 0.0, 0.0];
+        let fade = sky_fade(state.sr);
+        self.uniforms[MISC] = [cam.shift as f32, fade as f32, 0.0, 0.0];
         self.uniforms[LIGHT_SLOT] = light(cam.psi);
         gpu.queue
             .write_buffer(&self.params, 0, bytemuck::cast_slice(&self.uniforms[..]));
@@ -479,12 +528,16 @@ impl SinfldPass {
             resolve,
             Some(&target.depth_view),
         );
+        pass.set_bind_group(0, &self.params_group, &[]);
+        pass.set_bind_group(1, &self.heights_group, &[]);
+        if fade > 0.0 {
+            pass.set_pipeline(&self.terrain[pipeline].1);
+            pass.draw(0..3, 0..1);
+        }
         if self.patch_data.is_empty() {
             return;
         }
-        pass.set_pipeline(&self.terrain[pipeline].1);
-        pass.set_bind_group(0, &self.params_group, &[]);
-        pass.set_bind_group(1, &self.heights_group, &[]);
+        pass.set_pipeline(&self.terrain[pipeline].2);
         pass.set_vertex_buffer(0, self.instances.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
         pass.draw_indexed(0..PATCH_INDICES, 0, 0..self.patch_data.len() as u32);
@@ -596,6 +649,15 @@ mod tests {
                 assert!((nx - (px / w as f32 * 2.0 - 1.0)).abs() < 1e-5);
                 assert!((ny - (1.0 - py / h as f32 * 2.0)).abs() < 1e-5);
             }
+        }
+    }
+
+    #[test]
+    fn the_sky_fades_with_the_rise() {
+        assert_eq!(sky_fade(0.0), 1.0);
+        assert_eq!(sky_fade(56.0), 0.5);
+        for sr in [112.0, 115.0, 141.0, 154.0, 160.0] {
+            assert_eq!(sky_fade(sr), 0.0, "sr {sr}");
         }
     }
 

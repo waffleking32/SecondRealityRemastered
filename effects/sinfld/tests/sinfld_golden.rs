@@ -190,3 +190,64 @@ fn the_view_transform_centres_the_4_3_frame() {
     let t = view_transform(&framing(320, 180));
     assert!((ndc(t, -160.0 / 3.0, 0.0).0 + 1.0).abs() < 1e-5);
 }
+
+/// Ruling SF8: smooth's night sky at 9:16, tick 500 (fully risen). The top
+/// rows are lit but no brighter than 6-bit 3 a channel; the rows just above
+/// the horizon (reference row 79.5) are brighter than the top rows. Classic's
+/// sky stays black.
+#[test]
+fn smooth_has_a_dim_night_sky_classic_stays_black() {
+    let Some(gpu) = require_adapter() else { return };
+    let mut pass = SinfldPass::new(&gpu, timeline());
+    let (w, h) = (180u32, 320u32);
+    let frame = framing(w, h);
+    let (_, eh) = frame.fit_inside(320.0, 240.0);
+    let top = 120.0 - eh / 2.0;
+    let row_of = |py: u32| (top + (f64::from(py) + 0.5) * eh / f64::from(h)) / 1.2;
+    let pixel_row = |row: f64| ((row * 1.2 - top) / eh * f64::from(h)) as u32;
+    let at = |rgba: &[u8], py: u32| -> Vec<[u8; 3]> {
+        (0..w)
+            .map(|px| {
+                let p = &rgba[((py * w + px) * 4) as usize..][..3];
+                [p[0], p[1], p[2]]
+            })
+            .collect()
+    };
+    let sum = |rows: &[Vec<[u8; 3]>]| -> u32 {
+        rows.iter()
+            .flatten()
+            .map(|p| p.iter().map(|&c| u32::from(c)).sum::<u32>())
+            .sum()
+    };
+    let max_top = display(3.0) as u8;
+    let smooth = render(&gpu, &mut pass, 500.0, Style::Smooth, w, h);
+    let top_rows: Vec<_> = (0..4).map(|py| at(&smooth, py)).collect();
+    assert!(
+        top_rows.iter().flatten().any(|p| !is_black(p)),
+        "the top rows are all black"
+    );
+    for p in top_rows.iter().flatten() {
+        assert!(
+            p.iter().all(|&c| c <= max_top),
+            "top pixel {p:?} above 6-bit 3"
+        );
+    }
+    // Rows 70..75 in 200-line rows: above the horizon and the far hills.
+    let near: Vec<_> = (pixel_row(70.0)..pixel_row(75.0))
+        .map(|py| {
+            assert!(row_of(py) < 79.5);
+            at(&smooth, py)
+        })
+        .collect();
+    assert!(
+        sum(&near) / near.len() as u32 > sum(&top_rows) / top_rows.len() as u32,
+        "the horizon glow is not brighter than the top"
+    );
+    let classic = render(&gpu, &mut pass, 500.0, Style::Classic, w, h);
+    for py in 0..4 {
+        assert!(
+            at(&classic, py).iter().all(|p| is_black(p)),
+            "classic row {py}"
+        );
+    }
+}
