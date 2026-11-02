@@ -129,21 +129,41 @@ impl Timeline {
         }
     }
 
-    /// The camera at `s` (spec §4.3): the world position lerped, the rotation
-    /// lerped entrywise and re-orthonormalised by Gram–Schmidt over its rows.
+    /// The camera at `s` ([`camera_at`]).
     pub fn camera(&self, s: f64) -> CameraPose {
-        let replay = self.replay();
-        let s = s.clamp(0.0, f64::from(replay.last_state()));
-        let n = s.floor() as usize;
-        let u = s - n as f64;
-        let next = (n + 1).min(replay.cam.len() - 1);
-        let (ra, rb) = (mat3(&replay.cam[n]), mat3(&replay.cam[next]));
-        let (pa, pb) = (position(&replay.cam[n]), position(&replay.cam[next]));
-        CameraPose {
-            r: gram_schmidt(std::array::from_fn(|i| ra[i] + (rb[i] - ra[i]) * u)),
-            p: std::array::from_fn(|i| pa[i] + (pb[i] - pa[i]) * u),
-        }
+        camera_at(self.replay(), s)
     }
+}
+
+/// The camera of `replay` at `s` (spec §4.3): the world position lerped, the
+/// rotation lerped entrywise and re-orthonormalised by Gram–Schmidt over its
+/// rows.
+pub fn camera_at(replay: &Replay, s: f64) -> CameraPose {
+    let s = s.clamp(0.0, f64::from(replay.last_state()));
+    let n = s.floor() as usize;
+    let u = s - n as f64;
+    let next = (n + 1).min(replay.cam.len() - 1);
+    let (ra, rb) = (mat3(&replay.cam[n]), mat3(&replay.cam[next]));
+    let (pa, pb) = (position(&replay.cam[n]), position(&replay.cam[next]));
+    CameraPose {
+        r: gram_schmidt(std::array::from_fn(|i| ra[i] + (rb[i] - ra[i]) * u)),
+        p: std::array::from_fn(|i| pa[i] + (pb[i] - pa[i]) * u),
+    }
+}
+
+/// Classic's DAC at fade step `n` (spec §4.7, `U2E.C:541-555`): step 0 is the
+/// main palette ([`crate::scene::palette`]); from step 1 every component is
+/// `min(63, c + 4n)` and the write from entry 255 rotates it, so entry
+/// `j < 255` shows the faded `main[j + 1]` and entry 255 the faded `main[0]`.
+/// Steps past 16 are 16's.
+pub fn fade_dac(n: u32) -> [[u8; 3]; 256] {
+    let main = crate::scene::palette();
+    if n == 0 {
+        return main;
+    }
+    let add = 4 * n.min(FADE_STEPS as u32);
+    let faded = |entry: [u8; 3]| entry.map(|c| (u32::from(c) + add).min(63) as u8);
+    std::array::from_fn(|j| faded(main[(j + 1) % 256]))
 }
 
 /// The camera's world position `p = -Rᵀ·t`, with R = `cam.m` / 16384.
@@ -224,6 +244,22 @@ mod tests {
             assert_eq!(tl.at(3_899.0, style), tl.at(3_898.0, style));
             assert_eq!(tl.at(5_000.0, style).style, style);
         }
+    }
+
+    #[test]
+    fn the_fade_rotates_the_dac_by_one_entry() {
+        let main = crate::scene::palette();
+        assert_eq!(fade_dac(0), main);
+        let one = fade_dac(1);
+        for j in 0..255 {
+            assert_eq!(one[j], main[j + 1].map(|c| (c + 4).min(63)), "entry {j}");
+        }
+        assert_eq!(one[255], main[0].map(|c| (c + 4).min(63)));
+        // The void (255) fades from main[0], black.
+        assert_eq!(main[0], [0, 0, 0]);
+        assert_eq!(fade_dac(8)[255], [32, 32, 32]);
+        assert!(fade_dac(16).iter().all(|entry| *entry == [63, 63, 63]));
+        assert_eq!(fade_dac(40), fade_dac(16));
     }
 
     #[test]
