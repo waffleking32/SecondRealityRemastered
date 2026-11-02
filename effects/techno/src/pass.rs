@@ -109,10 +109,11 @@ fn uniforms(scene: &Scene, frame: &Framing, style: Style) -> Uniforms {
             bars_uniforms(&mut u, b, view, w);
             BARS
         }
-        Scene::Troll { slide, fade } => {
+        Scene::Troll { slide, fade, rest } => {
             let out_right = w * tview[0] + tview[2];
             // The picture's x 0 at rest is unit 0.
-            u[TROLL] = [*slide as f32 * out_right, *fade as f32, 0.0, 0.0];
+            let rest = if *rest { 1.0 } else { 0.0 };
+            u[TROLL] = [*slide as f32 * out_right, *fade as f32, rest, 0.0];
             TROLL_SCENE
         }
     };
@@ -410,7 +411,7 @@ mod tests {
         assert_eq!((u[MISC][0], u[MISC][2]), (RINGS, 1.0));
         assert_eq!(u[RINGS_A], [116.0, 53.0, 223.0, 91.0]);
         let u = uniforms(&t.at(3505.0, Style::Classic), &f, Style::Classic);
-        assert_eq!(u[TROLL], [5.0, 24.0, 0.0, 0.0]);
+        assert_eq!(u[TROLL], [5.0, 24.0, 1.0, 0.0]);
     }
 
     fn t_block(t: &crate::timeline::Timeline) -> f64 {

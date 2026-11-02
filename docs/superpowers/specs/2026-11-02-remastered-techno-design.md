@@ -208,7 +208,8 @@ The remaster reads no music at run time. These tests tie its fixed ticks to the 
   x 160.
   - 4:3 and 16:9 show it at the original's height.
   - 9:16 scales it so the painted area spans the width: 1.37 × the 4:3 size. It is then
-    185/320 of the height, with black above and below.
+    185/320 of the height. Above and below it the picture's top and bottom rows extend
+    (clamp to edge, ruling TC4): no flat bands.
   - The slide moves the picture right by `σ·(out_right − frame_left)`, with
     `σ = (320 − xpos)/320`. `frame_left` is the picture's x 0 at rest. At 4:3, σ·320 is the
     original's `320 − xpos`. The ripple overshoots with σ < 0.
@@ -414,8 +415,13 @@ piecewise linear through the table's points.
 
 - **Picture.** `TROLL.UP`, decoded with `sr_assets::load_any`, is 320×400. It uses indices
   0–95 only, so the port's 170-entry upload quirk is invisible. Its 6-bit palette includes
-  entry 23 = (28, 34, 40), 44 = (28, 13, 7) and 69 = (38, 34, 34). Index 0 is black, and
-  everything outside the picture is index 0 too.
+  entry 23 = (28, 34, 40), 44 = (28, 13, 7) and 69 = (38, 34, 34). Index 0 is black.
+- **Outside the picture** (rulings TC4, TC5). A texel outside 0–319 × 0–399 takes the nearest
+  edge texel (clamp to edge), in both styles and per Catmull-Rom tap. Once the pan has reached
+  `xpos` 320 (tick 3497 on), a texel left of column 0 takes painted column 44 of its row and one
+  right of column 319 takes painted column 276, so 16:9's sides continue the painting. Inside
+  the 320 columns the picture is untouched, so 4:3 is the original. Before 3497 the sides are
+  the clamped edge columns 0 and 319, index 0 (with the fade), as before.
 - **Pan.** From 3445, `xpos = 0` and `xa = 0`. Each tick runs `xpos += xa/4`; if `xpos > 320`,
   clamp it, else `xa += 1`. The values are 0 at 3445, 40 at 3464, 45 at 3465 (first paint), 144
   at 3480 and 320 at 3497. Before 3445, `xpos = 0`, so the picture is just off the right edge.

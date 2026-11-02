@@ -7,13 +7,22 @@
 
 use srr_core::{Framing, Style};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
-use techno::pass::TechnoPass;
+use techno::pass::{TechnoPass, troll_transform};
 use techno::rings;
 use techno::timeline::Timeline;
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 const STYLES: [(Style, &str); 2] = [(Style::Smooth, "smooth"), (Style::Classic, "classic")];
 const TICKS: [i64; 8] = [100, 1000, 1248, 1320, 1480, 2750, 3370, 3505];
+
+/// The golden's tick: smooth's wipe at 1320.5, between whole ticks, so the
+/// two styles' wipe goldens differ.
+fn golden_tick(tick: i64, style: Style) -> (f64, String) {
+    match (tick, style) {
+        (1320, Style::Smooth) => (1320.5, "1320.5".into()),
+        _ => (tick as f64, tick.to_string()),
+    }
+}
 
 struct Rig {
     gpu: Gpu,
@@ -72,8 +81,9 @@ fn techno_frames_match_their_goldens() {
     for tick in TICKS {
         for (style, style_name) in STYLES {
             for (w, h) in SHAPES {
-                let rgba = rig.render(tick as f64, style, w, h);
-                golden::check(&format!("techno-{tick}-{style_name}-{w}x{h}"), w, h, &rgba);
+                let (t, name) = golden_tick(tick, style);
+                let rgba = rig.render(t, style, w, h);
+                golden::check(&format!("techno-{name}-{style_name}-{w}x{h}"), w, h, &rgba);
             }
         }
     }
@@ -140,4 +150,59 @@ fn the_doit3_field_slides_right() {
         assert!(!ink(x), "column {x} has ink");
     }
     assert!(ink(280), "column 280 has no ink");
+}
+
+/// The texel `troll_transform` puts at output pixel (px, py)'s centre, at rest.
+fn texel(w: u32, h: u32, px: usize, py: usize) -> (i64, i64) {
+    let k = troll_transform(&Framing {
+        width: w,
+        height: h,
+    });
+    let x = (px as f32 + 0.5) * k[0] + k[2];
+    let y = ((py as f32 + 0.5) * k[1] + k[3]) / 0.6;
+    (x.floor() as i64, y.floor() as i64)
+}
+
+/// Ruling TC4: in 9:16 the rows above the picture repeat its top row (no
+/// flat band). Ruling TC5: at rest, in 16:9 the columns left of the picture
+/// repeat its painted column 44 on that row.
+#[test]
+fn the_troll_extends_its_edges_at_rest() {
+    let Some(mut rig) = Rig::new() else { return };
+    let picture = rig.timeline.picture().clone();
+    let colour = |x: i64, y: i64| {
+        picture.palette[usize::from(picture.pixels[y as usize * 320 + x as usize])]
+    };
+
+    let (w, h) = (180, 320);
+    let rgba = rig.render(3600.0, Style::Classic, w, h);
+    let (tx, ty) = texel(w, h, 90, 0);
+    assert!(ty < 0, "row 0 is above the picture: {ty}");
+    assert_ne!(
+        picture.pixels[tx as usize], 0,
+        "column {tx} row 0 is painted"
+    );
+    assert_colour(pixel(&rgba, w, 90, 0), colour(tx, 0), "9:16 top row");
+
+    let (w, h) = (320, 180);
+    let rgba = rig.render(3600.0, Style::Classic, w, h);
+    let (tx, ty) = texel(w, h, 0, 90);
+    assert!(tx < 0, "column 0 is left of the picture: {tx}");
+    assert_ne!(
+        picture.pixels[ty as usize * 320 + 44],
+        0,
+        "row {ty} column 44 is painted"
+    );
+    assert_colour(pixel(&rgba, w, 0, 90), colour(44, ty), "16:9 left column");
+    let (tx, ty) = texel(w, h, 319, 90);
+    assert!(tx > 319, "column 319 is right of the picture: {tx}");
+    assert_colour(
+        pixel(&rgba, w, 319, 90),
+        colour(276, ty),
+        "16:9 right column",
+    );
+
+    // During the pan the sides stay the picture's own (black) edge.
+    let rgba = rig.render(3480.0, Style::Classic, w, h);
+    assert_eq!(pixel(&rgba, w, 0, 90), [0; 3], "16:9 left column mid-pan");
 }

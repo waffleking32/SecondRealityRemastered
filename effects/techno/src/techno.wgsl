@@ -36,7 +36,7 @@ struct U {
     axes: array<vec4<f32>, 8>,
     // Per layer, 11 quads.
     corners: array<Quad, 44>,
-    // x: the slide in troll units; y: the fade.
+    // x: the slide in troll units; y: the fade; z: 1 = at rest (TC5).
     troll: vec4<f32>,
     // The output's width and height in pixels.
     size: vec4<f32>,
@@ -254,14 +254,24 @@ fn bars_smooth(r: vec2<f32>) -> vec3<f32> {
 
 // ---- Troll (spec §4.6) ----
 
-// Texel (x, y)'s linear colour after the fade; index 0 outside the picture.
+// Texel (x, y)'s linear colour after the fade. Outside the picture the
+// edge extends (ruling TC4: clamp to edge, so 9:16 repeats the top and
+// bottom rows). At rest (ruling TC5) columns left of the picture take its
+// painted column 44 and columns right of it column 276, on the same row,
+// so 16:9's sides continue the painting; inside the 320 columns the picture
+// is untouched, so 4:3 is the original.
 fn troll_texel(t: vec2<i32>) -> vec3<f32> {
-    var index = 0u;
-    if (t.x >= 0 && t.x < 320 && t.y >= 0 && t.y < 400) {
-        index = textureLoad(troll_pic, t, 0).r;
+    var c = clamp(t, vec2<i32>(0, 0), vec2<i32>(319, 399));
+    if (u.troll.z > 0.5) {
+        if (t.x < 0) {
+            c.x = 44;
+        } else if (t.x > 319) {
+            c.x = 276;
+        }
     }
-    let c = vec3<f32>(tables.palette[index].rgb) + u.troll.y;
-    return decode6(min(c, vec3<f32>(63.0)));
+    let index = textureLoad(troll_pic, c, 0).r;
+    let v = vec3<f32>(tables.palette[index].rgb) + u.troll.y;
+    return decode6(min(v, vec3<f32>(63.0)));
 }
 
 // Catmull-Rom weights for taps −1, 0, 1, 2 at fraction t.
@@ -295,7 +305,8 @@ fn troll(p: vec2<f32>, classic: bool) -> vec3<f32> {
         }
         sum += wy[j] * row;
     }
-    return max(sum, vec3<f32>(0.0));
+    // Catmull-Rom overshoots; keep it within the displayable range.
+    return clamp(sum, vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
 @fragment

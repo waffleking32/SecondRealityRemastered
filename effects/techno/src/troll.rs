@@ -18,6 +18,9 @@ pub const HEIGHT: usize = 400;
 
 /// The order wait ends (35:49): the pan's first tick.
 pub const PAN_TICK: i64 = 3445;
+/// The pan's last tick: `xpos` first reaches 320, and the picture is at
+/// rest (ruling TC5: its painted edges extend sideways from here).
+pub const REST_TICK: i64 = RIPPLE_TICK - 1;
 /// The ripple's first tick, the frame after the pan reaches 320.
 pub const RIPPLE_TICK: i64 = 3498;
 /// The ripple's 50 frames end; `xpos` holds at 320 from here.
