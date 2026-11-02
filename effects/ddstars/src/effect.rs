@@ -3,7 +3,7 @@
 //! loop seam) the last frame, at tick 5,169.999, holds.
 
 use srr_core::{Effect, Framing, Style, Time};
-use srr_gpu::{Gpu, Target};
+use srr_gpu::{Gpu, SAMPLES, Target};
 
 use crate::pass::DdstarsPass;
 use crate::timeline::{DURATION_TICKS, Timeline};
@@ -37,8 +37,12 @@ impl Ddstars {
 /// target's `msaa_view` and resolves into `view` when it has samples, else
 /// straight into `view`. `render` records and submits its own encoder.
 impl Effect<Gpu> for Ddstars {
-    fn prepare(&mut self, gpu: &Gpu, _frame: &Framing) {
-        self.ensure(gpu);
+    /// Builds the timeline, the pass, its pipelines for [`SAMPLES`] and, in
+    /// smooth, the comet buffers for `frame`, so the first frame does not.
+    fn prepare(&mut self, gpu: &Gpu, frame: &Framing) {
+        let style = self.style;
+        let (_, pass) = self.ensure(gpu);
+        pass.prepare(gpu, frame, style, SAMPLES);
     }
 
     fn render(&mut self, gpu: &Gpu, target: &Target, t: &Time, frame: &Framing) {

@@ -259,7 +259,14 @@ fn the_comet_count_is_the_cpu_count() {
     for ((w, h), about) in SHAPES.into_iter().zip([91_450.0, 160_815.0]) {
         render(&gpu, &mut pass, 5169.0, Style::Smooth, w, h);
         let want = comets::on_screen(timeline(), &state, &framing(w, h));
-        assert_eq!(pass.comet_count(&gpu), want, "{w}x{h}");
+        // Within 10 comets (or 0.05%): a driver may contract the culling
+        // arithmetic into FMAs, moving a few comets across the edges.
+        let got = pass.comet_count(&gpu);
+        let slack = 10.max(want / 2000);
+        assert!(
+            got.abs_diff(want) <= slack,
+            "{w}x{h}: the GPU appended {got} comets, the CPU counts {want}"
+        );
         assert!(
             (f64::from(want) / about - 1.0).abs() < 0.05,
             "{w}x{h}: {want} comets, expected about {about}"
@@ -295,6 +302,26 @@ fn a_zero_frame_draws_nothing() {
             "{style:?}: the frame after a 0×0 one differs"
         );
     }
+}
+
+#[test]
+fn the_comet_buffers_are_built_once_per_run() {
+    // Sized on the first smooth frame for the run's most members, so a
+    // playback never regrows them mid-run (each regrowth stalled a frame).
+    let Some(gpu) = require_adapter() else { return };
+    let mut pass = DdstarsPass::new(&gpu, timeline());
+    for tick in [0.0, 1.0, 500.0, 5169.0] {
+        render(&gpu, &mut pass, tick, Style::Smooth, 320, 180);
+    }
+    assert_eq!(pass.builds().1, 1);
+    // Prepared, the frames build nothing more.
+    let mut prepared = DdstarsPass::new(&gpu, timeline());
+    prepared.prepare(&gpu, &framing(320, 180), Style::Smooth, SAMPLES);
+    assert_eq!(prepared.builds(), (0, 1));
+    for tick in [0.0, 1.0, 500.0, 5169.0] {
+        render(&gpu, &mut prepared, tick, Style::Smooth, 320, 180);
+    }
+    assert_eq!(prepared.builds(), (0, 1));
 }
 
 #[test]

@@ -17,19 +17,19 @@
 //! The lives, the `muldiv` tables and `TEXTS.16` are uploaded once, in
 //! [`DdstarsPass::new`]. The grid texture is created on the first classic
 //! frame and recreated only when the grid's size changes; the comet buffers
-//! on the first smooth frame, grown on demand and never shrunk. A 0×0 frame
-//! touches neither.
+//! on the first smooth frame, sized for the run's busiest frame, and regrown
+//! only when the tiles need more. A 0×0 frame touches neither.
 
 use bytemuck::{Pod, Zeroable};
 use srr_core::{Framing, Style};
 use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
 
 use crate::comets::output_extent;
-use crate::frame::Family;
+use crate::frame::{Family, members};
 use crate::grid::{Grid, tiles};
 use crate::stars::STARS;
 use crate::tables::{muldiv, text_planes};
-use crate::timeline::{DdstarsState, Timeline};
+use crate::timeline::{DURATION_TICKS, DdstarsState, Timeline};
 
 /// The reference frame, 320 × 240 units.
 const REF_W: f64 = 320.0;
@@ -414,6 +414,21 @@ impl DdstarsPass {
         n
     }
 
+    /// Builds ahead of the first frame what a `frame`-sized `style` run at
+    /// `samples` needs: the pipelines and, in smooth, the comet buffers
+    /// (classic's grid texture is cheap and stays lazy). A 0×0 frame builds
+    /// nothing.
+    pub fn prepare(&mut self, gpu: &Gpu, frame: &Framing, style: Style, samples: u32) {
+        if frame.width == 0 || frame.height == 0 {
+            return;
+        }
+        self.ensure_targeted(gpu, samples);
+        if style == Style::Smooth {
+            let (ta, tb) = tiles(frame);
+            self.ensure_comets(gpu, 0, ((2 * ta + 1) * (tb + 1)) as u32);
+        }
+    }
+
     /// Records `state` into `target` (any sample count; into `msaa_view`,
     /// resolved into `view`, when it has samples). A frame with no pixels
     /// records nothing.
@@ -529,7 +544,10 @@ impl DdstarsPass {
     }
 
     fn draw_smooth(&mut self, gpu: &Gpu, enc: &mut wgpu::CommandEncoder, target: &Target, n: u32) {
-        self.ensure_comets(gpu, n);
+        let [members, ta, tb, _] = self.uniforms.info;
+        let tiles = ((2 * ta + 1) * (tb + 1)) as u32;
+        debug_assert_eq!(n, members as u32 * tiles * STARS as u32);
+        self.ensure_comets(gpu, n, tiles);
         let c = self.comets.as_ref().expect("ensured above");
         self.uniforms.sizes[1] = c.capacity;
         self.write_uniforms(gpu);
@@ -664,22 +682,28 @@ impl DdstarsPass {
         self.grid_builds += 1;
     }
 
-    /// The comet buffers, for at least `n` records (every star index
-    /// surviving) up to the device's binding limit: grown on demand, never
-    /// shrunk. Records past the capacity are dropped (the draw is clamped).
-    fn ensure_comets(&mut self, gpu: &Gpu, n: u32) {
+    /// The comet buffers, for `n` records and for every star index of the
+    /// run's busiest frame at this frame's tiles ([`most_members`] ×
+    /// `tiles` × [`STARS`]), up to the device's binding limit: built on the
+    /// first smooth frame, regrown only when the tiles need more (a new
+    /// output shape), never shrunk. A playback at one size builds them once.
+    /// Records past the capacity are dropped (the draw is clamped).
+    fn ensure_comets(&mut self, gpu: &Gpu, n: u32, tiles: u32) {
         let limit = gpu
             .device
             .limits()
             .max_storage_buffer_binding_size
             .min(gpu.device.limits().max_buffer_size);
         let most = (limit / COMET_BYTES).min(u64::from(u32::MAX)) as u32;
-        let want = n.max(STARS as u32).min(most);
+        let run = (most_members() as u64 * u64::from(tiles) * STARS as u64).min(u64::from(u32::MAX))
+            as u32;
+        let want = n.max(run).max(STARS as u32).min(most);
         if want < n {
             // Past the capacity `cs_comets` drops records, and which ones it
             // keeps depends on the append order: the picture is no longer
-            // deterministic. Under the default 128 MiB binding limit this
-            // needs more than 400 members × 6 tiles (A, B <= 1).
+            // deterministic. The default 128 MiB binding limit holds about
+            // 4.19 M records (683 members × 6 tiles); with the run's 280
+            // members drops begin only past 14 tiles, at very tall outputs.
             static WARNED: std::sync::Once = std::sync::Once::new();
             WARNED.call_once(|| {
                 eprintln!(
@@ -745,6 +769,18 @@ impl DdstarsPass {
         });
         self.comet_builds += 1;
     }
+}
+
+/// The most members any frame of the run shows (280, at tick 5,169),
+/// computed once.
+pub fn most_members() -> usize {
+    static MOST: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *MOST.get_or_init(|| {
+        (0..DURATION_TICKS as i64)
+            .map(|t| members(t).len())
+            .max()
+            .unwrap_or(0)
+    })
 }
 
 /// `Max` per channel: OR per plane in classic's grid, order-independent
@@ -874,6 +910,13 @@ mod tests {
                 assert!((ny - (1.0 - py / h as f32 * 2.0)).abs() < 1e-5);
             }
         }
+    }
+
+    #[test]
+    fn the_run_shows_at_most_280_members() {
+        assert_eq!(most_members(), 280);
+        assert_eq!(members(5169).len(), 280);
+        assert!(most_members() <= MAX_MEMBERS);
     }
 
     #[test]

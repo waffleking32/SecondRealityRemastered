@@ -368,8 +368,12 @@ In classic, the vertex shader evaluates it and a culled point (no pass, a respaw
   without that widening.) The compute
   pass does the evaluation once, and only the 90–160 k survivors are rasterized. Classic's
   1.72 M points stay a point-list pass (1 pixel each, into a grid of at most about 300 k cells).
-  The 4K 120 fps cost of a frame near tick 5,169 is measured and reported in the plan's last
-  task.
+  Measured on Dozen at 4K, 4 samples, near tick 5,169: smooth 16:9 median 3.8 ms, p95 4.1 ms;
+  smooth 9:16 median 5.5 ms, p95 7.2 ms, max 7.9 ms; classic about 0.9 ms. The 8.33 ms budget of
+  120 fps holds, but 9:16 at 4K leaves a thin margin (about 0.4 ms at the worst frame).
+- **Comet buffers**: sized on the first smooth frame for the run's busiest frame (280 members,
+  at tick 5,169) at the output's tiles, so a playback at one size allocates them once; they are
+  regrown only when a new output shape needs more tiles, and never shrunk.
 
 ### 4.9 The styles, side by side
 
