@@ -87,6 +87,31 @@ pub trait Effect {
   deterministically from a cue, so that seeking and export are exact.
 - A style is a per-effect enum chosen with `--style <name>`; each effect defines its own.
 
+> **Amendment (2026-11-01, as built).** The interface above and the `Time` bullet are
+> superseded by ruling R1 and the final trait in `crates/srr-core/src/effect.rs`:
+>
+> ```rust
+> pub trait GpuContext { type Target; }
+> pub trait Effect<G: GpuContext> {
+>     fn prepare(&mut self, gpu: &G, frame: &Framing);
+>     fn render(&mut self, gpu: &G, target: &G::Target, t: &Time, frame: &Framing);
+>     fn duration(&self) -> Time;
+>     fn name(&self) -> &'static str;
+> }
+> ```
+>
+> - The trait is generic over the GPU context so `srr-core` stays GPU-free; effects implement
+>   `Effect<srr_gpu::Gpu>`, whose target is `srr_gpu::Target`.
+> - R1: `Time` carries only `seconds` (with the tick `t × 70.086` derived from it), not the music
+>   position: every PLZPART cue is a fixed tick measured from the port. `duration()` returns a
+>   `Time`.
+> - Lifecycle: `prepare` runs once before the first `render`; the framing and target size may
+>   change on any `render`, so size-dependent resources are created lazily there; `render`
+>   records **and submits** its own work, and on return the target's resolved `view` holds the
+>   frame; the target has `srr_gpu::SAMPLES` (4) samples; `render` is a pure function of `t`
+>   (frames may render out of order); a pass's `draw` updates its uniforms with
+>   `queue.write_buffer`, so each pass instance draws at most once per submit.
+
 ## 3. Time, music and output
 
 ### Clock
@@ -215,10 +240,18 @@ Reference: the port's `bins/secondreality/src/parts/plzpart/`, `wiki/PLZPART.md`
     400-line screen. In the remaster this is scaled to the output height.
   - Step 65 (tick T+63) resets the parameters and the split.
   - Steps 66–96 (ticks T+64 to T+94) fade the new palette in.
+  - These are the ticks each step *runs* (copper slot 2, after the tick's frame is composed).
+    Each shows from the next tick: the top line reads `dtau[t − T + 1]` at ticks T+1..T+63
+    (404 at T+63), step 65's line 400 (no plasma) and reloaded parameters show at T+64, line 60
+    from T+65, and fade step i (0–31) at T+65+i. Segment 0's fade step i shows at tick i+1.
+    `effects/plzpart/src/timeline.rs` replays the port's copper per tick and matches it.
 - **Framing.**
   - The plasma fills the whole screen; the original's static 60-line band at the top is left
     out.
-  - Landscape matches the original's visible plasma height (280 lines).
+  - Landscape fits the whole band (ruling R11, "recompose, no crop"): the extent is
+    `fit_inside(320, 280 × 0.6)` in square units (a line is 0.6 of a pixel's width at 4:3), so
+    16:9 shows all 320 pixels and extends the field above and below; matching the 280 lines'
+    height would crop about 10.7 pixels from each side.
   - Portrait matches its visible width: 80 byte columns, which is 320 pixels. `plzline`
     computes r = 0–83, but bytes 80–83 are never on screen. So in portrait, more plasma shows
     above and below.
@@ -251,6 +284,8 @@ Reference: the port's `bins/secondreality/src/parts/plzpart/`, `wiki/PLZPART.md`
     ((f + 1) mod 64). The original adds it as an unsigned byte, so negative values also step one
     texel row.
   - Both are evaluated per pixel in texture space, perspective-correct, at full resolution.
+  - A face's corners map to the port's texture points (`raster.rs` `TEXTURE_POINTS`): x 64–190,
+    y 4–60, not 0–64.
 - **Shading.**
   - Per face, `s = (ls_x·nx + ls_y·ny + ls_z·nz) / 250000 + 32`, which lies in 0–64.
   - The pixel's colour is `band[face][texel] · s/64`. The texel (1–63) picks the entry from the
@@ -261,6 +296,9 @@ Reference: the port's `bins/secondreality/src/parts/plzpart/`, `wiki/PLZPART.md`
   - `classic` uses the nearest band entry for the texel.
   - `smooth` interpolates between band entries.
   - Both keep `s` constant per face, as the original does.
+  - The bands are display (sRGB-encoded) values (ruling R12). The shade scales the display value,
+    as `shadepal` scales the DAC's, and the result is then decoded to linear, as the plasma
+    decodes its faded palette. `classic` also floors `(vga · s) >> 6` to six bits.
 - **Framing.** The original's 4:3 frame is fitted inside the screen. Widescreen gains space at
   the sides; portrait gains space above and below, and the cube keeps its size relative to the
   width.

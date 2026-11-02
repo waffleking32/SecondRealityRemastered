@@ -1,0 +1,14 @@
+# Asset provenance
+
+Copied byte for byte from `/home/ew/workplace/reality/SecondRealityRust/assets/` (the faithful port).
+The original Second Reality assets are public domain under the Unlicense.
+
+| File | SHA-256 |
+|---|---|
+| `assets/MAIN/DATA/PLZPART.EXE` | `8813cd19ec7b32178d695b0c171d221c34f9da4ff594d62e6b4f040d6cb5bdfe` |
+| `assets/MAIN/MUSIC0.S3M` | `aacdb968ae9ebf07bfa02af129fb43f1b15101ab3a94c95b7f5fe69840d28fe1` |
+| `assets/MAIN/MUSIC1.S3M` | `3393f848a4840b53aa247c4158e414bad848879e7f6059e214631c310e8dde54` |
+| `assets/PLZPART/LSINI16.INC` | `fca96d96edf4a75035672cd17bf7d773ccdc109768e452e0c16ee2de56be04f3` |
+| `assets/PLZPART/LSINI4.INC` | `e16892a5bb66ede2484e67e3f66724e92ba1618ee7f7733e01135ca966c2a554` |
+| `assets/PLZPART/PSINI.INC` | `05fd03cd4f63fae47ef00414742de0d67936ac69294c10e04053b4cacfa15138` |
+| `assets/PLZPART/PTAU.INC` | `01cc922f6686999e5586bb9ebb2ed428294edb3650a1813c9be435a09a6b96f5` |
