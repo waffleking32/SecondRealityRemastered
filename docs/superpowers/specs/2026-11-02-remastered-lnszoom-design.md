@@ -45,8 +45,8 @@ The foundation's binding decisions apply unchanged:
   truncated to integers (measured: 0 mismatches over 715 and 2,000 frames). Smooth runs the
   simulations without the truncation and interpolates between frames (ruling LZ3).
 - **Recomposition** keeps the original's 4:3 frame in the middle of every shape, with no bars.
-  In the face phases, smooth extends the picture's painted edge over the whole output, and
-  classic extends the picture's own edge, which is black (rulings LZ7, LZ8). The rotozoomer tiles
+  In the face phases, both styles extend the picture's painted edge over the output outside the
+  frame; smooth also inside it (rulings LZ7, LZ8, LZ9). The rotozoomer tiles
   the whole output (ruling LZ4).
 
 ### Success criteria
@@ -401,7 +401,7 @@ At whole ticks these equal classic's integers before the truncations, within one
 - **Every shape** shows `fit_inside(320, 240)`, centred on (160, 120): 16:9 is 426.7 × 240 units
   (53.3 more on each side), 9:16 is 320 × 568.9 (164.4 more above and below). One mapping is used
   for all phases, so the face keeps its size through the hand-over to the rotozoomer.
-- **The face phases** (wipe, face, lens; ticks 0–1194), with no bars (rulings LZ7, LZ8). The
+- **The face phases** (wipe, face, lens; ticks 0–1194), with no bars (rulings LZ7, LZ8, LZ9). The
   picture's own border (rows 0 and 199, columns 0 and 319) is index 0, so plain clamp-to-edge
   would still leave black bands in 9:16.
   - **Smooth** samples the picture with its coordinates clamped to the painted bounds, the first
@@ -411,11 +411,12 @@ At whole ticks these equal classic's integers before the truncations, within one
     margins (columns 0–46 and 283–319, rows 0–5 and 190–199) with that edge. The wipe mask is
     evaluated at the clamped coordinate, so the extension is revealed with its edge. The ball is
     drawn whole over it (§4.3), and its refracted samples use the same clamp.
-  - **Classic** shows the picture clamped to its own edge: cell (X, Y) outside 0–319 × 0–199 is
-    `picture[clamp(X, 0, 319)][clamp(Y, 0, 199)]`, which is index 0, the faithful black. It clamps
-    the picture (`back`), not the composited frame: lens pixels touch rows 0 or 199 in 44 and 52
-    lens frames and would smear. So classic's lens stays inside the picture, as on the original's
-    screen.
+  - **Classic** is exactly the original inside 0–319 × 0–199 (so the port's hashes and the 4:3
+    output are unchanged, black margins included) and extends the painted edge outside it: cell
+    (X, Y) outside the frame shows the cell (clamp(X, 47, 282), clamp(Y, 6, 189)). In the wipe it
+    reads the wipe's frame there, so the extension is revealed with its edge; in the lens phase it
+    reads the picture (`back`), not the composited frame, so classic's lens stays inside the
+    picture, as on the original's screen (ruling LZ9).
 - **The rotozoomer** fills every shape: classic by the extended integer walk, smooth by the
   continuous mapping, which is defined for any (px, py).
 - Portrait is not rotated: the rotozoomer has no preferred axis, and the face is upright in the
@@ -443,7 +444,10 @@ draws). It branches on a phase uniform.
   `log2(units per output pixel)`, and `rotpic` at
   `log2(|(XA, YA)|/2048 · units per output pixel)`, both clamped at 0. It blends the two nearest
   levels. Over the lens, the refracted sample uses the picture's level. Per pixel, the cost is a
-  ray-sphere test and at most 18 bilinear taps: well within an RTX 3090 at 4K and ≥ 120 fps.
+  ray-sphere test and at most 36 bilinear taps, under the ball's anti-aliased rim at a
+  fractional level of detail (18 at level 0): the refracted sample and the face beneath it,
+  9 taps a level each. Where the ball covers a pixel fully the shader skips the face beneath it,
+  and off the ball it takes 18 (9 at level 0). Well within an RTX 3090 at 4K and ≥ 120 fps.
 - The palette effects of §4.6 are uniforms.
 
 ### 4.9 The styles, side by side
@@ -452,7 +456,7 @@ draws). It branches on a phase uniform.
 |---|---|---|
 | time | whole ticks, held (70 Hz steps) | continuous |
 | wipe | the original's spans per row | continuous edges with the original's per-row speeds, AA |
-| face | the original pixels; its own (black) edge extended | Catmull–Rom, mip-mapped, filtered in linear light; its painted edge extended |
+| face | the original pixels; its painted edge extended outside the frame | Catmull–Rom, mip-mapped, filtered in linear light; its painted edge extended |
 | lens | `LENS.EX1..4` table blits at `pathdata1`'s whole pixels; clipped to the picture | ray-traced sphere (n 1.235) at the unrounded path, tint arithmetic, glint and Fresnel rim, AA edge; drawn whole |
 | lens fade | fade2's 32 integer blocks | continuous φ |
 | rotozoomer | `pathdata2`, integer walk, `rotpic90`, carry seam, 2×2 blocks, extended to the output | the unrounded simulation, continuous mapping, filtered, wraps |
@@ -482,10 +486,12 @@ draws). It branches on a phase uniform.
     3000, 3056, 3100 and 3193; and the RGB frame (indices through the palette, `round(v·255/63)`)
     to the port's `.rgb` at 500, 530, 1196, 1198, 3069 and 3193 (§5.1);
   - the extended grid equals the port frame inside the 4:3 window at ticks 1500 and 2448 in both
-    recomposed shapes; outside the picture in the face phases (at 300 and 1000) every classic cell
-    is the clamped picture, index 0, with no lens pixel;
+    recomposed shapes; outside the picture in the face phases (at 300, 500, 1000 and 1139) every
+    classic cell is the picture clamped to the painted bounds, with no lens pixel, and not all
+    black; in the wipe (tick 20) it is the wipe's frame at the clamped cell (LZ9);
   - smooth: the lens centre equals `pathdata1 + 1.5` within one pixel at whole frames; no jump
-    over 0.5 units between s and s + 0.01 except at the four bounces' reversals (still under 1);
+    over 0.5 units between s and s + 0.01 except at the bounces (floors 85, 242, 384, 511;
+    walls 191, 389, 587), still under 1 there;
     the sphere's centre gain 0.619 ± 0.002, the fold at ρ 50.3 ± 0.5 with radius 24.7 ± 0.2; the
     rotozoomer's U and V each within 3 texels (per axis, on the 256 torus; the Euclidean distance
     reaches 3.24) of classic's texel at every sample of k 552 and 1,252; the colour functions against classic's at whole ticks within one unit.
@@ -503,7 +509,8 @@ draws). It branches on a phase uniform.
     - smooth's painted-edge extension in 9:16 (180×320, tick 300): every output pixel whose
       reference position lies above the picture (row < 0) equals, within 3/255, the pixel at the
       same column on the first row inside the painted bounds; and in at least one such column
-      (x 266–276, the stone on row 6) it is not black.
+      (x 266–276, the stone on row 6) it is not black. Classic there shows row 6's cells
+      through the palette (within 1/255), and the stone is not black either (LZ9).
   - Every blessed PNG is looked at and compared by eye with the port's frame at the same tick.
 - **Export:** the registry entry exports like any other; no new export test.
 - **By hand:** live smoothness at 120 Hz and above, on a native desktop.
@@ -531,7 +538,7 @@ draws). It branches on a phase uniform.
 | 3100 | `5815021a06552328f672296742cb9ce8f1c5632b2b489f3de0b30854e1c51264` | |
 | 3193 | `539421148beadd36a7c614cecb009dee0e8416759756825c6719b5eaecdf8e5e` | `20f3d62f…8f9df8` (all white, equal to 1196) |
 
-## 6. Rulings (proposed, to confirm)
+## 6. Rulings (accepted under the autonomy grant)
 
 - **LZ1.** No `Start::skip`: the original's block-3 trace resets `zframe` at boot 2,452, at
   45:59, the `--part` run's tick 0, and the `--part` run follows the trace within ±2 ticks. The
@@ -548,7 +555,7 @@ draws). It branches on a phase uniform.
   exactly when truncated), so its ball and camera move without the recording's one-pixel and
   one-texel jitter. Classic reads `LENS.EXP`. Cost if wrong: none visible.
 - **LZ4.** Recomposition is `fit_inside(320, 240)` for every phase. The face phases fill the
-  output by edge extension (LZ7, LZ8). The rotozoomer tiles the whole output in both styles.
+  output by edge extension (LZ7, LZ8, LZ9). The rotozoomer tiles the whole output in both styles.
   Classic's lens stays inside the picture. Smooth draws the whole ball, fading its effect in over its first 16 ticks,
   which shows only in 9:16. Cost if wrong: a small face in 9:16 (320 of 569 units tall); fitting
   the painted columns 47–282 instead would put the ball's wall bounces off screen.
@@ -562,8 +569,14 @@ draws). It branches on a phase uniform.
   (index 0), so the extended area must come from the picture, not from a black clamp. Cost if
   wrong: none beyond LZ8's look.
 - **LZ8** (controller). Smooth clamps the picture to its painted bounds (x 47–282, y 6–189)
-  everywhere in the face phases and draws the whole ball over it. Classic clamps the picture
-  (`back`, without the lens) to its own edge, so classic's extension is the original's black.
+  everywhere in the face phases and draws the whole ball over it. Classic's extension is LZ9
+  (it was the picture's own black edge, which left black bands in 9:16 and 16:9).
   Cost if wrong: smooth streaks the edge pixels across the extended area: the stones on column
   47 (rows 11–19, 173–181) and 282 (rows 11–18, 172–179) leftward and rightward, row 6's stone
   (x 266–276) upward, row 189's chin and stones downward. The 4:3 margins change in smooth as well.
+- **LZ9** (controller, the binding no-bars rule). Classic also extends the painted edge outside
+  the original 320×200 frame: a cell outside 0–319 × 0–199 shows the cell clamped to x 47–282,
+  y 6–189, from the wipe's frame in the wipe and from the picture (`back`, without the lens) in
+  the lens phase. Inside the frame classic stays exactly the original, so the port's hashes and
+  the 4:3 output are unchanged. Cost if wrong: classic shows LZ8's streaks outside the frame
+  (they are pixel blocks, not filtered), where the original screen had none.
