@@ -233,8 +233,9 @@ in 2-D cells clipped to the grid (no linear wrap):
 
 Positions come from projecting frames F − 1 and F with the source's integer `project_xz` and
 `project_y`. Frame 1 erases nothing. Every ball is drawn wherever its cells fall inside the grid,
-frozen or not (M1). In the original 320 × 200 region this equals the original mode until the
-scatter (model: 0 differing cells at ticks 532, 832, 1432 in both 428 × 200 and 320 × 476 grids);
+frozen or not (M1). In the original 320 × 200 region this equals the original mode at ticks 532, 832 and 1432
+(0 differing cells in both 428 × 200 and 320 × 476 grids); F 57–159 differ by at most 33 cells
+where entering sprites straddle row 0 (drawn, per M1);
 from then on frozen balls and their stale/garbage restores differ (29 cells at tick 2032, 111 at
 tick 2200 = F 2071, 26 frozen balls).
 
@@ -334,7 +335,7 @@ them.
 
 Per frame the CPU writes one uniform block (style, the reference-to-output transform, the grid's
 origin and size, the palette or the effect parameters `b`, `a`, the white level) and, in smooth,
-the two instance buffers. The cost is trivial at 4K and ≥ 120 fps.
+the two instance buffers. The CPU cost is measured at 6–17 µs a frame; the GPU cost at 4K and ≥ 120 fps is expected to be small but awaits the native-desktop check.
 
 ### 4.7 The styles, side by side
 
