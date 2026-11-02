@@ -96,6 +96,18 @@ pub const SINFLD_START: Start = Start {
     tick_offset: 528,
 };
 
+/// DDSTARS: MUSIC0 from order 70, the port's `music_for_part("ddstars")` (`SECOND U`'s restart,
+/// `MAIN/U2.ASM:889-894`). No pre-roll: the port's `MusicStart::for_part("ddstars", None)` starts
+/// the music with frame 0, and `--block U` is identical. `tick_offset` was found by search
+/// against the port's per-tick CSV (spec section 3.1). No `skip` (ruling DS1).
+pub const DDSTARS_START: Start = Start {
+    song: "MUSIC0",
+    order: 70,
+    skip: 0,
+    pre_roll: 0,
+    tick_offset: 1,
+};
+
 /// A player plus the poll count the effect clock derives from.
 pub struct Music {
     player: Player,
@@ -191,6 +203,7 @@ impl Music {
 mod tests {
     use super::*;
 
+    const MUSIC0: &[u8] = include_bytes!("../../../assets/MAIN/MUSIC0.S3M");
     const MUSIC1: &[u8] = include_bytes!("../../../assets/MAIN/MUSIC1.S3M");
 
     // The port's `--part plzpart --headless --positions` run (measured 2026-11-01) publishes
@@ -587,5 +600,46 @@ mod tests {
         let mut s = Vec::new();
         m.drain(&mut s);
         assert_eq!(s.len(), m.player.ring_capacity());
+    }
+
+    // The port's `--part ddstars --headless --positions` run (measured 2026-11-02; `--block U` is
+    // identical): the published position at these effect ticks. Each pair is the last tick of a
+    // row, then the first of the next.
+    const DDSTARS_ANCHORS: [(i64, (u8, u8)); 10] = [
+        (20, (0, 0)),
+        (21, (70, 1)),
+        (32, (70, 1)),
+        (33, (70, 2)),
+        (756, (70, 63)),
+        (757, (71, 0)),
+        (3488, (74, 41)),
+        (3489, (75, 0)),
+        (5169, (77, 63)),
+        (5170, (25, 0)),
+    ];
+
+    #[test]
+    fn ddstars_effect_ticks_publish_the_ports_positions() {
+        let mut m = Music::new(MUSIC0, &DDSTARS_START).unwrap();
+        for (tick, pos) in DDSTARS_ANCHORS {
+            while m.effect_tick() < tick {
+                m.poll();
+            }
+            assert_eq!(m.position(), pos, "at effect tick {tick}");
+        }
+    }
+
+    #[test]
+    fn ddstars_orders_start_on_the_ports_ticks() {
+        // First tick of orders 72, 73, 74, 76, 77.
+        let mut m = Music::new(MUSIC0, &DDSTARS_START).unwrap();
+        for (tick, order) in [(1504, 72), (2251, 73), (2999, 74), (4050, 76), (4610, 77)] {
+            while m.effect_tick() < tick - 1 {
+                m.poll();
+            }
+            assert_eq!(m.position().0, order - 1, "before {tick}");
+            m.poll();
+            assert_eq!(m.position(), (order, 0), "at {tick}");
+        }
     }
 }

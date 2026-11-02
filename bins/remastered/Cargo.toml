@@ -7,6 +7,7 @@ license.workspace = true
 [dependencies]
 anyhow.workspace = true
 clap.workspace = true
+ddstars.workspace = true
 font8x8.workspace = true
 glenz.workspace = true
 minvball.workspace = true
