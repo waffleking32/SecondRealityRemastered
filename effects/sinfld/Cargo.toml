@@ -6,6 +6,9 @@ license.workspace = true
 
 [dependencies]
 srr-core.workspace = true
+srr-gpu.workspace = true
+wgpu.workspace = true
+bytemuck.workspace = true
 
 [dev-dependencies]
 sha2.workspace = true

@@ -8,6 +8,7 @@
 
 pub mod march;
 pub mod palette;
+pub mod pass;
 pub mod raster;
 pub mod replay;
 pub mod tables;

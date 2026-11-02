@@ -202,8 +202,43 @@ fn overlaps(tri: &[[f64; 2]; 3], lo: [f64; 2], hi: [f64; 2]) -> bool {
 
 /// The eye-relative origins of the 1,536-byte patches (origins multiples
 /// of 1,536 in world X and Y) that lie within one patch of the view wedge:
-/// the output's full width, out to `J_MAX` steps.
+/// the output's full width, out to `J_MAX` steps. At most [`MAX_PATCHES`]:
+/// beyond that (aspects past about 9:1) the nearest are kept and the
+/// truncation is logged once.
 pub fn patches(cam: &Camera, frame: &Framing) -> Vec<[f32; 2]> {
+    let mut out = Vec::new();
+    patches_into(cam, frame, &mut out);
+    out
+}
+
+/// [`patches`] into `out` (cleared first), so a frame loop reuses its list.
+pub fn patches_into(cam: &Camera, frame: &Framing, out: &mut Vec<[f32; 2]>) {
+    candidates_into(cam, frame, out);
+    if out.len() > MAX_PATCHES {
+        static LOG: std::sync::Once = std::sync::Once::new();
+        let n = out.len();
+        LOG.call_once(|| {
+            eprintln!(
+                "sinfld: {n} terrain patches at {}x{}, keeping the nearest {MAX_PATCHES}",
+                frame.width, frame.height
+            )
+        });
+        out.sort_by(|&a, &b| distance2(a).total_cmp(&distance2(b)));
+        out.truncate(MAX_PATCHES);
+    }
+}
+
+/// The squared distance from the eye to the centre of the patch at
+/// eye-relative origin `o`.
+fn distance2(o: [f32; 2]) -> f64 {
+    let half = PATCH_BYTES / 2.0;
+    let (x, y) = (f64::from(o[0]) + half, f64::from(o[1]) + half);
+    x * x + y * y
+}
+
+/// Every patch within one patch of the wedge, untruncated.
+fn candidates_into(cam: &Camera, frame: &Framing, out: &mut Vec<[f32; 2]>) {
+    out.clear();
     let (w, _) = frame.fit_inside(REF_W, REF_H);
     let far = J_MAX * STEP_BYTES;
     let (rt, fw) = (cam.right(), cam.forward());
@@ -223,7 +258,6 @@ pub fn patches(cam: &Camera, frame: &Framing) -> Vec<[f32; 2]> {
         let v = tri.iter().map(|p| p[axis]).fold(tri[0][axis], f);
         (v / PATCH_BYTES).floor() as i64
     };
-    let mut out = Vec::new();
     for iy in cell(1, f64::min) - 1..=cell(1, f64::max) + 1 {
         for ix in cell(0, f64::min) - 1..=cell(0, f64::max) + 1 {
             let o = [ix as f64 * PATCH_BYTES, iy as f64 * PATCH_BYTES];
@@ -235,8 +269,6 @@ pub fn patches(cam: &Camera, frame: &Framing) -> Vec<[f32; 2]> {
             }
         }
     }
-    assert!(out.len() <= MAX_PATCHES, "{} patches", out.len());
-    out
 }
 
 #[cfg(test)]
@@ -356,6 +388,50 @@ mod tests {
         assert_eq!(colour_index(100.0, 0.0), 127.0);
         let want = (-50.0 + zwave_f(40.0) - 100.0 - 5.0 + 256.0) / 2.0;
         assert!((colour_index(-50.0, 40.0) - want).abs() < 1e-12);
+    }
+
+    #[test]
+    fn every_shot_lists_at_most_512_patches() {
+        let timeline = Timeline::new();
+        for (width, height) in [(320, 180), (180, 320), (3840, 2160), (2160, 3840)] {
+            let frame = Framing { width, height };
+            let mut most = 0;
+            for k in 0..timeline.shots().len() {
+                let state = crate::timeline::SinfldState {
+                    picture: Some(k as f64),
+                    sr: 0.0,
+                };
+                let cam = timeline.camera(&state, &frame);
+                most = most.max(patches(&cam, &frame).len());
+            }
+            assert!(most <= 512, "{width}x{height}: {most} patches");
+        }
+    }
+
+    #[test]
+    fn extreme_aspects_keep_the_nearest_patches() {
+        let cam = Camera {
+            eye: [1234.0, -5678.0],
+            psi: 0.3,
+            shift: 0.0,
+        };
+        for (width, height) in [(10_000, 100), (100, 10_000), (4000, 300)] {
+            let frame = Framing { width, height };
+            let mut all = Vec::new();
+            candidates_into(&cam, &frame, &mut all);
+            let kept = patches(&cam, &frame);
+            assert!(kept.len() <= MAX_PATCHES, "{width}x{height}");
+            assert_eq!(kept.len(), all.len().min(MAX_PATCHES), "{width}x{height}");
+            if all.len() > MAX_PATCHES {
+                let far = kept.iter().map(|&o| distance2(o)).fold(0.0, f64::max);
+                let dropped = all.len() - kept.len();
+                let nearer_dropped = all
+                    .iter()
+                    .filter(|&&o| distance2(o) < far && !kept.contains(&o))
+                    .count();
+                assert_eq!(nearer_dropped, 0, "{width}x{height}: {dropped} dropped");
+            }
+        }
     }
 
     /// Whether the eye-relative point `d` lies in one of `list`'s patches.
