@@ -145,14 +145,28 @@ fn shares(gpu: &Gpu, pass: &mut U2ePass, tl: &Timeline, delta: [f32; 2]) -> Vec<
 ///   4.98/3.60, 8.15/5.15, 7.13/4.50 (sum 54.7)
 ///
 /// The colour share exceeds the plan's 5% at the Gouraud-heavy states (451's
-/// trees, the logo's sides at 1700 and 1801, 1151): the reference's Gouraud
-/// spans walk from the right edge in 2- and 4-pixel planar blocks with a
-/// truncated `65536/n` slope (spec §4.10, out of scope for the GPU), so a
-/// Gouraud pixel is often one ramp entry off, and adjacent entries differ by
-/// more than 3/255. The index share counts only pixels more than one ramp
-/// entry off (silhouettes and flat edges: the original truncates its
-/// projected vertices to whole pixels and skips each polygon's last row) and
-/// keeps the 5% bound; the colour share is bounded at 15%.
+/// trees, the logo's sides at 1700 and 1801, 1151), for two causes, both
+/// named in spec §4.5/§4.10 as differences the GPU does not reproduce:
+///
+/// - the block filler: the reference's Gouraud spans walk from the right edge
+///   in 2- and 4-pixel planar blocks with a truncated `65536/n` slope, so a
+///   Gouraud pixel is often one ramp entry off;
+/// - the near clip: `ZCLIPADDVX` copies the previous vertex's colour to the
+///   clipped vertex instead of interpolating. At state 451, 1,543 of the
+///   5,035 pixels one entry off, and 93 of the larger differences, lie in
+///   near-clipped faces.
+///
+/// At 451 the ±1 pixels split +1 (GPU higher) 3,803 against −1 1,232.
+/// Adjacent ramp entries differ by more than 3/255, so each counts. The index
+/// share counts only pixels more than one ramp entry off: silhouettes and flat
+/// edges, because the original truncates its projected vertices to whole
+/// pixels and never draws a polygon's last row. State 1's 0.98% (469 pixels)
+/// is the window's row 174 (320 pixels, always the clear) plus a 149-pixel
+/// column.
+///
+/// Each state is bounded by [`CEILINGS`]: its measured shares at [`DELTA`]
+/// plus 0.5 points. A projection shift of δx = 1 and a Gouraud index + 1 each
+/// fail at least one state (checked by mutation, Task 4 fix round 1).
 #[test]
 fn classic_matches_the_reference_on_the_original_grid() {
     let Some(gpu) = require_adapter() else { return };
@@ -176,18 +190,40 @@ fn classic_matches_the_reference_on_the_original_grid() {
     }
     let (delta, _, shares) = best.unwrap();
     assert_eq!(delta, DELTA, "the best (δx, δy) over the nine states");
-    for (s, share) in ORACLE_STATES.iter().zip(&shares) {
-        assert!(
-            share.index <= 0.05,
-            "state {s}: {:.2}% of indices differ by more than one",
-            share.index * 100.0
-        );
-        assert!(
-            share.colour <= 0.15,
-            "state {s}: {:.2}% of colours differ",
-            share.colour * 100.0
-        );
+    let over = over_ceilings(&shares);
+    assert!(over.is_empty(), "over the ceilings: {over:?}");
+}
+
+/// Per oracle state, `(colour %, index %)` ceilings: the shares measured at
+/// [`DELTA`] (Dozen and lavapipe agree to 0.01 points) plus 0.5 points.
+/// Measured: 1: 0.98/0.98, 151: 1.87/1.76, 451: 13.38/2.89, 951: 3.47/3.23,
+/// 1000: 4.10/4.02, 1151: 5.42/3.92, 1451: 4.35/2.95, 1700: 7.28/4.46,
+/// 1801: 6.74/4.01.
+const CEILINGS: [(f64, f64); 9] = [
+    (0.98 + 0.5, 0.98 + 0.5),
+    (1.87 + 0.5, 1.76 + 0.5),
+    (13.38 + 0.5, 2.89 + 0.5),
+    (3.47 + 0.5, 3.23 + 0.5),
+    (4.10 + 0.5, 4.02 + 0.5),
+    (5.42 + 0.5, 3.92 + 0.5),
+    (4.35 + 0.5, 2.95 + 0.5),
+    (7.28 + 0.5, 4.46 + 0.5),
+    (6.74 + 0.5, 4.01 + 0.5),
+];
+
+/// The states whose shares exceed [`CEILINGS`], described.
+fn over_ceilings(shares: &[Share]) -> Vec<String> {
+    let mut over = Vec::new();
+    for ((s, share), (colour, index)) in ORACLE_STATES.iter().zip(shares).zip(CEILINGS) {
+        let (c, i) = (share.colour * 100.0, share.index * 100.0);
+        if c > colour {
+            over.push(format!("state {s}: colour {c:.2}% > {colour:.2}%"));
+        }
+        if i > index {
+            over.push(format!("state {s}: index {i:.2}% > {index:.2}%"));
+        }
     }
+    over
 }
 
 #[test]

@@ -109,8 +109,9 @@ fn vs_classic(in: VertexIn) -> ClassicOut {
 @fragment
 fn fs_classic(in: ClassicOut) -> @location(0) vec4<f32> {
     let gouraud = (in.face.z & F_GOURAUD) != 0u;
-    // The spans truncate their 8.8 colour; the small bias keeps a constant colour from
-    // flooring one index down through interpolation error.
+    // The spans truncate their 8.8 colour; the bias, 1e-3 of an index (0.256 in 8.8 units, i.e.
+    // 0.256 of one 8.8 step), keeps a constant colour from flooring one index down through
+    // interpolation error.
     let c = select(in.flat_colour, in.colour, gouraud);
     let index = u32(clamp(floor(c / 256.0 + 1.0e-3), 0.0, 255.0));
     return decode6(dac(index));

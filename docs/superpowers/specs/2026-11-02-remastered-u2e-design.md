@@ -181,8 +181,8 @@ Also asserted: no tick before 280 publishes an order above 18. U2E reads no `mus
   - δx, δy ∈ {0, 0.5} are the sub-pixel offsets that best align the GPU with the original's filler
     (its 0x8000 X bias and its increment-before-use rows). Task 4 measured them against the CPU
     reference and fixed them at **δx = δy = 0** (`pass::DELTA`): over the nine oracle states the
-    summed share of differing pixels is 47.6% for (0, 0), 48.1% for (0.5, 0), 54.2% for (0, 0.5)
-    and 54.7% for (0.5, 0.5). The residue is not a uniform shift: the original truncates its
+    summed colour share is 47.6% for (0, 0), 48.1% for (0.5, 0), 54.2% for (0, 0.5)
+    and 54.7% for (0.5, 0.5). The margin is thin: (0, 0) beats (0.5, 0) by only 0.5 points. The residue is not a uniform shift: the original truncates its
     projected vertices toward the window's centre, skips each polygon's last row, and quantises
     its Gouraud spans to planar blocks walked from the right edge.
 - **Projection, both styles.**
@@ -533,11 +533,19 @@ pixel. Tests use it to compare with the reference.
   320 × 150 and compare with the reference's rows 25–174 through the palette:
   the measured share of differing pixels must be ≤ 5% per state. Record the measured shares in
   the test's comment.
-  - Measured (Task 4): the share of pixels more than one ramp entry off is 1.0–4.5% per state and
-    keeps the 5% bound. The colour share (any difference over 3/255) reaches 13.4% at state 451
-    (the Gouraud trees) and 5.4–7.3% at 1151, 1700 and 1801, because the reference's Gouraud spans
-    (planar 2- and 4-pixel blocks, §4.10) put many pixels one ramp entry off; it is bounded at
-    15%. Also asserted: the effect picks the stream set at 16:9, 4:3 and 320×200,
+  - Measured (Task 4): the share of pixels more than one ramp entry off is 1.0–4.5% per state.
+    The colour share (any difference over 3/255) reaches 13.4% at state 451 (the Gouraud trees)
+    and 5.4–7.3% at 1151, 1700 and 1801, where many pixels are one ramp entry off. There are two
+    causes, both §4.5/§4.10 differences:
+    - the block filler: the reference's Gouraud spans walk planar 2- and 4-pixel blocks from the
+      right edge with a truncated slope;
+    - the near clip's copied Gouraud colour (`ZCLIPADDVX`): at state 451, 1,543 of the 5,035
+      pixels one entry off, and 93 of the larger differences, lie in near-clipped faces.
+    At 451 the ±1 pixels split +1 (GPU higher) 3,803 against −1 1,232. State 1's 0.98% (469
+    pixels) is the window's row 174, which the original never fills, plus a 149-pixel column.
+  - The test bounds each state by its measured colour share and index share plus 0.5 points (a
+    per-state table). A projection shift of δx = 1 and a Gouraud index + 1 each exceed it at
+    several states. Also asserted: the effect picks the stream set at 16:9, 4:3 and 320×200,
   and the extended set at 9:16 and 21:9.
 - **Golden images:** ticks 85 (the band fading), 284 (the first wall), 1400 (state 560, roofs and
   the ship), 2300 (state 1010, `s01`'s distance forced to 1), 3700 (state 1710, the logo) and 3890 (fade step

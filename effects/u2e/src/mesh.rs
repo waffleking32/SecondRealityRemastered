@@ -66,7 +66,8 @@ struct Placed {
 }
 
 impl Placed {
-    /// `R·(M0·v + t0 − p)` (spec §4.3), with `M0` in 1.14 units.
+    /// `R·(M0·v + t0 − p)` (spec §4.3), with `M0` the pose's matrix, already
+    /// divided by 16384 (1.0 = unit).
     fn new(camera: &CameraPose, pose: &Pose) -> Placed {
         let r = &camera.r;
         let m = &pose.m;
