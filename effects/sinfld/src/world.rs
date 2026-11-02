@@ -1,0 +1,401 @@
+//! Smooth's world, in continuous form (spec §4.5, §4.6): a rigid camera
+//! over a fixed Euclidean height field, the march's pinhole and drop, the
+//! colour formula and the patch list. The column basis is the port's
+//! `Coman::render` directions (`SecondRealityRust/bins/secondreality/src/parts/coman.rs`).
+
+use std::f64::consts::TAU;
+
+use srr_core::Framing;
+
+use crate::tables::{Waves, zwave_f};
+
+/// The angle between the two tables' axes: W2 is walked at `r + 177`.
+pub const PHI: f64 = TAU * 177.0 / 1024.0;
+/// The forward length of one march step, in bytes of table.
+pub const STEP_BYTES: f64 = 160.0;
+/// One height unit, in bytes: the scale under which the pinhole's focal
+/// length is the same both ways.
+pub const Z_PER_H: f64 = 15.36;
+/// The focal length in reference units (both ways).
+pub const FOCAL: f64 = 320.0;
+/// The principal point's x in reference units.
+pub const PRINCIPAL_X: f64 = 161.0;
+/// The principal point's row (not the visible horizon: the drop bends the
+/// ground up).
+pub const HORIZON_ROW: f64 = 79.5;
+/// The far fade starts at this forward depth in steps...
+pub const J_FADE: f64 = 168.0;
+/// ...and the ground ends here.
+pub const J_MAX: f64 = 192.0;
+/// The march's ground is `W1 + W2 + zwave − 240`.
+pub const GROUND_OFFSET: f64 = 240.0;
+/// Smooth's heights: each table averaged over this many words (ruling SF4).
+pub const AVERAGE_WORDS: usize = 256;
+/// The mesh's square, in bytes.
+pub const CELL_BYTES: f64 = 48.0;
+/// A patch is this many squares a side (1,536 bytes).
+pub const PATCH_QUADS: u32 = 32;
+/// The most patches [`patches`] lists.
+pub const MAX_PATCHES: usize = 2048;
+
+/// A patch's side in bytes.
+const PATCH_BYTES: f64 = PATCH_QUADS as f64 * CELL_BYTES;
+/// A table's words; its byte period is twice this.
+const WORDS: usize = 32_768;
+/// The reference frame: 320 × 240 units, a row 1.2 units tall, centred on
+/// (160, row 100).
+const REF_W: f64 = 320.0;
+const REF_H: f64 = 240.0;
+const ROW_UNITS: f64 = 1.2;
+const CENTRE_X: f64 = 160.0;
+const CENTRE_ROW: f64 = 100.0;
+/// The drop's slope halves past this depth (the march's double steps).
+const BAIL_HALVE: f64 = 64.0;
+/// The colour formula: `v = h + zwave − 240 + 140 − j/8`.
+const COLOUR_OFFSET: f64 = 140.0;
+/// The palette's last entry smooth reaches (ruling SF3).
+const MAX_INDEX: f64 = 127.0;
+/// The picture's top row at `sr = 0`, and the rows `sr` spans to the bottom.
+const TOP_ROW: f64 = 70.0;
+const SINK_ROWS: f64 = 130.0;
+
+/// World (X, Y) to table (P, Q): `P = X`, `Q = −sin φ·X + cos φ·Y`.
+pub fn to_pq(xy: [f64; 2]) -> [f64; 2] {
+    [xy[0], -PHI.sin() * xy[0] + PHI.cos() * xy[1]]
+}
+
+/// Table (P, Q) to world (X, Y).
+pub fn from_pq(pq: [f64; 2]) -> [f64; 2] {
+    [pq[0], (pq[1] + PHI.sin() * pq[0]) / PHI.cos()]
+}
+
+/// Each table circularly averaged over the 256 words `i − 128 ..= i + 127`.
+pub fn averaged(waves: &Waves) -> [Vec<f32>; 2] {
+    let half = AVERAGE_WORDS / 2;
+    let one = |w: &[i16]| -> Vec<f32> {
+        assert_eq!(w.len(), WORDS);
+        let at = |i: usize| i64::from(w[i % WORDS]);
+        let mut sum: i64 = (0..AVERAGE_WORDS).map(|o| at(WORDS - half + o)).sum();
+        let mut out = Vec::with_capacity(WORDS);
+        for i in 0..WORDS {
+            // The sum of i − 128 ..= i + 127; exact in f32 (|sum| < 2^24).
+            out.push(sum as f32 / AVERAGE_WORDS as f32);
+            sum += at(i + half) - at(i + WORDS - half);
+        }
+        out
+    };
+    [one(&waves.w1), one(&waves.w2)]
+}
+
+/// A table at word `u`, linear between words, wrapping at 32,768; and its
+/// slope per word.
+fn sample(table: &[f32], u: f64) -> (f64, f64) {
+    let u = u.rem_euclid(WORDS as f64);
+    let i = (u.floor() as usize).min(WORDS - 1);
+    let f = u - i as f64;
+    let a = f64::from(table[i]);
+    let b = f64::from(table[(i + 1) % WORDS]);
+    (a + f * (b - a), b - a)
+}
+
+/// `h = W1s(P/2) + W2s(Q/2)` at table point `pq`.
+pub fn height(tables: &[Vec<f32>; 2], pq: [f64; 2]) -> f64 {
+    sample(&tables[0], pq[0] / 2.0).0 + sample(&tables[1], pq[1] / 2.0).0
+}
+
+/// `∇h` per byte in world X and Y at table point `pq`:
+/// `W1'·(1, 0) + W2'·(−sin φ, cos φ)`, the slopes per byte.
+pub fn gradient(tables: &[Vec<f32>; 2], pq: [f64; 2]) -> [f64; 2] {
+    let d1 = sample(&tables[0], pq[0] / 2.0).1 / 2.0;
+    let d2 = sample(&tables[1], pq[1] / 2.0).1 / 2.0;
+    [d1 - PHI.sin() * d2, PHI.cos() * d2]
+}
+
+/// A view: the eye in world bytes (one step ahead of the cursor), the
+/// heading ψ in radians and the rise's shift in rows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Camera {
+    pub eye: [f64; 2],
+    pub psi: f64,
+    pub shift: f64,
+}
+
+impl Camera {
+    /// `(cos ψ, −sin ψ)`.
+    pub fn right(&self) -> [f64; 2] {
+        [self.psi.cos(), -self.psi.sin()]
+    }
+
+    /// `(sin ψ, cos ψ)`.
+    pub fn forward(&self) -> [f64; 2] {
+        [self.psi.sin(), self.psi.cos()]
+    }
+}
+
+/// The march's drop `d(n)` at forward depth `n` steps (spec §4.2): one
+/// height unit a label, and past 64 a label is two steps.
+pub fn drop(n: f64) -> f64 {
+    if n <= BAIL_HALVE {
+        n
+    } else {
+        BAIL_HALVE + (n - BAIL_HALVE) / 2.0
+    }
+}
+
+/// The ground's eye-relative height in bytes for table height `h` at depth
+/// `j` steps: `15.36·(h − 240 + zwave(j) + d(j))`.
+pub fn ground_z(h: f64, j: f64) -> f64 {
+    Z_PER_H * (h - GROUND_OFFSET + zwave_f(j) + drop(j))
+}
+
+/// The pinhole: an eye-relative point at lateral `l`, forward `f` and
+/// height `z` (bytes) lands at `(x_ref, row)`: `161 + 320·l/f` and
+/// `79.5 + shift − (320/1.2)·z/f`.
+pub fn project(cam: &Camera, l: f64, f: f64, z: f64) -> (f64, f64) {
+    (
+        PRINCIPAL_X + FOCAL * l / f,
+        HORIZON_ROW + cam.shift - FOCAL / ROW_UNITS * z / f,
+    )
+}
+
+/// Smooth's palette index: `min((h + zwave(j) − 100 − j/8 + 256)/2, 127)`,
+/// where classic wraps (ruling SF3).
+pub fn colour_index(h: f64, j: f64) -> f64 {
+    let v = h + zwave_f(j) - GROUND_OFFSET + COLOUR_OFFSET - j / 8.0;
+    ((v + 256.0) / 2.0).min(MAX_INDEX)
+}
+
+/// The output's bottom edge in 200-line rows under `fit_inside(320, 240)`
+/// (200 in 4:3 and 16:9, 337.04 at 9:16).
+pub fn bottom_row(frame: &Framing) -> f64 {
+    let (_, h) = frame.fit_inside(REF_W, REF_H);
+    CENTRE_ROW + h / 2.0 / ROW_UNITS
+}
+
+/// The rise's shift in rows, anchored to the bottom edge (ruling SF2):
+/// `sr·(B − 70)/130`.
+pub fn shift(sr: f64, frame: &Framing) -> f64 {
+    sr * (bottom_row(frame) - TOP_ROW) / SINK_ROWS
+}
+
+/// Whether triangle `tri` and the box `lo..hi` overlap (separating axes).
+fn overlaps(tri: &[[f64; 2]; 3], lo: [f64; 2], hi: [f64; 2]) -> bool {
+    let corners = [lo, [hi[0], lo[1]], hi, [lo[0], hi[1]]];
+    let span = |pts: &[[f64; 2]], n: [f64; 2]| {
+        pts.iter()
+            .map(|p| p[0] * n[0] + p[1] * n[1])
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), d| {
+                (a.min(d), b.max(d))
+            })
+    };
+    let edge = |i: usize| {
+        let (a, b) = (tri[i], tri[(i + 1) % 3]);
+        [a[1] - b[1], b[0] - a[0]]
+    };
+    let axes = [[1.0, 0.0], [0.0, 1.0], edge(0), edge(1), edge(2)];
+    axes.iter().all(|&n| {
+        let (t0, t1) = span(tri, n);
+        let (b0, b1) = span(&corners, n);
+        t0 <= b1 && b0 <= t1
+    })
+}
+
+/// The eye-relative origins of the 1,536-byte patches (origins multiples
+/// of 1,536 in world X and Y) that lie within one patch of the view wedge:
+/// the output's full width, out to `J_MAX` steps.
+pub fn patches(cam: &Camera, frame: &Framing) -> Vec<[f32; 2]> {
+    let (w, _) = frame.fit_inside(REF_W, REF_H);
+    let far = J_MAX * STEP_BYTES;
+    let (rt, fw) = (cam.right(), cam.forward());
+    let corner = |x_ref: f64| {
+        let s = (x_ref - PRINCIPAL_X) / FOCAL;
+        [
+            cam.eye[0] + far * (fw[0] + s * rt[0]),
+            cam.eye[1] + far * (fw[1] + s * rt[1]),
+        ]
+    };
+    let tri = [
+        cam.eye,
+        corner(CENTRE_X - w / 2.0),
+        corner(CENTRE_X + w / 2.0),
+    ];
+    let cell = |axis: usize, f: fn(f64, f64) -> f64| {
+        let v = tri.iter().map(|p| p[axis]).fold(tri[0][axis], f);
+        (v / PATCH_BYTES).floor() as i64
+    };
+    let mut out = Vec::new();
+    for iy in cell(1, f64::min) - 1..=cell(1, f64::max) + 1 {
+        for ix in cell(0, f64::min) - 1..=cell(0, f64::max) + 1 {
+            let o = [ix as f64 * PATCH_BYTES, iy as f64 * PATCH_BYTES];
+            // The patch grown by one patch each way: the margin.
+            let lo = [o[0] - PATCH_BYTES, o[1] - PATCH_BYTES];
+            let hi = [o[0] + 2.0 * PATCH_BYTES, o[1] + 2.0 * PATCH_BYTES];
+            if overlaps(&tri, lo, hi) {
+                out.push([(o[0] - cam.eye[0]) as f32, (o[1] - cam.eye[1]) as f32]);
+            }
+        }
+    }
+    assert!(out.len() <= MAX_PATCHES, "{} patches", out.len());
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::march::dirs;
+    use crate::tables::{Waves, zwave_f};
+    use crate::timeline::Timeline;
+    use srr_core::Framing;
+
+    #[test]
+    fn the_world_basis_reproduces_the_columns() {
+        let mut worst: f64 = 0.0;
+        for r in 0..=165 {
+            let cam = Camera {
+                eye: [0.0, 0.0],
+                psi: std::f64::consts::TAU * f64::from(r) / 1024.0,
+                shift: 0.0,
+            };
+            let (rt, fw) = (cam.right(), cam.forward());
+            for x in -107..=106 {
+                let x_f = f64::from(x);
+                let step = [
+                    x_f * rt[0] + STEP_BYTES * fw[0],
+                    x_f * rt[1] + STEP_BYTES * fw[1],
+                ];
+                let pq = to_pq(step);
+                let (xa, ya) = dirs(r, x);
+                let d = (pq[0] - f64::from(xa))
+                    .abs()
+                    .max((pq[1] - f64::from(ya)).abs());
+                worst = worst.max(d);
+                assert!(d <= 2.0, "r {r} x {x}: {pq:?} against ({xa}, {ya})");
+            }
+        }
+        assert!(worst > 1.5, "worst {worst}");
+    }
+
+    #[test]
+    fn to_pq_and_from_pq_invert() {
+        for v in [[294_000.0, -18_644.0], [-5.0, 7.0]] {
+            for back in [from_pq(to_pq(v)), to_pq(from_pq(v))] {
+                assert!(
+                    (back[0] - v[0]).abs() < 1e-9 && (back[1] - v[1]).abs() < 1e-9,
+                    "{v:?} -> {back:?}"
+                );
+            }
+        }
+        // P = X; Q = −sin φ·X + cos φ·Y.
+        let pq = to_pq([1.0, 0.0]);
+        assert!((pq[0] - 1.0).abs() < 1e-12 && (pq[1] + PHI.sin()).abs() < 1e-12);
+    }
+
+    #[test]
+    fn the_projection_is_the_marchs() {
+        assert_eq!(drop(64.0), 64.0);
+        assert_eq!(drop(100.0), 82.0);
+        assert_eq!(drop(192.0), 128.0);
+        assert_eq!(drop(10.0), 10.0);
+        let cam = Camera {
+            eye: [0.0, 0.0],
+            psi: 0.0,
+            shift: 0.0,
+        };
+        // Flat bx = −200 at label 100, zwave left out.
+        let z = Z_PER_H * (-200.0 + drop(100.0));
+        let (x, row) = project(&cam, 4000.0, 16_000.0, z);
+        assert!((x - 241.0).abs() < 1e-9, "x {x}");
+        assert!((row - 109.708).abs() < 1e-9, "row {row}");
+        for f in [1.0, 160.0, 30_720.0] {
+            assert_eq!(project(&cam, 0.0, f, 0.0), (161.0, 79.5));
+        }
+        let lifted = Camera { shift: 12.5, ..cam };
+        assert_eq!(project(&lifted, 0.0, 160.0, 0.0), (161.0, 92.0));
+        // ground_z adds zwave and the drop to h − 240.
+        let want = Z_PER_H * (30.0 - 240.0 + zwave_f(100.0) + 82.0);
+        assert!((ground_z(30.0, 100.0) - want).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_tables_are_averaged() {
+        let s = averaged(&Waves::load());
+        assert_eq!(s[0].len(), 32_768);
+        assert_eq!(s[1].len(), 32_768);
+        assert_eq!(f64::from(s[0][0]), 1.070_312_5);
+        assert_eq!(f64::from(s[0][1000]), 2.441_406_25);
+        assert_eq!(f64::from(s[1][0]), 0.664_062_5);
+        assert_eq!(f64::from(s[1][1000]), 2.382_812_5);
+        assert_eq!(f64::from(s[0][32_767]), 1.078_125);
+        // h = W1s(P/2) + W2s(Q/2), linear between words, wrapping.
+        let h = |p: f64, q: f64| height(&s, [p, q]);
+        let want = f64::from(s[0][1000]) + f64::from(s[1][0]);
+        assert!((h(2000.0, 0.0) - want).abs() < 1e-9);
+        let mid = 0.5 * f64::from(s[0][1000] + s[0][1001]) + f64::from(s[1][0]);
+        assert!((h(2001.0, 0.0) - mid).abs() < 1e-6);
+        assert!((h(2000.0 + 65_536.0, -65_536.0) - want).abs() < 1e-9);
+        let wrap = 0.5 * f64::from(s[0][32_767] + s[0][0]) + f64::from(s[1][0]);
+        assert!((h(65_535.0, 0.0) - wrap).abs() < 1e-6);
+        // The gradient, per byte in X and Y, against central differences.
+        for xy in [[1234.5, -987.25], [40_000.3, 7_777.7]] {
+            let g = gradient(&s, to_pq(xy));
+            let e = 1e-3;
+            let at = |dx: f64, dy: f64| height(&s, to_pq([xy[0] + dx, xy[1] + dy]));
+            let gx = (at(e, 0.0) - at(-e, 0.0)) / (2.0 * e);
+            let gy = (at(0.0, e) - at(0.0, -e)) / (2.0 * e);
+            assert!(
+                (g[0] - gx).abs() < 1e-4 && (g[1] - gy).abs() < 1e-4,
+                "{g:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_colour_index_clamps_where_classic_wraps() {
+        assert_eq!(colour_index(0.0, 0.0), 78.0);
+        // Classic's `dl` here is 0: v = 0 wraps.
+        assert_eq!(colour_index(100.0, 0.0), 127.0);
+        let want = (-50.0 + zwave_f(40.0) - 100.0 - 5.0 + 256.0) / 2.0;
+        assert!((colour_index(-50.0, 40.0) - want).abs() < 1e-12);
+    }
+
+    /// Whether the eye-relative point `d` lies in one of `list`'s patches.
+    fn covered(list: &[[f32; 2]], d: [f64; 2]) -> bool {
+        let size = f64::from(PATCH_QUADS) * CELL_BYTES;
+        list.iter().any(|o| {
+            let o = [f64::from(o[0]), f64::from(o[1])];
+            (o[0]..o[0] + size).contains(&d[0]) && (o[1]..o[1] + size).contains(&d[1])
+        })
+    }
+
+    #[test]
+    fn patches_cover_the_wedge() {
+        let timeline = Timeline::new();
+        let state = timeline.at(1004.0, srr_core::Style::Smooth);
+        assert_eq!(state.picture, Some(500.0));
+        for (width, height) in [(320, 180), (180, 320)] {
+            let frame = Framing { width, height };
+            let cam = timeline.camera(&state, &frame);
+            let list = patches(&cam, &frame);
+            assert!(!list.is_empty() && list.len() <= 2048, "{}", list.len());
+            let size = f64::from(PATCH_QUADS) * CELL_BYTES;
+            // Origins are multiples of 1,536 in world X and Y.
+            for o in &list {
+                for i in 0..2 {
+                    let world = f64::from(o[i]) + cam.eye[i];
+                    let m = world / size;
+                    assert!((m - m.round()).abs() < 1e-3, "{o:?}");
+                }
+            }
+            let (w, _) = frame.fit_inside(320.0, 240.0);
+            let (rt, fw) = (cam.right(), cam.forward());
+            for j in [14.0, 64.0, 191.0] {
+                let f = j * STEP_BYTES;
+                for x_ref in [160.0 - w / 2.0, 160.0, 160.0 + w / 2.0] {
+                    let l = f * (x_ref - PRINCIPAL_X) / FOCAL;
+                    let d = [l * rt[0] + f * fw[0], l * rt[1] + f * fw[1]];
+                    assert!(covered(&list, d), "{width}x{height} j {j} x {x_ref}");
+                }
+            }
+        }
+    }
+}

@@ -113,6 +113,7 @@ impl Waves {
     /// the address.
     #[inline]
     pub fn word(&self, table: usize, at: u16) -> i16 {
+        debug_assert!(table < 2, "table {table}: 0 is W1, 1 is W2");
         let words = if table == 0 { &self.w1 } else { &self.w2 };
         words[usize::from(at >> 1)]
     }

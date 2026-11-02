@@ -39,6 +39,9 @@ const HORIZON: i32 = 69;
 const SLOPE: i32 = 2560;
 /// The column x of cell a is `a − 80`.
 const CENTRE_COLUMN: i32 = 80;
+/// `docopy` copies vbuf rows 60..199. The march never paints above row 60
+/// (its top is 72), so reading rows `0..=R_max` is the same copy.
+pub const COPY_FIRST_ROW: usize = 60;
 
 /// A rectangle of reference cells: columns `a0..a0 + cols` (2 units wide)
 /// by rows `row0..row0 + rows` of the 200-line screen.
@@ -111,6 +114,11 @@ pub fn classic(waves: &Waves, shot: &Shot, grid: &Grid) -> Vec<u8> {
         let (xs, ys) = (even(xa), even(ya));
         col.fill(0);
         march(&mut col, waves, si, di, xs, ys, FIRST_ROW, FIRST_RAY_DIR, 0);
+        debug_assert!(
+            col[..COPY_FIRST_ROW].iter().all(|&c| c == 0),
+            "shot {} column {i} paints above row {COPY_FIRST_ROW}",
+            shot.k
+        );
         if r_max > FIRST_ROW {
             march(
                 &mut col,
@@ -239,6 +247,38 @@ mod tests {
         assert_eq!(shown(1046), Some(521));
         assert_eq!(count(521), 96);
         assert_eq!(count(500), 0);
+    }
+
+    #[test]
+    fn the_march_never_paints_above_row_60() {
+        // Every shot, every column of the widest grid (x −107..=106).
+        let wide = grid(320, 180);
+        let mut top = FIRST_ROW;
+        let mut col = vec![0u8; FIRST_ROW + 1];
+        for shot in shots() {
+            let (si, di) = (even(shot.xw), even(shot.yw));
+            for a in wide.a0..wide.a0 + wide.cols as i32 {
+                let (xa, ya) = dirs(shot.r, a - CENTRE_COLUMN);
+                col.fill(0);
+                march(
+                    &mut col,
+                    waves(),
+                    si,
+                    di,
+                    even(xa),
+                    even(ya),
+                    FIRST_ROW,
+                    FIRST_RAY_DIR,
+                    0,
+                );
+                if let Some(r) = col.iter().position(|&c| c != 0) {
+                    top = top.min(r);
+                }
+            }
+        }
+        assert!(top >= COPY_FIRST_ROW, "top painted row {top}");
+        // Spec §1: the highest painted row is 72, in the extra columns too.
+        assert_eq!(top, 72);
     }
 
     #[test]
