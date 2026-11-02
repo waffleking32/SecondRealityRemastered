@@ -7,6 +7,7 @@
 //! two lead-ins ([`poses`], §4.3) and the tick-to-state [`timeline`] (§3,
 //! §4.4).
 
+pub mod pass;
 pub mod poses;
 pub mod scene;
 pub mod timeline;
