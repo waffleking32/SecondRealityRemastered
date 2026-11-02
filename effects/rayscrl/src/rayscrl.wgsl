@@ -419,6 +419,11 @@ fn strip_seen_at(r: vec2<f32>, k: u32, want: u32) -> vec3<f32> {
 
 // Sample s's colour, display units: §4.4 with the strip composited on every
 // segment it crosses (§4.7), folded front to back.
+//
+// Each sample is traced alone with scalar state: per-sample arrays (a
+// lockstep trace, a per-level stack) spill to local memory on Dozen and ran
+// at 14.7 ms a 4K frame against 4 ms, and Dozen's compiler crashes on
+// function-scope arrays of structs.
 fn trace(pos: vec2<f32>, s: u32) -> vec3<f32> {
     let has_strip = frame.time.z > 0.5;
     var o = scene.cam_l.xyz;
