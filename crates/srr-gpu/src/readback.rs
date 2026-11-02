@@ -188,7 +188,7 @@ pub fn render_to_rgba(
     render_to_rgba_samples(gpu, w, h, 1, f)
 }
 
-/// [`render_to_rgba`] into a fresh [`Target`] with `samples` samples (4 for an effect that draws
+/// [`render_to_rgba`] into a fresh [`Target`] with `samples` samples ([`crate::SAMPLES`] for an effect that draws
 /// into `msaa_view` and resolves into `view`). The tonemap reads the resolved `view`.
 pub fn render_to_rgba_samples(
     gpu: &Gpu,

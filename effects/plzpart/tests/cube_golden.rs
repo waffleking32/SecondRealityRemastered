@@ -5,7 +5,7 @@
 
 use plzpart::Plzpart;
 use srr_core::{Effect, Framing, Style, Time};
-use srr_gpu::{Gpu, golden, render_to_rgba_samples, require_adapter};
+use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 const STYLES: [(Style, &str); 2] = [(Style::Smooth, "smooth"), (Style::Classic, "classic")];
@@ -16,7 +16,7 @@ fn render(gpu: &Gpu, effect: &mut Plzpart, ticks: f64, w: u32, h: u32) -> Vec<u8
         height: h,
     };
     effect.prepare(gpu, &frame);
-    render_to_rgba_samples(gpu, w, h, 4, |_, target| {
+    render_to_rgba_samples(gpu, w, h, SAMPLES, |_, target| {
         effect.render(gpu, target, &Time::from_ticks(ticks), &frame)
     })
 }

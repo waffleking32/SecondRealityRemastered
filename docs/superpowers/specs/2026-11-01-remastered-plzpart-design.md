@@ -87,6 +87,31 @@ pub trait Effect {
   deterministically from a cue, so that seeking and export are exact.
 - A style is a per-effect enum chosen with `--style <name>`; each effect defines its own.
 
+> **Amendment (2026-11-01, as built).** The interface above and the `Time` bullet are
+> superseded by ruling R1 and the final trait in `crates/srr-core/src/effect.rs`:
+>
+> ```rust
+> pub trait GpuContext { type Target; }
+> pub trait Effect<G: GpuContext> {
+>     fn prepare(&mut self, gpu: &G, frame: &Framing);
+>     fn render(&mut self, gpu: &G, target: &G::Target, t: &Time, frame: &Framing);
+>     fn duration(&self) -> Time;
+>     fn name(&self) -> &'static str;
+> }
+> ```
+>
+> - The trait is generic over the GPU context so `srr-core` stays GPU-free; effects implement
+>   `Effect<srr_gpu::Gpu>`, whose target is `srr_gpu::Target`.
+> - R1: `Time` carries only `seconds` (with the tick `t × 70.086` derived from it), not the music
+>   position: every PLZPART cue is a fixed tick measured from the port. `duration()` returns a
+>   `Time`.
+> - Lifecycle: `prepare` runs once before the first `render`; the framing and target size may
+>   change on any `render`, so size-dependent resources are created lazily there; `render`
+>   records **and submits** its own work, and on return the target's resolved `view` holds the
+>   frame; the target has `srr_gpu::SAMPLES` (4) samples; `render` is a pure function of `t`
+>   (frames may render out of order); a pass's `draw` updates its uniforms with
+>   `queue.write_buffer`, so each pass instance draws at most once per submit.
+
 ## 3. Time, music and output
 
 ### Clock

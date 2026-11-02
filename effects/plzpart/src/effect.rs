@@ -3,7 +3,7 @@
 //! and that frame held after it.
 
 use srr_core::{Effect, Framing, Style, Time};
-use srr_gpu::{Gpu, Target};
+use srr_gpu::{Gpu, SAMPLES, Target};
 
 use crate::cube::CubePass;
 use crate::cube_model::cube_at;
@@ -41,14 +41,14 @@ impl Plzpart {
     }
 }
 
-/// Callers create the target as `Target::new(gpu, w, h, 4)`: the cube draws
-/// into its `msaa_view` with 4× MSAA and depth and resolves into `view`; the
+/// Callers create the target as `Target::new(gpu, w, h, SAMPLES)`: the cube draws
+/// into its `msaa_view` with [`SAMPLES`]× MSAA and depth and resolves into `view`; the
 /// plasma and the black gap draw single-sample straight into `view`. Other
 /// sample counts work too (the cube's pipeline follows the target's), at the
 /// cost of rebuilding it. `render` records and submits its own encoder.
 impl Effect<Gpu> for Plzpart {
     fn prepare(&mut self, gpu: &Gpu, _frame: &Framing) {
-        self.ensure(gpu, 4);
+        self.ensure(gpu, SAMPLES);
     }
 
     fn render(&mut self, gpu: &Gpu, target: &Target, t: &Time, frame: &Framing) {

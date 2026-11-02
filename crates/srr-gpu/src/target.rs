@@ -4,6 +4,8 @@ use crate::Gpu;
 
 /// Colour format of [`Target::view`].
 pub const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+/// MSAA sample count of the [`Target`] every effect renders into (player, export and goldens).
+pub const SAMPLES: u32 = 4;
 /// Format of [`Target::depth_view`].
 pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 

@@ -27,7 +27,7 @@
 use std::f64::consts::TAU;
 
 use srr_core::{Framing, Style};
-use srr_gpu::{COLOR_FORMAT, DEPTH_FORMAT, Gpu, Target};
+use srr_gpu::{COLOR_FORMAT, DEPTH_FORMAT, Gpu, Target, srgb};
 
 use crate::cube_model::{CubeState, FACES, VERTICES, bands, project_constants, rotation};
 
@@ -143,12 +143,12 @@ pub struct CubePass {
 }
 
 impl CubePass {
-    /// A pass for targets with `samples` samples (4 in the effect).
+    /// A pass for targets with `samples` samples ([`srr_gpu::SAMPLES`] in the effect).
     pub fn new(gpu: &Gpu, samples: u32) -> CubePass {
         let device = &gpu.device;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("plzpart cube"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("cube.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(srgb::with_wgsl(include_str!("cube.wgsl")).into()),
         });
         let buffer = |label, size, usage| {
             device.create_buffer(&wgpu::BufferDescriptor {

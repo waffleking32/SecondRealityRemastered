@@ -41,7 +41,7 @@
 //! reproduced; only their k/l parity swap (`swap_phase`) is, in `Classic`.
 
 use srr_core::{Framing, Style};
-use srr_gpu::{Gpu, Target};
+use srr_gpu::{Gpu, Target, srgb};
 
 use crate::timeline::{PlasmaState, REST_LINE};
 
@@ -99,15 +99,6 @@ pub struct PlasmaPass {
 
 const PARAMS_SIZE: u64 = 16 * 4;
 const PALETTE_SIZE: u64 = 256 * 16;
-
-/// sRGB-encoded display value (0–1) to linear.
-fn decode(s: f32) -> f32 {
-    if s <= 0.04045 {
-        s / 12.92
-    } else {
-        ((s + 0.055) / 1.055).powf(2.4)
-    }
-}
 
 impl PlasmaPass {
     pub fn new(gpu: &Gpu) -> PlasmaPass {
@@ -238,7 +229,14 @@ impl PlasmaPass {
         let palette: Vec<[f32; 4]> = state
             .palette
             .iter()
-            .map(|c| [decode(c[0]), decode(c[1]), decode(c[2]), 1.0])
+            .map(|c| {
+                [
+                    srgb::decode(c[0]),
+                    srgb::decode(c[1]),
+                    srgb::decode(c[2]),
+                    1.0,
+                ]
+            })
             .collect();
         gpu.queue
             .write_buffer(&self.params, 0, bytemuck::cast_slice(&params));

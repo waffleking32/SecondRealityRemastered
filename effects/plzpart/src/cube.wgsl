@@ -26,12 +26,8 @@ struct Params {
 
 const TAU: f32 = 6.283185307179586;
 
-// sRGB-encoded display value to linear.
-fn decode(s: vec3<f32>) -> vec3<f32> {
-    let low = s / 12.92;
-    let high = pow((s + vec3<f32>(0.055)) / 1.055, vec3<f32>(2.4));
-    return select(high, low, s <= vec3<f32>(0.04045));
-}
+// `srgb_decode` (display value to linear) comes from `srr_gpu`'s `srgb.wgsl`, prepended by
+// `CubePass::new`.
 
 struct VsOut {
     @builtin(position) pos: vec4<f32>,
@@ -97,7 +93,7 @@ fn fs(in: VsOut) -> @location(0) vec4<f32> {
         // `shadepal`: `(vga · s) >> 6` on the six-bit DAC value, then decoded.
         let vga = floor(bands[band + i].rgb * 63.0 + vec3<f32>(0.5));
         let shaded = floor(vga * params.faces[in.face].y / 64.0) / 63.0;
-        return vec4<f32>(decode(shaded), 1.0);
+        return vec4<f32>(srgb_decode(shaded), 1.0);
     }
     // Smooth: the texel field filtered bilinearly between lattice points, and
     // the band interpolated between entries.
@@ -112,5 +108,5 @@ fn fs(in: VsOut) -> @location(0) vec4<f32> {
     let j = min(i + 1u, 63u);
     let rgb = mix(bands[band + i].rgb, bands[band + j].rgb, v - f32(i));
     // The DAC value shaded, then decoded.
-    return vec4<f32>(decode(rgb * shade), 1.0);
+    return vec4<f32>(srgb_decode(rgb * shade), 1.0);
 }

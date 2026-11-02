@@ -14,17 +14,7 @@ fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
     return vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
 }
 
-fn encode(c: vec3<f32>) -> vec3<f32> {
-    let lo = c * 12.92;
-    let hi = 1.055 * pow(c, vec3<f32>(1.0 / 2.4)) - 0.055;
-    return select(hi, lo, c <= vec3<f32>(0.0031308));
-}
-
-fn decode(s: vec3<f32>) -> vec3<f32> {
-    let lo = s / 12.92;
-    let hi = pow((s + 0.055) / 1.055, vec3<f32>(2.4));
-    return select(hi, lo, s <= vec3<f32>(0.04045));
-}
+// `srgb_encode` / `srgb_decode` come from `srgb.wgsl`, prepended by `Tonemap::new`.
 
 const BAYER: array<u32, 16> = array<u32, 16>(
     0u, 8u, 2u, 10u,
@@ -44,13 +34,13 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
         // The destination encodes; a decode/encode round trip here would only lose precision.
         return vec4<f32>(lin, a);
     }
-    var s = encode(lin);
+    var s = srgb_encode(lin);
     if DITHER {
         let b = BAYER[(u32(p.y) & 3u) * 4u + (u32(p.x) & 3u)];
         s = clamp(s + (f32(b) / 15.0 - 0.5) / 255.0, vec3<f32>(0.0), vec3<f32>(1.0));
     }
     if OUT_SRGB {
-        return vec4<f32>(decode(s), a);
+        return vec4<f32>(srgb_decode(s), a);
     }
     return vec4<f32>(s, a);
 }

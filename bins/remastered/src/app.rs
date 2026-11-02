@@ -4,7 +4,7 @@
 //!   surface allows it, drawn through a non-sRGB view ([`choose_format`]), so the tonemap shader
 //!   does the sRGB encode exactly as export and the goldens do. (A surface offering only sRGB
 //!   formats without view-format support falls back to the hardware encode.)
-//! - Each redraw takes `t` from [`Live`], renders the effect into a 4x MSAA [`Target`] at the
+//! - Each redraw takes `t` from [`Live`], renders the effect into a [`SAMPLES`]-sample MSAA [`Target`] at the
 //!   surface's physical size, tonemaps, presents and asks for the next redraw. Presenting blocks
 //!   on vsync, so this never spins.
 //! - At the effect's end the clock clamps to its duration, so the last frame holds; redraws then
@@ -16,7 +16,7 @@ use std::time::Instant;
 
 use anyhow::Context;
 use srr_core::{Effect, Framing, Style, Time};
-use srr_gpu::{Gpu, Target, Tonemap};
+use srr_gpu::{Gpu, SAMPLES, Target, Tonemap};
 use srr_music::{Live, Music};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
@@ -281,7 +281,7 @@ impl App {
                 height: h,
             },
         );
-        let target = Target::new(&gfx.gpu, w, h, 4);
+        let target = Target::new(&gfx.gpu, w, h, SAMPLES);
         // Start the clock last, so the time spent building pipelines does not count.
         let duration = effect.duration().seconds;
         let live = if self.options.no_audio {
@@ -419,7 +419,7 @@ impl App {
         match scene {
             Scene::Playing(p) => {
                 if (p.target.width(), p.target.height()) != (w, h) {
-                    p.target = Target::new(gpu, w, h, 4);
+                    p.target = Target::new(gpu, w, h, SAMPLES);
                 }
                 let framing = Framing {
                     width: w,

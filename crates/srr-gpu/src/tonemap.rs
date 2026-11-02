@@ -22,7 +22,17 @@ pub struct Tonemap {
 impl Tonemap {
     pub fn new(gpu: &Gpu, out_format: wgpu::TextureFormat) -> Tonemap {
         let device = &gpu.device;
-        let module = device.create_shader_module(wgpu::include_wgsl!("tonemap.wgsl"));
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("tonemap.wgsl"),
+            source: wgpu::ShaderSource::Wgsl(
+                concat!(
+                    include_str!("srgb.wgsl"),
+                    "\n",
+                    include_str!("tonemap.wgsl")
+                )
+                .into(),
+            ),
+        });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("tonemap"),
             entries: &[wgpu::BindGroupLayoutEntry {
