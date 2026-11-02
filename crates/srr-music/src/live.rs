@@ -6,13 +6,13 @@ use crate::song::{Music, SAMPLE_RATE};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, OutputCallbackInfo, SampleFormat, SizedSample, Stream, StreamConfig};
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 /// Interleaved stereo samples to keep queued: about 50 ms.
-const TARGET_SAMPLES: usize = (SAMPLE_RATE as usize / 20) * 2;
+const MIN_TARGET_SAMPLES: usize = (SAMPLE_RATE as usize / 20) * 2;
 
 /// The latest report from the callback.
 #[derive(Clone, Copy, Default)]
@@ -26,13 +26,62 @@ struct Shared {
     ring: Mutex<VecDeque<i16>>,
     wake: Condvar,
     stop: AtomicBool,
+    /// Samples to keep queued: max(50 ms, 2 x the callback's buffer).
+    target: AtomicUsize,
     observed: Mutex<Observation>,
 }
 
-struct Audio {
+impl Shared {
+    fn new() -> Arc<Shared> {
+        Arc::new(Shared {
+            ring: Mutex::new(VecDeque::new()),
+            wake: Condvar::new(),
+            stop: AtomicBool::new(false),
+            target: AtomicUsize::new(MIN_TARGET_SAMPLES),
+            observed: Mutex::new(Observation::default()),
+        })
+    }
+}
+
+/// The audio thread; dropping it stops and joins it.
+struct Pump {
     shared: Arc<Shared>,
     thread: Option<JoinHandle<()>>,
+}
+
+impl Pump {
+    fn spawn(music: Music, shared: &Arc<Shared>) -> std::io::Result<Pump> {
+        let s = Arc::clone(shared);
+        let thread = std::thread::Builder::new()
+            .name("srr-audio".into())
+            .spawn(move || audio_thread(music, &s))?;
+        Ok(Pump {
+            shared: Arc::clone(shared),
+            thread: Some(thread),
+        })
+    }
+}
+
+impl Drop for Pump {
+    fn drop(&mut self) {
+        // Set `stop` under the ring lock, so the audio thread either sees it before blocking
+        // or is already waiting when we notify (no lost wakeup).
+        {
+            let _ring = self.shared.ring.lock().unwrap();
+            self.shared.stop.store(true, Ordering::SeqCst);
+        }
+        self.shared.wake.notify_all();
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+struct Audio {
+    // Field order matters: the stream drops first, so no callback runs while the pump stops.
     _stream: Stream,
+    _pump: Pump,
+    shared: Arc<Shared>,
 }
 
 /// The player's time source: audio-driven when a device accepts 48 kHz stereo, wall-clock
@@ -71,6 +120,13 @@ impl Live {
         self.audio.is_some()
     }
 
+    /// Callback observations seen so far (0 when silent); for diagnostics.
+    pub fn observations(&self) -> u64 {
+        self.audio
+            .as_ref()
+            .map_or(0, |a| a.shared.observed.lock().unwrap().generation)
+    }
+
     /// Seconds since the start; monotonic, clamped to `[0, duration]`.
     pub fn time(&self) -> f64 {
         let now = Instant::now();
@@ -89,20 +145,18 @@ impl Live {
     }
 }
 
-impl Drop for Audio {
-    fn drop(&mut self) {
-        self.shared.stop.store(true, Ordering::SeqCst);
-        self.shared.wake.notify_all();
-        if let Some(t) = self.thread.take() {
-            let _ = t.join();
-        }
+/// PulseAudio where available (WSLg, PipeWire), else cpal's default host.
+fn host() -> cpal::Host {
+    #[cfg(target_os = "linux")]
+    if let Ok(host) = cpal::host_from_id(cpal::HostId::PulseAudio) {
+        return host;
     }
+    cpal::default_host()
 }
 
 impl Audio {
     fn new(mut music: Music) -> Result<Audio, String> {
-        let host = cpal::default_host();
-        let device = host
+        let device = host()
             .default_output_device()
             .ok_or_else(|| "no output device".to_string())?;
         let ranges = device
@@ -125,34 +179,32 @@ impl Audio {
             }
         }
         let cfg = pick.ok_or_else(|| "device has no 48 kHz stereo f32/i16 output".to_string())?;
-        let config: StreamConfig = cfg.config();
+        let mut config: StreamConfig = cfg.config();
+        // Ask for ~21 ms callbacks; some backends (PulseAudio) default to seconds.
+        config.buffer_size = cpal::BufferSize::Fixed(1024);
 
-        let shared = Arc::new(Shared {
-            ring: Mutex::new(VecDeque::new()),
-            wake: Condvar::new(),
-            stop: AtomicBool::new(false),
-            observed: Mutex::new(Observation::default()),
-        });
+        let shared = Shared::new();
         // Prime the ring so the first callback has audio.
-        fill(&mut music, &mut shared.ring.lock().unwrap());
+        let mut primed = VecDeque::new();
+        fill(&mut music, &mut primed, MIN_TARGET_SAMPLES, &shared.stop);
+        *shared.ring.lock().unwrap() = primed;
 
-        let stream = match cfg.sample_format() {
-            SampleFormat::F32 => build::<f32>(&device, &config, &shared),
-            _ => build::<i16>(&device, &config, &shared),
-        }?;
-        let thread = {
-            let shared = Arc::clone(&shared);
-            std::thread::Builder::new()
-                .name("srr-audio".into())
-                .spawn(move || audio_thread(music, &shared))
-                .map_err(|e| format!("cannot spawn audio thread: {e}"))?
+        let make = |config: &StreamConfig| match cfg.sample_format() {
+            SampleFormat::F32 => build::<f32>(&device, config, &shared),
+            _ => build::<i16>(&device, config, &shared),
         };
-        let audio = Audio {
-            shared,
-            thread: Some(thread),
-            _stream: stream,
-        };
+        let stream = make(&config).or_else(|_| {
+            config.buffer_size = cpal::BufferSize::Default;
+            make(&config)
+        })?;
+        let pump =
+            Pump::spawn(music, &shared).map_err(|e| format!("cannot spawn audio thread: {e}"))?;
         // On failure, dropping `audio` stops and joins the thread.
+        let audio = Audio {
+            _stream: stream,
+            _pump: pump,
+            shared,
+        };
         audio
             ._stream
             .play()
@@ -161,31 +213,43 @@ impl Audio {
     }
 }
 
-/// Poll until the ring holds the target. Each poll appends about one tick of audio.
-fn fill(music: &mut Music, ring: &mut VecDeque<i16>) {
+/// Poll until `ring` holds `target` samples; stops early on `stop` or a silent poll.
+/// Callers must not hold the callback's lock while this runs.
+fn fill(music: &mut Music, ring: &mut VecDeque<i16>, target: usize, stop: &AtomicBool) {
     let mut buf = Vec::new();
-    while ring.len() < TARGET_SAMPLES {
+    while ring.len() < target && !stop.load(Ordering::SeqCst) {
         music.poll();
         buf.clear();
         music.drain(&mut buf);
+        if buf.is_empty() {
+            break;
+        }
         ring.extend(buf.iter().copied());
     }
 }
 
 fn audio_thread(mut music: Music, shared: &Shared) {
+    let mut local = VecDeque::new();
     let mut ring = shared.ring.lock().unwrap();
     loop {
         // Sleep until the callback has drained the ring below target (or we are stopped).
         ring = shared
             .wake
             .wait_while(ring, |r| {
-                r.len() >= TARGET_SAMPLES && !shared.stop.load(Ordering::SeqCst)
+                r.len() >= shared.target.load(Ordering::Relaxed)
+                    && !shared.stop.load(Ordering::SeqCst)
             })
             .unwrap();
         if shared.stop.load(Ordering::SeqCst) {
             return;
         }
-        fill(&mut music, &mut ring);
+        let need = shared.target.load(Ordering::Relaxed) - ring.len();
+        drop(ring);
+        // Render outside the lock the realtime callback takes.
+        local.clear();
+        fill(&mut music, &mut local, need, &shared.stop);
+        ring = shared.ring.lock().unwrap();
+        ring.extend(local.drain(..));
     }
 }
 
@@ -200,10 +264,13 @@ where
     let shared = Arc::clone(shared);
     let mut frames_played: u64 = 0;
     let mut generation = 0u64;
+    let mut reported = false;
     device
         .build_output_stream(
             *config,
             move |out: &mut [T], info: &OutputCallbackInfo| {
+                let entered = Instant::now();
+                shared.target.fetch_max(out.len() * 2, Ordering::Relaxed);
                 let mut ring = shared.ring.lock().unwrap();
                 let mut real = 0usize;
                 for sample in out.iter_mut() {
@@ -216,6 +283,7 @@ where
                     };
                 }
                 drop(ring);
+                shared.wake.notify_one();
                 // Audio heard at this instant: everything before this buffer, less the
                 // time until this buffer reaches the speaker.
                 let ts = info.timestamp();
@@ -223,14 +291,19 @@ where
                 let heard = frames_played as f64 / f64::from(SAMPLE_RATE) - latency.as_secs_f64();
                 frames_played += (real / 2) as u64;
                 generation += 1;
-                *shared.observed.lock().unwrap() = Observation {
-                    generation,
-                    audio_seconds: heard,
-                    wall: Some(Instant::now()),
-                };
-                shared.wake.notify_one();
+                if let Ok(mut obs) = shared.observed.try_lock() {
+                    *obs = Observation {
+                        generation,
+                        audio_seconds: heard,
+                        wall: Some(entered),
+                    };
+                }
             },
-            |e| eprintln!("audio: stream error: {e}"),
+            move |e| {
+                if !std::mem::replace(&mut reported, true) {
+                    eprintln!("audio: stream error: {e}");
+                }
+            },
             Some(Duration::from_secs(2)),
         )
         .map_err(|e| format!("cannot build stream: {e}"))
@@ -253,6 +326,22 @@ mod tests {
     }
 
     #[test]
+    fn dropping_the_pump_without_a_stream_returns() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for _ in 0..200 {
+                let music = Music::new(MUSIC1, &PLZPART_START).unwrap();
+                let shared = Shared::new();
+                let pump = Pump::spawn(music, &shared).unwrap();
+                drop(pump);
+            }
+            tx.send(()).unwrap();
+        });
+        rx.recv_timeout(Duration::from_secs(20))
+            .expect("Pump::drop hung");
+    }
+
+    #[test]
     #[ignore = "plays 2 s of audio on the default device"]
     fn live_plays_two_seconds() {
         let music = Music::new(MUSIC1, &PLZPART_START).unwrap();
@@ -264,6 +353,10 @@ mod tests {
             assert!(t >= last);
             last = t;
         }
-        eprintln!("has_audio = {}", live.has_audio());
+        eprintln!(
+            "has_audio = {}, observations = {}, t = {last:.3}",
+            live.has_audio(),
+            live.observations()
+        );
     }
 }

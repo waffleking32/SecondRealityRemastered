@@ -8,6 +8,6 @@ license = "MIT"
 
 [workspace.dependencies]
 anyhow = "=1.0.100"
-cpal = "=0.18.2"
+cpal = { version = "=0.18.2", default-features = true }
 sr-audio = { git = "https://github.com/waffleking32/SecondRealityRust", tag = "v2026-10-31.0" }
 sr-engine = { git = "https://github.com/waffleking32/SecondRealityRust", tag = "v2026-10-31.0" }

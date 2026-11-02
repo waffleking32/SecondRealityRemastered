@@ -15,7 +15,7 @@ pub struct Clock {
 impl Clock {
     pub fn new(duration: f64) -> Clock {
         Clock {
-            duration,
+            duration: duration.max(0.0),
             anchor: None,
             last: 0.0,
         }

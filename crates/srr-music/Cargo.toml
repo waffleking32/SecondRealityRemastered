@@ -9,3 +9,6 @@ anyhow.workspace = true
 cpal.workspace = true
 sr-audio.workspace = true
 sr-engine.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+cpal = { workspace = true, features = ["pulseaudio"] }
