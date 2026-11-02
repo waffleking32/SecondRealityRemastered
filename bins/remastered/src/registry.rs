@@ -43,6 +43,13 @@ pub static EFFECTS: &[EffectEntry] = &[
         music: srr_music::TECHNO_START,
         make: |style| Box::new(techno::Techno::new(style)),
     },
+    // MUSIC1 from order 75.
+    EffectEntry {
+        name: "minvball",
+        title: "MINVBALL - mini vector balls",
+        music: srr_music::MINVBALL_START,
+        make: |style| Box::new(minvball::Minvball::new(style)),
+    },
 ];
 
 /// The entry called `name`, or an error that lists the valid names.
@@ -60,8 +67,8 @@ mod tests {
     #[test]
     fn an_unknown_part_lists_the_names() {
         assert_eq!(find("plzpart").unwrap().name, "plzpart");
-        let e = find("minvball").err().unwrap();
-        assert!(e.contains("minvball"), "{e}");
+        let e = find("3dsinfld").err().unwrap();
+        assert!(e.contains("3dsinfld"), "{e}");
         for entry in EFFECTS {
             assert!(e.contains(entry.name), "{e}");
         }
@@ -97,5 +104,17 @@ mod tests {
         assert_eq!(entry.music.order, 18);
         assert_eq!(entry.music.pre_roll, 255);
         assert_eq!((entry.make)(srr_core::Style::Smooth).name(), "techno");
+    }
+
+    #[test]
+    fn minvball_starts_at_music1s_order_75() {
+        let entry = find("minvball").unwrap();
+        assert_eq!(entry.name, "minvball");
+        assert_eq!(entry.title, "MINVBALL - mini vector balls");
+        assert_eq!(entry.music.song, "MUSIC1");
+        assert_eq!(entry.music.order, 75);
+        assert_eq!(entry.music.pre_roll, 256);
+        assert_eq!(entry.music.skip, 0);
+        assert_eq!((entry.make)(srr_core::Style::Smooth).name(), "minvball");
     }
 }
