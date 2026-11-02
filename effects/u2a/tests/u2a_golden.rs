@@ -1,8 +1,9 @@
-//! Golden frames and golden-free checks of U2A's GPU passes (spec §5), the
-//! classic half: classic against the CPU reference on the original's grid,
-//! the hold against the port's frame, and the landscape and ships through
+//! Golden frames and golden-free checks of U2A's GPU passes (spec §5).
+//! Classic: against the CPU reference on the original's grid, the hold
+//! against the port's frame. Both styles: the landscape and ships through
 //! `U2aPass` into a 4-sample target as the player and export create it
-//! (classic draws into its resolved 1-sample `view`).
+//! (classic draws into its resolved 1-sample `view`, smooth into the
+//! multisampled one).
 
 use srr_core::{Framing, Style};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
@@ -70,7 +71,24 @@ fn draw_with(
 /// Classic at `ticks` in a `w`×`h` frame, through the band's view, with the
 /// timeline's poses.
 fn classic(gpu: &Gpu, pass: &mut U2aPass, tl: &Timeline, ticks: f64, w: u32, h: u32) -> Vec<u8> {
-    let state = tl.at(ticks, Style::Classic);
+    render(gpu, pass, tl, ticks, w, h, Style::Classic)
+}
+
+/// Smooth at `ticks`, as [`classic`].
+fn smooth(gpu: &Gpu, pass: &mut U2aPass, tl: &Timeline, ticks: f64, w: u32, h: u32) -> Vec<u8> {
+    render(gpu, pass, tl, ticks, w, h, Style::Smooth)
+}
+
+fn render(
+    gpu: &Gpu,
+    pass: &mut U2aPass,
+    tl: &Timeline,
+    ticks: f64,
+    w: u32,
+    h: u32,
+    style: Style,
+) -> Vec<u8> {
+    let state = tl.at(ticks, style);
     let xform = landscape::band_transform(&framing(w, h));
     render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
         pass.draw(gpu, enc, target, tl, &state, xform)
@@ -396,4 +414,149 @@ fn classic_cuts_the_last_ships() {
     let last = classic(&gpu, &mut pass, &tl, 1550.5, 320, 180);
     let count = differing(&hold, &last, 0);
     assert!(count >= 5, "{count} pixels differ from the hold");
+}
+
+#[test]
+fn u2a_smooth_frames_match_their_goldens() {
+    let Some((gpu, tl, mut pass)) = setup() else {
+        return;
+    };
+    for tick in GOLDEN_TICKS {
+        for (w, h) in SHAPES {
+            let rgba = smooth(&gpu, &mut pass, &tl, f64::from(tick), w, h);
+            golden::check(&format!("u2a-{tick}-smooth-{w}x{h}"), w, h, &rgba);
+        }
+    }
+}
+
+/// Spec §4.4, §4.6: from the teardown on, smooth is the bare landscape.
+#[test]
+fn smooth_ends_on_the_landscape() {
+    let Some((gpu, tl, mut pass)) = setup() else {
+        return;
+    };
+    for (w, h) in SHAPES {
+        let hold = smooth(&gpu, &mut pass, &tl, 500.0, w, h);
+        for tick in [1551.0, 3000.0] {
+            let end = smooth(&gpu, &mut pass, &tl, tick, w, h);
+            assert!(end == hold, "tick {tick} {w}x{h} is not the hold");
+        }
+    }
+}
+
+/// Ruling UA5 (AK-M2): in portrait smooth continues the sky above the band
+/// with stars and the ice below it, so no pixel of the top and bottom fifths
+/// is black, and some top-fifth pixel is a star.
+#[test]
+fn smooth_portrait_extends_sky_and_ground() {
+    let Some((gpu, tl, mut pass)) = setup() else {
+        return;
+    };
+    let (w, h) = (180usize, 320usize);
+    let rgba = smooth(&gpu, &mut pass, &tl, 500.0, w as u32, h as u32);
+    let fifth = h / 5 * w * 4;
+    let (top, bottom) = (&rgba[..fifth], &rgba[rgba.len() - fifth..]);
+    for (name, part) in [("top", top), ("bottom", bottom)] {
+        let black = part.chunks(4).filter(|p| p[..3] == [0; 3]).count();
+        assert_eq!(black, 0, "{black} black pixels in the {name} fifth");
+    }
+    let brightest = top
+        .chunks(4)
+        .map(|p| p[..3].iter().copied().max().unwrap())
+        .max()
+        .unwrap();
+    assert!(brightest >= 100, "no star in the top fifth: {brightest}");
+}
+
+/// Spec §4.3, ruling UA4: at tick 1060 (s 12) the Sippi's lead-in shows
+/// above the band in portrait, but in 16:9 it barely reaches the frame.
+///
+/// Measured on Mesa Dozen and lavapipe, 2026-11-02: in 180×320's top fifth
+/// 11,495 pixels differ (lavapipe 11,497); at 320×180, 0 pixels (0.000%) in
+/// both styles (the Sippi is still wholly above the band).
+#[test]
+fn the_sippi_slides_in_above_the_band() {
+    let Some((gpu, tl, mut pass)) = setup() else {
+        return;
+    };
+    let (w, h) = (180usize, 320usize);
+    let hold = smooth(&gpu, &mut pass, &tl, 500.0, w as u32, h as u32);
+    let sippi = smooth(&gpu, &mut pass, &tl, 1060.0, w as u32, h as u32);
+    let fifth = h / 5 * w * 4;
+    let top = differing(&hold[..fifth], &sippi[..fifth], 3);
+    eprintln!("180x320 top fifth: {top} pixels differ");
+    assert!(top > 0, "the top fifth is the hold's");
+    for style in [Style::Classic, Style::Smooth] {
+        let hold = render(&gpu, &mut pass, &tl, 500.0, 320, 180, style);
+        let sippi = render(&gpu, &mut pass, &tl, 1060.0, 320, 180, style);
+        let count = differing(&hold, &sippi, 3);
+        eprintln!(
+            "{style:?} 320x180: {count} pixels ({:.3}%) differ",
+            count as f64 / 576.0
+        );
+        assert!(count * 100 <= 320 * 180, "{style:?}: {count} pixels differ");
+    }
+}
+
+/// Ruling UA6: smooth's end overlay has faded the last ships by tick 1550.9.
+///
+/// Measured on Mesa Dozen and lavapipe, 2026-11-02: 12 of 57,600 pixels
+/// (0.02%) differ by more than 3/255.
+#[test]
+fn smooth_fades_the_last_ships() {
+    let Some((gpu, tl, mut pass)) = setup() else {
+        return;
+    };
+    let hold = smooth(&gpu, &mut pass, &tl, 500.0, 320, 180);
+    let last = smooth(&gpu, &mut pass, &tl, 1550.9, 320, 180);
+    let count = differing(&hold, &last, 3);
+    eprintln!("{count} pixels differ by more than 3/255");
+    assert!(
+        count * 200 <= 320 * 180,
+        "{count} pixels differ from the hold"
+    );
+}
+
+/// Smooth's decals (`u2a::decals`): at tick 1100 every one of the Sippi's
+/// lighter panels shows, as in classic's painter's order, though about half
+/// of them lie inside the hull. The panels' pixels (a grey from 125/255 up)
+/// in the top 40 rows number at least 90% of classic's.
+///
+/// Measured on Mesa Dozen, 2026-11-02: classic 1,699 panel pixels, smooth
+/// 1,622 (883 without the decal depths).
+#[test]
+fn smooth_shows_every_sippi_panel() {
+    let Some((gpu, tl, mut pass)) = setup() else {
+        return;
+    };
+    let panels = |rgba: &[u8]| {
+        rgba[..320 * 40 * 4]
+            .chunks(4)
+            .filter(|p| p[0] >= 125 && p[0] < 160 && p[0] == p[1] && p[1] == p[2])
+            .count()
+    };
+    let classic = panels(&render(
+        &gpu,
+        &mut pass,
+        &tl,
+        1100.0,
+        320,
+        180,
+        Style::Classic,
+    ));
+    let smooth = panels(&render(
+        &gpu,
+        &mut pass,
+        &tl,
+        1100.0,
+        320,
+        180,
+        Style::Smooth,
+    ));
+    eprintln!("panel pixels: classic {classic}, smooth {smooth}");
+    assert!(classic > 1000, "classic shows {classic} panel pixels");
+    assert!(
+        smooth * 10 >= classic * 9,
+        "smooth {smooth} of classic's {classic}"
+    );
 }

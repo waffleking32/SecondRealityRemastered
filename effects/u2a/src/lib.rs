@@ -5,8 +5,9 @@
 //! `landscape`'s (spec §4.2, §4.8). U2A's own: the embedded scene, the merged
 //! palette and the landscape page ([`scene`]), the stream's poses with the
 //! two lead-ins ([`poses`], §4.3) and the tick-to-state [`timeline`] (§3,
-//! §4.4).
+//! §4.4), and smooth's flattened [`decals`].
 
+pub mod decals;
 pub mod pass;
 pub mod poses;
 pub mod scene;

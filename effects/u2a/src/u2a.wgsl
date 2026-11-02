@@ -41,3 +41,17 @@ fn fs_landscape_classic(@builtin(position) frag: vec4<f32>) -> @location(0) vec4
     let c = vec3<f32>(landscape_palette(index)) / 63.0;
     return vec4<f32>(srgb_decode(c), 1.0);
 }
+
+// Smooth: ALKU's canvas at panorama position (u + 320, v/1.2) through `landscape_view`
+// (`landscape_smooth(u + 320, v/1.2, lod, 480)`: the ground below the band is magnified
+// about the view's centre column, 160 + 320), at `landscape::canvas_lod`'s level of
+// detail. Linear RGB: above the band the whole panorama's star field, below it the
+// painted ice continued toward the viewer, past column 639 the canvas mirrored. The
+// same call as ALKU's smooth at its last pan, so the hand-over is the same lookup.
+// Drawn first (writing depth 0, reversed Z: infinitely far) and again as the end
+// overlay, blended with a constant factor.
+@fragment
+fn fs_landscape_smooth(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
+    let r = reference_at(frag);
+    return vec4<f32>(landscape_view(r.x, r.y, f32(COLUMN), u.misc.z), 1.0);
+}

@@ -13,15 +13,41 @@
 //! 1-sample `view`, black off the band; then, in Flight, the mesh of whole
 //! state ⌊s⌋'s draw list at the poses of s, in painter's order, through the
 //! merged palette, with no depth and no window clip (ruling UA3).
+//!
+//! Smooth (§4.6, §4.9): `fs_landscape_smooth` samples ALKU's canvas
+//! (`landscape::canvas`, uploaded by [`LandscapeGpu`]) through
+//! `landscape_view(u, v, 320, lod)` = `landscape_smooth(u + 320, v/1.2, lod,
+//! 480)`, with `lod` = [`landscape::canvas_lod`]: panorama position
+//! (u + 320, v/1.2), so page row Y (v = 1.2·(Y − 25)) is band row Y − 25
+//! (`landscape_smooth` adds the canvas's `EXTEND` rows of sky itself), and
+//! the ground is magnified about column 480, the view's centre (ruling
+//! AK-M2). These are ALKU's own calls, so ALKU's smooth end and U2A's smooth
+//! start are the same lookup. Per frame:
+//!
+//! 1. the landscape into `msaa_view` (or `view` with 1 sample), clearing the
+//!    depth to 0 and writing depth 0 (reversed Z: infinitely far), both
+//!    stored for the object pass; outside Flight it resolves into `view`
+//!    itself;
+//! 2. in Flight, [`ObjectPass::draw`] in smooth style (U2E's depth, 4× MSAA,
+//!    lighting and ramps), which loads them and resolves into `view`. The
+//!    Sippi's panels keep their place but take its hull's depth
+//!    ([`crate::decals`]), so depth shows every panel, as the original's
+//!    painter's order does;
+//! 3. while the end overlay f > 0 in Flight (ruling UA6), the landscape again
+//!    into the resolved 1-sample `view` (the object pass discards its
+//!    multisampled colour and depth), blended `src·f + dst·(1 − f)` with a
+//!    constant factor and no depth: object pixels mix toward the landscape
+//!    behind them, landscape pixels stay.
 
 use landscape::gpu::LANDSCAPE_GROUP;
 use landscape::{LandscapeGpu, Panorama};
 use srr_core::Style;
-use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
+use srr_gpu::{COLOR_FORMAT, DEPTH_FORMAT, Gpu, SAMPLES, Target, srgb};
 use visu::coplanar::Layers;
 use visu::fixed::{DrawConfig, OrderHacks};
 use visu::objects::{DELTA, ObjectPass, ObjectUniforms};
 use visu::poses::PoseSource;
+use visu::scene::Scene;
 
 use crate::timeline::{Phase, Timeline, U2aState};
 
@@ -43,8 +69,16 @@ pub struct U2aPass {
     bind: wgpu::BindGroup,
     landscape: LandscapeGpu,
     classic: wgpu::RenderPipeline,
+    /// Smooth's landscape with depth, for 1 and [`SAMPLES`] samples.
+    smooth: [wgpu::RenderPipeline; 2],
+    /// Smooth's end overlay: 1 sample, constant blend, no depth.
+    overlay: wgpu::RenderPipeline,
     objects: ObjectPass,
     layers: Layers,
+    /// The scene with its decals flattened ([`crate::decals::flattened`]),
+    /// and its layers: smooth's decal depths.
+    smooth_scene: Scene,
+    smooth_layers: Layers,
 }
 
 impl U2aPass {
@@ -97,27 +131,78 @@ impl U2aPass {
             bind_group_layouts: &[Some(&layout), Some(landscape.layout())],
             immediate_size: 0,
         });
-        let classic = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("u2a landscape classic"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_full"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_landscape_classic"),
-                compilation_options: Default::default(),
-                targets: &[Some(COLOR_FORMAT.into())],
-            }),
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
+        let pipeline =
+            |label: &str, fs: &str, blend: Option<wgpu::BlendState>, depth: bool, samples: u32| {
+                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some(label),
+                    layout: Some(&pipeline_layout),
+                    vertex: wgpu::VertexState {
+                        module: &shader,
+                        entry_point: Some("vs_full"),
+                        compilation_options: Default::default(),
+                        buffers: &[],
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module: &shader,
+                        entry_point: Some(fs),
+                        compilation_options: Default::default(),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format: COLOR_FORMAT,
+                            blend,
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                    }),
+                    primitive: Default::default(),
+                    // `vs_full` puts the triangle at z = 0: depth 0, reversed Z's far.
+                    depth_stencil: depth.then_some(wgpu::DepthStencilState {
+                        format: DEPTH_FORMAT,
+                        depth_write_enabled: Some(true),
+                        depth_compare: Some(wgpu::CompareFunction::Always),
+                        stencil: Default::default(),
+                        bias: Default::default(),
+                    }),
+                    multisample: wgpu::MultisampleState {
+                        count: samples,
+                        ..Default::default()
+                    },
+                    multiview_mask: None,
+                    cache: None,
+                })
+            };
+        let classic = pipeline(
+            "u2a landscape classic",
+            "fs_landscape_classic",
+            None,
+            false,
+            1,
+        );
+        let smooth = [1, SAMPLES].map(|samples| {
+            pipeline(
+                "u2a landscape smooth",
+                "fs_landscape_smooth",
+                None,
+                true,
+                samples,
+            )
         });
+        let constant = wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::Constant,
+            dst_factor: wgpu::BlendFactor::OneMinusConstant,
+            operation: wgpu::BlendOperation::Add,
+        };
+        let overlay = pipeline(
+            "u2a end overlay",
+            "fs_landscape_smooth",
+            Some(wgpu::BlendState {
+                color: constant,
+                alpha: constant,
+            }),
+            false,
+            1,
+        );
+        let smooth_scene =
+            crate::decals::flattened(crate::scene::load().expect("the embedded U2A scene loads"));
+        let smooth_layers = Layers::new(&smooth_scene);
         let objects = ObjectPass::new(gpu);
         objects.set_palette(gpu, &crate::scene::palette());
         U2aPass {
@@ -125,16 +210,21 @@ impl U2aPass {
             bind,
             landscape,
             classic,
+            smooth,
+            overlay,
             objects,
             layers: Layers::new(tl.scene()),
+            smooth_scene,
+            smooth_layers,
         }
     }
 
     /// Draws `state` into `target` through `xform` (reference units to NDC:
     /// [`landscape::band_transform`], [`ORIGINAL_GRID`] or [`FULL_GRID`]),
     /// with `tl`'s poses (the stream and the lead-ins). The target may have 1
-    /// or `SAMPLES` samples; classic draws into its 1-sample `view`. A target
-    /// with no pixels records nothing.
+    /// or [`SAMPLES`] samples; classic draws into its 1-sample `view`, smooth
+    /// into `msaa_view` (resolved into `view`) or `view`. A target with no
+    /// pixels records nothing.
     ///
     /// The uniforms and vertices are written with the queue, so draw at most
     /// once per submitted encoder.
@@ -185,7 +275,7 @@ impl U2aPass {
             .write_buffer(&self.params, 0, bytemuck::cast_slice(&params));
         match state.style {
             Style::Classic => self.draw_classic(gpu, enc, target, tl, poses, state, xform),
-            Style::Smooth => unimplemented!("U2A's smooth style is Task 6's"),
+            Style::Smooth => self.draw_smooth(gpu, enc, target, tl, poses, state, xform),
         }
     }
 
@@ -223,11 +313,129 @@ impl U2aPass {
             pass.set_bind_group(LANDSCAPE_GROUP, self.landscape.bind_group(), &[]);
             pass.draw(0..3, 0..1);
         }
-        if state.phase != Phase::Flight {
+        if state.phase == Phase::Flight {
+            self.draw_objects(gpu, enc, target, tl, poses, state, xform);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_smooth(
+        &mut self,
+        gpu: &Gpu,
+        enc: &mut wgpu::CommandEncoder,
+        target: &Target,
+        tl: &Timeline,
+        poses: &dyn PoseSource,
+        state: &U2aState,
+        xform: [f32; 4],
+    ) {
+        let flight = state.phase == Phase::Flight;
+        {
+            // In Flight the object pass loads the colour and depth and
+            // resolves; otherwise this pass resolves and keeps nothing else.
+            let (view, resolve, store) = match (&target.msaa_view, flight) {
+                (Some(msaa), true) => (msaa, None, wgpu::StoreOp::Store),
+                (Some(msaa), false) => (msaa, Some(&target.view), wgpu::StoreOp::Discard),
+                (None, _) => (&target.view, None, wgpu::StoreOp::Store),
+            };
+            let depth_store = if flight {
+                wgpu::StoreOp::Store
+            } else {
+                wgpu::StoreOp::Discard
+            };
+            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("u2a landscape smooth"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    depth_slice: None,
+                    resolve_target: resolve,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store,
+                    },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &target.depth_view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(0.0),
+                        store: depth_store,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.smooth[usize::from(target.samples() > 1)]);
+            pass.set_bind_group(0, &self.bind, &[]);
+            pass.set_bind_group(LANDSCAPE_GROUP, self.landscape.bind_group(), &[]);
+            pass.draw(0..3, 0..1);
+        }
+        if !flight {
             return;
         }
+        self.draw_objects(gpu, enc, target, tl, poses, state, xform);
+        if state.overlay > 0.0 {
+            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("u2a end overlay"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &target.view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.overlay);
+            let f = f64::from(state.overlay);
+            pass.set_blend_constant(wgpu::Color {
+                r: f,
+                g: f,
+                b: f,
+                a: f,
+            });
+            pass.set_bind_group(0, &self.bind, &[]);
+            pass.set_bind_group(LANDSCAPE_GROUP, self.landscape.bind_group(), &[]);
+            pass.draw(0..3, 0..1);
+        }
+    }
+
+    /// The instances at `state`: the mesh of whole state ⌊s⌋'s draw list at
+    /// the poses of s, through visu's object pass in `state.style` (smooth
+    /// with its decals at their base's depth).
+    #[allow(clippy::too_many_arguments)]
+    fn draw_objects(
+        &mut self,
+        gpu: &Gpu,
+        enc: &mut wgpu::CommandEncoder,
+        target: &Target,
+        tl: &Timeline,
+        poses: &dyn PoseSource,
+        state: &U2aState,
+        xform: [f32; 4],
+    ) {
         let cfg = DrawConfig::at(tl.replay(), state.whole, OrderHacks::None);
-        let mesh = visu::mesh::build(tl.scene(), poses, state.s, state.whole, &cfg, &self.layers);
+        let mut mesh =
+            visu::mesh::build(tl.scene(), poses, state.s, state.whole, &cfg, &self.layers);
+        if state.style == Style::Smooth {
+            let flat = visu::mesh::build(
+                &self.smooth_scene,
+                poses,
+                state.s,
+                state.whole,
+                &cfg,
+                &self.smooth_layers,
+            );
+            if !crate::decals::depth_onto(&mut mesh, &flat) {
+                mesh = flat;
+            }
+        }
         let uniforms = ObjectUniforms::new(
             xform,
             &cfg.projection,
@@ -237,7 +445,7 @@ impl U2aPass {
             0.0,
         );
         self.objects
-            .draw(gpu, enc, target, &mesh, &uniforms, Style::Classic);
+            .draw(gpu, enc, target, &mesh, &uniforms, state.style);
     }
 }
 
