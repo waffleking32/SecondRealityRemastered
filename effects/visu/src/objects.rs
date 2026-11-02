@@ -274,6 +274,12 @@ impl ObjectPass {
     /// target may have 1 or [`SAMPLES`] samples; smooth needs its colour and
     /// depth stored by the pass before.
     ///
+    /// Smooth **discards** what it does not resolve (`StoreOp::Discard`): the
+    /// multisampled colour after its resolve into `view`, and the depth in
+    /// every case. A later pass (U2A's end overlay, say) must draw into the
+    /// resolved 1-sample `view`, with no depth; it cannot load `msaa_view` or
+    /// `depth_view` after this call.
+    ///
     /// The uniforms and vertices are written with `queue.write_buffer`, so
     /// draw at most once per submitted encoder.
     pub fn draw(

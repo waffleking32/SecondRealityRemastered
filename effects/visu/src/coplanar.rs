@@ -79,6 +79,9 @@ fn planar(object: &ObjectData, face: usize) -> Option<Planar> {
 
 /// Whether two triangles' interiors overlap by more than `OVERLAP_MARGIN`
 /// (separating axes over both triangles' edges).
+///
+/// Public only for a u2e test.
+#[doc(hidden)]
 pub fn triangles_overlap(a: &[[f64; 2]; 3], b: &[[f64; 2]; 3]) -> bool {
     for tri in [a, b] {
         for k in 0..3 {
