@@ -7,10 +7,7 @@
 //! the colour word's low byte (A37); the first solid's words are distinct,
 //! so the key is the face.
 
-use srr_core::Style;
-
-use crate::geometry::{cross, pose1, project};
-use crate::model::{POINTS, TRIANGLES};
+use crate::fixed::first_crosses;
 use crate::physics::MainFrame;
 
 /// The allocator's even candidates (`mov cx,15; mov bp,2`, `VEC.ASM:454`).
@@ -24,18 +21,18 @@ const EXHAUSTED: u8 = 32;
 /// The walk is the port's `build`: faces in table order, interleaved. A
 /// hidden face (`cross < 0`) frees its slot when the walk reaches it; a
 /// visible face with no slot takes the lowest even slot 2..=30 free at that
-/// moment. Visibility is classic's, at whole frames.
+/// moment. Visibility is classic's, at whole frames, from the source's
+/// integer crosses ([`first_crosses`]).
 pub fn replay(frames: &[MainFrame]) -> Vec<[Option<u8>; 24]> {
     let mut owned = [0u8; 24];
     let mut used = [false; EXHAUSTED as usize + 1];
     let mut out = vec![[None; 24]; frames.len()];
     for (f, fresh) in out.iter_mut().enumerate().skip(1) {
-        let Some(pose) = pose1(frames, f as f64, Style::Classic) else {
+        let Some(crosses) = first_crosses(frames, f) else {
             continue;
         };
-        let p = project(&POINTS, &pose);
-        for (face, &tri) in TRIANGLES.iter().enumerate() {
-            if cross(&p, tri) < 0.0 {
+        for (face, &c) in crosses.iter().enumerate() {
+            if c < 0 {
                 // `hidden_face`: the entry and its pool bit.
                 used[owned[face] as usize] = false;
                 owned[face] = 0;
@@ -60,8 +57,7 @@ mod tests {
     use crate::timeline::MAIN_LAST_FRAME;
 
     fn visible(frames: &[MainFrame], f: usize) -> Option<[bool; 24]> {
-        let p = project(&POINTS, &pose1(frames, f as f64, Style::Classic)?);
-        Some(TRIANGLES.map(|t| cross(&p, t) >= 0.0))
+        Some(first_crosses(frames, f)?.map(|c| c >= 0))
     }
 
     #[test]
@@ -99,7 +95,8 @@ mod tests {
 
     /// The walk is interleaved: a hidden face frees its slot only when the
     /// walk reaches it. An allocator that frees every hidden face first
-    /// differs on 207 frames, the first F 96 (face 2: 14, not 12).
+    /// differs on 200 frames (on the source's integer facing), the first F 96
+    /// (face 2: 14, not 12).
     #[test]
     fn a_hidden_face_frees_its_slot_when_the_walk_reaches_it() {
         let frames = replay_main(FC_BACKPAL);
@@ -136,6 +133,6 @@ mod tests {
                 first.get_or_insert(f);
             }
         }
-        assert_eq!((first, differs), (Some(96), 207));
+        assert_eq!((first, differs), (Some(96), 200));
     }
 }

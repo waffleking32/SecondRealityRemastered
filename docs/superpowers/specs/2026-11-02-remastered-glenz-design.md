@@ -268,7 +268,10 @@ its projected (sx, row) points: twice its signed area in original pixels. Negati
 (`checkhiddenbx`). The shade of a front face is `cross/128` clamped to 0–63 with
 `lightshift` 9, and `cross/256 + cross/512` with `lightshift` 10 (`VEC.ASM:430-446`).
 `classic` takes the integer forms `cross >> 7` and `(cross >> 8) + (cross >> 9)`; `smooth` keeps
-the fractions.
+the fractions. `classic`'s facing and shade (not its drawn geometry) come from the source's integer
+path at the whole frame: the `MATHSIN.INC` matrix words, `rotlist`, `cliplist`, `projlist` and the
+word-pixel cross, with the `shrd` form of the second shift (a float projection lands some faces a
+shade step or two off, e.g. F 841: 36 for the source's 38).
 
 **Smooth's one clean-up.** Over F 744–800 the replay's `ypos` hunts between −2799 and −2815 on
 alternate frames (it steps by 16 toward −2800 and never lands). `smooth` holds it at −2799 there

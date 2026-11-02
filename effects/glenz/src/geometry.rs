@@ -185,18 +185,11 @@ pub fn cross(p: &[[f64; 3]; 14], tri: [usize; 3]) -> f64 {
 
 /// A front face's shade, 0..=63 (`VEC.ASM:430-446`): `cross/128` with
 /// `lightshift` 9, else `cross/256 + cross/512`. Classic takes the integer
-/// shifts of `⌊cross⌋`; smooth keeps the fractions.
+/// shifts of `⌊cross⌋` ([`crate::fixed::shade`]; the timeline feeds it the
+/// source's integer cross); smooth keeps the fractions.
 pub fn shade(cross: f64, lightshift: i16, style: Style) -> f64 {
     match style {
-        Style::Classic => {
-            let c = cross.floor() as i64;
-            let s = if lightshift == 9 {
-                c >> 7
-            } else {
-                (c >> 8) + (c >> 9)
-            };
-            s.clamp(0, 63) as f64
-        }
+        Style::Classic => f64::from(crate::fixed::shade(cross.floor() as i32, lightshift)),
         Style::Smooth => {
             let s = if lightshift == 9 {
                 cross / 128.0
@@ -372,8 +365,12 @@ mod tests {
         for style in [Style::Classic, Style::Smooth] {
             assert_eq!(shade(-50.0, 9, style), 0.0);
             assert_eq!(shade(1.0e6, 9, style), 63.0);
-            assert_eq!(shade(1.0e6, 10, style), 63.0);
         }
+        assert_eq!(shade(1.0e6, 10, Style::Smooth), 63.0);
+        assert_eq!(shade(60000.0, 10, Style::Classic), 63.0);
+        // The source's second shift is a `shrd` of (high word, ax1): from
+        // 65536 the high word sets the sign bit and the sum clamps to 0.
+        assert_eq!(shade(1.0e6, 10, Style::Classic), 0.0);
     }
 
     /// The source's axis layout at zero angles: the vertical row takes

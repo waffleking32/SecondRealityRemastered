@@ -7,7 +7,7 @@ use srr_core::{Framing, Style};
 use crate::model::{POINTS, POINTSB, TRIANGLES, WORDS1};
 use crate::physics::{self, MainFrame};
 use crate::plate::{self, Picture};
-use crate::{geometry, intro, palette, slots};
+use crate::{fixed, geometry, intro, palette, slots};
 
 /// Wipe body 1's tick (`musplus` reaches −19).
 pub const WIPE_FIRST: i64 = 709;
@@ -193,29 +193,38 @@ impl Timeline {
         let first = geometry::pose1(&self.frames, f, style).map(|p| geometry::project(&POINTS, &p));
         let second =
             geometry::pose2(&self.frames, f, style).map(|p| geometry::project(&POINTSB, &p));
-        if let Some(p) = &first {
-            for (face, &tri) in TRIANGLES.iter().enumerate() {
-                let c = geometry::cross(p, tri);
-                if c < 0.0 {
-                    continue;
-                }
-                let word = WORDS1[face];
-                let fresh = match style {
-                    Style::Classic => self.slots[k][face],
-                    Style::Smooth => None,
-                };
-                state.base[face] = match fresh {
-                    Some(slot) => palette::fresh_base(word, slot),
-                    None => {
+        match (style, &first) {
+            (_, None) => {}
+            (Style::Smooth, Some(p)) => {
+                for (face, &tri) in TRIANGLES.iter().enumerate() {
+                    let c = geometry::cross(p, tri);
+                    if c >= 0.0 {
                         let shade = geometry::shade(c, frame.lightshift, style);
-                        let mut b = palette::base(word, shade, frame.lightshift);
-                        if style == Style::Classic {
+                        state.base[face] = palette::base(WORDS1[face], shade, frame.lightshift);
+                    }
+                }
+            }
+            (Style::Classic, Some(_)) => {
+                // Classic's facing and shade are the source's integers at
+                // frame k (`fixed`); the drawn geometry stays float.
+                let crosses = fixed::first_crosses(&self.frames, k)
+                    .expect("the first solid is on at frame k");
+                for (face, &c) in crosses.iter().enumerate() {
+                    if c < 0 {
+                        continue;
+                    }
+                    let word = WORDS1[face];
+                    state.base[face] = match self.slots[k][face] {
+                        Some(slot) => palette::fresh_base(word, slot),
+                        None => {
+                            let shade = fixed::shade(c, frame.lightshift);
+                            let mut b = palette::base(word, f64::from(shade), frame.lightshift);
                             // `shade >> 1`.
                             b[1] = b[1].floor();
+                            b
                         }
-                        b
-                    }
-                };
+                    };
+                }
             }
         }
         state.solids = [first, second];
@@ -390,6 +399,190 @@ mod tests {
         let s = t.at(1300.5, Style::Classic);
         assert!(s.base.iter().flatten().all(|c| c.fract() == 0.0));
         assert!(s.base.iter().any(|b| b[2] > 0.0));
+    }
+
+    /// The port's integer first-solid path, written out independently: the
+    /// port's `math.rs` (`matrix_yxz`, `rotate`, `clip_y`, `project`),
+    /// `mod.rs` (`draw_objects`, `draw_object`) and `poly.rs` (`cross`,
+    /// `ColourState::face`), over the replayed frames. Returns, per frame,
+    /// each first-solid face's group base (hidden faces black).
+    mod port_oracle {
+        use crate::model::TRIANGLES;
+        use crate::physics::MainFrame;
+        use crate::tables::{cos, sin};
+
+        const ZZZ: i32 = 50;
+
+        fn points() -> [[i32; 3]; 14] {
+            let (c, a) = (100 * ZZZ, 170 * ZZZ);
+            [
+                [-c, -c, -c],
+                [c, -c, -c],
+                [c, c, -c],
+                [-c, c, -c],
+                [-c, -c, c],
+                [c, -c, c],
+                [c, c, c],
+                [-c, c, c],
+                [0, 0, -a],
+                [0, 0, a],
+                [a, 0, 0],
+                [-a, 0, 0],
+                [0, a, 0],
+                [0, -a, 0],
+            ]
+        }
+
+        fn mul15(a: i16, b: i16) -> i16 {
+            ((i32::from(a) * i32::from(b)) >> 15) as i16
+        }
+
+        fn checkdeg(mut a: i16) -> usize {
+            while a as u16 >= 3600 {
+                a = if a < 3600 {
+                    a.wrapping_add(3600)
+                } else {
+                    a.wrapping_sub(3600)
+                };
+            }
+            a as usize
+        }
+
+        fn matrix(a0: i16, a1: i16, a2: i16) -> [i16; 9] {
+            let (x, y, z) = (checkdeg(a1), checkdeg(a0), checkdeg(a2));
+            let (sx, cx, sy, cy, sz, cz) = (sin(x), cos(x), sin(y), cos(y), sin(z), cos(z));
+            let m0a = mul15(cy, cz);
+            let m14 = mul15(sy, sz).wrapping_sub(mul15(m0a, sx));
+            let t = mul15(sx, sy);
+            let m0 = m0a.wrapping_sub(mul15(sz, t));
+            let m2 = mul15(cz, t).wrapping_add(mul15(cy, sz));
+            let m12 = mul15(sx, mul15(cy, sz)).wrapping_add(mul15(sy, cz));
+            let m6 = mul15(cx, sz).wrapping_neg();
+            let m8 = mul15(cx, cz);
+            let m4 = mul15(cx, sy).wrapping_neg();
+            let m16 = mul15(cx, cy);
+            [m0, m2, m4, m6, m8, sx, m12, m14, m16]
+        }
+
+        fn rotate(p: [i32; 3], m: &[i16; 9], add: [i32; 3]) -> [i32; 3] {
+            let row = |w: usize| {
+                let s = i64::from(m[w]) * i64::from(p[0])
+                    + i64::from(m[w + 1]) * i64::from(p[1])
+                    + i64::from(m[w + 2]) * i64::from(p[2]);
+                (s >> 15) as i32
+            };
+            [
+                row(0).wrapping_add(add[0]),
+                row(6).wrapping_add(add[1]),
+                row(3).wrapping_add(add[2]),
+            ]
+        }
+
+        fn project([x, y, z]: [i32; 3]) -> (i16, i16) {
+            let dz = i64::from(z.max(128));
+            let py = ((i64::from(y) * 213 / dz) as i32 as i16).wrapping_add(130);
+            let px = ((i64::from(x) * 256 / dz) as i32 as i16).wrapping_add(160);
+            (px, py)
+        }
+
+        fn cross(p: [(i16, i16); 3]) -> i32 {
+            let [(x0, y0), (x1, y1), (x2, y2)] = p;
+            let a = i32::from(x0.wrapping_sub(x1)) * i32::from(y0.wrapping_sub(y2));
+            let b = i32::from(y0.wrapping_sub(y1)) * i32::from(x0.wrapping_sub(x2));
+            a.wrapping_sub(b)
+        }
+
+        /// The first solid's 24 crosses at frame `f`, if it is drawn.
+        fn crosses(m: &MainFrame, f: usize) -> Option<[i32; 24]> {
+            if m.xscale <= 4 {
+                return None;
+            }
+            let rx = (32 * f % 10800) as i16;
+            let ry = (7 * f % 10800) as i16;
+            let rot = matrix(rx, ry, 0);
+            let s = |v: i16| v.wrapping_mul(64);
+            let scale = [s(m.xscale), 0, 0, 0, s(m.yscale), 0, 0, 0, s(m.zscale)];
+            let add = [
+                i32::from(m.oxp),
+                i32::from(m.ypos.wrapping_add(1500).wrapping_add(m.oyp)),
+                i32::from(7500i16.wrapping_add(m.ozp)),
+            ];
+            let projected = points().map(|p| {
+                let mut q = rotate(rotate(p, &rot, [0; 3]), &scale, add);
+                if f < 800 && q[1] >= 1500 {
+                    q[1] = 1500;
+                }
+                project(q)
+            });
+            Some(TRIANGLES.map(|t| cross(t.map(|i| projected[i]))))
+        }
+
+        /// `ColourState::face` over every frame, in table order.
+        pub fn bases(frames: &[MainFrame]) -> Vec<Option<[[u8; 3]; 24]>> {
+            let mut slots = [0u8; 24];
+            let mut used = [false; 33];
+            let mut out = vec![None; frames.len()];
+            for (f, m) in frames.iter().enumerate().skip(1) {
+                let Some(c) = crosses(m, f) else { continue };
+                let mut base = [[0u8; 3]; 24];
+                for face in 0..24 {
+                    let colour = 0x4002 + 2 * face as u16;
+                    if c[face] < 0 {
+                        used[slots[face] as usize] = false;
+                        slots[face] = 0;
+                        continue;
+                    }
+                    let fresh = slots[face] == 0;
+                    if fresh {
+                        let slot = (2u8..=30)
+                            .step_by(2)
+                            .find(|&s| !used[s as usize])
+                            .unwrap_or(32);
+                        slots[face] = slot;
+                        used[slot as usize] = true;
+                    }
+                    let shade = if m.lightshift == 9 {
+                        ((c[face] >> 7) as i16).clamp(0, 63)
+                    } else {
+                        let ax1 = (c[face] >> 8) as i16;
+                        let ax2 = (((ax1 as u16) >> 1) | (((c[face] >> 16) as u16) << 15)) as i16;
+                        ax1.wrapping_add(ax2).clamp(0, 63)
+                    } as u8;
+                    let shade = if fresh { 0 } else { shade };
+                    let r = if fresh {
+                        16 - slots[face] / 2
+                    } else if m.lightshift == 9 {
+                        7
+                    } else {
+                        m.lightshift as u8
+                    };
+                    base[face] = if colour & 2 != 0 {
+                        [r, shade >> 1, shade]
+                    } else {
+                        [shade; 3]
+                    };
+                }
+                out[f] = Some(base);
+            }
+            out
+        }
+    }
+
+    /// Classic's group bases at whole frames are the port's: its integer
+    /// projection, cross and shade, and its slot allocator. F 841 (tick
+    /// 2000) had one face at shade 36 where the port has 38.
+    #[test]
+    fn classic_bases_are_the_ports_at_whole_frames() {
+        let t = Timeline::new();
+        let oracle = port_oracle::bases(t.frames());
+        let mut checked = 0;
+        for f in (1..=MAIN_LAST_FRAME as usize).filter(|f| f % 7 == 0 || *f == 841) {
+            let s = t.at((MAIN_ORIGIN + f as i64) as f64, Style::Classic);
+            let expected = oracle[f].map_or([[0.0; 3]; 24], |b| b.map(|c| c.map(f32::from)));
+            assert_eq!(s.base, expected, "F {f}");
+            checked += 1;
+        }
+        assert!(checked > 300);
     }
 
     #[test]
