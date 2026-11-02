@@ -6,8 +6,10 @@ effects done so far are ALKU (the opening credits and the panning landscape), PL
 and cube), GLENZ (the glass polyhedra), TUNNELI (the dot tunnel), TECHNO (the interference rings,
 the bars and the troll), MINVBALL (the mini vector balls), 3DSINFLD (the sinus field flight),
 DDSTARS (the hidden starfield, which the original plays only when started as `SECOND U`), LNS&ZOOM
-(the glass ball over the demon face, and the rotozoomer) and U2E (the city flight). The original
-data and music come from the [faithful Rust port](https://github.com/waffleking32/SecondRealityRust).
+(the glass ball over the demon face, and the rotozoomer), U2E (the city flight) and U2A (the
+ships over the landscape). U2E and U2A share the VISU engine (`effects/visu`), and ALKU and U2A
+share the landscape (`effects/landscape`). The original data and music come from the
+[faithful Rust port](https://github.com/waffleking32/SecondRealityRust).
 
 ## Building
 
@@ -24,7 +26,7 @@ adapter.
 
     cargo run --release -p remastered -- --part plzpart
 
-- `--part NAME`: the effect to play (`alku`, `plzpart`, `glenz`, `tunneli`, `techno`, `minvball`, `3dsinfld`, `ddstars`, `lnszoom`, `u2e`; `ddstars` is the hidden part, to MUSIC0, and `alku` and `u2e` also play to MUSIC0). With none, a menu of the effects (arrows and Enter).
+- `--part NAME`: the effect to play (`alku`, `plzpart`, `glenz`, `tunneli`, `techno`, `minvball`, `3dsinfld`, `ddstars`, `lnszoom`, `u2e`, `u2a`; `ddstars` is the hidden part, to MUSIC0, and `alku`, `u2e` and `u2a` also play to MUSIC0). With none, a menu of the effects (arrows and Enter).
 - `--aspect W:H`: window shape: `16:9` (default), `9:16`, `4:3` or any W:H.
 - `--style smooth|classic`: smooth (default) or the original look.
 - `--fullscreen`: borderless fullscreen on the current monitor.

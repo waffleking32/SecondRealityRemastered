@@ -1988,6 +1988,7 @@ dependencies = [
  "srr-music",
  "techno",
  "tunneli",
+ "u2a",
  "u2e",
  "wgpu",
  "winit",
@@ -2482,6 +2483,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
 
 [[package]]
+name = "u2a"
+version = "0.1.0"
+dependencies = [
+ "alku",
+ "anyhow",
+ "bytemuck",
+ "landscape",
+ "sha2",
+ "sr-assets",
+ "srr-core",
+ "srr-gpu",
+ "visu",
+ "wgpu",
+]
+
+[[package]]
 name = "u2e"
 version = "0.1.0"
 dependencies = [
@@ -2491,6 +2508,7 @@ dependencies = [
  "sr-assets",
  "srr-core",
  "srr-gpu",
+ "visu",
  "wgpu",
 ]
 
@@ -2523,6 +2541,18 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "visu"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "sr-assets",
+ "srr-core",
+ "srr-gpu",
+ "wgpu",
+]
 
 [[package]]
 name = "walkdir"

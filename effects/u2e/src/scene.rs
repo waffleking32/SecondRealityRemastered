@@ -1,17 +1,13 @@
-//! The embedded U2E scene: the master, the shared objects, the instances and
-//! the animation stream.
+//! The embedded U2E scene: its 45 files, its name and its palette. The
+//! loader is [`visu::scene`]'s.
 //!
 //! Adapted from the port's `bins/secondreality/src/parts/visu/mod.rs`
-//! (`load_scene`, `stream_suffix`, `camera_object`) and `parts/u2e.rs`
-//! (`patched_palette`), which transliterate `VISU/C/U2E.C:208-271` and
-//! `:337-350`. The formats are `sr_assets::visu`'s.
+//! (`load_scene`) and `parts/u2e.rs` (`patched_palette`), which
+//! transliterate `VISU/C/U2E.C:208-271` and `:337-350`.
 
-use std::rc::Rc;
-
-use anyhow::{Context, Result, anyhow};
-use sr_assets::visu::{
-    Animation, Master, ObjectData, read_animation, read_master, read_object, read_scene_list,
-};
+use anyhow::Result;
+use sr_assets::visu::read_master;
+pub use visu::scene::{InstanceInfo, NO_OBJECT, Scene, file};
 
 macro_rules! scene_file {
     ($name:literal) => {
@@ -75,114 +71,9 @@ pub static FILES: [(&str, &[u8]); 45] = [
 /// The packed scene's name (`U2E.C:208`).
 pub const NAME: &str = "U2E";
 
-/// [`InstanceInfo::object`] of the camera, `co[0]`, which has no geometry
-/// (`U2A.C:202-204`).
-pub const NO_OBJECT: usize = usize::MAX;
-
-/// One entry of the original's `co[]`: its object and the object's name.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct InstanceInfo {
-    /// The index into [`Scene::objects`], or [`NO_OBJECT`] for the camera.
-    pub object: usize,
-    /// The object's `NAME`, quotes included (empty for the camera).
-    pub name: Vec<u8>,
-}
-
-/// A loaded scene.
-#[derive(Debug)]
-pub struct Scene {
-    /// The `.00M` master: the city flag, the palette and the object table.
-    pub master: Master,
-    /// One object per distinct file, in first-use order.
-    pub objects: Vec<Rc<ObjectData>>,
-    /// `co[]`, the camera first.
-    pub instances: Vec<InstanceInfo>,
-    /// The first stream named by the `.0AA` scene list.
-    pub animation: Animation,
-}
-
-/// The `a/10+'A'`, `a%10+'A'` scene-stream suffix (`U2A.C:213`): scene 1 is
-/// `.0AB`. The C's `char` arithmetic wraps the same way.
-fn stream_suffix(scene: u16) -> String {
-    let tens = char::from(b'A'.wrapping_add((scene / 10) as u8));
-    let ones = char::from(b'A'.wrapping_add((scene % 10) as u8));
-    format!("{tens}{ones}")
-}
-
-fn file<'a>(files: &[(&str, &'a [u8])], name: &str) -> Result<&'a [u8]> {
-    files
-        .iter()
-        .find(|(n, _)| *n == name)
-        .map(|(_, bytes)| *bytes)
-        .ok_or_else(|| anyhow!("the scene has no file {name}"))
-}
-
-impl Scene {
-    /// The U2E scene from [`FILES`].
-    pub fn load() -> Result<Scene> {
-        Scene::load_from(NAME, &FILES)
-    }
-
-    /// Load the packed scene `name` from `files`, as the port's `load_scene`
-    /// does (`U2A.C:148-227`, `U2E.C:208-271`): the master, one object per
-    /// distinct number in its table (later duplicates share it), the scene
-    /// list and the first stream it names, decoded with `conum` objects.
-    pub fn load_from(name: &str, files: &[(&str, &[u8])]) -> Result<Scene> {
-        let master_name = format!("{name}.00M");
-        let master =
-            read_master(file(files, &master_name)?).with_context(|| master_name.clone())?;
-
-        let mut objects: Vec<Rc<ObjectData>> = Vec::new();
-        let mut numbers: Vec<u16> = Vec::new();
-        let mut instances = vec![InstanceInfo {
-            object: NO_OBJECT,
-            name: Vec::new(),
-        }];
-        for &number in &master.objects {
-            // `e <= f` searches the earlier entries for the same number and
-            // copies the object struct (`U2A.C:187-200`).
-            let object = match numbers.iter().position(|&n| n == number) {
-                Some(index) => index,
-                None => {
-                    let object_name = format!("{name}.{number:03}");
-                    let data = read_object(file(files, &object_name)?)
-                        .with_context(|| object_name.clone())?;
-                    objects.push(Rc::new(data));
-                    numbers.push(number);
-                    objects.len() - 1
-                }
-            };
-            instances.push(InstanceInfo {
-                object,
-                name: objects[object].name.clone(),
-            });
-        }
-
-        let list_name = format!("{name}.0AA");
-        let scenes =
-            read_scene_list(file(files, &list_name)?).with_context(|| list_name.clone())?;
-        let scene_number = *scenes
-            .scenes
-            .first()
-            .ok_or_else(|| anyhow!("{list_name}: the scene list is empty"))?;
-        let stream_name = format!("{name}.0{}", stream_suffix(scene_number));
-        let animation = read_animation(file(files, &stream_name)?, instances.len())
-            .with_context(|| stream_name.clone())?;
-
-        Ok(Scene {
-            master,
-            objects,
-            instances,
-            animation,
-        })
-    }
-
-    /// The geometry of `instance`, or `None` for the camera.
-    pub fn object(&self, instance: usize) -> Option<&ObjectData> {
-        self.objects
-            .get(self.instances.get(instance)?.object)
-            .map(|object| object.as_ref())
-    }
+/// The U2E scene from [`FILES`]: `Scene::load_from(NAME, &FILES)`.
+pub fn load() -> Result<Scene> {
+    Scene::load_from(NAME, &FILES)
 }
 
 /// `U2E.00M`'s palette, six bits per component, with entries 252 and 255
@@ -235,7 +126,7 @@ mod tests {
 
     #[test]
     fn the_scene_is_the_u2e_city() {
-        let scene = Scene::load().unwrap();
+        let scene = load().unwrap();
         assert_eq!(scene.instances.len(), 58);
         assert_eq!(scene.instances[0].object, NO_OBJECT);
         assert_eq!(scene.objects.len(), 42);
@@ -265,7 +156,7 @@ mod tests {
 
     #[test]
     fn duplicate_numbers_share_an_object() {
-        let scene = Scene::load().unwrap();
+        let scene = load().unwrap();
         for (number, instance) in scene.master.objects.iter().zip(&scene.instances[1..]) {
             let first = scene
                 .master

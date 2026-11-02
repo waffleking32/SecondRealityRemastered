@@ -10,8 +10,11 @@
 
 use srr_core::Framing;
 
+pub use visu::poses::Pose;
+use visu::poses::{CameraPose, PoseSource, Stream, camera_at};
+
 use crate::replay::{Mat, Replay};
-use crate::rotation::{UNIT, det, from_quat, gram_schmidt, mat3, slerp, to_quat};
+use crate::rotation::{det, from_quat, gram_schmidt, slerp, to_quat};
 
 /// Which instances a shape draws, and with which poses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,41 +106,6 @@ pub fn classify(replay: &Replay) -> Vec<Kind> {
     expected.sort_unstable();
     assert_eq!(moving, expected, "the moving instances are U2E's six");
     kinds
-}
-
-/// An instance's `r0` in float: `m` with 1.0 = 16384, `t` the position.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Pose {
-    pub m: [f64; 9],
-    pub t: [f64; 3],
-}
-
-impl Pose {
-    pub fn from_mat(m: &Mat) -> Pose {
-        Pose {
-            m: mat3(m),
-            t: [m.x as f64, m.y as f64, m.z as f64],
-        }
-    }
-
-    /// The entrywise lerp from `a` (u = 0) to `b` (u = 1).
-    pub fn lerp(a: &Pose, b: &Pose, u: f64) -> Pose {
-        Pose {
-            m: std::array::from_fn(|i| a.m[i] + (b.m[i] - a.m[i]) * u),
-            t: std::array::from_fn(|i| a.t[i] + (b.t[i] - a.t[i]) * u),
-        }
-    }
-
-    /// The nearest integer pose.
-    pub fn round(&self) -> Mat {
-        let [x, y, z] = self.t.map(|v| v.round() as i32);
-        Mat {
-            m: self.m.map(|v| (v * UNIT).round() as i32),
-            x,
-            y,
-            z,
-        }
-    }
 }
 
 /// A vehicle's bridge over the gap between its on states `a` and `b`.
@@ -330,7 +298,7 @@ impl Extended {
 
     /// The stream has `instance` on at state `n`.
     pub fn stream_on(&self, instance: usize, n: u32) -> bool {
-        self.replay.on[n as usize][instance]
+        Stream(&self.replay).on(instance, n)
     }
 
     fn clamp(&self, s: f64) -> (u32, f64) {
@@ -344,18 +312,10 @@ impl Extended {
     }
 
     /// The stream set's pose at `s` (spec §4.3): `None` unless on at ⌊s⌋;
-    /// lerped toward ⌊s⌋ + 1 only when that state has it on too.
+    /// lerped toward ⌊s⌋ + 1 only when that state has it on too
+    /// ([`Stream`]'s).
     pub fn stream_pose(&self, instance: usize, s: f64) -> Option<Pose> {
-        let (n, frac) = self.clamp(s);
-        if !self.stream_on(instance, n) {
-            return None;
-        }
-        let here = self.at(instance, n);
-        if frac > 0.0 && n < self.replay.last_state() && self.stream_on(instance, n + 1) {
-            Some(Pose::lerp(&here, &self.at(instance, n + 1), frac))
-        } else {
-            Some(here)
-        }
+        Stream(&self.replay).pose(instance, s)
     }
 
     /// A bridge's curve at `s` within its gap's ends, whatever the
@@ -405,15 +365,44 @@ impl Extended {
     }
 }
 
+/// The extended set as a pose source: [`Extended::pose`] and
+/// [`Extended::pose_int`], the replay's camera.
+impl PoseSource for Extended {
+    fn camera(&self, s: f64) -> CameraPose {
+        camera_at(&self.replay, s)
+    }
+
+    fn camera_int(&self, n: u32) -> Mat {
+        self.replay.cam[n as usize]
+    }
+
+    fn pose(&self, instance: usize, s: f64) -> Option<Pose> {
+        Extended::pose(self, instance, s)
+    }
+
+    fn pose_int(&self, instance: usize, n: u32) -> Option<Mat> {
+        Extended::pose_int(self, instance, n)
+    }
+}
+
+/// Runs `f` with `set`'s pose source over `ext`: [`Stream`] over its replay,
+/// or `ext` itself.
+pub fn with_source<R>(ext: &Extended, set: Set, f: impl FnOnce(&dyn PoseSource) -> R) -> R {
+    match set {
+        Set::Stream => f(&Stream(ext.replay())),
+        Set::Extended => f(ext),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::replay::Replay;
-    use crate::scene::{NO_OBJECT, Scene};
+    use crate::scene::{NO_OBJECT, Scene, load};
     use srr_core::Framing;
 
     fn build() -> (Scene, Replay) {
-        let scene = Scene::load().unwrap();
+        let scene = load().unwrap();
         let replay = Replay::new(&scene);
         (scene, replay)
     }
