@@ -11,7 +11,8 @@ struct U {
     xform: vec4<f32>,
     // width, height, the canvas's LOD, 1 = smooth
     misc: vec4<f32>,
-    // phase (0 black, 1 card, 2 landscape), mask layer (-1 none), the card's a, -
+    // phase (0 black, 1 card, 2 landscape), mask layer (-1 none), the card's a,
+    // 1 when `coverage` holds this frame's text (smooth)
     state: vec4<i32>,
     // classic's o, k, j, -
     land: vec4<i32>,
@@ -21,6 +22,8 @@ struct U {
 
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var masks: texture_2d_array<u32>;
+// Smooth's text coverage α per output pixel, from the glyph pass (`glyphs.wgsl`).
+@group(2) @binding(0) var coverage: texture_2d<f32>;
 
 const SCREEN_W: i32 = 320;
 const SCREEN_H: i32 = 400;
@@ -97,15 +100,24 @@ fn classic(r: vec2<f32>) -> vec3<f32> {
     return decode6(vec3<u32>(max(v, vec3<i32>(0))));
 }
 
-// Smooth (spec §4.7; Task 6 adds the cards and the text): the canvas at (u + o, v/1.2),
-// encoded, faded in display units, decoded.
-fn smooth_frag(r: vec2<f32>) -> vec3<f32> {
-    if (u.state.x != 2) {
+// Smooth (spec §4.7), in display units: a card is α·f; the landscape is the canvas at
+// (u + o, v/1.2), encoded and faded, with the text over it as the screen blend
+// e + α·f_t·(1 − e) (palette2's T + P·(1 − T/63) in reals); then decoded.
+fn smooth_frag(r: vec2<f32>, px: vec2<i32>) -> vec3<f32> {
+    let phase = u.state.x;
+    var alpha = 0.0;
+    if (u.state.w == 1) {
+        alpha = textureLoad(coverage, px, 0).r;
+    }
+    if (phase == 1) {
+        return srgb_decode(vec3<f32>(alpha * u.sm.w));
+    }
+    if (phase != 2) {
         return vec3<f32>(0.0);
     }
     let lin = landscape_smooth(r.x + u.sm.x, r.y / 1.2, u.misc.z);
     let e = srgb_encode(lin) * u.sm.y;
-    return srgb_decode(e);
+    return srgb_decode(e + alpha * u.sm.z * (1.0 - e));
 }
 
 @fragment
@@ -116,5 +128,5 @@ fn fs(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
     if (u.misc.w < 0.5) {
         return vec4<f32>(classic(r), 1.0);
     }
-    return vec4<f32>(smooth_frag(r), 1.0);
+    return vec4<f32>(smooth_frag(r, vec2<i32>(frag.xy)), 1.0);
 }

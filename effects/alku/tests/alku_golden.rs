@@ -1,8 +1,11 @@
-//! Golden frames and golden-free checks of ALKU's GPU pass (spec §5), classic
-//! half: the pass on the original's 320 × 400 grid against the CPU reference,
-//! the end against U2A's page, and the cards, the landscape and the credits
-//! through `AlkuPass` into a 4-sample target as the player and export create
-//! it (the pass draws single-sample into the resolved `view`).
+//! Golden frames and golden-free checks of ALKU's GPU pass (spec §5).
+//!
+//! Classic: the pass on the original's 320 × 400 grid against the CPU
+//! reference, the end against U2A's page. Smooth: the extended landscape, the
+//! continuous pan and the distance-field text, checked against classic's text.
+//! Both styles' cards, landscape and credits go through `AlkuPass` into a
+//! 4-sample target as the player and export create it (the pass draws
+//! single-sample into the resolved `view`).
 
 use alku::Data;
 use alku::pass::{AlkuPass, HOLD_GRID, ORIGINAL_GRID};
@@ -51,6 +54,12 @@ fn draw(
 fn classic(gpu: &Gpu, pass: &mut AlkuPass, ticks: f64, w: u32, h: u32) -> Vec<u8> {
     let xform = landscape::band_transform(&framing(w, h));
     draw(gpu, pass, ticks, Style::Classic, (w, h), xform)
+}
+
+/// Smooth at `ticks` in a `w`×`h` frame, through the band's view.
+fn smooth(gpu: &Gpu, pass: &mut AlkuPass, ticks: f64, w: u32, h: u32) -> Vec<u8> {
+    let xform = landscape::band_transform(&framing(w, h));
+    draw(gpu, pass, ticks, Style::Smooth, (w, h), xform)
 }
 
 /// A differing pixel: its index, what the GPU gave and what was wanted.
@@ -243,4 +252,144 @@ fn classic_wide_shows_the_panoramas_columns() {
         margin.iter().filter(|p| **p != [0; 3]).count() > margin.len() / 2,
         "the left margin is mostly black"
     );
+}
+
+#[test]
+fn alku_smooth_frames_match_their_goldens() {
+    let Some((gpu, _, mut pass)) = setup() else {
+        return;
+    };
+    for tick in GOLDEN_TICKS {
+        for (w, h) in SHAPES {
+            let rgba = smooth(&gpu, &mut pass, tick as f64, w, h);
+            golden::check(&format!("alku-{tick}-smooth-{w}x{h}"), w, h, &rgba);
+        }
+    }
+}
+
+#[test]
+fn smooth_is_black_before_the_cards_and_between_card_3_and_the_picture() {
+    let Some((gpu, _, mut pass)) = setup() else {
+        return;
+    };
+    for (w, h) in SHAPES {
+        for tick in [600.0, 2600.0] {
+            let rgba = smooth(&gpu, &mut pass, tick, w, h);
+            assert!(
+                rgba.chunks(4).all(|p| p[..3] == [0; 3]),
+                "{tick} {w}x{h}: not black"
+            );
+        }
+    }
+}
+
+#[test]
+fn smooth_holds_the_end() {
+    let Some((gpu, _, mut pass)) = setup() else {
+        return;
+    };
+    for (w, h) in SHAPES {
+        let end = smooth(&gpu, &mut pass, 5549.0, w, h);
+        assert!(end.chunks(4).any(|p| p[..3] != [0; 3]), "{w}x{h}: black");
+        for tick in [5551.0, 6000.0] {
+            assert!(
+                smooth(&gpu, &mut pass, tick, w, h) == end,
+                "{tick} {w}x{h} differs from 5549"
+            );
+        }
+    }
+}
+
+/// Spec §5 and ruling AK3: in 9:16 smooth continues the sky above the band
+/// and the ground below it. The top and bottom fifths have no pure black
+/// pixel, and the top fifth has a star (a channel ≥ 100/255).
+#[test]
+fn smooth_portrait_extends_sky_and_ground() {
+    let Some((gpu, _, mut pass)) = setup() else {
+        return;
+    };
+    let (w, h) = (180u32, 320u32);
+    let rgba = smooth(&gpu, &mut pass, 3550.0, w, h);
+    let rows = |r: std::ops::Range<u32>| {
+        rgba[(r.start * w * 4) as usize..(r.end * w * 4) as usize]
+            .chunks(4)
+            .map(|p| [p[0], p[1], p[2]])
+            .collect::<Vec<_>>()
+    };
+    let (top, bottom) = (rows(0..h / 5), rows(h - h / 5..h));
+    let black = |px: &[[u8; 3]]| px.iter().filter(|p| **p == [0; 3]).count();
+    assert_eq!(black(&top), 0, "black pixels in the top fifth");
+    assert_eq!(black(&bottom), 0, "black pixels in the bottom fifth");
+    let star = top.iter().map(|p| *p.iter().max().unwrap()).max().unwrap();
+    eprintln!("brightest top-fifth channel: {star}");
+    assert!(star >= 100, "no star in the top fifth (brightest {star})");
+}
+
+/// Ruling AK4: smooth pans continuously; half a pixel of pan shows.
+#[test]
+fn smooth_pans_continuously() {
+    let Some((gpu, _, mut pass)) = setup() else {
+        return;
+    };
+    let a = smooth(&gpu, &mut pass, 3003.0, 320, 180);
+    let b = smooth(&gpu, &mut pass, 3007.5, 320, 180);
+    assert!(a != b, "3003.0 and 3007.5 are equal");
+}
+
+/// Ruling AK5: smooth has no flash at the fade-out's start.
+#[test]
+fn smooth_has_no_flash() {
+    let Some((gpu, _, mut pass)) = setup() else {
+        return;
+    };
+    let brightest = |rgba: Vec<u8>| rgba.chunks(4).map(|p| p[0]).max().unwrap();
+    let out = brightest(smooth(&gpu, &mut pass, 1500.0, 320, 180));
+    let held = brightest(smooth(&gpu, &mut pass, 1499.0, 320, 180));
+    eprintln!("brightest: {held} at 1499, {out} at 1500");
+    assert!(held > 200, "the card is dim: {held}");
+    assert!(out <= held, "{out} at 1500 against {held} at 1499");
+}
+
+/// Ruling AK6: smooth's letters are classic's. At 320 × 180, tick 3550
+/// (batch 0), where smooth's coverage is above ½ the classic pixel is level 2
+/// or 3, and classic's level-3 pixels are covered.
+#[test]
+fn smooth_text_is_where_classic_text_is() {
+    let Some((gpu, data, mut pass)) = setup() else {
+        return;
+    };
+    let (w, h) = (320u32, 180u32);
+    let xform = landscape::band_transform(&framing(w, h));
+    let state = timeline::at(3550.0, Style::Smooth);
+    let coverage = pass.coverage(&gpu, &state, xform, (w, h));
+    assert_eq!(coverage.len(), (w * h) as usize);
+    let mask = &data.masks[3];
+    // At 320 × 180 one output pixel is one unit: pixel (i, j) has its centre at
+    // (u, v) = (i + ½, j + ½), on screen pixel (⌊u⌋, ⌊v/0.6 + 50⌋), as classic samples it.
+    let level = |i: u32, j: u32| {
+        let l = ((f64::from(j) + 0.5) / 0.6 + 50.0).floor() as usize;
+        mask[l * alku::text::WIDTH + i as usize]
+    };
+    let (mut covered, mut covered_on_text, mut level3, mut level3_covered) = (0, 0, 0, 0);
+    for j in 0..h {
+        for i in 0..w {
+            let on = coverage[(j * w + i) as usize] > 0.5;
+            let k = level(i, j);
+            covered += usize::from(on);
+            covered_on_text += usize::from(on && k >= 2);
+            level3 += usize::from(k == 3);
+            level3_covered += usize::from(on && k == 3);
+        }
+    }
+    let on_text = covered_on_text as f64 / covered as f64;
+    let found = level3_covered as f64 / level3 as f64;
+    eprintln!(
+        "covered {covered}: {covered_on_text} on level ≥ 2 ({:.2}%); level 3 {level3}: \
+         {level3_covered} covered ({:.2}%)",
+        on_text * 100.0,
+        found * 100.0
+    );
+    assert!(covered > 300, "{covered} covered pixels");
+    assert!(on_text >= 0.98, "{:.2}% on classic text", on_text * 100.0);
+    assert!(found >= 0.85, "{:.2}% of level 3 covered", found * 100.0);
 }

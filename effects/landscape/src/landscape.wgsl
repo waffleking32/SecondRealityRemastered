@@ -48,6 +48,11 @@ fn landscape_catmull_rom(t: f32) -> vec4<f32> {
 // Catmull-Rom on the canvas at mip `level`, as nine bilinear taps (LNS&ZOOM's form):
 // `pos` in level-0 texels. The sampler mirrors past the panorama's ends and clamps
 // above the sky and below the ground.
+//
+// De-ringed: the result is clamped, per channel, to the range of the 2 × 2 texels it
+// interpolates between (four more taps, each at a texel centre, so exact and still
+// mirrored). Without it, Catmull-Rom's negative lobes ring around every star: a dark
+// halo on the sky, black where it undershoots past 0.
 fn landscape_catmull9(pos: vec2<f32>, level: i32) -> vec3<f32> {
     let dims = vec2<f32>(textureDimensions(landscape_canvas, level));
     let full = vec2<f32>(textureDimensions(landscape_canvas, 0));
@@ -75,14 +80,30 @@ fn landscape_catmull9(pos: vec2<f32>, level: i32) -> vec3<f32> {
         }
         sum += ky[j] * row;
     }
-    return sum;
+    let c0 = (b + 0.5) / dims;
+    let c1 = (b + 1.5) / dims;
+    let n00 = textureSampleLevel(landscape_canvas, landscape_canvas_sampler, c0, f32(level)).rgb;
+    let n10 = textureSampleLevel(
+        landscape_canvas,
+        landscape_canvas_sampler,
+        vec2<f32>(c1.x, c0.y),
+        f32(level),
+    ).rgb;
+    let n01 = textureSampleLevel(
+        landscape_canvas,
+        landscape_canvas_sampler,
+        vec2<f32>(c0.x, c1.y),
+        f32(level),
+    ).rgb;
+    let n11 = textureSampleLevel(landscape_canvas, landscape_canvas_sampler, c1, f32(level)).rgb;
+    let lo = min(min(n00, n10), min(n01, n11));
+    let hi = max(max(n00, n10), max(n01, n11));
+    return clamp(sum, lo, hi);
 }
 
-// Smooth: the canvas at panorama position (X, Y), band row Y (negative above the band,
-// 150 and more below), Catmull-Rom in linear light at level of detail `lod` (log2 of
-// canvas texels per output pixel), blending the two nearest levels. Linear RGB, 0-1.
-fn landscape_smooth(X: f32, Y: f32, lod: f32) -> vec3<f32> {
-    let pos = vec2<f32>(X, Y + LANDSCAPE_EXTEND);
+// Catmull-Rom at canvas position `pos` (level-0 texels), blending the two mip levels
+// nearest `lod`.
+fn landscape_canvas_at(pos: vec2<f32>, lod: f32) -> vec3<f32> {
     let top = f32(textureNumLevels(landscape_canvas) - 1u);
     let l = clamp(lod, 0.0, top);
     let l0 = floor(l);
@@ -90,6 +111,37 @@ fn landscape_smooth(X: f32, Y: f32, lod: f32) -> vec3<f32> {
     if (l > l0) {
         c = mix(c, landscape_catmull9(pos, i32(l0) + 1), l - l0);
     }
-    // Catmull-Rom overshoots; keep it displayable.
+    return c;
+}
+
+// How fast the band's texture gives way to the flat ground below it, in band rows: the
+// mirrored band's weight is exp(-(Y - 150)/LANDSCAPE_SEAM_ROWS).
+const LANDSCAPE_SEAM_ROWS: f32 = 10.0;
+// The mirrored band's extra level of detail is log2(1 + (Y - 150)/LANDSCAPE_SEAM_BLUR_ROWS).
+const LANDSCAPE_SEAM_BLUR_ROWS: f32 = 3.0;
+// Past this weight the mirrored band is not sampled.
+const LANDSCAPE_SEAM_MIN: f32 = 1.0 / 1024.0;
+
+// Smooth: the canvas at panorama position (X, Y), band row Y (negative above the band,
+// 150 and more below), Catmull-Rom in linear light at level of detail `lod` (log2 of
+// canvas texels per output pixel), blending the two nearest levels. Linear RGB, 0-1.
+//
+// Below the band the canvas's ground is flat per column, which would meet the painted
+// ground in a hard line at Y = 150. So the band is mirrored about its bottom edge and
+// blended in, fading out and blurring over a few rows: at Y = 150 the two are the same
+// point, so the texture runs on without a seam and softens into the flat ground.
+fn landscape_smooth(X: f32, Y: f32, lod: f32) -> vec3<f32> {
+    var c = landscape_canvas_at(vec2<f32>(X, Y + LANDSCAPE_EXTEND), lod);
+    let below = Y - f32(LANDSCAPE_ROWS);
+    if (below > 0.0) {
+        let w = exp(-below / LANDSCAPE_SEAM_ROWS);
+        if (w > LANDSCAPE_SEAM_MIN) {
+            let mirrored = vec2<f32>(X, f32(LANDSCAPE_ROWS) - below + LANDSCAPE_EXTEND);
+            // Blurred more the further it is reflected, so it reads as ground, not a mirror.
+            let blur = log2(1.0 + below / LANDSCAPE_SEAM_BLUR_ROWS);
+            c = mix(c, landscape_canvas_at(mirrored, max(lod, 0.0) + blur), w);
+        }
+    }
+    // De-ringed per level, so already within the texels' range; kept as a guard.
     return clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
 }
