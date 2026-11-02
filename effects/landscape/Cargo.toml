@@ -10,6 +10,7 @@ bytemuck.workspace = true
 sr-assets.workspace = true
 srr-core.workspace = true
 srr-gpu.workspace = true
+srr-text.workspace = true
 wgpu.workspace = true
 
 [dev-dependencies]

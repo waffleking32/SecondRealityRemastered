@@ -4,8 +4,10 @@
 //! [`font`]: `FONA.UH`'s strip. [`text`]: the seven texts, their level masks and glyph
 //! placements. [`Data`]: everything decoded and derived, built once. [`timeline`]: the
 //! state at a time, constants only. [`reference`]: the CPU classic frame, the port's oracle.
+//! [`pass`]: the GPU pass.
 
 pub mod font;
+pub mod pass;
 pub mod reference;
 pub mod text;
 pub mod timeline;
