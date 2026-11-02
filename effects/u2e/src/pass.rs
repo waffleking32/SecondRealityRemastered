@@ -1,15 +1,23 @@
-//! U2E's GPU side (spec §4.8): the intro pass and classic's object pass.
+//! U2E's GPU side (spec §4.8): the intro pass, classic's object pass and
+//! smooth's world and object passes.
 //!
 //! The intro (ticks < 282) is a full-screen pass: the column u ∈ [68, 253) at
-//! full height and the sides elsewhere (§4.2). From tick 282 classic draws
-//! the frame's mesh ([`crate::mesh::build`]) in one draw call, in painter's
-//! order (the GPU keeps primitive order), with no depth attachment and one
-//! sample, into the target's resolved `view`, cleared to classic's DAC entry
-//! 255 (§4.5, §4.7). Both styles draw this way until smooth's pipelines
-//! land (plan Task 5).
+//! full height and the sides elsewhere (§4.2), into the target's resolved
+//! `view`; classic tests pixel centres, smooth takes exact coverage.
+//!
+//! From tick 282 classic draws the frame's mesh ([`crate::mesh::build`]) in
+//! one draw call, in painter's order (the GPU keeps primitive order), with no
+//! depth attachment and one sample, into `view`, cleared to classic's DAC
+//! entry 255 (§4.5, §4.7).
+//!
+//! Smooth draws into `msaa_view` resolved into `view` (or straight into
+//! `view` with one sample), with the target's reversed-Z depth cleared to 0:
+//! first the world (the road plane and the sky, §4.6), then the same mesh
+//! with depth compare `Greater` (§4.6, §4.8).
 
 use srr_core::Framing;
-use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
+use srr_core::Style;
+use srr_gpu::{COLOR_FORMAT, DEPTH_FORMAT, Gpu, SAMPLES, Target, srgb};
 
 use crate::fixed;
 use crate::mesh::Vertex;
@@ -41,12 +49,18 @@ pub fn view_transform(frame: &Framing) -> [f32; 4] {
     ]
 }
 
-/// The uniform block: xform, proj, misc, size.
-const PARAMS_BYTES: u64 = 4 * 16;
+/// The uniform block: xform, proj, misc, size and the camera's three rows.
+const PARAMS_BYTES: u64 = 7 * 16;
 /// The first vertex buffer's capacity, in vertices.
 const INITIAL_VERTICES: u64 = 16 * 1024;
 
-/// The intro and classic pipelines, the uniforms, the palette and the
+/// Smooth's pipelines for one sample count.
+struct Smooth {
+    world: wgpu::RenderPipeline,
+    objects: wgpu::RenderPipeline,
+}
+
+/// The intro, classic and smooth pipelines, the uniforms, the palette and the
 /// vertex buffer.
 pub struct U2ePass {
     params: wgpu::Buffer,
@@ -54,7 +68,10 @@ pub struct U2ePass {
     capacity: u64,
     bind: wgpu::BindGroup,
     intro: wgpu::RenderPipeline,
+    intro_smooth: wgpu::RenderPipeline,
     classic: wgpu::RenderPipeline,
+    /// Indexed by `samples > 1`: for a 1-sample target and a [`SAMPLES`] one.
+    smooth: [Smooth; 2],
     /// (δx, δy), [`DELTA`] unless a test measures another.
     pub delta: [f32; 2],
     palette: wgpu::Buffer,
@@ -122,7 +139,12 @@ impl U2ePass {
                 0 => Float32x3, 1 => Float32, 2 => Float32x3, 3 => Uint32x4, 4 => Float32
             ],
         };
-        let pipeline = |label, vs, fs, buffers: &[Option<wgpu::VertexBufferLayout>]| {
+        let pipeline = |label,
+                        vs,
+                        fs,
+                        buffers: &[Option<wgpu::VertexBufferLayout>],
+                        depth: Option<wgpu::CompareFunction>,
+                        samples: u32| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&pipeline_layout),
@@ -143,26 +165,65 @@ impl U2ePass {
                     cull_mode: None,
                     ..Default::default()
                 },
-                depth_stencil: None,
-                multisample: Default::default(),
+                depth_stencil: depth.map(|compare| wgpu::DepthStencilState {
+                    format: DEPTH_FORMAT,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(compare),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: wgpu::MultisampleState {
+                    count: samples,
+                    ..Default::default()
+                },
                 multiview_mask: None,
                 cache: None,
             })
         };
-        let intro = pipeline("u2e intro", "vs_full", "fs_intro_classic", &[]);
+        let intro = pipeline("u2e intro", "vs_full", "fs_intro_classic", &[], None, 1);
+        let intro_smooth = pipeline(
+            "u2e intro smooth",
+            "vs_full",
+            "fs_intro_smooth",
+            &[],
+            None,
+            1,
+        );
         let classic = pipeline(
             "u2e classic",
             "vs_classic",
             "fs_classic",
-            &[Some(vertex_layout)],
+            &[Some(vertex_layout.clone())],
+            None,
+            1,
         );
+        let smooth = [1, SAMPLES].map(|samples| Smooth {
+            world: pipeline(
+                "u2e world",
+                "vs_full",
+                "fs_world",
+                &[],
+                Some(wgpu::CompareFunction::Always),
+                samples,
+            ),
+            objects: pipeline(
+                "u2e smooth",
+                "vs_smooth",
+                "fs_smooth",
+                &[Some(vertex_layout.clone())],
+                Some(wgpu::CompareFunction::Greater),
+                samples,
+            ),
+        });
         let pass = U2ePass {
             params,
             vertices,
             capacity: INITIAL_VERTICES,
             bind,
             intro,
+            intro_smooth,
             classic,
+            smooth,
             delta: DELTA,
             palette,
         };
@@ -181,9 +242,11 @@ impl U2ePass {
             .write_buffer(&self.palette, 0, bytemuck::cast_slice(&entries));
     }
 
-    /// Draws `state` into `target`'s resolved `view` (any sample count): the
-    /// intro, or `mesh` in painter's order over the cleared void, through
-    /// `xform` ([`view_transform`] or [`ORIGINAL_GRID`]).
+    /// Draws `state` into `target` through `xform` ([`view_transform`] or
+    /// [`ORIGINAL_GRID`]): the intro into `view`; then in classic `mesh` in
+    /// painter's order over the cleared void into `view`, in smooth the world
+    /// and `mesh` with depth into `msaa_view` (resolved) or `view`. The
+    /// target may have 1 or [`SAMPLES`] samples.
     ///
     /// The uniforms and vertices are written with `queue.write_buffer`, so
     /// draw at most once per submitted encoder.
@@ -197,7 +260,7 @@ impl U2ePass {
         xform: [f32; 4],
     ) {
         let projection = fixed::projection();
-        let params: [[f32; 4]; 4] = [
+        let params: [[f32; 4]; 7] = [
             xform,
             [
                 projection.mul_x as f32,
@@ -207,6 +270,9 @@ impl U2ePass {
             ],
             [0.0, state.fade, state.intro.0, state.intro.1],
             [target.width() as f32, target.height() as f32, 0.0, 0.0],
+            camera_row(state, 0),
+            camera_row(state, 1),
+            camera_row(state, 2),
         ];
         gpu.queue
             .write_buffer(&self.params, 0, bytemuck::cast_slice(&params));
@@ -220,6 +286,10 @@ impl U2ePass {
             }
             gpu.queue
                 .write_buffer(&self.vertices, 0, bytemuck::cast_slice(mesh));
+        }
+        if !intro && state.style == Style::Smooth {
+            self.draw_smooth(enc, target, mesh);
+            return;
         }
         let clear = if intro {
             wgpu::Color::BLACK
@@ -244,7 +314,10 @@ impl U2ePass {
         });
         pass.set_bind_group(0, &self.bind, &[]);
         if intro {
-            pass.set_pipeline(&self.intro);
+            pass.set_pipeline(match state.style {
+                Style::Classic => &self.intro,
+                Style::Smooth => &self.intro_smooth,
+            });
             pass.draw(0..3, 0..1);
         } else if !mesh.is_empty() {
             pass.set_pipeline(&self.classic);
@@ -252,6 +325,60 @@ impl U2ePass {
             pass.draw(0..mesh.len() as u32, 0..1);
         }
     }
+}
+
+impl U2ePass {
+    /// Smooth's city: the world, then the mesh with depth.
+    fn draw_smooth(&self, enc: &mut wgpu::CommandEncoder, target: &Target, mesh: &[Vertex]) {
+        let (view, resolve) = match &target.msaa_view {
+            Some(msaa) => (msaa, Some(&target.view)),
+            None => (&target.view, None),
+        };
+        let pipelines = &self.smooth[usize::from(target.samples() > 1)];
+        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("u2e smooth"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view,
+                depth_slice: None,
+                resolve_target: resolve,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &target.depth_view,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(0.0),
+                    store: wgpu::StoreOp::Discard,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_bind_group(0, &self.bind, &[]);
+        pass.set_pipeline(&pipelines.world);
+        pass.draw(0..3, 0..1);
+        if !mesh.is_empty() {
+            pass.set_pipeline(&pipelines.objects);
+            pass.set_vertex_buffer(0, self.vertices.slice(..));
+            pass.draw(0..mesh.len() as u32, 0..1);
+        }
+    }
+}
+
+/// Row `i` of the camera's world-to-camera rotation, with the camera's world
+/// position's component `i` in w (the world pass inverts the view with it).
+fn camera_row(state: &U2eState, i: usize) -> [f32; 4] {
+    let r = &state.camera.r;
+    [
+        r[i * 3] as f32,
+        r[i * 3 + 1] as f32,
+        r[i * 3 + 2] as f32,
+        state.camera.p[i] as f32,
+    ]
 }
 
 /// The page clear, index 255, through classic's DAC at fade step `fade`, in

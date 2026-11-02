@@ -5,6 +5,7 @@
 
 use srr_core::Style;
 
+use crate::coplanar::Layers;
 use crate::extended::Extended;
 use crate::replay::Replay;
 use crate::rotation::{gram_schmidt, mat3};
@@ -60,10 +61,12 @@ pub struct U2eState {
     pub style: Style,
 }
 
-/// The scene, its replay and its extended set, built once.
+/// The scene, its replay, its extended set and smooth's coplanar layers,
+/// built once.
 pub struct Timeline {
     scene: Scene,
     extended: Extended,
+    layers: Layers,
 }
 
 impl Default for Timeline {
@@ -79,7 +82,12 @@ impl Timeline {
         let replay = Replay::new(&scene);
         assert_eq!(replay.last_state(), LAST_STATE);
         let extended = Extended::new(&replay);
-        Timeline { scene, extended }
+        let layers = Layers::new(&scene);
+        Timeline {
+            scene,
+            extended,
+            layers,
+        }
     }
 
     pub fn scene(&self) -> &Scene {
@@ -88,6 +96,11 @@ impl Timeline {
 
     pub fn extended(&self) -> &Extended {
         &self.extended
+    }
+
+    /// Smooth's coplanar layers (spec §4.6).
+    pub fn layers(&self) -> &Layers {
+        &self.layers
     }
 
     pub fn replay(&self) -> &Replay {

@@ -11,6 +11,7 @@
 //! side: the frame's [`mesh`] and the intro and object passes ([`pass`],
 //! §4.8).
 
+pub mod coplanar;
 pub mod extended;
 pub mod fixed;
 pub mod mesh;

@@ -384,14 +384,19 @@ It is not used for display.
   the float facing at s, over the shape's set (§4.4).
 - **Depth instead of the painter (ruling U7).** A `Depth32Float` reversed-Z buffer with 4× MSAA, so
   the name hacks and the sort are not needed.
-- **Coplanar faces.** Several objects carry overlapping coplanar faces that the original resolves
-  by list order (e.g. `kulmatalot`'s colour-16 and colour-96 faces, `talot02`, the details of
-  `KDETAIL04`/`KDETAIL12`). Each face gets a coplanar layer: the number of earlier faces in `ORD0`
-  order that lie in the same plane (normals within 1e-3, plane offset within 2 units) and overlap
-  it.
+- **Coplanar faces.** Overlapping coplanar faces would z-fight where the original resolves them
+  by list order. Each face gets a coplanar layer (`coplanar::layers`): one more than the highest
+  layer among the earlier faces in `ORD0` order that lie in the same plane (normals within 1e-3,
+  plane offset within 2 units) and overlap it, at most 15. Taking the highest layer rather than
+  the count keeps every overlapping pair ordered.
   - The nine `_` instances get object layers 0–8 in instance order, as the stable sort draws them.
   - The depth is nudged by `(1 + (16·object layer + face layer)·2⁻²⁰)`, so ties resolve as the
     original's order did.
+  - Measured (Task 5): no object of the scene has an overlapping coplanar pair, so every face
+    layer is 0. `kulmatalot`'s faces are coplanar in 13 pairs (its four roofs at z = 6752, two
+    walls at y = −33500) but form disjoint boxes. Between instances, the nearest near-coplanar
+    overlaps are 3–13 units apart (`katdetai03`'s decals over `talokoe`'s roof, `puistotie` over
+    `_platform0`), all with the later instance on top, which depth resolves on its own.
 - **Lighting.** It is the original's model: a light fixed in camera space,
   L = (12118, 10603, 3030) in 1.14 units, and `b = 128 + (n·L)/2²¹`, clamped to 0–255. Here n is
   the rotated normal as the original rotates it, in 1.14 units and not renormalised, so a unit
@@ -530,9 +535,9 @@ pixel. Tests use it to compare with the reference.
 | 3898 (n = 16) | 4316 | `20f3d62fced3ac8938933a1f3aca1dbe92b058808f88bdea2937ce5d788f9df8` (all 255) |
 
 - **GPU classic against the reference.** Render the nine states through `ORIGINAL_GRID` at
-  320 × 150 and compare with the reference's rows 25–174 through the palette:
-  the measured share of differing pixels must be ≤ 5% per state. Record the measured shares in
-  the test's comment.
+  320 × 150 and compare with the reference's rows 25–174 through the palette. Each state must stay
+  within its ceiling in the per-state table described below. Record the measured shares in the
+  test's comment.
   - Measured (Task 4): the share of pixels more than one ramp entry off is 1.0–4.5% per state.
     The colour share (any difference over 3/255) reaches 13.4% at state 451 (the Gouraud trees)
     and 5.4–7.3% at 1151, 1700 and 1801, where many pixels are one ramp entry off. There are two
@@ -553,6 +558,8 @@ pixel. Tests use it to compare with the reference.
   eye with the port's frame at boot 418 + tick. Golden-free assertions:
   - classic is black at tick 20 and white at ticks 200 and 3898, in every shape;
   - smooth is white at ticks 200 and 3898;
+  - at tick 16, 320×180 smooth, the column's centre is 6-bit grey 32 (within 1) and a side pixel
+    is black; at 331×180 the column's edge pixels are half covered;
   - at tick 284, 320×180 classic, more than 95% of pixels show `pal[26]`;
   - at tick 1400, 180×320 smooth, the bottom quarter has under 2% pure black pixels (the road
     plane fills the void);

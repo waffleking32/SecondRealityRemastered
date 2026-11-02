@@ -1,7 +1,8 @@
 //! Golden frames and golden-free checks of U2E's GPU passes (spec §5):
 //! classic against the CPU reference on the original's grid, and the intro,
 //! the city and the fade through `U2ePass` into a 4-sample target, as the
-//! player and export create it (classic draws into its resolved `view`).
+//! player and export create it (classic draws into its resolved `view`,
+//! smooth into `msaa_view` with depth).
 
 use srr_core::{Framing, Style};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
@@ -45,8 +46,21 @@ fn draw(
 
 /// Classic at `ticks` in a `w`×`h` target, with the shape's set.
 fn render(gpu: &Gpu, pass: &mut U2ePass, tl: &Timeline, ticks: f64, w: u32, h: u32) -> Vec<u8> {
+    render_style(gpu, pass, tl, ticks, w, h, Style::Classic)
+}
+
+/// `style` at `ticks` in a `w`×`h` target, with the shape's set.
+fn render_style(
+    gpu: &Gpu,
+    pass: &mut U2ePass,
+    tl: &Timeline,
+    ticks: f64,
+    w: u32,
+    h: u32,
+    style: Style,
+) -> Vec<u8> {
     let frame = framing(w, h);
-    let state = tl.at(ticks, Style::Classic);
+    let state = tl.at(ticks, style);
     let mesh = mesh::build(tl, &state, set_for(&frame));
     draw(gpu, pass, &state, &mesh, w, h, view_transform(&frame))
 }
@@ -283,5 +297,110 @@ fn the_void_above_the_logo_is_black() {
             i as u32 % w,
             i as u32 / w
         );
+    }
+}
+
+/// The golden ticks (spec §5): the band fading, the first wall, roofs and the
+/// ship, `s01`'s forced distance, the logo, fade step 8.
+const GOLDEN_TICKS: [u32; 6] = [85, 284, 1400, 2300, 3700, 3890];
+
+#[test]
+fn smooth_frames_match_their_goldens() {
+    let Some(gpu) = require_adapter() else { return };
+    let tl = Timeline::new();
+    let mut pass = U2ePass::new(&gpu);
+    for tick in GOLDEN_TICKS {
+        for (w, h) in SHAPES {
+            let rgba = render_style(&gpu, &mut pass, &tl, f64::from(tick), w, h, Style::Smooth);
+            golden::check(&format!("u2e-{tick}-smooth-{w}x{h}"), w, h, &rgba);
+        }
+    }
+}
+
+#[test]
+fn smooth_is_white_in_the_hold_and_at_the_end() {
+    let Some(gpu) = require_adapter() else { return };
+    let tl = Timeline::new();
+    let mut pass = U2ePass::new(&gpu);
+    for (w, h) in [(320, 180), (180, 320), (320, 240)] {
+        for tick in [200.0, 3898.0] {
+            let rgba = render_style(&gpu, &mut pass, &tl, tick, w, h, Style::Smooth);
+            let odd = rgba.chunks(4).filter(|p| p[..3] != [255; 3]).count();
+            assert_eq!(odd, 0, "tick {tick} {w}x{h}: {odd} pixels are not white");
+        }
+    }
+}
+
+#[test]
+fn the_road_fills_the_void_in_portrait() {
+    let Some(gpu) = require_adapter() else { return };
+    let tl = Timeline::new();
+    let mut pass = U2ePass::new(&gpu);
+    let (w, h) = (180usize, 320usize);
+    let rgba = render_style(&gpu, &mut pass, &tl, 1400.0, 180, 320, Style::Smooth);
+    let bottom = &rgba[(h * 3 / 4) * w * 4..];
+    let black = bottom.chunks(4).filter(|p| p[..3] == [0, 0, 0]).count();
+    let total = bottom.len() / 4;
+    assert!(
+        black * 50 < total,
+        "{black} of {total} bottom-quarter pixels are black"
+    );
+}
+
+#[test]
+fn smooth_fades_the_column_in() {
+    let Some(gpu) = require_adapter() else { return };
+    let tl = Timeline::new();
+    let mut pass = U2ePass::new(&gpu);
+    let w = 320usize;
+    let rgba = render_style(&gpu, &mut pass, &tl, 16.0, 320, 180, Style::Smooth);
+    let at = |x: usize, y: usize| &rgba[(y * w + x) * 4..(y * w + x) * 4 + 3];
+    // Tick 16: the column is min(63, 2t) = 32 in 6-bit units.
+    let (lo, hi) = (display8([31; 3])[0], display8([33; 3])[0]);
+    let centre = at(160, 90);
+    assert!(
+        centre.iter().all(|&c| (lo..=hi).contains(&c)),
+        "centre {centre:?}, want {lo}..={hi}"
+    );
+    assert_eq!(at(10, 90), [0, 0, 0], "a side pixel");
+    // The column's edges, u = 68 and 253, cover whole pixels at 320 wide.
+    assert_eq!(at(67, 90), [0, 0, 0]);
+    assert_eq!(at(68, 90), centre);
+    assert_eq!(at(252, 90), centre);
+    assert_eq!(at(253, 90), [0, 0, 0]);
+}
+
+/// Smooth's column edges are exact coverage. At 331 × 180 the view is 331
+/// units wide, u = x − 5.5 at a pixel's left edge, so pixels 73 and 258 are
+/// half covered by the column u ∈ [68, 253).
+#[test]
+fn smooth_column_edges_are_exact_coverage() {
+    let Some(gpu) = require_adapter() else { return };
+    let tl = Timeline::new();
+    let mut pass = U2ePass::new(&gpu);
+    let (w, h) = (331u32, 180u32);
+    // Tick 40: the column is 63, the sides 0.
+    let state = tl.at(40.0, Style::Smooth);
+    let rgba = draw(
+        &gpu,
+        &mut pass,
+        &state,
+        &[],
+        w,
+        h,
+        view_transform(&framing(w, h)),
+    );
+    let at = |x: u32| rgba[((90 * w + x) * 4) as usize];
+    // Half of white in linear light.
+    let half = (srgb::encode(0.5) * 255.0).round() as u8;
+    for (x, want) in [
+        (72, 0),
+        (73, half),
+        (74, 255),
+        (257, 255),
+        (258, half),
+        (259, 0),
+    ] {
+        assert!(at(x).abs_diff(want) <= 1, "pixel {x}: {} vs {want}", at(x));
     }
 }

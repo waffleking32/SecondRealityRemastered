@@ -28,8 +28,9 @@ pub struct Vertex {
     /// `[base, ramp end, flags, layer]`: the palette base (the face's
     /// colour byte), the last ramp offset the face may read (7, 15 or 30 by
     /// its shade bits, 1 with none), the combined polygon flags
-    /// ([`poly_flags`], `F_GOURAUD` marks a Gouraud face) and the coplanar
-    /// layer (0 until smooth sets it).
+    /// ([`poly_flags`], `F_GOURAUD` marks a Gouraud face) and smooth's
+    /// coplanar layer, `16 · object layer + face layer`
+    /// ([`crate::coplanar::Layers::of`]; classic ignores it).
     pub face: [u32; 4],
     /// Smooth's continuous flat shade, `clamp(b / 2^k, 1, 30)` with
     /// `b = 128 + n·L / 2²¹` (spec §4.6); 1 with no shade bits.
@@ -117,7 +118,8 @@ pub fn build(tl: &Timeline, state: &U2eState, set: Set) -> Vec<Vertex> {
         let Some(place) = slot.as_ref() else {
             continue;
         };
-        push_face(&mut out, object, place, &face);
+        let layer = tl.layers().of(face.instance, face.face);
+        push_face(&mut out, object, place, &face, layer);
     }
     out
 }
@@ -127,6 +129,7 @@ fn push_face(
     object: &ObjectData,
     place: &Placed,
     face: &crate::fixed::DrawFace,
+    layer: u32,
 ) {
     let poly = &object.polys[face.face];
     let sides = usize::from(face.sides);
@@ -159,7 +162,7 @@ fn push_face(
         u32::from(poly.color as u8),
         ramp_end(flags),
         u32::from(flags),
-        0,
+        layer,
     ];
     let flat_shade = shade(face_normal, flags) as f32;
     let vertex = |k: usize| {
