@@ -3,7 +3,8 @@
 //!
 //! [`panorama`]: `HOI.U`'s 640 × 150 painted band and its palette (D24), and
 //! U2A's 320 × 200 page cut from it. [`canvas`]: smooth's linear-light canvas,
-//! the band with a star-field sky above and a blurred ground below. [`gpu`]:
+//! the band with a star-field sky above and the painted ice below, which
+//! `landscape_smooth` continues toward the viewer (ruling AK-M2). [`gpu`]:
 //! both on the GPU, sampled through [`WGSL`]. [`band_transform`]: the view
 //! both parts share.
 

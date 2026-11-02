@@ -335,7 +335,7 @@ const ALKU_ANCHORS: [(i64, (u8, u8)); 18] = [
   - `landscape_classic_index(col: i32, row: i32) -> u32` (col clamped to 0–639; a row outside
     0–149 returns the black sentinel);
   - `landscape_palette(v: u32) -> vec3<u32>`;
-  - `landscape_smooth(X: f32, Y: f32, lod: f32) -> vec3<f32>` (linear; canvas row Y + EXTEND,
+  - `landscape_smooth(X: f32, Y: f32, lod: f32, centre: f32) -> vec3<f32>` (`centre`: the view's centre column, ruling AK-M2) (linear; canvas row Y + EXTEND,
     Catmull–Rom with 9 bilinear taps).
 - `landscape::band_transform(frame: &Framing) -> [f32; 4]`: output pixel to (u, v), fit_inside
   (320, 180) about (160, 90).
@@ -400,7 +400,7 @@ const ALKU_ANCHORS: [(i64, (u8, u8)); 18] = [
 - The composite fragment:
   - Card: srgb_decode(α·f).
   - Landscape:
-    1. e = srgb_encode(landscape_smooth(u + o, v/1.2, lod))·fade;
+    1. e = srgb_encode(landscape_smooth(u + o, v/1.2, lod, 160 + o))·fade;
     2. e′ = e + α·f_t·(1 − e);
     3. srgb_decode(e′).
   - The lod comes from the output's texel footprint (units per pixel).
@@ -501,7 +501,7 @@ The names are spec §4.9's.
     `background_is_u2abg` asserting equality with `U2ABG.UH`'s decoded pixels.
   - Task 5: `fs_landscape_classic` calls `landscape_classic_index`/`landscape_palette`.
   - Task 6: delete `canvas.rs` and its tests (they live in `landscape`); `fs_landscape_smooth`
-    calls `landscape_smooth(u + 320, v/1.2, lod)`.
+    calls `landscape_smooth(u + 320, v/1.2, lod, 480.0)` (AK-M2).
   - Task 7: add `the_handover_is_seamless`. ALKU at tick 5551 equals U2A at tick 0, at 320×180,
     180×320 and 420×180, in both styles, within the golden tolerance.
   - Add `landscape` to the crates U2A depends on.

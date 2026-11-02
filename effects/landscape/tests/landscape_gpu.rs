@@ -37,8 +37,11 @@ fn fs_smooth(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
     let i = i32(p.x);
     let j = i32(p.y);
     var x = probe_x(i);
+    // The view's centre column mirrors with the point.
+    var centre = 480.0;
     if ((j & 1) == 1) {
         x = 1280.0 - x;
+        centre = 1280.0 - centre;
     }
     let pair = j / 2;
     var y = 100.3;
@@ -50,7 +53,7 @@ fn fs_smooth(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
     } else if (pair == 3) {
         lod = 2.3;
     }
-    return vec4<f32>(landscape_smooth(x, y, lod), 1.0);
+    return vec4<f32>(landscape_smooth(x, y, lod, centre), 1.0);
 }
 
 // Classic: the palette colour of panorama (col, row) for the 640 × 152 probe, rows

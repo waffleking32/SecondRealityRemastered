@@ -1,5 +1,7 @@
 //! Smooth's canvas (spec §4.2): the panorama in linear light, widened by
-//! [`EXTEND`] rows of star-field sky above and blurred ground below.
+//! [`EXTEND`] rows of star-field sky above and, below, the painted ice
+//! rows to continue the ground from (ruling AK-M2): `landscape_smooth`
+//! samples them in perspective toward the viewer.
 //!
 //! The canvas is U2A's (`.superpowers/drafts/2026-11-02-remastered-u2a.md`
 //! Task 6), widened to the whole panorama: its star statistics are the
@@ -37,10 +39,43 @@ pub const STAR_COUNTS: [(u8, u32); 11] = [
 ];
 /// The cells [`STAR_COUNTS`] is out of: 622 columns × 65 rows.
 pub const SKY_CELLS: u32 = 40_430;
-/// The band rows whose mean, per column, is the ground.
-const GROUND_ROWS: std::ops::Range<usize> = 140..150;
-/// The ground's box blur reaches this many columns each way (9 in all).
-const GROUND_BLUR_RADIUS: i32 = 4;
+/// The first band row of the ice plain the ground continues: rows 122–149
+/// are ice across the middle columns (rock reaches lower only at the
+/// panorama's ends).
+pub const GROUND_TOP: usize = 122;
+/// The columns whose mean is a ground row's brightness: the ice, clear of
+/// the rock at both ends.
+const GROUND_LEVEL_COLUMNS: std::ops::Range<usize> = 64..576;
+
+/// The band row canvas ground row `g` (0 just below the band) holds: rows
+/// 149 down to [`GROUND_TOP`], then back up, mirror-repeating, so the band's
+/// last row continues without a seam and so does every turn.
+pub fn ground_source_row(g: usize) -> usize {
+    let period = BAND_ROWS - GROUND_TOP;
+    let t = g % (2 * period);
+    if t < period {
+        BAND_ROWS - 1 - t
+    } else {
+        GROUND_TOP + (t - period)
+    }
+}
+
+/// Each band row's mean linear colour over [`GROUND_LEVEL_COLUMNS`].
+fn row_levels(p: &Panorama, lin: &[[f32; 4]; PALETTE_ENTRIES]) -> Vec<[f32; 3]> {
+    let n = GROUND_LEVEL_COLUMNS.len() as f32;
+    (0..BAND_ROWS)
+        .map(|y| {
+            let mut s = [0.0f32; 3];
+            for x in GROUND_LEVEL_COLUMNS {
+                let t = lin[usize::from(p.at(x, y))];
+                for k in 0..3 {
+                    s[k] += t[k] / n;
+                }
+            }
+            s
+        })
+        .collect()
+}
 
 /// Smooth's canvas: `width` × `height` texels, row-major, linear RGBA.
 /// Rows `EXTEND..EXTEND + 150` are the band.
@@ -122,8 +157,11 @@ pub fn sky_index(col: usize, row: usize) -> u8 {
 }
 
 /// The canvas: the band in linear light, the star-field sky above, and the
-/// ground below (the mean of band rows 140–149 per column, box-blurred over
-/// 9 columns clamped at 0 and 639, the same in every row).
+/// ground below. Ground row g is band row [`ground_source_row`]`(g)`, each
+/// channel scaled so the row's mean over the ice columns is band row 149's:
+/// the painting darkens toward its last row, and the ground keeps that level
+/// instead of brightening again where the rows turn. Ground row 0 is band
+/// row 149 exactly.
 pub fn build(p: &Panorama) -> Canvas {
     let lin = linear_palette(p);
     let mut texels = Vec::with_capacity(WIDTH * HEIGHT);
@@ -132,34 +170,21 @@ pub fn build(p: &Panorama) -> Canvas {
     }
     texels.extend(p.pixels.iter().map(|&i| lin[usize::from(i)]));
 
-    let n = GROUND_ROWS.len() as f32;
-    let mean: Vec<[f32; 3]> = (0..WIDTH)
-        .map(|x| {
-            let mut s = [0.0f32; 3];
-            for y in GROUND_ROWS {
-                let t = lin[usize::from(p.at(x, y))];
-                for k in 0..3 {
-                    s[k] += t[k] / n;
-                }
+    let levels = row_levels(p, &lin);
+    let edge = levels[BAND_ROWS - 1];
+    for g in 0..EXTEND {
+        let y = ground_source_row(g);
+        let gain: [f32; 3] = std::array::from_fn(|k| {
+            if levels[y][k] > 0.0 {
+                edge[k] / levels[y][k]
+            } else {
+                1.0
             }
-            s
-        })
-        .collect();
-    let taps = (2 * GROUND_BLUR_RADIUS + 1) as f32;
-    let ground: Vec<[f32; 4]> = (0..WIDTH as i32)
-        .map(|x| {
-            let mut s = [0.0f32, 0.0, 0.0, 1.0];
-            for d in -GROUND_BLUR_RADIUS..=GROUND_BLUR_RADIUS {
-                let m = mean[(x + d).clamp(0, WIDTH as i32 - 1) as usize];
-                for k in 0..3 {
-                    s[k] += m[k] / taps;
-                }
-            }
-            s
-        })
-        .collect();
-    for _ in 0..EXTEND {
-        texels.extend_from_slice(&ground);
+        });
+        texels.extend((0..WIDTH).map(|x| {
+            let t = lin[usize::from(p.at(x, y))];
+            [t[0] * gain[0], t[1] * gain[1], t[2] * gain[2], t[3]]
+        }));
     }
 
     Canvas {
@@ -264,45 +289,55 @@ mod tests {
             "star share {share} vs {want}"
         );
 
-        // Below: no black, and every row the same.
+        // Below: the ice rows, mirror-repeating, with no black.
         let below = &c.texels[(EXTEND + BAND_ROWS) * w..];
         assert_eq!(below.len(), EXTEND * w);
-        let first = &below[..w];
-        assert!(first.iter().all(|t| t[..3].iter().any(|&v| v > 0.0)));
-        for row in below.chunks_exact(w) {
-            assert_eq!(row, first);
-        }
+        assert!(
+            below.iter().all(|t| t[..3].iter().any(|&v| v > 0.0)),
+            "black below the band"
+        );
     }
 
+    /// Ruling AK-M2: the ground rows are the ice rows 149 down to 122 and
+    /// back, mirror-repeating; row 0 is band row 149 exactly; every row keeps
+    /// band row 149's mean brightness over the ice.
     #[test]
-    fn the_ground_is_the_blurred_mean_of_the_last_ten_rows() {
+    fn the_ground_continues_the_ice_at_the_edges_level() {
         let p = Panorama::decode().unwrap();
         let c = build(&p);
         let lin = linear_palette(&p);
         let w = WIDTH;
-        let mean = |x: usize| {
-            let mut s = [0.0f32; 3];
-            for y in 140..150 {
-                let t = lin[usize::from(p.pixels[y * w + x])];
-                for k in 0..3 {
-                    s[k] += t[k] / 10.0;
-                }
-            }
-            s
+        assert_eq!(
+            (0..60).map(ground_source_row).collect::<Vec<_>>(),
+            (122..150)
+                .rev()
+                .chain(122..150)
+                .chain((146..150).rev())
+                .collect::<Vec<_>>()
+        );
+        let ground = |g: usize| &c.texels[(EXTEND + BAND_ROWS + g) * w..][..w];
+        let band = |y: usize| &c.texels[(EXTEND + y) * w..][..w];
+        assert_eq!(ground(0), band(149));
+        let mean = |row: &[[f32; 4]]| -> [f32; 3] {
+            let n = GROUND_LEVEL_COLUMNS.len() as f32;
+            std::array::from_fn(|k| row[GROUND_LEVEL_COLUMNS].iter().map(|t| t[k] / n).sum())
         };
-        let row = &c.texels[(EXTEND + BAND_ROWS) * w..][..w];
-        for x in [0usize, 3, 100, 320, 636, 639] {
-            let mut want = [0.0f32; 3];
-            for d in -4i32..=4 {
-                let m = mean((x as i32 + d).clamp(0, 639) as usize);
-                for k in 0..3 {
-                    want[k] += m[k] / 9.0;
+        let edge = mean(band(149));
+        for g in [0usize, 1, 13, 27, 28, 55, 56, 399] {
+            let y = ground_source_row(g);
+            let m = mean(ground(g));
+            for k in 0..3 {
+                assert!(
+                    (m[k] - edge[k]).abs() < 1e-5,
+                    "ground row {g}: {m:?} vs {edge:?}"
+                );
+                // A channel's gain is one number per row.
+                let gain = m[k] / mean(band(y))[k];
+                for x in [0usize, 100, 333, 639] {
+                    let want = lin[usize::from(p.at(x, y))][k] * gain;
+                    assert!((ground(g)[x][k] - want).abs() < 1e-5, "({x}, {g})");
                 }
             }
-            for k in 0..3 {
-                assert!((row[x][k] - want[k]).abs() < 1e-5, "column {x}");
-            }
-            assert_eq!(row[x][3], 1.0);
         }
     }
 

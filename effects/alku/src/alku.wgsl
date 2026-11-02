@@ -115,7 +115,8 @@ fn smooth_frag(r: vec2<f32>, px: vec2<i32>) -> vec3<f32> {
     if (phase != 2) {
         return vec3<f32>(0.0);
     }
-    let lin = landscape_smooth(r.x + u.sm.x, r.y / 1.2, u.misc.z);
+    // The view's centre, u = 160, is panorama column 160 + o.
+    let lin = landscape_smooth(r.x + u.sm.x, r.y / 1.2, u.misc.z, 160.0 + u.sm.x);
     let e = srgb_encode(lin) * u.sm.y;
     return srgb_decode(e + alpha * u.sm.z * (1.0 - e));
 }

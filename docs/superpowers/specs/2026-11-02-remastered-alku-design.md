@@ -231,10 +231,29 @@ widened to the panorama:
 - the band, rows 0–149, as the picture;
 - **above the band**, `EXTEND = 400` rows of sky. Each cell is index 47, or a star drawn from the
   histogram above by a fixed integer hash of (panorama column, canvas row);
-- **below the band**, `EXTEND` rows of ground: per column, the mean of rows 140–149, then a
-  9-column box blur (clamped at the panorama's ends), repeated for every row;
+- **below the band**, `EXTEND` rows holding the painted ice plain to continue the ground from
+  (ruling AK-M2). Ground row g is band row 149 − g for g < 28, then back up to 149 and down again
+  (`ground_source_row`: rows 149…122 mirror-repeating; 122–149 are ice across the middle
+  columns). Each row is scaled per channel so its mean over columns 64–575 equals band row 149's.
+  The painting darkens toward its last row, and the ground keeps that level instead of
+  brightening again. Ground row 0 is band row 149 exactly;
 - horizontally, the sampler mirror-repeats past columns 0 and 639. Vertically it clamps;
-- Catmull–Rom (the 9-tap bilinear form) in linear light, mip-mapped as LNS&ZOOM's LZ5 is.
+- Catmull–Rom (the 9-tap bilinear form) in linear light, mip-mapped as LNS&ZOOM's LZ5 is,
+  de-ringed: clamped per channel to the range of the 2 × 2 texels it interpolates (without
+  that, the undershoot around each star is a black ring).
+
+**The ground toward the viewer** (`landscape_smooth`, ruling AK-M2). At band row Y = 150 + s
+(s > 0) the texture is magnified by 1/ρ, ρ = 1/(1 + s/60), equally across and down:
+
+- across, about the view's centre column c (`centre`, panorama column 160 + o):
+  X′ = c + (X − c)·ρ;
+- down, canvas ground row g = 60·ln(1 + s/60), so dg/ds = ρ;
+- the mip level is max(lod − log2(1/ρ), log2(1/ρ)), so the near ground softens instead of
+  turning blocky.
+
+At s = 0, ρ = 1, so the band runs on into the ground with no line. In 9:16 the frame's bottom
+is s ≈ 162: ρ ≈ 0.27, and g ≈ 78 (the rows turn twice). Because the magnification centre moves
+with the pan, the near ground slides faster than the band, a gentle parallax.
 
 The star field is in panorama coordinates, so it pans with the band and U2A's sky continues it
 exactly.
@@ -369,7 +388,7 @@ coverage bitmaps into one signed-distance atlas:
 
 | | classic | smooth (default) |
 |---|---|---|
-| landscape | the 640 × 150 panorama, nearest; black off the band | the canvas: band, star-field sky above, blurred ground below, mirrored past the ends; Catmull–Rom in linear light |
+| landscape | the 640 × 150 panorama, nearest; black off the band | the canvas: band, star-field sky above, the painted ground continued toward the viewer below, mirrored past the ends; de-ringed Catmull–Rom in linear light |
 | pan | a whole pixel every 9 ticks | continuous, o = (t − P)/9 |
 | fades | 6-bit steps from whole ticks; the cards' one-frame flash | continuous; no flash |
 | text | the original's 4-level glyph pixels | SDF glyphs from the original bitmaps, analytic AA |
@@ -385,7 +404,7 @@ coverage bitmaps into one signed-distance atlas:
 | the page | `panorama::page(&Panorama, column: usize) -> Vec<u8>`: 320 × 200 indices, `pixels + 192` in rows 25–174, 192 in rows 0–24 and 175–179, 0 below; `panorama::page_rgb(&Panorama, column) -> Vec<u8>` through the palette | U2A's `Clear::Picture` oracle page (a test asserts it equals `U2ABG.UH`'s pixels) |
 | the canvas | `canvas::{EXTEND, STAR_COUNTS, SKY_CELLS}`; `canvas::build(&Panorama) -> Canvas` (640 × 950 linear texels; `Canvas::mips()`) | its smooth landscape, sampled at X = u + 320 |
 | the GPU side | `gpu::LandscapeGpu::new(gpu, &Panorama, &Canvas)`, with `layout()`, `bind_group()` and two samplers (canvas: mirror-repeat in u, clamp in v) | its landscape pass |
-| the WGSL | `landscape::WGSL`: `landscape_classic_index(col: i32, row: i32) -> u32`, `landscape_palette(v: u32) -> vec3<u32>` (6-bit), `landscape_smooth(X: f32, Y: f32, lod: f32) -> vec3<f32>` (linear) | its classic and smooth landscape fragments |
+| the WGSL | `landscape::WGSL`: `landscape_classic_index(col: i32, row: i32) -> u32`, `landscape_palette(v: u32) -> vec3<u32>` (6-bit), `landscape_smooth(X: f32, Y: f32, lod: f32, centre: f32) -> vec3<f32>` (linear; `centre` is the panorama column at the view's centre: ALKU 160 + o, U2A 480) | its classic and smooth landscape fragments |
 | the view | `band_transform(frame: &Framing) -> [f32; 4]`: fit_inside(320, 180) about (160, 90), output pixel to (u, v) | the same view, so ALKU's end and U2A's start line up pixel for pixel |
 
 The amendments to the U2A draft follow. If U2A's plan has not been executed, they are edits to
@@ -397,7 +416,8 @@ its spec and plan. If it has been, ALKU's plan migrates U2A (plan Task 8).
   repeat column 0.
 - **§4.2.** Smooth uses `landscape::canvas`. The star rate and histogram are the whole
   panorama's (959 / 40,430 = 2.37%, against U2A's 430 / 16,640 = 2.58% over one region). The
-  ±0.4-point test still passes either way. The ground blur is unchanged. Past column 639
+  ±0.4-point test still passes either way. The ground below the band is AK-M2's (§4.2), not the
+  blurred per-column mean, and U2A passes `centre` = 480. Past column 639
   (U2A's right margin in shapes wider than 16:9), the canvas mirrors instead of clamping.
 - **§4.8 and Tasks 5–6.** `effects/u2a/src/canvas.rs` and the `U2ABG.UH` decode for drawing go
   away. `U2ABG.UH` stays as a test asset that pins `page(…, 320)`.
@@ -439,8 +459,10 @@ At most 4 text lines of about 17 glyphs each: the cost is negligible at 4K and �
   - `STAR_COUNTS` equals the histogram recomputed from the panorama (§4.2);
   - the canvas: the band rows equal the decoded picture. In the 400 rows above, the non-sky share
     is 959/40,430 within ±0.4 points and every non-sky texel is a star index. The rows below hold
-    no black texel and are equal row to row.
-- **GPU landscape test:** `landscape_smooth` at X and 1280 − X (X a position) agrees within 1/255 (the mirror).
+    no black texel. Ground row g is band row `ground_source_row(g)` (149…122, mirror-repeating),
+    scaled per channel to band row 149's mean over the ice; ground row 0 is band row 149.
+- **GPU landscape test:** `landscape_smooth` at X and 1280 − X (X a position), with `centre` 480
+  and 800, agrees within 1/255 (the mirror).
 - **CPU unit tests** (`effects/alku`):
   - the strip has 76 runs, and the release's row 29 is as §4.3 says;
   - each of the seven masks has §4.3's SHA-256;
@@ -523,10 +545,14 @@ At most 4 text lines of about 17 glyphs each: the cost is negligible at 4K and �
 - **AK3 — recomposition:** fit_inside(320, 180) about the band, as U2A.
   - Classic keeps the original's black above and below the band (TC6, LZ8, UA5). In wider shapes
     it shows the panorama's neighbouring columns and repeats the edge past 0 or 639.
-  - Smooth continues the sky with picture-statistics stars, blurs the ground below, and mirrors
-    past the panorama's ends.
+  - Smooth continues the sky with picture-statistics stars, continues the painted ground toward
+    the viewer below (AK-M2), and mirrors past the panorama's ends.
 
   Cost if wrong: look only.
+- **AK-M2 — the ground below the band (controller ruling, Task 6).** Smooth continues the painted
+  ice toward the viewer in perspective (§4.2), at the band's last row's brightness, blurring
+  with nearness, instead of a per-column constant. Shared, so U2A gets it. Cost if wrong: look
+  only.
 - **AK4 — continuous time in smooth.** The pan is o = (t − P)/9; the fades are linear in display
   units. Classic keeps the whole-tick steps (a pixel every 9 ticks, which is 12 output pixels at
   4K). Cost if wrong: classic's pan judders at 4K, as the original does.

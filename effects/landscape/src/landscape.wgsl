@@ -114,33 +114,35 @@ fn landscape_canvas_at(pos: vec2<f32>, lod: f32) -> vec3<f32> {
     return c;
 }
 
-// How fast the band's texture gives way to the flat ground below it, in band rows: the
-// mirrored band's weight is exp(-(Y - 150)/LANDSCAPE_SEAM_ROWS).
-const LANDSCAPE_SEAM_ROWS: f32 = 10.0;
-// The mirrored band's extra level of detail is log2(1 + (Y - 150)/LANDSCAPE_SEAM_BLUR_ROWS).
-const LANDSCAPE_SEAM_BLUR_ROWS: f32 = 3.0;
-// Past this weight the mirrored band is not sampled.
-const LANDSCAPE_SEAM_MIN: f32 = 1.0 / 1024.0;
+// The ground below the band (ruling AK-M2). The canvas holds the painted ice rows below
+// the band, mirror-repeating, at the band's last row's brightness. Below the band's
+// edge the ground comes toward the viewer: s band rows below the edge, the texture is
+// magnified by 1/rho, rho = 1/(1 + s/D), the same across and down, about the view's
+// centre column. Down, that is canvas ground row g = D·ln(1 + s/D) (dg/ds = rho).
+// rho is 1 at the edge, so the band runs on into the ground with no line.
+const LANDSCAPE_GROUND_DEPTH: f32 = 60.0;
+// As the ground is magnified it is drawn from coarser mips, log2(1/rho) levels at most
+// (when the view's own footprint asks for less), so near ground softens, not blocks.
+const LANDSCAPE_GROUND_BLUR: f32 = 1.0;
 
 // Smooth: the canvas at panorama position (X, Y), band row Y (negative above the band,
 // 150 and more below), Catmull-Rom in linear light at level of detail `lod` (log2 of
 // canvas texels per output pixel), blending the two nearest levels. Linear RGB, 0-1.
-//
-// Below the band the canvas's ground is flat per column, which would meet the painted
-// ground in a hard line at Y = 150. So the band is mirrored about its bottom edge and
-// blended in, fading out and blurring over a few rows: at Y = 150 the two are the same
-// point, so the texture runs on without a seam and softens into the flat ground.
-fn landscape_smooth(X: f32, Y: f32, lod: f32) -> vec3<f32> {
-    var c = landscape_canvas_at(vec2<f32>(X, Y + LANDSCAPE_EXTEND), lod);
-    let below = Y - f32(LANDSCAPE_ROWS);
-    if (below > 0.0) {
-        let w = exp(-below / LANDSCAPE_SEAM_ROWS);
-        if (w > LANDSCAPE_SEAM_MIN) {
-            let mirrored = vec2<f32>(X, f32(LANDSCAPE_ROWS) - below + LANDSCAPE_EXTEND);
-            // Blurred more the further it is reflected, so it reads as ground, not a mirror.
-            let blur = log2(1.0 + below / LANDSCAPE_SEAM_BLUR_ROWS);
-            c = mix(c, landscape_canvas_at(mirrored, max(lod, 0.0) + blur), w);
-        }
+// `centre` is the panorama column at the view's centre (u = 160, so 160 + the pan):
+// below the band the ground is magnified about it.
+fn landscape_smooth(X: f32, Y: f32, lod: f32, centre: f32) -> vec3<f32> {
+    let edge = f32(LANDSCAPE_ROWS);
+    var c: vec3<f32>;
+    if (Y <= edge) {
+        c = landscape_canvas_at(vec2<f32>(X, Y + LANDSCAPE_EXTEND), lod);
+    } else {
+        let s = Y - edge;
+        let rho = 1.0 / (1.0 + s / LANDSCAPE_GROUND_DEPTH);
+        let g = LANDSCAPE_GROUND_DEPTH * log(1.0 + s / LANDSCAPE_GROUND_DEPTH);
+        let xs = centre + (X - centre) * rho;
+        let magnified = -log2(rho);
+        let l = max(lod - magnified, LANDSCAPE_GROUND_BLUR * magnified);
+        c = landscape_canvas_at(vec2<f32>(xs, edge + g + LANDSCAPE_EXTEND), l);
     }
     // De-ringed per level, so already within the texels' range; kept as a guard.
     return clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
