@@ -6,7 +6,7 @@
 //! classic's colours are the port's to the 6-bit unit. A float projection
 //! rounds differently from the source's `>> 15` matrix words, truncating
 //! divides and word-pixel cross, and lands a face's shade a step or two off
-//! (F 841: 36 where the source has 38).
+//! (F 841 face 2: float 38 where the source has 36).
 //!
 //! Adapted from the port's `bins/secondreality/src/parts/glenz/math.rs`
 //! (`matrix_yxz`, `rotate`, `project`, `clip_y`), `mod.rs` (`draw_objects`,

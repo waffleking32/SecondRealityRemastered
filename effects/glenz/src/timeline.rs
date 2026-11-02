@@ -207,6 +207,16 @@ impl Timeline {
             (Style::Classic, Some(_)) => {
                 // Classic's facing and shade are the source's integers at
                 // frame k (`fixed`); the drawn geometry stays float.
+                //
+                // The GPU rasterizes float winding, so a face can be drawn
+                // front while its integer cross says back (65 faces on 64
+                // whole frames, float cross <= 60.7; more at fractional
+                // frames as faces turn toward the viewer). Such faces keep
+                // base [0,0,0] and show backpal/4, which equals the source's
+                // own first-visible-frame colour for grey words. Forcing the
+                // integer facing onto the GPU would allow two overlapping
+                // fronts at fractional frames, breaking the R=face+1 sum, so
+                // this is accepted.
                 let crosses = fixed::first_crosses(&self.frames, k)
                     .expect("the first solid is on at frame k");
                 for (face, &c) in crosses.iter().enumerate() {
@@ -570,19 +580,24 @@ mod tests {
 
     /// Classic's group bases at whole frames are the port's: its integer
     /// projection, cross and shade, and its slot allocator. F 841 (tick
-    /// 2000) had one face at shade 36 where the port has 38.
+    /// 2000) face 2 had float shade 38 where the port has 36.
     #[test]
     fn classic_bases_are_the_ports_at_whole_frames() {
         let t = Timeline::new();
         let oracle = port_oracle::bases(t.frames());
         let mut checked = 0;
-        for f in (1..=MAIN_LAST_FRAME as usize).filter(|f| f % 7 == 0 || *f == 841) {
+        for (f, entry) in oracle
+            .iter()
+            .enumerate()
+            .take(MAIN_LAST_FRAME as usize + 1)
+            .skip(1)
+        {
             let s = t.at((MAIN_ORIGIN + f as i64) as f64, Style::Classic);
-            let expected = oracle[f].map_or([[0.0; 3]; 24], |b| b.map(|c| c.map(f32::from)));
+            let expected = entry.map_or([[0.0; 3]; 24], |b| b.map(|c| c.map(f32::from)));
             assert_eq!(s.base, expected, "F {f}");
             checked += 1;
         }
-        assert!(checked > 300);
+        assert_eq!(checked, 2153);
     }
 
     #[test]

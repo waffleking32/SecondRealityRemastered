@@ -271,7 +271,7 @@ its projected (sx, row) points: twice its signed area in original pixels. Negati
 the fractions. `classic`'s facing and shade (not its drawn geometry) come from the source's integer
 path at the whole frame: the `MATHSIN.INC` matrix words, `rotlist`, `cliplist`, `projlist` and the
 word-pixel cross, with the `shrd` form of the second shift (a float projection lands some faces a
-shade step or two off, e.g. F 841: 36 for the source's 38).
+shade step or two off, e.g. F 841 face 2: float 38 where the source's integer path gives 36).
 
 **Smooth's one clean-up.** Over F 744–800 the replay's `ypos` hunts between −2799 and −2815 on
 alternate frames (it steps by 16 toward −2800 and never lands). `smooth` holds it at −2799 there
