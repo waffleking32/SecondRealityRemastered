@@ -70,8 +70,8 @@ pub fn data() -> &'static Data {
     DATA.get_or_init(build)
 }
 
-/// A little-endian word.
-fn word(bytes: &[u8], at: usize) -> u16 {
+/// A little-endian word at byte `at`.
+pub(crate) fn word(bytes: &[u8], at: usize) -> u16 {
     u16::from_le_bytes([bytes[at], bytes[at + 1]])
 }
 

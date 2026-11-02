@@ -2,20 +2,104 @@
 //! oracle the hash tests check (spec §4.2–§4.5).
 //!
 //! Adapted from the port's `bins/secondreality/src/parts/lnszoom.rs`
-//! (`frame`): the wipe in closed form, and the lens as one clean
-//! `draw_lens` over `back` (spec §4.3: equal to the port's frame at all 715
-//! lens frames). The rotozoomer is Task 3's: it is black here for now.
+//! (`frame`): the wipe in closed form, the lens as one clean `draw_lens`
+//! over `back` (spec §4.3: equal to the port's frame at all 715 lens
+//! frames) and the rotozoomer's integer walk ([`walk_index`]). [`classic_grid`]
+//! extends the frame over a recomposed output (§4.7, ruling LZ8).
+
+use srr_core::Framing;
 
 use crate::data::{HEIGHT, MEMORY, PICTURE_BYTES, WIDTH, data};
 use crate::lens::draw_lens;
+use crate::rotozoom::walk_index;
 use crate::timeline::{Phase, phase_at};
 use crate::wipe::classic_span;
+
+/// The reference frame: 320 × 240 square units, a row 1.2 units tall.
+const REF_W: f64 = 320.0;
+const REF_H: f64 = 240.0;
+const ROW: f64 = REF_H / HEIGHT as f64;
+/// The tolerance of the cover's edges, so an exact edge adds no cell.
+const EPSILON: f64 = 1e-9;
+
+/// The original pixels covering an output: columns `x0 … x0 + w − 1`, rows
+/// `y0 … y0 + h − 1`, row-major.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Grid {
+    pub x0: i32,
+    pub y0: i32,
+    pub w: u32,
+    pub h: u32,
+}
+
+/// The whole original pixels covering `fit_inside(320, 240)` centred on
+/// (160, 120): pixel (X, Y) is the cell [X, X + 1) × [1.2Y, 1.2Y + 1.2), and
+/// every cell the extent touches by more than 1e-9 units is in the grid
+/// (the left and top edges floored, the right and bottom ones ceiled). 16:9
+/// is x −54, 428 wide; 9:16 is y −138, 476 tall.
+pub fn grid_for(frame: &Framing) -> Grid {
+    let (w, h) = frame.fit_inside(REF_W, REF_H);
+    let (left, right) = (REF_W / 2.0 - w / 2.0, REF_W / 2.0 + w / 2.0);
+    let (top, bottom) = (REF_H / 2.0 - h / 2.0, REF_H / 2.0 + h / 2.0);
+    let x0 = (left + EPSILON).floor() as i32;
+    let x1 = (right - EPSILON).ceil() as i32;
+    let y0 = (top / ROW + EPSILON).floor() as i32;
+    let y1 = (bottom / ROW - EPSILON).ceil() as i32;
+    Grid {
+        x0,
+        y0,
+        w: (x1 - x0).max(0) as u32,
+        h: (y1 - y0).max(0) as u32,
+    }
+}
+
+/// Classic's `w × h` index cells at whole tick `tick`, row-major. The
+/// rotozoomer walks on over every cell; the face phases show
+/// [`classic_frame`] inside the picture and the picture (`back`, never the
+/// composited frame) clamped to its own edge outside it, which is index 0;
+/// black is 0 everywhere (spec §4.7, ruling LZ8).
+pub fn classic_grid(tick: i64, grid: &Grid) -> Vec<u8> {
+    let (w, h) = (grid.w as usize, grid.h as usize);
+    let mut cells = vec![0u8; w * h];
+    let xs = grid.x0..grid.x0 + grid.w as i32;
+    let ys = grid.y0..grid.y0 + grid.h as i32;
+    match phase_at(tick) {
+        Phase::Black => {}
+        Phase::Rot { k } => {
+            for (row, y) in cells.chunks_exact_mut(w.max(1)).zip(ys) {
+                let r = i64::from(y.div_euclid(2));
+                for (cell, x) in row.iter_mut().zip(xs.clone()) {
+                    *cell = walk_index(k, i64::from(x.div_euclid(2)), r);
+                }
+            }
+        }
+        Phase::Wipe { .. } | Phase::Face | Phase::Lens { .. } => {
+            let frame = classic_frame(tick);
+            let picture = &data().picture;
+            for (row, y) in cells.chunks_exact_mut(w.max(1)).zip(ys) {
+                for (cell, x) in row.iter_mut().zip(xs.clone()) {
+                    let (cx, cy) = (x.clamp(0, WIDTH as i32 - 1), y.clamp(0, HEIGHT as i32 - 1));
+                    let at = cy as usize * WIDTH + cx as usize;
+                    *cell = if (cx, cy) == (x, y) {
+                        frame[at]
+                    } else {
+                        picture[at]
+                    };
+                }
+            }
+        }
+    }
+    cells
+}
 
 /// The port's 64,000-byte index frame at whole tick `tick`.
 pub fn classic_frame(tick: i64) -> Vec<u8> {
     let d = data();
     match phase_at(tick) {
-        Phase::Black | Phase::Rot { .. } => vec![0; PICTURE_BYTES],
+        Phase::Black => vec![0; PICTURE_BYTES],
+        Phase::Rot { k } => (0..HEIGHT as i64)
+            .flat_map(|y| (0..WIDTH as i64).map(move |x| walk_index(k, x / 2, y / 2)))
+            .collect(),
         Phase::Face => d.picture.clone(),
         Phase::Wipe { n } => {
             let mut frame = vec![0; PICTURE_BYTES];
@@ -46,6 +130,7 @@ mod tests {
     use crate::data::data;
     use crate::palette::{classic_palette, to_rgb8};
     use sha2::{Digest, Sha256};
+    use srr_core::Framing;
 
     fn hex(bytes: &[u8]) -> String {
         Sha256::digest(bytes)
@@ -172,13 +257,91 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "Task 3: the rotozoomer"]
     fn classic_matches_the_ports_rotozoomer_hashes() {
         for (tick, want) in ROT_IDX {
             assert_eq!(hex(&classic_frame(tick)), want, ".idx at tick {tick}");
         }
         for (tick, want) in ROT_RGB {
             assert_eq!(hex(&rgb(tick)), want, ".rgb at tick {tick}");
+        }
+        // Frames 1858-1861: the zoom through 0 shows a single index.
+        for tick in 3054..=3057 {
+            let frame = classic_frame(tick);
+            assert!(frame.iter().all(|&v| v == frame[0]), "tick {tick}");
+        }
+    }
+
+    fn framing(width: u32, height: u32) -> Framing {
+        Framing { width, height }
+    }
+
+    #[test]
+    fn the_grid_extends_the_frame() {
+        let wide = grid_for(&framing(320, 180));
+        let tall = grid_for(&framing(180, 320));
+        assert_eq!(
+            wide,
+            Grid {
+                x0: -54,
+                y0: 0,
+                w: 428,
+                h: 200
+            }
+        );
+        assert_eq!(
+            tall,
+            Grid {
+                x0: 0,
+                y0: -138,
+                w: 320,
+                h: 476
+            }
+        );
+        assert_eq!(
+            grid_for(&framing(1600, 1200)),
+            Grid {
+                x0: 0,
+                y0: 0,
+                w: 320,
+                h: 200
+            }
+        );
+        let inside = |x: i32, y: i32| (0..320).contains(&x) && (0..200).contains(&y);
+        for grid in [wide, tall] {
+            let cell = |cells: &[u8], x: i32, y: i32| {
+                cells[(y - grid.y0) as usize * grid.w as usize + (x - grid.x0) as usize]
+            };
+            for tick in [1500, 2448] {
+                let cells = classic_grid(tick, &grid);
+                assert_eq!(cells.len(), (grid.w * grid.h) as usize);
+                let frame = classic_frame(tick);
+                for y in 0..200 {
+                    for x in 0..320 {
+                        assert_eq!(cell(&cells, x, y), frame[(y * 320 + x) as usize]);
+                    }
+                }
+                // The walk goes on outside: not a constant band.
+                let outside: Vec<u8> = (grid.y0..grid.y0 + grid.h as i32)
+                    .flat_map(|y| (grid.x0..grid.x0 + grid.w as i32).map(move |x| (x, y)))
+                    .filter(|&(x, y)| !inside(x, y))
+                    .map(|(x, y)| cell(&cells, x, y))
+                    .collect();
+                assert!(outside.iter().any(|&v| v != outside[0]), "tick {tick}");
+            }
+            for tick in [300, 1000] {
+                let cells = classic_grid(tick, &grid);
+                for y in grid.y0..grid.y0 + grid.h as i32 {
+                    for x in grid.x0..grid.x0 + grid.w as i32 {
+                        let v = cell(&cells, x, y);
+                        if !inside(x, y) {
+                            let at = (y.clamp(0, 199) * 320 + x.clamp(0, 319)) as usize;
+                            assert_eq!(v, data().picture[at], "tick {tick} ({x}, {y})");
+                            assert_eq!(v, 0);
+                        }
+                    }
+                }
+            }
+            assert!(classic_grid(1195, &grid).iter().all(|&v| v == 0));
         }
     }
 
@@ -193,9 +356,10 @@ mod tests {
     }
 
     #[test]
-    fn black_and_the_rotozoomer_placeholder_are_64000_bytes() {
+    fn black_and_the_rotozoomer_are_64000_bytes() {
         assert!(classic_frame(-1).iter().all(|&v| v == 0));
         assert!(classic_frame(1195).iter().all(|&v| v == 0));
         assert_eq!(classic_frame(1195).len(), 64_000);
+        assert_eq!(classic_frame(1196).len(), 64_000);
     }
 }

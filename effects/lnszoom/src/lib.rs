@@ -9,5 +9,6 @@ pub mod classic;
 pub mod data;
 pub mod lens;
 pub mod palette;
+pub mod rotozoom;
 pub mod timeline;
 pub mod wipe;

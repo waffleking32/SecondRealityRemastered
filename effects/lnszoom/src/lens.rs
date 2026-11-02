@@ -6,7 +6,7 @@
 
 use std::sync::OnceLock;
 
-use crate::data::{LENS_ROWS, PICTURE_BYTES, lens_row};
+use crate::data::{LENS_ROWS, PICTURE_BYTES, lens_row, word};
 
 /// `MAIN.C:306-307` `lensxs`/`lensys`.
 const HALF_WIDTH: i32 = 76;
@@ -15,11 +15,6 @@ const HALF_HEIGHT: i32 = 58;
 const SIM_FRAMES: usize = 716;
 /// `MAIN.C:162`: the floor opens at frame 600.
 const FLOOR_OPEN: usize = 600;
-
-/// A table word.
-fn word(table: &[u8], at: usize) -> u16 {
-    u16::from_le_bytes([table[at], table[at + 1]])
-}
 
 /// `drawlens(x, y)`: the 58 top rows down from `u1` and the 58 bottom rows
 /// up from `u2`, each row's four table passes, skipped off screen.
