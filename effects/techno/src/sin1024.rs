@@ -80,9 +80,21 @@ mod tests {
     use super::SIN1024;
 
     /// The port checks every word against `GLENZ/SIN1024.INC`; here, the
-    /// quarter points and every word within 1 of `256·sin`.
+    /// SHA-256 of the 1,024 words as little-endian i16, computed once from the
+    /// port's `upstream/SecondReality/GLENZ/SIN1024.INC`, plus the quarter
+    /// points and every word within 1 of `256·sin`.
     #[test]
     fn the_table_is_the_ports() {
+        use sha2::{Digest, Sha256};
+        let bytes: Vec<u8> = SIN1024.iter().flat_map(|v| v.to_le_bytes()).collect();
+        let hex: String = Sha256::digest(&bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(
+            hex,
+            "d2ab52c968586c0533d65f38d71f090cf09b36ca64b6caef59ff6fe56253554a"
+        );
         assert_eq!(
             [SIN1024[0], SIN1024[256], SIN1024[512], SIN1024[768]],
             [0, 256, 0, -256]

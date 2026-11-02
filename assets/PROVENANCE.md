@@ -19,3 +19,4 @@ The original Second Reality assets are public domain under the Unlicense.
 | `assets/TUNNELI/SINIT.DAT` | `282ac11e5943b4d0a775f95e67830a244f5872ae92b859278ddd2ed9cd4e31a3` |
 | `assets/TUNNELI/TUNNEL.DAT` | `7ae9ab3ca755a60709451e4e1d8e11944ad49df022e3bc30f3772acb0e698e33` |
 | `assets/TECHNO/CIRCLE2.EGA` | `3920a4fe8556b550d8e353078ceb097af9c734b4e921df1abe276fc1a33a94d7` |
+| `assets/TECHNO/TROLL.UP` | `6a9fe2c5ec513b9dd33912ad7fd7ec6606be0ffce0a0c97332731074bc07032e` |
