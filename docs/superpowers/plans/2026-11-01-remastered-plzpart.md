@@ -29,6 +29,10 @@ under `bins/secondreality/src/parts/plzpart/` (`tables.rs`, `plasma.rs`, `copper
 `raster.rs`, `release.rs`). The port is MIT-licensed and by the same author, so CPU-side code and
 unit tests may be adapted from it. Note in each file which port file it comes from.
 
+Where a test's expected value in this plan disagrees with what the port actually does (for
+example, a tick off by one around a drop's reset), the port wins. Fix the test, and say so in the
+commit message.
+
 ## Global Constraints
 
 - **Repo:** `/home/ew/workplace/reality/SecondRealityRemastered`, on branch `main`, remote
@@ -99,13 +103,13 @@ unit tests may be adapted from it. Note in each file which port file it comes fr
     srr-core GPU-free:
 
     ```rust
-    pub trait Effect<G> {
+    pub trait GpuContext { type Target; }
+    pub trait Effect<G: GpuContext> {
         fn prepare(&mut self, gpu: &G, frame: &Framing);
-        fn render(&mut self, gpu: &G, target: &G::Target, t: &Time, frame: &Framing) where G: GpuContext;
+        fn render(&mut self, gpu: &G, target: &G::Target, t: &Time, frame: &Framing);
         fn duration(&self) -> Time;
         fn name(&self) -> &'static str;
     }
-    pub trait GpuContext { type Target; }
     ```
 
   - `srr_core::Style`: a `FromStr` enum for `smooth|classic`. Unknown names are refused, and the
