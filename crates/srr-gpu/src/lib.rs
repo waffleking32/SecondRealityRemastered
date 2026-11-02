@@ -10,6 +10,6 @@ mod target;
 mod tonemap;
 
 pub use device::{Gpu, instance, require_adapter};
-pub use readback::{Readback, render_to_rgba};
-pub use target::Target;
+pub use readback::{Readback, render_to_rgba, render_to_rgba_samples};
+pub use target::{COLOR_FORMAT, DEPTH_FORMAT, Target};
 pub use tonemap::Tonemap;

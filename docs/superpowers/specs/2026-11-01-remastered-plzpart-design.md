@@ -259,6 +259,8 @@ Reference: the port's `bins/secondreality/src/parts/plzpart/`, `wiki/PLZPART.md`
     ((f + 1) mod 64). The original adds it as an unsigned byte, so negative values also step one
     texel row.
   - Both are evaluated per pixel in texture space, perspective-correct, at full resolution.
+  - A face's corners map to the port's texture points (`raster.rs` `TEXTURE_POINTS`): x 64–190,
+    y 4–60, not 0–64.
 - **Shading.**
   - Per face, `s = (ls_x·nx + ls_y·ny + ls_z·nz) / 250000 + 32`, which lies in 0–64.
   - The pixel's colour is `band[face][texel] · s/64`. The texel (1–63) picks the entry from the
@@ -269,6 +271,9 @@ Reference: the port's `bins/secondreality/src/parts/plzpart/`, `wiki/PLZPART.md`
   - `classic` uses the nearest band entry for the texel.
   - `smooth` interpolates between band entries.
   - Both keep `s` constant per face, as the original does.
+  - The bands are display (sRGB-encoded) values (ruling R12). The shade scales the display value,
+    as `shadepal` scales the DAC's, and the result is then decoded to linear, as the plasma
+    decodes its faded palette. `classic` also floors `(vga · s) >> 6` to six bits.
 - **Framing.** The original's 4:3 frame is fitted inside the screen. Widescreen gains space at
   the sides; portrait gains space above and below, and the cube keeps its size relative to the
   width.

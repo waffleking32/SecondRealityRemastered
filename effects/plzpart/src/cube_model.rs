@@ -136,8 +136,10 @@ pub fn shade(camera: &Camera, face: &Face) -> f64 {
 }
 
 /// `PLZFILL.C:37-55`: the three 64-entry bands, each two 32-entry ramps, as
-/// linear 0–1 RGB from the VGA's six bits. 0: black, blue, white; 1: black,
-/// red, yellow; 2: dark violet, green.
+/// 0–1 RGB from the VGA's six bits. These are display (sRGB-encoded) values,
+/// as the DAC shows them, not linear (ruling R12): decode them to linear for
+/// rendering, after `shadepal`'s shade (`cube.wgsl`). 0: black, blue, white;
+/// 1: black, red, yellow; 2: dark violet, green.
 pub fn bands() -> [[[f32; 3]; 64]; 3] {
     type Ramp = fn(u8) -> [u8; 3];
     let ramps: [[Ramp; 2]; 3] = [

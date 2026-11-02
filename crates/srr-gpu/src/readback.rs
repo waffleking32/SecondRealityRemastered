@@ -185,9 +185,21 @@ pub fn render_to_rgba(
     h: u32,
     f: impl FnOnce(&mut wgpu::CommandEncoder, &Target),
 ) -> Vec<u8> {
+    render_to_rgba_samples(gpu, w, h, 1, f)
+}
+
+/// [`render_to_rgba`] into a fresh [`Target`] with `samples` samples (4 for an effect that draws
+/// into `msaa_view` and resolves into `view`). The tonemap reads the resolved `view`.
+pub fn render_to_rgba_samples(
+    gpu: &Gpu,
+    w: u32,
+    h: u32,
+    samples: u32,
+    f: impl FnOnce(&mut wgpu::CommandEncoder, &Target),
+) -> Vec<u8> {
     let format = wgpu::TextureFormat::Rgba8UnormSrgb;
     let encode_as = format.remove_srgb_suffix();
-    let target = Target::new(gpu, w, h, 1);
+    let target = Target::new(gpu, w, h, samples);
     let out = gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("srr render_to_rgba"),
         size: wgpu::Extent3d {
