@@ -70,6 +70,19 @@ pub const TECHNO_START: Start = Start {
     tick_offset: 256,
 };
 
+/// MINVBALL: MUSIC1 from order 75 (the port's `music_for_part("minvball")`). The 256 pre-roll is
+/// the port's `MUSIC_PRE_ROLL`, fitted to the original's trace (75:61 at the part's tick 0); it
+/// overflows the player's ring, as the port's does. `tick_offset` was found by search against the
+/// port's per-tick CSV (spec section 3.1). No `skip`: the port's block-3 chain starts the part 3
+/// ticks early (A53), so the `--part` alignment is the original's.
+pub const MINVBALL_START: Start = Start {
+    song: "MUSIC1",
+    order: 75,
+    skip: 0,
+    pre_roll: 256,
+    tick_offset: 257,
+};
+
 /// A player plus the poll count the effect clock derives from.
 pub struct Music {
     player: Player,
@@ -441,5 +454,62 @@ mod tests {
         c.drain(&mut nc);
         assert!(!na.is_empty());
         assert_eq!(na, nc);
+    }
+
+    // The port's `--part minvball --headless --positions` run (measured 2026-11-02): the published
+    // position at these effect ticks. Each pair is the last tick of a row, then the first of the
+    // next.
+    const MINVBALL_ANCHORS: [(i64, (u8, u8)); 11] = [
+        (0, (75, 61)),
+        (3, (75, 61)),
+        (4, (75, 62)),
+        (11, (75, 63)),
+        (12, (77, 0)),
+        (270, (77, 63)),
+        (271, (78, 0)),
+        (2340, (85, 63)),
+        (2341, (86, 0)),
+        (2578, (86, 58)),
+        (2579, (86, 59)),
+    ];
+
+    #[test]
+    fn minvball_effect_ticks_publish_the_ports_positions() {
+        let mut m = Music::new(MUSIC1, &MINVBALL_START).unwrap();
+        for (tick, pos) in MINVBALL_ANCHORS {
+            while m.effect_tick() < tick {
+                m.poll();
+            }
+            assert_eq!(m.position(), pos, "at effect tick {tick}");
+        }
+    }
+
+    #[test]
+    fn the_minvball_cue_never_fires_before_the_cap() {
+        let mut m = Music::new(MUSIC1, &MINVBALL_START).unwrap();
+        while m.effect_tick() < 0 {
+            m.poll();
+        }
+        assert_eq!(m.musplus(), -3); // tick 0: the trace's 75:61, zplus 1
+        while m.effect_tick() < 130 {
+            m.poll();
+        }
+        while m.effect_tick() <= 2579 {
+            let p = m.musplus();
+            assert!(
+                !(p > -4 && p < 0),
+                "MAIN.C:194 would break ({p}) at {}",
+                m.effect_tick()
+            );
+            m.poll();
+        }
+    }
+
+    #[test]
+    fn the_minvball_pre_roll_fills_the_ring() {
+        let mut m = Music::new(MUSIC1, &MINVBALL_START).unwrap();
+        let mut s = Vec::new();
+        m.drain(&mut s);
+        assert_eq!(s.len(), m.player.ring_capacity());
     }
 }
