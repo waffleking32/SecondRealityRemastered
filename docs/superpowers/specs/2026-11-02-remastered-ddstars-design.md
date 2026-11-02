@@ -269,7 +269,10 @@ counters cap at 99 and floor at 0. Before 1199 there is no band.
   covers `y ∈ [0.6(303 − 2A + 2m), +1.2)` units: full-height rows, no interleave. The visible
   window runs from the band's top `0.6(303 − 2A)` to the slot at `0.6·294 = 176.4` units, so the
   text scrolls up out of the slot with sub-pixel motion. Over the window's 320 columns, a 50%
-  black panel dims the stars, standing in for classic's interleaved black rows. On top goes the
+  black panel dims the stars, standing in for classic's interleaved black rows. **Ruling DS6:**
+  the panel's vertical edges are feathered, fading from 50% at columns 0 and 320 to nothing 16
+  units outside them (smoothstep), so a frame wider than 4:3 shows no hard-edged box; at 4:3 and
+  narrower the feather is off screen. Classic is unchanged. On top goes the
   ink: sharp-bilinear coverage of the 2-bit source (`α = smoothstep(0.5 − w, 0.5 + w, bilinear(ink))`,
   with `w` one output pixel in source units), coloured with entries 5–7. The panel and ink show
   while `A > 4`, faded in over `A ∈ [4, 5]`.
@@ -385,7 +388,7 @@ In classic, the vertex shader evaluates it and a culled point (no pass, a respaw
 | colour | 3 depth bands, 6-bit truncated fade | blended across the band edges, continuous fade |
 | recomposition | original region exact, tiles outside it | tiles everywhere |
 | gate | per pass | fades in over one pass |
-| text | odd scanlines, `A` whole, scanline-298 quirk | continuous scroll, sharp-bilinear ink, 50% panel |
+| text | odd scanlines, `A` whole, scanline-298 quirk | continuous scroll, sharp-bilinear ink, 50% panel, feathered edges (DS6) |
 | blending | OR (per-plane `Max`) | `Max` |
 
 ### 4.10 Out of scope

@@ -407,15 +407,18 @@ fn ink_at(c: vec2<i32>) -> u32 {
     return textureLoad(text_tex, c, 0).r;
 }
 
-// The 50% panel over the window and the sharp-bilinear ink (spec §4.5),
-// premultiplied.
+// The 50% panel over the window, its vertical edges feathered out over
+// `FEATHER` units past columns 0 and 320 (ruling DS6), and the
+// sharp-bilinear ink over the 320 columns (spec §4.5), premultiplied.
+const FEATHER: f32 = 16.0;
+
 @fragment
 fn fs_text(in: FullOut) -> @location(0) vec4<f32> {
     let r = reference(in.pos);
     let a = u.misc.z;
     let fade = u.misc.w;
     let top = 0.6 * (303.0 - 2.0 * a);
-    if fade <= 0.0 || r.x < 0.0 || r.x >= 320.0 || r.y < top || r.y >= 176.4 {
+    if fade <= 0.0 || r.x < -FEATHER || r.x >= 320.0 + FEATHER || r.y < top || r.y >= 176.4 {
         return vec4<f32>(0.0);
     }
     // The source position, texel centres at half units.
@@ -451,7 +454,9 @@ fn fs_text(in: FullOut) -> @location(0) vec4<f32> {
     if g.x + g.y > 1e-6 {
         aa = dot(g, vec2<f32>(px, px / 1.2)) / (g.x + g.y);
     }
-    let alpha = smoothstep(0.5 - aa, 0.5 + aa, ink) * fade;
-    let panel = 0.5 * fade;
+    let inside = select(0.0, 1.0, r.x >= 0.0 && r.x < 320.0);
+    let alpha = smoothstep(0.5 - aa, 0.5 + aa, ink) * fade * inside;
+    let edge = smoothstep(-FEATHER, 0.0, r.x) * (1.0 - smoothstep(320.0, 320.0 + FEATHER, r.x));
+    let panel = 0.5 * fade * edge;
     return vec4<f32>(col * alpha, 1.0 - (1.0 - panel) * (1.0 - alpha));
 }
