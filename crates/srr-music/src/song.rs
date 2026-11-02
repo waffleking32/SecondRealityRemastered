@@ -57,6 +57,19 @@ pub const TUNNELI_START: Start = Start {
     tick_offset: 1,
 };
 
+/// PANICEND: block 2's music. PANICEND's tick 0 is GLENZ's tick 8362: block index 8770, with
+/// GLENZ tick g = block - 408. That held at all 5,049 TUNNELI/TECHNO ticks and all 461 PANICEND
+/// and cue-wait ticks. The port's `music_for_part("panicend")` (order 37) is not used: it
+/// publishes (0, 0) until tick 13, while the demo has 37:50 at tick 0. `tick_offset` was found
+/// by search: 0..=20 against the block-2 anchors, only 1 holds.
+pub const PANICEND_START: Start = Start {
+    song: "MUSIC1",
+    order: 0,
+    skip: 8362,
+    pre_roll: 0,
+    tick_offset: 1,
+};
+
 /// TECHNO: MUSIC1 from order 18 (the port's `music_for_part("techno")`). The 255 pre-roll is the
 /// port's 253 entry polls plus its two `extra_polls` on ticks 1 and 2, folded together. It
 /// overflows the player's ring, as the port's does. `tick_offset` was found by search against the
@@ -411,6 +424,91 @@ mod tests {
         for _ in 0..3 {
             b.poll();
             b.drain(&mut sb); // polls 3,314..=3,316
+        }
+        assert!(sa.len() > 4000, "three polls drained {}", sa.len());
+        assert_eq!(sa, sb);
+    }
+
+    // Block 2 (`secondreality --block 2 --headless --positions`, measured 2026-11-02): PANICEND's
+    // tick k is index 8770 + k. Each pair is the last tick of a row, then the first of the next.
+    const PANICEND_ANCHORS: [(i64, (u8, u8)); 11] = [
+        (0, (37, 50)),
+        (2, (37, 50)),
+        (3, (37, 51)),
+        (54, (37, 63)),
+        (55, (39, 0)),
+        (119, (39, 15)),
+        (120, (39, 16)),
+        (442, (40, 31)),
+        (443, (42, 0)),
+        (450, (42, 0)),
+        (451, (42, 1)),
+    ];
+
+    // One `Music` (8,362 skipped polls are slow in debug): the skip is silent and uncounted, the
+    // anchors to tick 120 hold, then the cue wait of `shell/idle.rs` `CueWait` (the part's last
+    // call is tick 121; the wait reads musplus from tick 122, until a negative is seen, then
+    // while <= 0, ending on the first positive) ends on tick 451 (block 2: 9221); the later
+    // anchors are checked on the way.
+    #[test]
+    fn panicend_publishes_the_demos_positions_and_the_cue_ends_on_tick_451() {
+        let mut m = Music::new(MUSIC1, &PANICEND_START).unwrap();
+        assert_eq!(m.polls(), 0);
+        let mut out = Vec::new();
+        m.drain(&mut out);
+        assert!(out.is_empty(), "skipped samples leaked: {}", out.len());
+        for (tick, pos) in PANICEND_ANCHORS.iter().filter(|a| a.0 <= 120) {
+            while m.effect_tick() < *tick {
+                m.poll();
+            }
+            assert_eq!(m.position(), *pos, "at effect tick {tick}");
+        }
+        while m.effect_tick() < 122 {
+            m.poll();
+        }
+        let mut saw_negative = false;
+        let end = loop {
+            let t = m.effect_tick();
+            if let Some((_, pos)) = PANICEND_ANCHORS.iter().find(|a| a.0 == t && a.0 > 120) {
+                assert_eq!(m.position(), *pos, "at effect tick {t}");
+            }
+            let p = m.musplus();
+            if !saw_negative && p < 0 {
+                saw_negative = true;
+            }
+            if saw_negative && p > 0 {
+                break t;
+            }
+            m.poll();
+        };
+        assert_eq!(end, 451);
+    }
+
+    // As `the_skipped_music_is_glenz_continued`: three polls drained after the 8,362-poll skip
+    // equal a fresh `skip: 0` run's polls 8,363..=8,365, exactly.
+    #[test]
+    fn the_panicend_music_is_glenz_continued() {
+        let mut a = Music::new(MUSIC1, &PANICEND_START).unwrap();
+        let mut sa = Vec::new();
+        for _ in 0..3 {
+            a.poll();
+            a.drain(&mut sa);
+        }
+        let fresh = Start {
+            skip: 0,
+            ..PANICEND_START
+        };
+        let mut b = Music::new(MUSIC1, &fresh).unwrap();
+        let mut dropped = Vec::new();
+        for _ in 0..8362 {
+            b.poll();
+            dropped.clear();
+            b.drain(&mut dropped);
+        }
+        let mut sb = Vec::new();
+        for _ in 0..3 {
+            b.poll();
+            b.drain(&mut sb);
         }
         assert!(sa.len() > 4000, "three polls drained {}", sa.len());
         assert_eq!(sa, sb);
