@@ -440,7 +440,7 @@ At most 4 text lines of about 17 glyphs each: the cost is negligible at 4K and �
   - the canvas: the band rows equal the decoded picture. In the 400 rows above, the non-sky share
     is 959/40,430 within ±0.4 points and every non-sky texel is a star index. The rows below hold
     no black texel and are equal row to row.
-- **GPU landscape test:** `landscape_smooth` at X and 1279 − X agrees within 1/255 (the mirror).
+- **GPU landscape test:** `landscape_smooth` at X and 1280 − X (X a position) agrees within 1/255 (the mirror).
 - **CPU unit tests** (`effects/alku`):
   - the strip has 76 runs, and the release's row 29 is as §4.3 says;
   - each of the seven masks has §4.3's SHA-256;

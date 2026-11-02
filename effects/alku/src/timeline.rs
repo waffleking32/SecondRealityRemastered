@@ -67,12 +67,14 @@ pub enum AlkuState {
 
 /// The state at `ticks` (spec §4.5). Classic takes everything from ⌊t⌋. Smooth's pan
 /// and fades are continuous. `ticks` is clamped to [0, `END`], so the frame holds
-/// after the pan's last step.
+/// after the pan's last step; a non-finite `ticks` is taken as 0.
 pub fn at(ticks: f64, style: Style) -> AlkuState {
+    let ticks = if ticks.is_finite() { ticks } else { 0.0 };
     let t = ticks.clamp(0.0, END as f64);
     let whole = t.floor() as i64;
-    // Classic phases on the whole tick; smooth on t itself. They agree except within a
-    // tick of a boundary, where smooth's fade is 0 anyway.
+    // Classic phases on the whole tick; smooth on t itself. Every boundary is a whole
+    // tick, so the two agree on the phase at every t, except t in (S_out + 64,
+    // S_out + 65): smooth has no text there, and classic's is at j = 0, invisible.
     let phase_t = match style {
         Style::Classic => whole as f64,
         Style::Smooth => t,
@@ -180,6 +182,22 @@ mod tests {
         match at(t, style) {
             AlkuState::Landscape { o, k, fade, text } => (o, k, fade, text),
             other => panic!("{t}: {other:?}"),
+        }
+    }
+
+    /// The batches' fade-ins, literally (spec §3): nothing else pins S_IN[1..3].
+    #[test]
+    fn the_batches_start_on_the_ports_ticks() {
+        assert_eq!(S_IN, [3398, 3956, 4514, 5072]);
+        assert_eq!(S_OUT, [3677, 4235, 4793, 5351]);
+    }
+
+    #[test]
+    fn a_non_finite_time_is_the_start() {
+        for style in [Style::Classic, Style::Smooth] {
+            for t in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+                assert_eq!(at(t, style), AlkuState::Black, "{t}");
+            }
         }
     }
 

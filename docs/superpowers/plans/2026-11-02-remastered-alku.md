@@ -349,7 +349,7 @@ const ALKU_ANCHORS: [(i64, (u8, u8)); 18] = [
 
 - [ ] **Step 1: Write the failing tests:**
   - `the_smooth_canvas_mirrors_past_the_ends` (in `effects/landscape/tests/`): a test-only
-    pipeline evaluates `landscape_smooth` at X and 1279 − X for a row of points in the band and
+    pipeline evaluates `landscape_smooth` at X and 1280 − X (X a position) for a row of points in the band and
     in the sky. The two agree within 1/255.
   - `classic_is_the_reference_on_the_original_grid`: at the 19 oracle ticks, through
     `ORIGINAL_GRID` at 320 × 400, every pixel is within 1/255 of `reference::rgb(&data, t)` (the shader
