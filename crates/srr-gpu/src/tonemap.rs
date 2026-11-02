@@ -2,6 +2,16 @@
 
 use crate::{Gpu, Target};
 
+/// The view format to tonemap into for a destination texture or swapchain of `format`.
+///
+/// It is `format`'s non-sRGB twin, so the sRGB encode always happens in the tonemap shader rather
+/// than in a driver's fixed-function encoder: readback ([`crate::render_to_rgba`]), export and the
+/// live swapchain then produce the same bytes. Create the destination with this format in its
+/// `view_formats` (when it differs), view it with this format, and build the [`Tonemap`] for it.
+pub fn shader_encode_format(format: wgpu::TextureFormat) -> wgpu::TextureFormat {
+    format.remove_srgb_suffix()
+}
+
 /// Draws a [`Target`] onto a same-sized 8-bit (or any colour) destination.
 pub struct Tonemap {
     layout: wgpu::BindGroupLayout,

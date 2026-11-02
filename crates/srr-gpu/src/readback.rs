@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 use std::sync::mpsc;
 
-use crate::{Gpu, Target, Tonemap};
+use crate::{Gpu, Target, Tonemap, shader_encode_format};
 
 const RING: usize = 4;
 const BYTES_PER_PIXEL: u32 = 4;
@@ -198,7 +198,7 @@ pub fn render_to_rgba_samples(
     f: impl FnOnce(&mut wgpu::CommandEncoder, &Target),
 ) -> Vec<u8> {
     let format = wgpu::TextureFormat::Rgba8UnormSrgb;
-    let encode_as = format.remove_srgb_suffix();
+    let encode_as = shader_encode_format(format);
     let target = Target::new(gpu, w, h, samples);
     let out = gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("srr render_to_rgba"),

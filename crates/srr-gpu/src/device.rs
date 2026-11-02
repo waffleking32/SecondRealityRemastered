@@ -9,6 +9,8 @@ pub struct Gpu {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
     pub adapter_info: wgpu::AdapterInfo,
+    /// Kept for surface capabilities.
+    pub adapter: wgpu::Adapter,
 }
 
 impl srr_core::GpuContext for Gpu {
@@ -79,6 +81,7 @@ impl Gpu {
             device,
             queue,
             adapter_info,
+            adapter,
         })
     }
 }

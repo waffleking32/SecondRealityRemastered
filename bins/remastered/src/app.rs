@@ -1,0 +1,519 @@
+//! The windowed player: a winit `ApplicationHandler` that plays one effect, or shows the menu.
+//!
+//! - The surface is configured `Fifo` with a maximum frame latency of 2, and is always drawn
+//!   through a non-sRGB view ([`choose_format`]), so the tonemap shader does the sRGB encode
+//!   exactly as export and the goldens do.
+//! - Each redraw takes `t` from [`Live`], renders the effect into a 4x MSAA [`Target`] at the
+//!   surface's physical size, tonemaps, presents and asks for the next redraw. Presenting blocks
+//!   on vsync, so this never spins.
+//! - At the effect's end the clock clamps to its duration, so the last frame holds; redraws then
+//!   stop until the window needs one.
+//! - ESC ends the effect: back to the menu if it was shown, else quit. Closing the window quits.
+
+use std::sync::Arc;
+use std::time::Instant;
+
+use anyhow::Context;
+use srr_core::{Effect, Framing, Style, Time};
+use srr_gpu::{Gpu, Target, Tonemap};
+use srr_music::{Live, Music};
+use winit::application::ApplicationHandler;
+use winit::dpi::LogicalSize;
+use winit::event::{ElementState, KeyEvent, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::keyboard::{Key, NamedKey};
+use winit::window::{Fullscreen, Window, WindowId};
+
+use crate::assets;
+use crate::menu::{self, MenuBlit, MenuState};
+use crate::registry::{EFFECTS, EffectEntry};
+
+/// What the player was asked to do.
+pub struct Options {
+    /// Play this effect; with none, show the menu.
+    pub part: Option<&'static EffectEntry>,
+    pub aspect: (u32, u32),
+    pub fullscreen: bool,
+    pub style: Style,
+    pub no_audio: bool,
+}
+
+/// The largest size at `aspect` within 80% of the monitor's logical size.
+pub fn window_size(aspect: (u32, u32), monitor: (u32, u32)) -> (u32, u32) {
+    let (aw, ah) = (aspect.0 as u64, aspect.1 as u64);
+    let max_w = monitor.0 as u64 * 4 / 5;
+    let max_h = monitor.1 as u64 * 4 / 5;
+    let w = max_w.min(max_h * aw / ah).max(1);
+    let h = (w * ah / aw).clamp(1, max_h.max(1));
+    (w as u32, h as u32)
+}
+
+/// The surface size to configure, or `None` (skip the frame) for any zero dimension.
+pub fn surface_config_for(width: u32, height: u32) -> Option<(u32, u32)> {
+    (width > 0 && height > 0).then_some((width, height))
+}
+
+/// Runs the player until it quits.
+pub fn run(options: Options) -> anyhow::Result<()> {
+    let mut builder = EventLoop::builder();
+    #[cfg(target_os = "linux")]
+    if under_wsl() {
+        // WSLg's compositor drops the connection ("Broken pipe") as soon as winit commits its
+        // client-side decorations; its X server works.
+        use winit::platform::x11::EventLoopBuilderExtX11;
+        builder.with_x11();
+    }
+    let event_loop = builder.build().context("opening the event loop")?;
+    event_loop.set_control_flow(ControlFlow::Wait);
+    let mut app = App {
+        options,
+        gfx: None,
+        scene: None,
+        error: None,
+    };
+    event_loop.run_app(&mut app).context("event loop")?;
+    match app.error {
+        Some(e) => Err(e),
+        None => Ok(()),
+    }
+}
+
+/// Whether this is WSL (whose WSLg sets `WSL_DISTRO_NAME` and serves X11 as well as Wayland).
+#[cfg(target_os = "linux")]
+fn under_wsl() -> bool {
+    std::env::var_os("WSL_DISTRO_NAME").is_some() && std::env::var_os("DISPLAY").is_some()
+}
+
+struct App {
+    options: Options,
+    gfx: Option<Gfx>,
+    scene: Option<Scene>,
+    error: Option<anyhow::Error>,
+}
+
+/// Window, surface and the device that presents to it. `surface` is declared (so dropped)
+/// before `window`.
+struct Gfx {
+    surface: wgpu::Surface<'static>,
+    window: Arc<Window>,
+    gpu: Gpu,
+    config: wgpu::SurfaceConfiguration,
+    /// The view format every pass writes through (the configured format's non-sRGB twin).
+    view_format: wgpu::TextureFormat,
+    tonemap: Tonemap,
+    menu: MenuBlit,
+}
+
+enum Scene {
+    Menu {
+        state: MenuState,
+        /// The selection and window size the uploaded image was drawn for.
+        drawn: Option<(usize, (u32, u32))>,
+    },
+    Playing(Box<Playing>),
+}
+
+struct Playing {
+    effect: Box<dyn Effect<Gpu>>,
+    /// Owns the audio stream (not `Send`), so it lives here on the main thread.
+    live: Live,
+    target: Target,
+    /// Whether ESC goes back to the menu rather than quitting.
+    from_menu: bool,
+    name: &'static str,
+    /// Frames presented and when the clock started, for the line printed at the end.
+    frames: u64,
+    started: Instant,
+    reported: bool,
+}
+
+impl Playing {
+    /// One stderr line: frames presented and their mean rate (a quick check of vsync pacing).
+    fn report(&mut self, how: &str) {
+        if !self.reported {
+            self.reported = true;
+            let secs = self.started.elapsed().as_secs_f64();
+            eprintln!(
+                "remastered: {} {how}: {} frames in {secs:.1} s ({:.1}/s), audio {}",
+                self.name,
+                self.frames,
+                self.frames as f64 / secs.max(1e-9),
+                if self.live.has_audio() { "on" } else { "off" },
+            );
+        }
+    }
+}
+
+impl Drop for Playing {
+    fn drop(&mut self) {
+        self.report("left");
+    }
+}
+
+impl App {
+    fn fail(&mut self, event_loop: &ActiveEventLoop, error: anyhow::Error) {
+        self.error = Some(error);
+        event_loop.exit();
+    }
+
+    fn open(&mut self, event_loop: &ActiveEventLoop) -> anyhow::Result<Gfx> {
+        let monitor = event_loop
+            .primary_monitor()
+            .or_else(|| event_loop.available_monitors().next());
+        let logical = monitor.as_ref().map_or((1920, 1080), |m| {
+            let s = m.size().to_logical::<f64>(m.scale_factor());
+            (s.width.round() as u32, s.height.round() as u32)
+        });
+        let (w, h) = window_size(self.options.aspect, logical);
+        let mut attrs = Window::default_attributes()
+            .with_title("Second Reality Remastered")
+            .with_inner_size(LogicalSize::new(w, h));
+        if self.options.fullscreen {
+            attrs = attrs.with_fullscreen(Some(Fullscreen::Borderless(None)));
+        }
+        let window = Arc::new(
+            event_loop
+                .create_window(attrs)
+                .context("creating the window")?,
+        );
+        let instance = srr_gpu::instance();
+        let surface = instance
+            .create_surface(window.clone())
+            .context("creating the surface")?;
+        let gpu = Gpu::for_surface(instance, &surface)?;
+        let size = window.inner_size();
+        let (config, view_format) = surface_config(&gpu, &surface, size.width, size.height)?;
+        if surface_config_for(size.width, size.height).is_some() {
+            surface.configure(&gpu.device, &config);
+        }
+        let i = &gpu.adapter_info;
+        eprintln!(
+            "remastered: {} ({:?}, {:?}); surface {:?} viewed as {:?}, {}x{} physical",
+            i.name, i.device_type, i.backend, config.format, view_format, size.width, size.height
+        );
+        Ok(Gfx {
+            tonemap: Tonemap::new(&gpu, view_format),
+            menu: MenuBlit::new(&gpu, view_format),
+            surface,
+            window,
+            gpu,
+            config,
+            view_format,
+        })
+    }
+
+    fn play(&mut self, entry: &'static EffectEntry, from_menu: bool) {
+        let Some(gfx) = &self.gfx else { return };
+        let mut effect = (entry.make)(self.options.style);
+        let (w, h) = (gfx.config.width.max(1), gfx.config.height.max(1));
+        effect.prepare(
+            &gfx.gpu,
+            &Framing {
+                width: w,
+                height: h,
+            },
+        );
+        let target = Target::new(&gfx.gpu, w, h, 4);
+        // Start the clock last, so the time spent building pipelines does not count.
+        let duration = effect.duration().seconds;
+        let live = if self.options.no_audio {
+            Live::silent(duration)
+        } else {
+            let music = assets::module(entry.music.song)
+                .with_context(|| format!("no module {}", entry.music.song))
+                .and_then(|bytes| Music::new(bytes, &entry.music));
+            match music {
+                Ok(music) => Live::start(music, duration),
+                Err(e) => {
+                    eprintln!("audio: {e:#}; running silent");
+                    Live::silent(duration)
+                }
+            }
+        };
+        self.scene = Some(Scene::Playing(Box::new(Playing {
+            effect,
+            live,
+            target,
+            from_menu,
+            name: entry.name,
+            frames: 0,
+            started: Instant::now(),
+            reported: false,
+        })));
+        gfx.window.request_redraw();
+    }
+
+    fn show_menu(&mut self, state: MenuState) {
+        self.scene = Some(Scene::Menu { state, drawn: None });
+        if let Some(gfx) = &self.gfx {
+            gfx.window.request_redraw();
+        }
+    }
+
+    fn key(&mut self, event_loop: &ActiveEventLoop, key: &Key) {
+        let Some(scene) = &mut self.scene else { return };
+        match scene {
+            Scene::Playing(p) => {
+                if *key == Key::Named(NamedKey::Escape) {
+                    if p.from_menu {
+                        // Dropping the scene stops the music.
+                        let state = MenuState::new(EFFECTS.len());
+                        self.show_menu(state);
+                    } else {
+                        event_loop.exit();
+                    }
+                }
+            }
+            Scene::Menu { state, .. } => match key {
+                Key::Named(NamedKey::Escape) => event_loop.exit(),
+                Key::Named(NamedKey::ArrowDown) => state.down(),
+                Key::Named(NamedKey::ArrowUp) => state.up(),
+                Key::Named(NamedKey::Enter) => {
+                    let entry = &EFFECTS[state.selected];
+                    self.play(entry, true);
+                    return;
+                }
+                _ => return,
+            },
+        }
+        if let Some(gfx) = &self.gfx {
+            gfx.window.request_redraw();
+        }
+    }
+
+    fn redraw(&mut self) {
+        let (Some(gfx), Some(scene)) = (&mut self.gfx, &mut self.scene) else {
+            return;
+        };
+        let size = gfx.window.inner_size();
+        // A minimised or zero-sized window: skip; a Resized event brings the next redraw.
+        let Some((w, h)) = surface_config_for(size.width, size.height) else {
+            return;
+        };
+        if (w, h) != (gfx.config.width, gfx.config.height) {
+            gfx.config.width = w;
+            gfx.config.height = h;
+            gfx.surface.configure(&gfx.gpu.device, &gfx.config);
+        }
+        let (frame, suboptimal) = match gfx.surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(t) => (t, false),
+            wgpu::CurrentSurfaceTexture::Suboptimal(t) => (t, true),
+            wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Validation => {
+                gfx.window.request_redraw();
+                return;
+            }
+            // Hidden: wait for `Occluded(false)` rather than spinning.
+            wgpu::CurrentSurfaceTexture::Occluded => return,
+            wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
+                gfx.surface.configure(&gfx.gpu.device, &gfx.config);
+                gfx.window.request_redraw();
+                return;
+            }
+        };
+        let view = frame.texture.create_view(&wgpu::TextureViewDescriptor {
+            format: Some(gfx.view_format),
+            ..Default::default()
+        });
+        let gpu = &gfx.gpu;
+        let mut enc = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("remastered frame"),
+            });
+        let mut again = false;
+        match scene {
+            Scene::Playing(p) => {
+                if (p.target.width(), p.target.height()) != (w, h) {
+                    p.target = Target::new(gpu, w, h, 4);
+                }
+                let framing = Framing {
+                    width: w,
+                    height: h,
+                };
+                let t = Time {
+                    seconds: p.live.time(),
+                };
+                p.effect.render(gpu, &p.target, &t, &framing);
+                gfx.tonemap.run(gpu, &mut enc, &p.target, &view, false);
+                p.frames += 1;
+                if t.seconds >= p.effect.duration().seconds {
+                    // The clock holds at the end: this frame stays on screen, redrawn only when
+                    // the window asks (resize, expose).
+                    p.report("ended");
+                } else {
+                    again = true;
+                }
+            }
+            Scene::Menu { state, drawn } => {
+                if *drawn != Some((state.selected, (w, h))) {
+                    let titles: Vec<_> = EFFECTS.iter().map(|e| e.title).collect();
+                    let isize = menu::image_size((w, h));
+                    let rgba = menu::render_image(&titles, state, isize);
+                    gfx.menu.upload(gpu, &rgba, isize);
+                    *drawn = Some((state.selected, (w, h)));
+                }
+                gfx.menu.draw(&mut enc, &view);
+            }
+        }
+        gpu.queue.submit([enc.finish()]);
+        gfx.window.pre_present_notify();
+        gpu.queue.present(frame);
+        if suboptimal {
+            gfx.surface.configure(&gpu.device, &gfx.config);
+        }
+        if again {
+            gfx.window.request_redraw();
+        }
+    }
+}
+
+impl ApplicationHandler for App {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.gfx.is_some() {
+            return;
+        }
+        match self.open(event_loop) {
+            Ok(gfx) => self.gfx = Some(gfx),
+            Err(e) => return self.fail(event_loop, e),
+        }
+        match self.options.part {
+            Some(entry) => self.play(entry, false),
+            None => self.show_menu(MenuState::new(EFFECTS.len())),
+        }
+    }
+
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        match event {
+            WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::Resized(_)
+            | WindowEvent::ScaleFactorChanged { .. }
+            | WindowEvent::Occluded(false) => {
+                if let Some(gfx) = &self.gfx {
+                    gfx.window.request_redraw();
+                }
+            }
+            WindowEvent::KeyboardInput {
+                event:
+                    KeyEvent {
+                        logical_key,
+                        state: ElementState::Pressed,
+                        ..
+                    },
+                ..
+            } => self.key(event_loop, &logical_key),
+            WindowEvent::RedrawRequested => self.redraw(),
+            _ => {}
+        }
+    }
+}
+
+/// The swapchain format and the view format to render through, from the surface's `formats`.
+///
+/// The view format never has the sRGB suffix, so the tonemap shader always does the encode:
+/// an sRGB format viewed through its non-sRGB twin when `view_formats_ok`
+/// (`DownlevelFlags::SURFACE_VIEW_FORMATS`), otherwise a non-sRGB 8- or 10-bit format directly.
+pub fn choose_format(
+    formats: &[wgpu::TextureFormat],
+    view_formats_ok: bool,
+) -> Option<(wgpu::TextureFormat, wgpu::TextureFormat)> {
+    use wgpu::TextureFormat as F;
+    let display = |f: F| {
+        matches!(
+            f.remove_srgb_suffix(),
+            F::Bgra8Unorm | F::Rgba8Unorm | F::Rgb10a2Unorm
+        )
+    };
+    let shader_encoded = |f: &F| srr_gpu::shader_encode_format(*f);
+    let srgb_viewed = formats
+        .iter()
+        .filter(|_| view_formats_ok)
+        .find(|f| f.is_srgb() && display(**f) && shader_encoded(f) != **f)
+        .map(|f| (*f, shader_encoded(f)));
+    let plain = || {
+        formats
+            .iter()
+            .find(|f| !f.is_srgb() && display(**f))
+            .map(|f| (*f, *f))
+    };
+    // Last resort: whatever comes first (an sRGB-only surface without view formats then gets
+    // the fixed-function encode the tonemap supports for sRGB destinations).
+    let any = || formats.first().map(|f| (*f, *f));
+    srgb_viewed.or_else(plain).or_else(any)
+}
+
+/// The swapchain configuration: the format from [`choose_format`], `Fifo`, frame latency 2.
+/// Returns it with the view format to render through.
+fn surface_config(
+    gpu: &Gpu,
+    surface: &wgpu::Surface,
+    width: u32,
+    height: u32,
+) -> anyhow::Result<(wgpu::SurfaceConfiguration, wgpu::TextureFormat)> {
+    let caps = surface.get_capabilities(&gpu.adapter);
+    let view_formats_ok = gpu
+        .adapter
+        .get_downlevel_capabilities()
+        .flags
+        .contains(wgpu::DownlevelFlags::SURFACE_VIEW_FORMATS);
+    let (format, view_format) =
+        choose_format(&caps.formats, view_formats_ok).context("the surface offers no formats")?;
+    let view_formats = if view_format != format {
+        vec![view_format]
+    } else {
+        vec![]
+    };
+    let config = wgpu::SurfaceConfiguration {
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        format,
+        color_space: wgpu::SurfaceColorSpace::Auto,
+        width: width.max(1),
+        height: height.max(1),
+        present_mode: wgpu::PresentMode::Fifo,
+        desired_maximum_frame_latency: 2,
+        alpha_mode: wgpu::CompositeAlphaMode::Auto,
+        view_formats,
+    };
+    Ok((config, view_format))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn window_size_keeps_aspect_within_the_monitor() {
+        assert_eq!(window_size((16, 9), (1920, 1080)), (1536, 864));
+        assert_eq!(window_size((9, 16), (1920, 1080)), (486, 864));
+        assert_eq!(window_size((4, 3), (1080, 1920)), (864, 648));
+    }
+
+    #[test]
+    fn the_swapchain_is_always_shader_encoded() {
+        use wgpu::TextureFormat::{Bgra8Unorm, Bgra8UnormSrgb, Rgb10a2Unorm, Rgba16Float};
+        // sRGB storage viewed as its non-sRGB twin, where views are allowed.
+        let both = [Bgra8UnormSrgb, Bgra8Unorm];
+        assert_eq!(
+            choose_format(&both, true),
+            Some((Bgra8UnormSrgb, Bgra8Unorm))
+        );
+        // Without SURFACE_VIEW_FORMATS (Dozen): the non-sRGB format itself.
+        assert_eq!(choose_format(&both, false), Some((Bgra8Unorm, Bgra8Unorm)));
+        assert_eq!(
+            choose_format(&[Bgra8UnormSrgb, Rgb10a2Unorm], false),
+            Some((Rgb10a2Unorm, Rgb10a2Unorm))
+        );
+        // A float swapchain is not encoded by the presentation engine; prefer 8-bit.
+        assert_eq!(
+            choose_format(&[Rgba16Float, Bgra8Unorm], false),
+            Some((Bgra8Unorm, Bgra8Unorm))
+        );
+        assert_eq!(choose_format(&[], true), None);
+    }
+
+    #[test]
+    fn a_zero_sized_surface_is_skipped() {
+        assert_eq!(surface_config_for(0, 720), None);
+        assert_eq!(surface_config_for(1280, 0), None);
+        assert_eq!(surface_config_for(1280, 720), Some((1280, 720)));
+    }
+}
