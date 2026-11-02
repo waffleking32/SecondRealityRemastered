@@ -1,0 +1,177 @@
+//! Golden-image comparison against PNGs in the workspace's `tests/golden/`.
+//!
+//! `SRR_BLESS=1` (re)writes the golden. Otherwise a frame passes when at most 0.5% of its pixels
+//! differ by more than 3/255 in any channel.
+
+use std::fs::File;
+use std::io::BufWriter;
+use std::path::{Path, PathBuf};
+
+/// Channel difference above which a pixel counts as different.
+pub const CHANNEL_TOLERANCE: u8 = 3;
+/// Allowed share of differing pixels, in thousandths (5 = 0.5%).
+pub const PIXEL_SHARE_PER_MILLE: usize = 5;
+
+/// The workspace's `tests/golden/`, fixed at compile time so it does not depend on the cwd.
+pub fn golden_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/golden")
+}
+
+/// Checks `rgba` (tightly packed, `w * h * 4` bytes) against `tests/golden/<name>.png`.
+///
+/// Panics with the share of differing pixels on a mismatch, writing the actual frame to the
+/// system temp directory for inspection.
+pub fn check(name: &str, w: u32, h: u32, rgba: &[u8]) {
+    let bless = std::env::var("SRR_BLESS").as_deref() == Ok("1");
+    check_in(&golden_dir(), name, w, h, rgba, bless);
+}
+
+/// [`check`] against an explicit directory, with blessing decided by the caller.
+pub fn check_in(dir: &Path, name: &str, w: u32, h: u32, rgba: &[u8], bless: bool) {
+    assert_eq!(
+        rgba.len(),
+        (w * h * 4) as usize,
+        "{name}: buffer is not {w}x{h} RGBA8"
+    );
+    let path = dir.join(format!("{name}.png"));
+    if bless {
+        std::fs::create_dir_all(dir).expect("create golden dir");
+        write_png(&path, w, h, rgba);
+        eprintln!("blessed {}", path.display());
+        return;
+    }
+    let Some((gw, gh, golden)) = read_png(&path) else {
+        panic!(
+            "{name}: no golden at {} (run with SRR_BLESS=1 to create it)",
+            path.display()
+        );
+    };
+    assert_eq!(
+        (gw, gh),
+        (w, h),
+        "{name}: golden is {gw}x{gh}, frame is {w}x{h}"
+    );
+    let differing = differing_pixels(&golden, rgba);
+    let total = (w * h) as usize;
+    if differing * 1000 > total * PIXEL_SHARE_PER_MILLE {
+        let actual = std::env::temp_dir().join(format!("srr-{name}.actual.png"));
+        write_png(&actual, w, h, rgba);
+        panic!(
+            "{name}: {:.3}% of pixels differ by more than {CHANNEL_TOLERANCE}/255 \
+             ({differing} of {total}; limit 0.5%); actual written to {}",
+            differing as f64 * 100.0 / total as f64,
+            actual.display()
+        );
+    }
+}
+
+/// Pixels where any channel differs by more than [`CHANNEL_TOLERANCE`].
+pub fn differing_pixels(a: &[u8], b: &[u8]) -> usize {
+    assert_eq!(a.len(), b.len());
+    a.as_chunks::<4>()
+        .0
+        .iter()
+        .zip(b.as_chunks::<4>().0)
+        .filter(|(p, q)| {
+            p.iter()
+                .zip(*q)
+                .any(|(x, y)| x.abs_diff(*y) > CHANNEL_TOLERANCE)
+        })
+        .count()
+}
+
+fn write_png(path: &Path, w: u32, h: u32, rgba: &[u8]) {
+    let file = File::create(path).unwrap_or_else(|e| panic!("create {}: {e}", path.display()));
+    let mut enc = png::Encoder::new(BufWriter::new(file), w, h);
+    enc.set_color(png::ColorType::Rgba);
+    enc.set_depth(png::BitDepth::Eight);
+    enc.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
+    let mut writer = enc.write_header().expect("png header");
+    writer.write_image_data(rgba).expect("png data");
+}
+
+fn read_png(path: &Path) -> Option<(u32, u32, Vec<u8>)> {
+    let file = File::open(path).ok()?;
+    let mut dec = png::Decoder::new(std::io::BufReader::new(file));
+    dec.set_transformations(png::Transformations::EXPAND | png::Transformations::ALPHA);
+    let mut reader = dec.read_info().expect("png info");
+    let mut buf = vec![0; reader.output_buffer_size().expect("png size")];
+    let info = reader.next_frame(&mut buf).expect("png frame");
+    assert_eq!(
+        info.color_type,
+        png::ColorType::Rgba,
+        "{}: not RGBA",
+        path.display()
+    );
+    assert_eq!(
+        info.bit_depth,
+        png::BitDepth::Eight,
+        "{}: not 8-bit",
+        path.display()
+    );
+    buf.truncate(info.buffer_size());
+    Some((info.width, info.height, buf))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scratch(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("srr-golden-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        d
+    }
+
+    #[test]
+    fn the_golden_dir_is_the_workspace_tests_golden() {
+        let d = golden_dir().canonicalize().expect("tests/golden exists");
+        assert!(d.ends_with("tests/golden"));
+        assert!(
+            d.parent()
+                .unwrap()
+                .parent()
+                .unwrap()
+                .join("Cargo.lock")
+                .exists()
+        );
+    }
+
+    #[test]
+    fn small_differences_are_tolerated() {
+        let a = [10, 20, 30, 255, 0, 0, 0, 0];
+        assert_eq!(differing_pixels(&a, &[13, 17, 30, 255, 0, 0, 0, 0]), 0);
+        assert_eq!(differing_pixels(&a, &[14, 20, 30, 255, 0, 0, 0, 4]), 2);
+    }
+
+    #[test]
+    fn bless_then_check_round_trips_and_tolerates_half_a_percent() {
+        let dir = scratch("roundtrip");
+        let (w, h) = (20, 10); // 200 pixels: one may differ, two may not
+        let img: Vec<u8> = (0..w * h * 4).map(|i| (i * 7 % 251) as u8).collect();
+        check_in(&dir, "img", w, h, &img, true);
+        check_in(&dir, "img", w, h, &img, false);
+        let mut one = img.clone();
+        one[0] ^= 0x80;
+        check_in(&dir, "img", w, h, &one, false);
+        let mut two = one.clone();
+        two[4] ^= 0x80;
+        let err = std::panic::catch_unwind(|| check_in(&dir, "img", w, h, &two, false))
+            .expect_err("two of 200 pixels is over 0.5%");
+        let msg = err.downcast_ref::<String>().unwrap();
+        assert!(msg.contains("1.000% of pixels"), "{msg}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_missing_golden_says_how_to_bless() {
+        let dir = scratch("missing");
+        let err = std::panic::catch_unwind(|| check_in(&dir, "nope", 1, 1, &[0; 4], false))
+            .expect_err("missing golden");
+        assert!(
+            err.downcast_ref::<String>()
+                .unwrap()
+                .contains("SRR_BLESS=1")
+        );
+    }
+}

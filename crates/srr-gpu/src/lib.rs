@@ -1,0 +1,15 @@
+//! GPU plumbing for Second Reality Remastered: device, float targets, tonemap and readback.
+//!
+//! Every effect renders into a [`Target`] (linear `Rgba16Float`). [`Tonemap`] turns that into an
+//! sRGB 8-bit image, and [`Readback`] brings frames back to the CPU for export and golden tests.
+
+mod device;
+pub mod golden;
+mod readback;
+mod target;
+mod tonemap;
+
+pub use device::{Gpu, instance, require_adapter};
+pub use readback::{Readback, render_to_rgba};
+pub use target::Target;
+pub use tonemap::Tonemap;

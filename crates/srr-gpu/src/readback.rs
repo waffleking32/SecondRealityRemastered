@@ -1,0 +1,220 @@
+//! GPU to CPU frame transfer through a small ring of mappable buffers.
+
+use std::collections::VecDeque;
+use std::sync::mpsc;
+
+use crate::{Gpu, Target, Tonemap};
+
+const RING: usize = 4;
+const BYTES_PER_PIXEL: u32 = 4;
+
+struct InFlight {
+    slot: usize,
+    frame: u64,
+    submission: wgpu::SubmissionIndex,
+    mapped: mpsc::Receiver<Result<(), wgpu::BufferAsyncError>>,
+}
+
+/// Reads RGBA8 frames back from the GPU, keeping up to four transfers in flight.
+///
+/// Frames come out of [`Readback::next_ready`] in submit order, tightly packed (the 256-byte row
+/// padding that copies need is removed).
+pub struct Readback {
+    width: u32,
+    height: u32,
+    padded_row: u32,
+    buffers: Vec<wgpu::Buffer>,
+    free: VecDeque<usize>,
+    in_flight: VecDeque<InFlight>,
+    ready: VecDeque<(u64, Vec<u8>)>,
+}
+
+impl Readback {
+    pub fn new(gpu: &Gpu, width: u32, height: u32) -> Readback {
+        let padded_row = (width * BYTES_PER_PIXEL).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
+            * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let buffers = (0..RING)
+            .map(|_| {
+                gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("srr readback"),
+                    size: u64::from(padded_row) * u64::from(height),
+                    usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                })
+            })
+            .collect();
+        Readback {
+            width,
+            height,
+            padded_row,
+            buffers,
+            free: (0..RING).collect(),
+            in_flight: VecDeque::new(),
+            ready: VecDeque::new(),
+        }
+    }
+
+    /// Appends a copy of `src` (a 4-byte-per-pixel texture of this ring's size, with `COPY_SRC`)
+    /// to `enc`, submits it, and starts mapping. Blocks only when all four buffers are in flight.
+    pub fn submit(
+        &mut self,
+        gpu: &Gpu,
+        mut enc: wgpu::CommandEncoder,
+        src: &wgpu::Texture,
+        frame: u64,
+    ) {
+        if self.free.is_empty() {
+            let oldest = self
+                .in_flight
+                .pop_front()
+                .expect("ring full but nothing in flight");
+            self.complete(gpu, oldest);
+        }
+        let slot = self.free.pop_front().expect("a free slot");
+        let buffer = &self.buffers[slot];
+        enc.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: src,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(self.padded_row),
+                    rows_per_image: Some(self.height),
+                },
+            },
+            wgpu::Extent3d {
+                width: self.width,
+                height: self.height,
+                depth_or_array_layers: 1,
+            },
+        );
+        let submission = gpu.queue.submit([enc.finish()]);
+        let (tx, mapped) = mpsc::channel();
+        buffer.map_async(wgpu::MapMode::Read, .., move |r| {
+            // The receiver only goes away with the ring itself.
+            let _ = tx.send(r);
+        });
+        self.in_flight.push_back(InFlight {
+            slot,
+            frame,
+            submission,
+            mapped,
+        });
+    }
+
+    /// The oldest outstanding frame, if it has arrived. With `block`, waits for it on the device
+    /// (never spinning). Returns `None` once nothing is outstanding.
+    pub fn next_ready(&mut self, gpu: &Gpu, block: bool) -> Option<(u64, Vec<u8>)> {
+        if let Some(f) = self.ready.pop_front() {
+            return Some(f);
+        }
+        let oldest = self.in_flight.front()?;
+        if block {
+            wait(gpu, &oldest.submission);
+        } else {
+            gpu.device
+                .poll(wgpu::PollType::Poll)
+                .expect("device poll failed");
+            match oldest.mapped.try_recv() {
+                Ok(r) => {
+                    let oldest = self.in_flight.pop_front().expect("front");
+                    return Some(self.unpack(oldest.slot, oldest.frame, r));
+                }
+                Err(mpsc::TryRecvError::Empty) => return None,
+                Err(mpsc::TryRecvError::Disconnected) => panic!("readback map callback dropped"),
+            }
+        }
+        let oldest = self.in_flight.pop_front().expect("front");
+        self.complete(gpu, oldest);
+        self.ready.pop_front()
+    }
+
+    /// Waits for `f` and queues its pixels on `ready`.
+    fn complete(&mut self, gpu: &Gpu, f: InFlight) {
+        wait(gpu, &f.submission);
+        let r = f.mapped.recv().expect("readback map callback dropped");
+        let px = self.unpack(f.slot, f.frame, r);
+        self.ready.push_back(px);
+    }
+
+    fn unpack(
+        &mut self,
+        slot: usize,
+        frame: u64,
+        mapped: Result<(), wgpu::BufferAsyncError>,
+    ) -> (u64, Vec<u8>) {
+        mapped.expect("readback buffer failed to map");
+        let buffer = &self.buffers[slot];
+        let row = (self.width * BYTES_PER_PIXEL) as usize;
+        let mut out = Vec::with_capacity(row * self.height as usize);
+        {
+            let view = buffer.get_mapped_range(..).expect("mapped range");
+            for chunk in view.chunks(self.padded_row as usize) {
+                out.extend_from_slice(&chunk[..row]);
+            }
+        }
+        buffer.unmap();
+        self.free.push_back(slot);
+        (frame, out)
+    }
+}
+
+fn wait(gpu: &Gpu, submission: &wgpu::SubmissionIndex) {
+    gpu.device
+        .poll(wgpu::PollType::Wait {
+            submission_index: Some(submission.clone()),
+            timeout: None,
+        })
+        .expect("device poll failed");
+}
+
+/// One-shot render for tests: `f` draws into a fresh single-sample [`Target`], which is tonemapped
+/// (no dither) to `Rgba8UnormSrgb` and read back as tightly packed RGBA8.
+///
+/// The sRGB encode happens in the tonemap shader, written through an `Rgba8Unorm` view of the
+/// `Rgba8UnormSrgb` texture, so goldens do not depend on a driver's fixed-function encoder
+/// (lavapipe's turns linear 0.5 into 187 where the exact value is 187.52, so 188).
+pub fn render_to_rgba(
+    gpu: &Gpu,
+    w: u32,
+    h: u32,
+    f: impl FnOnce(&mut wgpu::CommandEncoder, &Target),
+) -> Vec<u8> {
+    let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+    let encode_as = format.remove_srgb_suffix();
+    let target = Target::new(gpu, w, h, 1);
+    let out = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("srr render_to_rgba"),
+        size: wgpu::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[encode_as],
+    });
+    let view = out.create_view(&wgpu::TextureViewDescriptor {
+        format: Some(encode_as),
+        ..Default::default()
+    });
+    let tonemap = Tonemap::new(gpu, encode_as);
+    let mut enc = gpu
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("srr render_to_rgba"),
+        });
+    f(&mut enc, &target);
+    tonemap.run(gpu, &mut enc, &target, &view, false);
+    let mut ring = Readback::new(gpu, w, h);
+    ring.submit(gpu, enc, &out, 0);
+    ring.next_ready(gpu, true).expect("submitted frame").1
+}

@@ -11,3 +11,7 @@ anyhow = "=1.0.100"
 cpal = { version = "=0.18.2", default-features = true }
 sr-audio = { git = "https://github.com/waffleking32/SecondRealityRust", tag = "v2026-10-31.0" }
 sr-engine = { git = "https://github.com/waffleking32/SecondRealityRust", tag = "v2026-10-31.0" }
+png = "=0.18.1"
+pollster = "=1.0.1"
+srr-core = { path = "crates/srr-core" }
+wgpu = "=30.0.1"
