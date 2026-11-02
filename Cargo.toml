@@ -22,6 +22,7 @@ srr-core = { path = "crates/srr-core" }
 srr-gpu = { path = "crates/srr-gpu" }
 srr-music = { path = "crates/srr-music" }
 glenz = { path = "effects/glenz" }
+minvball = { path = "effects/minvball" }
 plzpart = { path = "effects/plzpart" }
 techno = { path = "effects/techno" }
 tunneli = { path = "effects/tunneli" }
