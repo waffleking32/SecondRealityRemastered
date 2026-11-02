@@ -215,6 +215,11 @@ Reference: the port's `bins/secondreality/src/parts/plzpart/`, `wiki/PLZPART.md`
     400-line screen. In the remaster this is scaled to the output height.
   - Step 65 (tick T+63) resets the parameters and the split.
   - Steps 66–96 (ticks T+64 to T+94) fade the new palette in.
+  - These are the ticks each step *runs* (copper slot 2, after the tick's frame is composed).
+    Each shows from the next tick: the top line reads `dtau[t − T + 1]` at ticks T+1..T+63
+    (404 at T+63), step 65's line 400 (no plasma) and reloaded parameters show at T+64, line 60
+    from T+65, and fade step i (0–31) at T+65+i. Segment 0's fade step i shows at tick i+1.
+    `effects/plzpart/src/timeline.rs` replays the port's copper per tick and matches it.
 - **Framing.**
   - The plasma fills the whole screen; the original's static 60-line band at the top is left
     out.
