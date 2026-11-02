@@ -10,8 +10,6 @@ use crate::data::{Data, HEIGHT, WIDTH};
 
 /// The index from which the picture is leaves (below it, sky).
 pub const LEAF_INDEX: u8 = 32;
-/// The sky level's diffusion steps over the leaves.
-pub const SKY_ITERATIONS: usize = 256;
 
 /// The 6-bit palette at continuous tick τ (spec §4.7). τ is clamped to
 /// [0, 2043] as classic's tick.
@@ -41,39 +39,80 @@ pub fn strip_coord(u: f64, tau: f64) -> f64 {
     u + (tau - SCROLL_TICK as f64) / 3.0 - 2.0 / 3.0 - FONT_OFFSET as f64
 }
 
-/// The sky level b̃ per picture pixel (spec §4.6): the index on sky pixels
-/// (index < 32); on leaf pixels the Jacobi diffusion of their in-picture
-/// 4-neighbours with the sky fixed, 256 iterations from 0.
+/// The sky level's diffusion stops when no leaf level moves by this much in
+/// a step (ruling MS-M1).
+pub const SKY_TOLERANCE: f32 = 1e-3;
+/// A cap on the diffusion's steps, far above what convergence needs.
+pub const SKY_MAX_ITERATIONS: usize = 20_000;
+
+/// The sky level b̃ per picture pixel (spec §4.6, ruling MS-M1): the index on
+/// sky pixels (index < 32); on leaf pixels the average of the surrounding
+/// sky levels. Each leaf pixel starts from its nearest sky pixel's level (a
+/// breadth-first fill over 4-neighbours), then Jacobi diffusion of the
+/// in-picture 4-neighbours, the sky fixed, runs until the largest change in
+/// a step is below [`SKY_TOLERANCE`] (at most [`SKY_MAX_ITERATIONS`] steps).
 pub fn sky_level(data: &Data) -> Vec<f32> {
     let sky = |p: usize| data.bg[p] < LEAF_INDEX;
-    let mut level: Vec<f32> = (0..WIDTH * HEIGHT)
-        .map(|p| if sky(p) { f32::from(data.bg[p]) } else { 0.0 })
+    let neighbours = |p: usize| {
+        let (x, y) = (p % WIDTH, p / WIDTH);
+        [
+            (x > 0).then(|| p - 1),
+            (x + 1 < WIDTH).then(|| p + 1),
+            (y > 0).then(|| p - WIDTH),
+            (y + 1 < HEIGHT).then(|| p + WIDTH),
+        ]
+        .into_iter()
+        .flatten()
+    };
+
+    // The nearest sky pixel's level, by a multi-source breadth-first fill.
+    let mut level = vec![f32::NAN; WIDTH * HEIGHT];
+    let mut queue = std::collections::VecDeque::new();
+    for (p, l) in level.iter_mut().enumerate() {
+        if sky(p) {
+            *l = f32::from(data.bg[p]);
+            queue.push_back(p);
+        }
+    }
+    while let Some(p) = queue.pop_front() {
+        for q in neighbours(p) {
+            if level[q].is_nan() {
+                level[q] = level[p];
+                queue.push_back(q);
+            }
+        }
+    }
+
+    // Jacobi to convergence, the sky fixed. Each leaf's neighbours are
+    // listed once, so a step is a flat loop.
+    let leaves: Vec<(usize, [usize; 4], usize)> = (0..WIDTH * HEIGHT)
+        .filter(|&p| !sky(p))
+        .map(|p| {
+            let mut nb = [p; 4];
+            let mut n = 0;
+            for q in neighbours(p) {
+                nb[n] = q;
+                n += 1;
+            }
+            (p, nb, n)
+        })
         .collect();
-    let leaves: Vec<usize> = (0..WIDTH * HEIGHT).filter(|&p| !sky(p)).collect();
     let mut next = level.clone();
-    for _ in 0..SKY_ITERATIONS {
-        for &p in &leaves {
-            let (x, y) = (p % WIDTH, p / WIDTH);
-            let (mut sum, mut n) = (0.0f32, 0.0f32);
-            let mut tap = |q: usize| {
+    for _ in 0..SKY_MAX_ITERATIONS {
+        let mut change = 0.0f32;
+        for &(p, nb, n) in &leaves {
+            let mut sum = 0.0f32;
+            for &q in &nb[..n] {
                 sum += level[q];
-                n += 1.0;
-            };
-            if x > 0 {
-                tap(p - 1);
             }
-            if x + 1 < WIDTH {
-                tap(p + 1);
-            }
-            if y > 0 {
-                tap(p - WIDTH);
-            }
-            if y + 1 < HEIGHT {
-                tap(p + WIDTH);
-            }
-            next[p] = sum / n;
+            let v = sum / n as f32;
+            change = change.max((v - level[p]).abs());
+            next[p] = v;
         }
         std::mem::swap(&mut level, &mut next);
+        if change < SKY_TOLERANCE {
+            break;
+        }
     }
     level
 }
@@ -149,11 +188,8 @@ mod tests {
             }
         }
         eprintln!("sky level over the leaves: {lo} ..= {hi}");
-        // The plan expected 1..=18, the converged harmonic bound. 256 Jacobi
-        // steps from 0 do not converge inside the larger leaf areas: measured
-        // 0.226 ..= 17.637, with 1,764 leaf pixels below 1 (237 of them next
-        // to the sky). What holds is the maximum principle's [0, 18].
-        assert!(lo >= 0.0 && hi <= 18.0, "leaf levels {lo} ..= {hi}");
-        assert!(lo > 0.2, "every leaf pixel has some sky: {lo}");
+        // Converged (ruling MS-M1): every leaf level is an average of sky
+        // levels 1..=18.
+        assert!(lo >= 1.0 && hi <= 18.0, "leaf levels {lo} ..= {hi}");
     }
 }

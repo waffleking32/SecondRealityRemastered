@@ -347,8 +347,12 @@ Three per-pixel quantities at a reference point:
 - **B**: the picture's colour in the tick's palette, linear light;
 - **L**: leaf coverage, 1 where the index is ≥ 32;
 - **b̃**: the sky level: the index on sky pixels (1..18); on leaf pixels, the average of the
-  surrounding sky levels (Jacobi diffusion with the sky pixels fixed, 256 iterations, at
-  construction). It is used only where a leaf edge partly covers a letter.
+  surrounding sky levels, at construction (ruling MS-M1): each leaf pixel starts from its
+  nearest sky pixel's level (a breadth-first fill over 4-neighbours), then Jacobi diffusion
+  with the sky pixels fixed runs until the largest change in a step is below 1e-3 (2,977
+  steps; capped at 20,000). Every leaf level is then within [1, 18]. (256 steps from 0, the
+  first definition, left leaf levels from 0.226 and leaf edges up to 6.1 index steps too
+  dark.) It is used only where a leaf edge partly covers a letter.
 
 Inside the frame each is Catmull-Rom filtered from the 320×200 grid, with each tap's palette
 colour decoded to linear before weighting (as TECHNO's troll). Outside the frame (ruling MS3),
@@ -460,7 +464,7 @@ At 4K the composite is 16 taps of two textures plus 16 taps of the strip a pixel
     138, 500 and 1881;
   - smooth's palette: continuous at 1979, equal to classic's at 12, 200 and 2010 within one
     6-bit step;
-  - b̃'s diffusion leaves every sky pixel's level unchanged;
+  - b̃'s diffusion leaves every sky pixel's level unchanged, and every leaf level is within [1, 18];
   - `Timeline::at` at the §3 boundaries (0, 1, 2, 25, 64, 135, 136, 137, 139, 261, 262, 263,
     1978, 1979, 2043, 2044);
   - the depth rule: where two mesh triangles cover the same point, the smaller u wins (a CPU

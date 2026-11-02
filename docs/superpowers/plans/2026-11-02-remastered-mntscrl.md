@@ -224,7 +224,8 @@ const MNTSCRL_ANCHORS: [(i64, (u8, u8)); 10] = [
 - `smooth::palette(&Data, tau: f64) -> [[f32; 3]; 256]` (6-bit units), spec §4.7.
 - `smooth::strip_coord(u: f64, tau: f64) -> f64`: `u + (tau − 136)/3 − 2/3 − 104`.
 - `smooth::sky_level(&Data) -> Vec<f32>`: sky index on sky pixels; leaf pixels by Jacobi
-  diffusion of their 4-neighbours, sky fixed, 256 iterations, starting from 0.
+  diffusion of their 4-neighbours, sky fixed, starting from the nearest sky pixel's level and
+  run until the largest step change is below 1e-3 (ruling MS-M1; was 256 iterations from 0).
 - `timeline::Timeline::new() -> anyhow::Result<Timeline>` (data, fit, mesh, sky level), and
   `Timeline::at(&self, tick: f64, style: Style) -> MntscrlState`: classic → whole tick T and
   `classic::palette(T)`; smooth → τ and `smooth::palette(τ)`; both carry `text_on: τ ≥ 136`.
