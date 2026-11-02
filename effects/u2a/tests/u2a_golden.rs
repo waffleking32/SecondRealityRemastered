@@ -91,79 +91,157 @@ fn differing(a: &[u8], b: &[u8], tol: u8) -> usize {
         .count()
 }
 
+/// An index palette for measuring the objects: entry i shows
+/// (i mod 64, i / 64, `blue`), so the readback names the index. The
+/// landscape keeps its own colours, so a pixel whose blue is the same with
+/// `blue` 0 and 63 is landscape, and its index is the background's.
+fn index_palette(blue: u8) -> [[u8; 3]; 256] {
+    std::array::from_fn(|i| [(i & 63) as u8, (i >> 6) as u8, blue])
+}
+
+/// One oracle state on the original grid against the reference's rows
+/// 25–174: the share whose colour differs by more than 3/255, and the share
+/// whose index differs by more than one ramp step.
+#[derive(Clone, Copy, Debug)]
+struct Share {
+    colour: f64,
+    index: f64,
+}
+
+/// Per oracle state, `(colour %, index %)` ceilings: the shares measured on
+/// Mesa Dozen (RTX 3090), 2026-11-02, plus 0.1 points (lavapipe agrees to
+/// 0.002 points). U2E's 0.5-point margin is too loose here: a projection
+/// shift of δx = ±1 adds at most 0.18 points (+1: 44 0.873/0.842, 99
+/// 1.696/1.696, 297 1.400/1.019; −1: 44 0.800, 99 1.723, 152 1.696, 297
+/// 1.558), and a Gouraud index + 1 adds 0.52 points at 262 (1.610) and 0.34
+/// at 297 (1.608). Measured, colour/index %: 0: 0.000/0.000, 23: 0.213/0.210,
+/// 44: 0.698/0.660, 99: 1.519/1.519, 152: 1.465/1.465, 204: 0.508/0.508,
+/// 262: 1.092/0.646, 297: 1.267/0.848, 350: 0.283/0.244, 402: 0.146/0.144,
+/// 451: 0.058/0.058, 504: 0.037/0.037. The colour share is also held to spec
+/// §5's 2%.
+const CEILINGS: [(f64, f64); 12] = [
+    (0.000 + 0.1, 0.000 + 0.1),
+    (0.213 + 0.1, 0.210 + 0.1),
+    (0.698 + 0.1, 0.660 + 0.1),
+    (1.519 + 0.1, 1.519 + 0.1),
+    (1.465 + 0.1, 1.465 + 0.1),
+    (0.508 + 0.1, 0.508 + 0.1),
+    (1.092 + 0.1, 0.646 + 0.1),
+    (1.267 + 0.1, 0.848 + 0.1),
+    (0.283 + 0.1, 0.244 + 0.1),
+    (0.146 + 0.1, 0.144 + 0.1),
+    (0.058 + 0.1, 0.058 + 0.1),
+    (0.037 + 0.1, 0.037 + 0.1),
+];
+
 /// Spec §4.5, §5: classic on the original's grid against the CPU reference
 /// at the twelve oracle states (whole states, the stream's set), rows 25–174
-/// through the merged palette, within 3/255.
+/// through the merged palette, within 3/255 (the colour share), and through
+/// an index palette, within one ramp entry (the index share).
 ///
-/// Measured on Mesa Dozen (RTX 3090), 2026-11-02, the share of pixels
-/// differing, states 0, 23, 44, 99, 152, 204, 262, 297, 350, 402, 451, 504:
-/// 0.000, 0.213, 0.698, 1.519, 1.465, 0.508, 1.092, 1.267, 0.283, 0.146,
-/// 0.058, 0.037 (%; at most 1.52%, the Sippi's widest underside at 99).
-/// Lavapipe agrees to 0.002 points (152: 1.463%). The landscape is exact; what differs are object edges
-/// (the original truncates projected vertices to whole pixels and never
-/// draws a polygon's last row) and the ships' Gouraud pixels (the block
-/// filler's quantisation, as U2E's test explains).
+/// Each state is bounded by [`CEILINGS`] (its measured shares plus 0.1
+/// points); spec §5's 2% bound holds for every state's colour share too. The
+/// landscape is exact; what differs are object edges (the original truncates
+/// projected vertices to whole pixels and never draws a polygon's last row)
+/// and the ships' Gouraud pixels (the block filler's quantisation, as U2E's
+/// test explains). A projection shift of δx = 1 and a Gouraud index + 1 each
+/// fail at least one state (checked by mutation, Task 5 review fix).
 #[test]
 fn classic_matches_the_reference_on_the_original_grid() {
     let Some((gpu, tl, mut pass)) = setup() else {
         return;
     };
     let pal = palette();
+    // 8-bit value → nearest 6-bit value, for the index palette's readback.
+    let inverse: [u8; 256] = std::array::from_fn(|v| {
+        (0..64u8)
+            .min_by_key(|&c| display8([c, 0, 0])[0].abs_diff(v as u8))
+            .unwrap()
+    });
     let picture = background();
     let stream = Stream(tl.replay());
     let mut shares = Vec::new();
     for s in ORACLE_STATES {
-        let rgba = draw_with(
-            &gpu,
-            &mut pass,
-            &tl,
-            &stream,
-            &whole_state(s),
-            (320, 150),
-            ORIGINAL_GRID,
-        );
+        let state = whole_state(s);
+        let draw = |pass: &mut U2aPass| {
+            draw_with(&gpu, pass, &tl, &stream, &state, (320, 150), ORIGINAL_GRID)
+        };
+        let rgba = draw(&mut pass);
+        pass.set_object_palette(&gpu, &index_palette(63));
+        let indices = draw(&mut pass);
+        pass.set_object_palette(&gpu, &index_palette(0));
+        let unlit = draw(&mut pass);
+        pass.set_object_palette(&gpu, &pal);
         let cfg = DrawConfig::at(tl.replay(), s, OrderHacks::None);
         let page = reference::frame(tl.scene(), &stream, s, &cfg, Clear::Picture(&picture));
-        let mut count = 0;
+        let (mut colour, mut index) = (0, 0);
         for row in 0..150 {
             for x in 0..320 {
-                let want = display8(pal[usize::from(page[(row + 25) * 320 + x])]);
+                let i = (row + 25) * 320 + x;
+                let reference = page[i];
                 let at = (row * 320 + x) * 4;
+                let want = display8(pal[usize::from(reference)]);
                 if want
                     .iter()
                     .zip(&rgba[at..at + 3])
                     .any(|(a, b)| a.abs_diff(*b) > 3)
                 {
-                    count += 1;
+                    colour += 1;
+                }
+                let p = &indices[at..at + 3];
+                let got = if p[2] != unlit[at + 2] {
+                    (inverse[usize::from(p[1])] << 6) | inverse[usize::from(p[0])]
+                } else {
+                    picture[i]
+                };
+                if got.abs_diff(reference) > 1 {
+                    index += 1;
                 }
             }
         }
-        shares.push((s, f64::from(count) / 48_000.0));
+        shares.push(Share {
+            colour: f64::from(colour) / 48_000.0,
+            index: f64::from(index) / 48_000.0,
+        });
     }
     eprintln!(
-        "shares: {}",
-        shares
+        "shares (colour/index): {}",
+        ORACLE_STATES
             .iter()
-            .map(|(s, share)| format!("{s}: {:.3}%", share * 100.0))
+            .zip(&shares)
+            .map(|(s, sh)| format!("{s}: {:.3}/{:.3}%", sh.colour * 100.0, sh.index * 100.0))
             .collect::<Vec<_>>()
             .join(", ")
     );
-    let over: Vec<_> = shares.iter().filter(|(_, share)| *share > 0.02).collect();
-    assert!(over.is_empty(), "over 2%: {over:?}");
+    let mut over = Vec::new();
+    for ((s, share), (colour, index)) in ORACLE_STATES.iter().zip(&shares).zip(CEILINGS) {
+        let (c, i) = (share.colour * 100.0, share.index * 100.0);
+        if c > colour.min(2.0) {
+            over.push(format!(
+                "state {s}: colour {c:.3}% > {:.3}%",
+                colour.min(2.0)
+            ));
+        }
+        if i > index {
+            over.push(format!("state {s}: index {i:.3}% > {index:.3}%"));
+        }
+    }
+    assert!(over.is_empty(), "over the ceilings: {over:?}");
 }
 
 /// Spec §4.3, §5: the lead-ins (the Sippi from state 2, ship 1 from 253) stay
-/// out of the band: whole states 10 and 257 on the original's grid with
+/// out of the band: whole states 10, 257, 258 and 259 on the original's grid with
 /// `U2aPoses` against the stream's own set differ in at most 0.5% of pixels.
 /// Measured on Mesa Dozen and lavapipe, 2026-11-02: 0 of 48,000 pixels at
-/// both states.
+/// states 10 and 257, and at 258 and 259, where one of ship 1's lead-in
+/// vertices is in the band (spec §4.3) but draws no visible pixel.
 #[test]
 fn the_lead_ins_stay_out_of_the_band() {
     let Some((gpu, tl, mut pass)) = setup() else {
         return;
     };
     let stream = Stream(tl.replay());
-    for s in [10, 257] {
+    for s in [10, 257, 258, 259] {
         let state = whole_state(s);
         let ours = draw_with(
             &gpu,

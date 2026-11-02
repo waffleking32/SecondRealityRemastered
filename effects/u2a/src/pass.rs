@@ -150,8 +150,18 @@ impl U2aPass {
         self.draw_with(gpu, enc, target, tl, tl.poses(), state, xform);
     }
 
+    /// Replaces the palette the objects read (6-bit entries); [`U2aPass::new`]
+    /// sets the merged palette. For tests (an index palette names each
+    /// pixel's entry).
+    #[doc(hidden)]
+    pub fn set_object_palette(&self, gpu: &Gpu, palette: &[[u8; 3]; 256]) {
+        self.objects.set_palette(gpu, palette);
+    }
+
     /// [`U2aPass::draw`] with the instances' poses from `poses` instead of
-    /// `tl`'s (tests compare the stream's own set with the lead-ins).
+    /// `tl`'s. For tests: they compare the stream's own set with the
+    /// lead-ins.
+    #[doc(hidden)]
     #[allow(clippy::too_many_arguments)]
     pub fn draw_with(
         &mut self,
