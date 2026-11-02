@@ -10,6 +10,7 @@ clap.workspace = true
 ddstars.workspace = true
 font8x8.workspace = true
 glenz.workspace = true
+lnszoom.workspace = true
 minvball.workspace = true
 plzpart.workspace = true
 png.workspace = true

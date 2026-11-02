@@ -96,6 +96,20 @@ pub const SINFLD_START: Start = Start {
     tick_offset: 528,
 };
 
+/// LNSZOOM: MUSIC1 from order 45 (the port's `music_for_part("lnszoom")`); the 490 pre-roll is its
+/// `MUSIC_PRE_ROLL`. The original's block-3 trace resets `zframe` (the part's `setmframe(0)`) at
+/// boot 2452, at 45:59, the `--part` run's tick 0, and the `--part` run follows the trace within
+/// +-2 ticks. No `skip`: the port's block-3 chain reaches the part 12-13 ticks late against the
+/// music (the full run's seam is +14, a residual A53 does not attribute to the loader), so the
+/// `--part` run is the original's alignment (spec section 3.1). `tick_offset` was found by search.
+pub const LNSZOOM_START: Start = Start {
+    song: "MUSIC1",
+    order: 45,
+    skip: 0,
+    pre_roll: 490,
+    tick_offset: 491,
+};
+
 /// DDSTARS: MUSIC0 from order 70, the port's `music_for_part("ddstars")` (`SECOND U`'s restart,
 /// `MAIN/U2.ASM:889-894`). No pre-roll: the port's `MusicStart::for_part("ddstars", None)` starts
 /// the music with frame 0, and `--block U` is identical. `tick_offset` was found by search
@@ -641,5 +655,63 @@ mod tests {
             m.poll();
             assert_eq!(m.position(), (order, 0), "at {tick}");
         }
+    }
+
+    // The port's `--part lnszoom --headless --positions` run (measured 2026-11-02). Each pair is the
+    // last tick of a row, then the first of the next. Order 46 is skipped by the song's order list.
+    const LNSZOOM_ANCHORS: [(i64, (u8, u8)); 8] = [
+        (4, (45, 59)),
+        (5, (45, 60)),
+        (36, (45, 63)),
+        (37, (47, 0)),
+        (472, (48, 43)),
+        (473, (48, 44)),
+        (3193, (60, 44)),
+        (3194, (60, 45)),
+    ];
+
+    #[test]
+    fn lnszoom_effect_ticks_publish_the_ports_positions() {
+        let mut m = Music::new(MUSIC1, &LNSZOOM_START).unwrap();
+        for (tick, pos) in LNSZOOM_ANCHORS {
+            while m.effect_tick() < tick {
+                m.poll();
+            }
+            assert_eq!(m.position(), pos, "at effect tick {tick}");
+        }
+    }
+
+    #[test]
+    fn the_lnszoom_gates_read_musplus() {
+        let mut m = Music::new(MUSIC1, &LNSZOOM_START).unwrap();
+        while m.effect_tick() < 0 {
+            m.poll();
+        }
+        assert_eq!(m.musplus(), -5); // MAIN.C:104's `< -6` wait passes at once
+        while m.effect_tick() < 472 {
+            m.poll();
+        }
+        assert!(m.musplus() < -20, "{}", m.musplus());
+        m.poll();
+        assert_eq!(m.musplus(), -20); // tick 473: MAIN.C:380's wait ends
+        while m.effect_tick() < 1196 {
+            m.poll();
+        }
+        while m.effect_tick() <= 3195 {
+            assert!(
+                m.musplus() <= -4,
+                "MAIN.C:213's break would fire at {}",
+                m.effect_tick()
+            );
+            m.poll();
+        }
+    }
+
+    #[test]
+    fn the_lnszoom_pre_roll_overflows_the_ring() {
+        let mut m = Music::new(MUSIC1, &LNSZOOM_START).unwrap();
+        let mut out = Vec::new();
+        m.drain(&mut out);
+        assert_eq!(out.len(), m.player.ring_capacity());
     }
 }

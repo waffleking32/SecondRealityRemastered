@@ -12,6 +12,13 @@ The original Second Reality assets are public domain under the Unlicense.
 | `assets/DDSTARS/TEXTS.16` | `4a582ca51442dc2afb7f822c9b655c13361c86b4fc5dd22bcbda2805eab37912` |
 | `assets/GLENZ/FC.UH` | `c63d6290b66b679440643e003cc879fa8e85c9a78ef723e1a2f913c39e3ac15e` |
 | `assets/GLENZ/MATHSIN.INC` | `6e080ce58bb66d98162cb4a8f902428c78600a6ce17fcab8d8fe89f7f095bda3` |
+| `assets/LENS/LENS.EX0` | `ab4e2ac886fd12bce80d6d5aa897d98b946b9f22485ba823d9ecba4595bcd4c3` |
+| `assets/LENS/LENS.EX1` | `dec0520aa182b7fffc2af9d346af363d63c1a83f740828522a8595dbe7989bbb` |
+| `assets/LENS/LENS.EX2` | `0fedf56cb2884a8856b1dbd711ba7051e7b8a608124776144bd48343837d9996` |
+| `assets/LENS/LENS.EX3` | `fe06ed50dfc9a44f157eb9db116561596336155f01c18f1ba8d4968984ebf9db` |
+| `assets/LENS/LENS.EX4` | `f7a480dc71739f44adf559ef348f976ceb7ab623241d5cd4432902220d7c29f5` |
+| `assets/LENS/LENS.EXB` | `4f76b23b3931ee15b4b348978bb5b51794a0137de76b6f40ea7d8644f1b267dc` |
+| `assets/LENS/LENS.EXP` | `052882cb6f6663782e7cb8c09fadc0f0fdc1cfdb5e8c9ac73762f43dacb7bdc2` |
 | `assets/MAIN/DATA/PLZPART.EXE` | `8813cd19ec7b32178d695b0c171d221c34f9da4ff594d62e6b4f040d6cb5bdfe` |
 | `assets/MAIN/MUSIC0.S3M` | `aacdb968ae9ebf07bfa02af129fb43f1b15101ab3a94c95b7f5fe69840d28fe1` |
 | `assets/MAIN/MUSIC1.S3M` | `3393f848a4840b53aa247c4158e414bad848879e7f6059e214631c310e8dde54` |
