@@ -794,6 +794,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "glenz"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "srr-core",
+ "srr-gpu",
+ "wgpu",
+]
+
+[[package]]
 name = "glow"
 version = "0.17.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1852,6 +1863,7 @@ dependencies = [
  "anyhow",
  "clap",
  "font8x8",
+ "glenz",
  "plzpart",
  "png",
  "pollster",

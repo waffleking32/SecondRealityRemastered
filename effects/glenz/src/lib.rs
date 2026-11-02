@@ -1,0 +1,24 @@
+//! GLENZ remastered: the CPU side of the glenz-vector part. The wipe and the
+//! plate's bounce ([`intro`]), the two solids' model ([`model`]), the 16-bit
+//! main-loop replay ([`physics`]), the solids' transform, projection, facing
+//! and shade ([`geometry`]), classic's integer facing and shade ([`fixed`]
+//! over [`tables`]), the plate picture ([`plate`]), the palettes
+//! ([`palette`]), classic's slot replay ([`slots`]) and the part as a
+//! function of time ([`timeline`]); the GPU passes ([`pass`]) and the whole
+//! effect ([`Glenz`]). Spec
+//! `docs/superpowers/specs/2026-11-02-remastered-glenz-design.md`.
+
+mod effect;
+pub mod fixed;
+pub mod geometry;
+pub mod intro;
+pub mod model;
+pub mod palette;
+pub mod pass;
+pub mod physics;
+pub mod plate;
+pub mod slots;
+pub mod tables;
+pub mod timeline;
+
+pub use effect::Glenz;

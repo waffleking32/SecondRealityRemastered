@@ -1,6 +1,6 @@
 //! The original data the player needs, embedded from the repo-root `assets/`.
 
-/// The music module PLZPART plays to.
+/// The music module PLZPART and GLENZ play to.
 pub static MUSIC1: &[u8] = include_bytes!("../../../assets/MAIN/MUSIC1.S3M");
 
 /// The original PLZPART executable. The effect embeds its own copy for the camera spline; this

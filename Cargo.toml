@@ -20,6 +20,7 @@ pollster = "=1.0.1"
 srr-core = { path = "crates/srr-core" }
 srr-gpu = { path = "crates/srr-gpu" }
 srr-music = { path = "crates/srr-music" }
+glenz = { path = "effects/glenz" }
 plzpart = { path = "effects/plzpart" }
 wgpu = "=30.0.1"
 winit = "=0.30.13"
