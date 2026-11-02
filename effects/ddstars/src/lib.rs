@@ -1,0 +1,13 @@
+//! DDSTARS remastered: the hidden starfield. The port's tables ([`tables`]);
+//! the star model in closed form with its one-time lives replay ([`stars`],
+//! spec §4.1); a frame's pass families and the CPU classic composer, the port
+//! oracle ([`frame`], §4.2, §4.4); the text wipe ([`text`], §4.5); the grid
+//! and tiles ([`grid`], §4.3) and the times ([`timeline`], §3). Spec
+//! `docs/superpowers/specs/2026-11-02-remastered-ddstars-design.md`.
+
+pub mod frame;
+pub mod grid;
+pub mod stars;
+pub mod tables;
+pub mod text;
+pub mod timeline;
