@@ -3,5 +3,30 @@
 version = 4
 
 [[package]]
+name = "anyhow"
+version = "1.0.100"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a23eb6b1614318a8071c9b2521f36b424b2c83db5eb3a0fead4a6c0809af6e61"
+
+[[package]]
+name = "sr-audio"
+version = "0.1.0"
+source = "git+https://github.com/waffleking32/SecondRealityRust?tag=v2026-10-31.0#5d46d3fb9c46c65dfff734a3f9f1cb6ecaf388fa"
+
+[[package]]
+name = "sr-engine"
+version = "0.1.0"
+source = "git+https://github.com/waffleking32/SecondRealityRust?tag=v2026-10-31.0#5d46d3fb9c46c65dfff734a3f9f1cb6ecaf388fa"
+
+[[package]]
 name = "srr-core"
 version = "0.1.0"
+
+[[package]]
+name = "srr-music"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "sr-audio",
+ "sr-engine",
+]
