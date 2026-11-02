@@ -1713,6 +1713,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "panicend"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "sha2",
+ "srr-core",
+ "srr-gpu",
+ "techno",
+ "wgpu",
+]
+
+[[package]]
 name = "parking_lot"
 version = "0.12.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
