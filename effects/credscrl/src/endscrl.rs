@@ -276,7 +276,9 @@ impl Scroller {
     }
 }
 
-fn rate_for(height_rows: f64, last_ink_row: usize) -> f64 {
+/// The rate for an output `height_rows` tall when the last ink row is `last_ink_row`:
+/// `(H + last − 1)/(last + 400 − 1)` ([`Scroller::rate`]).
+pub fn rate_for(height_rows: f64, last_ink_row: usize) -> f64 {
     let last = last_ink_row as f64;
     (height_rows + last - 1.0) / (last + FRAME_HEIGHT as f64 - 1.0)
 }
