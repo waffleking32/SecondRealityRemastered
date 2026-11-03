@@ -40,13 +40,17 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       # libasound2-dev: cpal's ALSA backend compiles on Linux even with its pulseaudio feature.
-      # mesa-vulkan-drivers: lavapipe, the software Vulkan adapter the GPU tests run on.
+      # mesa-vulkan-drivers: lavapipe, the software Vulkan adapter the GPU tests run on. The kisak PPA
+      # gives the current Mesa (26.x), which the goldens were checked against; noble's 25.2 lavapipe
+      # rasterises MNTSCRL's smooth lettering differently (0.8% of pixels).
       # ffmpeg: lets the video export test run instead of skipping.
       - name: Install Linux packages
         if: runner.os == 'Linux'
         run: |
+          sudo add-apt-repository -y ppa:kisak/kisak-mesa
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libasound2-dev ffmpeg
+          dpkg -l mesa-vulkan-drivers | tail -1
 
       # Linux must have a GPU adapter (lavapipe), so a missing one fails instead of skipping.
       # macOS and Windows runners may have none; there the GPU tests skip.
@@ -68,7 +72,7 @@ jobs:
           cargo clippy --workspace --all-targets --locked --release -- -D warnings
 
       - name: Test
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked --no-fail-fast
 
       # Packages are built on every push to main (downloadable from the run's artifacts) and on tags.
       - name: Build release
