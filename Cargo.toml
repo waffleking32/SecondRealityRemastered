@@ -27,6 +27,7 @@ ddstars = { path = "effects/ddstars" }
 glenz = { path = "effects/glenz" }
 landscape = { path = "effects/landscape" }
 lnszoom = { path = "effects/lnszoom" }
+logos = { path = "effects/logos" }
 minvball = { path = "effects/minvball" }
 mntscrl = { path = "effects/mntscrl" }
 panicend = { path = "effects/panicend" }
