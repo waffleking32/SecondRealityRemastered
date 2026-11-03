@@ -1740,6 +1740,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "pam"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "landscape",
+ "sha2",
+ "sr-assets",
+ "sr-engine",
+ "srr-core",
+ "srr-gpu",
+ "srr-text",
+ "u2a",
+ "wgpu",
+]
+
+[[package]]
 name = "panicend"
 version = "0.1.0"
 dependencies = [
@@ -2032,6 +2049,7 @@ dependencies = [
  "logos",
  "minvball",
  "mntscrl",
+ "pam",
  "panicend",
  "plzpart",
  "png",

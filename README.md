@@ -6,11 +6,12 @@ done so far are ALKU (the opening credits and the panning landscape), PLZPART (t
 GLENZ (the glass polyhedra), TUNNELI (the dot tunnel), TECHNO (the interference rings, the bars and
 the troll), PANICEND (the fake ending), MINVBALL (the mini vector balls), 3DSINFLD (the sinus field
 flight), DDSTARS (the hidden starfield, which the original plays only when started as `SECOND U`),
-LNS&ZOOM (the glass ball over the demon face, and the rotozoomer), U2E (the city flight), U2A
-(the ships over the landscape), MNTSCRL (the tree and the sky scroller), RAYSCRL (the mirror-ball
-scroller), BEGLOGO (the title picture), JPLOGO (the jelly picture) and ENDLOGO (the Future Crew
-logo). U2E and U2A share the VISU engine (`effects/visu`), and ALKU and U2A
-share the landscape (`effects/landscape`). The original data and music come from the
+LNS&ZOOM (the glass ball over the demon face, and the rotozoomer), U2E (the city flight), U2A (the
+ships over the landscape), PAM (the explosion over the landscape), MNTSCRL (the tree and the sky
+scroller), RAYSCRL (the mirror-ball scroller), BEGLOGO (the title picture), JPLOGO (the jelly
+picture) and ENDLOGO (the Future Crew logo). U2E and U2A share the VISU engine (`effects/visu`), and
+ALKU, U2A and PAM share the landscape (`effects/landscape`). U2A, PAM and BEGLOGO follow one another
+on block 1's music (MUSIC0), with no gap between them. The original data and music come from the
 [faithful Rust port](https://github.com/waffleking32/SecondRealityRust).
 
 ## Building
@@ -28,7 +29,7 @@ adapter.
 
     cargo run --release -p remastered -- --part plzpart
 
-- `--part NAME`: the effect to play (`alku`, `plzpart`, `glenz`, `tunneli`, `techno`, `panicend`, `minvball`, `3dsinfld`, `ddstars`, `lnszoom`, `u2e`, `u2a`, `mntscrl`, `rayscrl`, `beglogo`, `jplogo`, `endlogo`; `ddstars` is the hidden part, to MUSIC0, and `alku`, `u2e`, `u2a`, `beglogo` and `endlogo` also play to MUSIC0). With none, a menu of the effects (arrows and Enter).
+- `--part NAME`: the effect to play (`alku`, `plzpart`, `glenz`, `tunneli`, `techno`, `panicend`, `minvball`, `3dsinfld`, `ddstars`, `lnszoom`, `u2e`, `u2a`, `pam`, `mntscrl`, `rayscrl`, `beglogo`, `jplogo`, `endlogo`; `ddstars` is the hidden part, to MUSIC0, and `alku`, `u2e`, `u2a`, `pam`, `beglogo` and `endlogo` also play to MUSIC0). With none, a menu of the effects (arrows and Enter).
 - `--aspect W:H`: window shape: `16:9` (default), `9:16`, `4:3` or any W:H.
 - `--style smooth|classic`: smooth (default) or the original look.
 - `--fullscreen`: borderless fullscreen on the current monitor.
