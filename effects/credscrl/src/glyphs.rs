@@ -93,11 +93,9 @@ pub fn endscrl_font(scroller: &Scroller, chars: &[u8]) -> srr_text::Font {
     )
 }
 
-/// The characters CRED's captions can use: `fonaorder`'s 47.
-pub fn cred_chars() -> Vec<u8> {
-    crate::image::cred()
-        .map(|image| image.order)
-        .unwrap_or_default()
+/// The characters CRED's captions can use: `fonaorder`'s 47, as [`Credits::new`] read them.
+pub fn cred_chars(credits: &Credits) -> &[u8] {
+    &credits.order
 }
 
 /// The characters ENDSCRL's text draws, in first-use order.
@@ -113,7 +111,7 @@ pub fn endscrl_chars(scroller: &Scroller) -> Vec<u8> {
 
 /// CRED's atlas: every `fonaorder` glyph.
 pub fn cred_atlas(credits: &Credits) -> srr_text::Atlas {
-    srr_text::build(&cred_font(credits, &cred_chars()))
+    srr_text::build(&cred_font(credits, cred_chars(credits)))
 }
 
 /// ENDSCRL's atlas: every inked glyph the text uses.
@@ -145,7 +143,8 @@ mod tests {
 
     #[test]
     fn cred_masks_keep_the_ink() {
-        let font = cred_font(credits(), &cred_chars());
+        assert_eq!(cred_chars(credits()).len(), 47);
+        let font = cred_font(credits(), cred_chars(credits()));
         assert_eq!(font.glyphs.len(), 47);
         let stats = srr_text::mask_stats(&font);
         near(stats.area_ratio, 1.0007, 0.002, "Σ area / Σ c");
@@ -207,7 +206,7 @@ mod tests {
 
     #[test]
     fn the_atlases_hold_every_glyph_once() {
-        let cred = cred_font(credits(), &cred_chars());
+        let cred = cred_font(credits(), cred_chars(credits()));
         let atlas = srr_text::build(&cred);
         assert_eq!(atlas.cells.iter().flatten().count(), 47);
         assert_eq!(srr_text::pad(cred.pixel), [3, 5]);
@@ -261,7 +260,7 @@ mod tests {
                 .flat_map(|g| g.coverage.iter().copied())
                 .fold(0.0f32, f32::max)
         };
-        assert_eq!(max(&cred_font(credits(), &cred_chars())), 1.0);
+        assert_eq!(max(&cred_font(credits(), cred_chars(credits()))), 1.0);
         assert_eq!(
             max(&endscrl_font(scroller(), &endscrl_chars(scroller()))),
             1.0

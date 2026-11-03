@@ -47,8 +47,9 @@ struct U {
     size: vec4<f32>,
     // x: 1 classic; y: 1 when anything is on screen; z: the screen (CRED); w: unused.
     mode: vec4<i32>,
-    // Classic's whole numbers. CRED: ⌊dx·k_x⌋, ⌊rise·k_y⌋. ENDSCRL: ⌊1 + v·(n − 1)⌋, the
-    // table's row count.
+    // Classic's whole numbers. CRED: dx·k_x and rise·k_y rounded away from the hold
+    // (sign·⌈|·|⌉, `classic_offset`). ENDSCRL: ⌈1 + v·(n − 1)⌉ (`classic_lead`), the table's
+    // row count.
     ints: vec4<i32>,
     // CRED smooth: the picture's left edge (units), the backdrop's gain, its stretch x and y.
     // ENDSCRL: rows per output pixel.
@@ -150,9 +151,9 @@ fn palette6(screen: u32, index: u32) -> vec3<f32> {
     return vec3<f32>(f32(e & 255u), f32((e >> 8u) & 255u), f32((e >> 16u) & 255u));
 }
 
-// CRED classic: the original's cell (⌊x⌋, ⌊y/1.2⌋); above the split the picture at
-// ⌊dx·k_x⌋, below it the caption plane's row r − s′, s′ = 100 + ⌊rise·k_y⌋; else 0. The
-// DAC entry is decoded.
+// CRED classic: the original's cell (⌊x⌋, ⌊y/1.2⌋); above the split the picture slid by
+// ints.x, below it the caption plane's row r − s′, s′ = 100 + ints.y; else 0. Both offsets
+// are dx·k_x and rise·k_y rounded away from the hold (sign·⌈|·|⌉). The DAC entry is decoded.
 fn cred_classic(r: vec2<f32>) -> vec3<f32> {
     let screen = u32(u.mode.z);
     let x = i32(floor(r.x + TIE_BIAS));
@@ -282,7 +283,8 @@ fn grey(v: u32) -> f32 {
 }
 
 // ENDSCRL classic: output row d rows above the bottom edge shows global row
-// g = ⌊1 + v·(n − 1)⌋ − ⌈d⌉ (spec §4.3), column ⌊x⌋, through the grey DAC.
+// g = ⌈1 + v·(n − 1)⌉ − ⌈d⌉ (spec §4.3; the lead rounds toward leaving, so the last ink
+// row is gone at step 11,175 for every H), column ⌊x⌋, through the grey DAC.
 fn endscrl_classic(p: vec2<f32>) -> f32 {
     let r = units(p);
     let x = i32(floor(r.x + TIE_BIAS));

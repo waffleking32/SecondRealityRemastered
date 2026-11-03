@@ -318,9 +318,18 @@ pub fn smooth_steps(t: f64) -> f64 {
 }
 
 /// Row g's distance above the output's bottom edge, in rows, after s steps at rate v:
-/// `1 + v·(s − 1) − g`. It is drawn when 0 < d ≤ H. Classic uses `⌊1 + v·(n − 1)⌋ − g`.
+/// `1 + v·(s − 1) − g`. It is drawn when 0 < d ≤ H. Classic uses [`classic_lead`]` − g`.
 pub fn distance(g: f64, s: f64, v: f64) -> f64 {
     1.0 + v * (s - 1.0) - g
+}
+
+/// Classic's whole-row lead after `n ≥ 1` steps at rate `v`: `⌈1 + v·(n − 1)⌉`, the global
+/// row one past the bottom output row's. Row g covers the output rows `[H − d, H − d + 1)` for
+/// `d = lead − g`, so it is gone once `d ≥ H + 1`; rounding toward leaving makes the last ink
+/// row leave at step 11,175 (tick 22,351) for every H, as the smooth scroll's `d > H` does
+/// (spec §4.3). At v = 1 (4:3, 16:9) it is the port's n exactly; row 0 enters at step 1.
+pub fn classic_lead(n: i64, v: f64) -> i64 {
+    (1.0 + v * (n - 1) as f64).ceil() as i64
 }
 
 /// The port's 640 × 400 index frame at tick `tick` (4:3): row j shows global row
@@ -568,8 +577,9 @@ mod tests {
         let last = scroller.last_ink_row as f64;
         for h in [400.0, 600.0, 888.9, portrait, 1500.0] {
             let v = rate(h);
-            let classic = |g: f64, n: i64| (1.0 + v * (n - 1) as f64).floor() - g;
+            let classic = |g: f64, n: i64| classic_lead(n, v) as f64 - g;
             // Row 0 first shows at step 1 (tick 3); nothing at step 0.
+            assert_eq!(classic_lead(1, v), 1);
             assert!(classic(0.0, 1) > 0.0 && distance(0.0, 1.0, v) > 0.0);
             assert_eq!(distance(0.0, 1.0, v), 1.0);
             assert!(distance(0.0, 0.0, v) <= 0.0);
@@ -577,10 +587,22 @@ mod tests {
             // The last ink row's d first exceeds H at step 11,175 (tick 22,351).
             assert!(distance(last, 11_174.0, v) <= h + 1e-9);
             assert!(distance(last, 11_175.0, v) > h);
-            let first = (11_170..11_200).find(|&n| classic(last, n) > h).unwrap();
-            assert!((11_175..=11_176).contains(&first), "H {h}: step {first}");
+            // Classic: the last ink row covers output rows [H − d, H − d + 1), so it is gone
+            // from step 11,175 (d ≥ H + 1) and still shows at 11,174, for every H.
+            assert!(
+                classic(last, 11_175) >= h + 1.0,
+                "H {h}: {}",
+                classic(last, 11_175)
+            );
+            assert!(
+                classic(last, 11_174) < h + 1.0,
+                "H {h}: {}",
+                classic(last, 11_174)
+            );
             if v == 1.0 {
-                assert_eq!(first, 11_175);
+                for n in [1, 2, 400, 11_175, 11_483] {
+                    assert_eq!(classic_lead(n, v), n);
+                }
             }
             assert_eq!(steps(22_351), 11_175);
         }

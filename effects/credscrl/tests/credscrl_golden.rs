@@ -162,6 +162,24 @@ fn the_black_ticks_are_black() {
     }
 }
 
+/// Classic ENDSCRL in portrait (H = 888.9 rows, rate 1.0438): the last ink row still shows at
+/// tick 22,350 and is gone from 22,351, as at 4:3 (spec §4.3, ruling ES3).
+#[test]
+fn classic_portrait_ends_at_the_originals_tick() {
+    let Some(mut rig) = Rig::new() else { return };
+    for (w, h) in [(2160u32, 3840u32), (1080, 1920)] {
+        for tick in 22_350i64..=22_353 {
+            let rgba = rig.endscrl(tick as f64, Style::Classic, w, h);
+            let ink = ink_rows(&rgba, w, h, 0);
+            if tick == 22_350 {
+                assert!(!ink.is_empty(), "{w}x{h} {tick}: no ink");
+            } else {
+                assert!(ink.is_empty(), "{w}x{h} {tick}: ink rows {ink:?}");
+            }
+        }
+    }
+}
+
 /// The rows of `rgba` with a pixel brighter than `floor` in any channel.
 fn ink_rows(rgba: &[u8], w: u32, h: u32, floor: u8) -> Vec<usize> {
     (0..h as usize)

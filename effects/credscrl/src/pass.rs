@@ -984,7 +984,12 @@ impl EndscrlPass {
             let n = s.floor();
             if n >= 1.0 {
                 p.mode[1] = 1;
-                p.ints = [(1.0 + v * (n - 1.0)).floor() as i32, self.rows as i32, 0, 0];
+                p.ints = [
+                    endscrl::classic_lead(n as i64, v) as i32,
+                    self.rows as i32,
+                    0,
+                    0,
+                ];
             }
             return (p, 0..0);
         }

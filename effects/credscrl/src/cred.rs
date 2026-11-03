@@ -105,6 +105,8 @@ pub struct Credits {
     pub metrics: Metrics,
     /// The font raster, 1,500 × 40 (values 0–9).
     pub font: Vec<u8>,
+    /// `fonaorder`, up to its NUL: the 47 characters the captions can use.
+    pub order: Vec<u8>,
 }
 
 impl Credits {
@@ -139,6 +141,7 @@ impl Credits {
             screens,
             metrics,
             font: image.font,
+            order: image.order,
         })
     }
 }
