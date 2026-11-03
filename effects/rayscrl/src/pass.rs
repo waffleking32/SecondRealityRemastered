@@ -26,10 +26,6 @@ use crate::smooth::{STRIP_SHIFT, WATER_REFLECTS_STRIP};
 use crate::strip::{COL, ROW};
 use crate::timeline::{RayscrlState, Timeline};
 
-/// The reference frame, 320 × 240 units (a 320×200 row is 1.2 units).
-const REF_W: f64 = grid::REF_W;
-const REF_H: f64 = grid::REF_H;
-
 /// Smooth's samples a pixel: 4 rotated-grid samples (spec §4.7), the
 /// shader's `SAMPLES`.
 pub const SMOOTH_SAMPLES: u32 = 4;
@@ -51,15 +47,18 @@ pub struct FrameUniforms {
 type SceneUniforms = [[f32; 4]; 27];
 
 /// `[kx, ky, cx, cy]`: an output pixel position (pixels, y down) to
-/// reference units `(x, 1.2·row)`, `ref = p · k + c`, through
-/// `fit_inside(320, 240)` centred on (160, row 100).
+/// reference units `(x, 1.2·row)`, `ref = p · k + c`, onto
+/// [`grid::view_rect`]: `fit_inside(320, 240)` centred on column 160, and
+/// on row 100 unless a tall shape's top would pass the top visible row
+/// (ruling RS-M3). Both styles use it.
 pub fn view_transform(frame: &Framing) -> [f32; 4] {
-    let (ew, eh) = frame.fit_inside(REF_W, REF_H);
+    let (l, t, r, b) = grid::view_rect(frame);
+    let row = grid::ROW_UNITS;
     [
-        (ew / f64::from(frame.width)) as f32,
-        (eh / f64::from(frame.height)) as f32,
-        (REF_W / 2.0 - ew / 2.0) as f32,
-        (REF_H / 2.0 - eh / 2.0) as f32,
+        ((r - l) / f64::from(frame.width)) as f32,
+        ((b - t) * row / f64::from(frame.height)) as f32,
+        l as f32,
+        (t * row) as f32,
     ]
 }
 
@@ -387,7 +386,17 @@ impl RayscrlPass {
         }
     }
 
+    /// Builds classic's grid for `frame` ahead of the first classic draw
+    /// (from `Effect::prepare`), so that frame does not wait for it.
+    pub fn prepare_classic(&mut self, gpu: &Gpu, frame: &Framing) {
+        self.ensure_grid(gpu, frame);
+    }
+
     /// Classic's grid for `frame`, built and uploaded when its extent is new.
+    /// A resize that changes the extent rebuilds it synchronously in `draw`
+    /// (≤ 0.03 s in release at the clamp limits), so export stays
+    /// deterministic; a live window drag rebuilds only when it crosses a
+    /// 16-cell step.
     fn ensure_grid(&mut self, gpu: &Gpu, frame: &Framing) -> GridExtent {
         let extent = GridExtent::from(frame);
         if self.grid.as_ref().is_none_or(|g| g.extent != extent) {
@@ -414,6 +423,7 @@ impl RayscrlPass {
         }
         extent
     }
+
     /// How many classic grids were built so far.
     pub fn grid_builds(&self) -> usize {
         self.grid_builds
@@ -540,8 +550,13 @@ mod tests {
         assert!((x - 320.0).abs() < 1e-4 && (y - 200.0).abs() < 1e-4);
         let (l, _) = apply(view_transform(&frame(320, 180)), 0.0, 0.0);
         assert!((l + 53.333).abs() < 1e-3, "{l}");
-        let (_, top) = apply(view_transform(&frame(180, 320)), 0.0, 0.0);
-        assert!((top + 137.037).abs() < 1e-3, "{top}");
+        // 9:16 is anchored at the top visible row (RS-M3), and still holds
+        // the whole original.
+        let k = view_transform(&frame(180, 320));
+        let (l, top) = apply(k, 0.0, 0.0);
+        assert!(l.abs() < 1e-4 && (top + 66.0).abs() < 1e-4, "{l} {top}");
+        let (r, bottom) = apply(k, 180.0, 320.0);
+        assert!((r - 320.0).abs() < 1e-3 && (bottom - 408.074).abs() < 1e-3);
     }
 
     #[test]

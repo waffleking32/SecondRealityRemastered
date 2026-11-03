@@ -196,8 +196,24 @@ The remaster reads no music at run time. These tests tie its fixed ticks to the 
 ### 4.1 Screen and recomposition
 
 - **The reference frame** is the original 320×200 screen shown at 4:3: a row is 1.2 units, the
-  frame is **320 × 240 units**, and the frame is placed with `Framing::fit_inside(320.0, 240.0)`,
-  centred on reference (160, row 100). 16:9 gains columns −53.3..373.3; 9:16 gains rows −137..337.
+  frame is **320 × 240 units**, and the view is `Framing::fit_inside(320.0, 240.0)`, so the
+  original 320×200 is always wholly inside it (no crop). Both styles use the same view
+  (`grid::view_rect`; classic's grid clamps the aspect to 1:4..4:1, §4.6).
+- **Placing the view** (ruling RS-M3, which replaces RS-M2): the columns are centred on 160. The
+  rows are centred on row 100 unless that would show rows above the **top visible row**; then
+  the top sits at that row and the rest of the view goes below:
+  `top = max(100 − rows/2, top_row)`, `rows = eh/1.2`.
+  - `top_row` is derived from the model (§4.4, φ = 0, cell centres), not set by hand. Going up
+    from row 0, it is the last row in which some column reaches 4/255 in a channel. That is row
+    **−66**: the water's far edge (z = 500). Above it the fogged far water is exactly black
+    (row −67's brightest pixel is 3.3/255, rows −68 and above are 0).
+  - 4:3 and every wider shape have 200 rows, so `100 − rows/2 = 0` and they are unchanged.
+    16:9 gains columns −53.3..373.3.
+  - Tall shapes stay centred down to the aspect whose centred top reaches −66 (332 rows, aspect
+    ≈ 0.80, about 4:5). Narrower shapes are anchored at −66. The top is continuous in aspect:
+    it moves from 0 at 4:3 to −66 at about 4:5, then holds.
+  - 9:16 shows rows −66..408.1 (centred it would be −137..337, and its top 15 % was a black
+    slab). 1:4 shows rows −66..1000.7. The rows gained below are the lit near water.
 - **The camera** is POV-Ray's: location L = (10, 50, −50), looking at the origin, sky (0, 1, 0),
   direction length 1, right length 1.33, up length 1 (left-handed, x right, y up, z forward):
 
@@ -212,12 +228,14 @@ The remaster reads no music at run time. These tests tie its fixed ticks to the 
   `x0 = (px + 0.5)/320 − 0.5`, `y0 = 0.5 − (py + 0.5)/200`. This is the definition measured in
   §4.4 and §4.5. For an output pixel, its reference position comes from the frame transform, so
   16:9 widens the horizontal field (x0 within ±0.667, 83.1° instead of 67.2°) and 9:16 the
-  vertical one (y0 within ±1.185, 99.7° instead of 53.1°). Nothing is cropped and the original's
-  view sits in the middle.
+  vertical one (y0 from 0.83 down to −1.54 at 9:16, 96.7° instead of 53.1°). Nothing is cropped;
+  in tall shapes the original's view sits above the middle (RS-M3).
 - **What the extension shows** (rendered from the model, §4.4–4.6): 16:9 shows both spheres whole
-  on the right, and more water and more of the strip's near end on the left. 9:16 shows the near
-  water below the frame, with a large ring highlight, and the fogged far water fading to black
-  above it. The strip reaches about 47 rows above the frame before the box ends.
+  on the right, and more water and more of the strip's near end on the left. 9:16 shows the far
+  water up to its edge above the frame, and the near water below it, with a large ring highlight
+  and the near sphere's full lower half. The strip reaches about 47 rows above the frame before
+  the box ends. No output row band of more than 2 % of the height is black (every pixel below
+  4/255) at the hold, at 9:16 or 1:4, in either style (§5).
 
 ### 4.2 Classic: the closed form
 
@@ -312,9 +330,9 @@ frame (§4.6), and the tests evaluate it on the CPU against the originals.
 
   φ is the ripples' phase: 0 in classic, and smooth's moving phase (§4.7).
 - **Shading at a hit** with normal n, view direction d, and L̂ toward the light:
-  `local = pigment·(ambient + diffuse·max(0, n·L̂)) + phong·max(0, reflect(d, n)·L̂)^80`; the
-  diffuse and phong terms only if the shadow ray (from p + 10⁻³n) reaches the light. The sky uses
-  `|n·L̂|` (the light is below it).
+  `local = pigment·ambient`, plus `pigment·diffuse·(n·L̂) + phong·max(0, reflect(d, n)·L̂)^80`
+  only where n·L̂ > 0 and the shadow ray (from p + 10⁻³n) reaches the light (POV-Ray adds no
+  phong on the unlit side). The sky uses `|n·L̂|` (the light is below it).
 - **Recursion and fog**: `C = min(1, (local + reflection · C_next) · e^(−t/250))` per channel, with
   t the segment's length and `C_next` the colour along `reflect(d, n)` from p + 10⁻³n; at most 5
   reflections; a ray that hits nothing is black. A hit counts for t > 10⁻⁶.
@@ -324,7 +342,8 @@ frame (§4.6), and the tests evaluate it on the CPU against the originals.
 - **Strip tracing** (`strip_path`, the maps' paths of §4.5 and classic's grid of §4.6) uses no
   normal offset: a reflected ray starts at the hit point and the next hit counts for t > 10⁻⁶.
   (With the 10⁻³ offset the example values of §4.5 move by 2–3·10⁻³.) Shading (`shade`) keeps
-  the 10⁻³ offsets above.
+  the 10⁻³ offsets above. These are the CPU's f64 values; smooth's f32 shader uses a 10⁻²
+  normal offset and a 10⁻⁴ hit epsilon (§4.8).
 
 **Measured against the picture.** At 320×200 with `x0`, `y0` of §4.1 and one sample per pixel,
 the model differs from frame 500's colours (`BKG.CLX` under the hold palette, so the seven
@@ -442,6 +461,15 @@ continues (ruling candidate RS6):
     a tie takes the whole picture's majority. Measured: left lighter-even (93 : 47), right a tie
     (59 : 59) so darker-even (picture 2,689 : 2,468), top darker-even (77 : 59), bottom
     lighter-even (156 : 139).
+  - **The sides blend from the picture's edge** (rows 0..199 left of column 0 and right of
+    column 319). Per row, the bias is the picture's 2×2 tone at the edge (columns 0–1 or
+    318–319, the row's 2×2 block) minus the model's there. The outside cell adds it before the
+    dither, with weight `(7 − d)/7` at distance d = 1..6 columns from the edge, and 0 beyond
+    (`SIDE_BLEND = 6`). The picture's column 0 is darker than its column 1 and the model, so
+    without the blend a faint line showed at the 16:9 left edge. Over the 16:9 grid, the 2×2
+    tone step across the edge is 1.12 (left) and 0.83 (right) 6-bit units, against 2.20 and
+    1.55 without the blend; the picture's own step between its edge block and the next is 1.18
+    and 0.78. The inside is unchanged.
   - Over the frame, against `BKG.CLX`: horizontal neighbours differ at 62.6 % of the picture's
     cells, 23.3 % of the flat-quantised model's and 70.3 % of the dithered model's; the 2×2 block
     mean's distance from the picture's is 0.73 6-bit units flat and 0.67 dithered.
@@ -455,17 +483,20 @@ continues (ruling candidate RS6):
 - These two static maps are built on the CPU, in f64, and cached by grid extent. The extent is
   the output's reference rectangle rounded outward to multiples of 16 cells, so a live window
   drag rebuilds only when it crosses a 16-cell step, and it is clamped to aspect ratios between
-  4:1 and 1:4 (at most 1,280 × 200 or 320 × 1,280 cells, ≤ 410,000 cells; outside the clamp the
-  edge cells repeat). A build must take < 0.25 s in release at the clamp limits. The build is
-  synchronous on the first render at a new extent, so export stays deterministic.
+  4:1 and 1:4 (at most 960 × 208 or 320 × 1,088 cells, ≤ 410,000 cells; outside the clamp the
+  edge cells repeat). A build must take < 0.25 s in release at the clamp limits. The grid for the
+  initial frame is built in `prepare`, so the first classic frame does not wait for it. A later
+  size change that changes the extent rebuilds synchronously in that frame's draw (≤ 0.03 s in
+  release), so export stays deterministic.
 
-The remaining seam at the frame edge is the model-versus-picture residue of §4.4: a mean 6-bit
-distance of 1.75 between quantised and original entries (1.41 on the border). Two parts of it are
-the picture's own: its column 0 is darker than column 1 (mean brightness 4.02 against 4.72 6-bit
+The seam at the frame edge is the model-versus-picture residue of §4.4: a mean 6-bit distance of
+1.75 between quantised and original entries (1.41 on the border). Two parts of it are the
+picture's own: its column 0 is darker than column 1 (mean brightness 4.02 against 4.72 6-bit
 units, the model 4.95) and so is its row 0 (1.65 against 2.23); and along the left edge the
 model runs about 0.35 units brighter than the picture, with ring bands that do not line up
-exactly. Inside the frame stays the original's, so these show as a faint line, not a texture
-change.
+exactly. Inside the frame stays the original's. The side blend above removes the tone part at
+the 16:9 sides; what is left is the ring bands' small misalignment. The top and bottom edges
+(9:16) are not blended; no line shows there at 9:16 sizes.
 
 ### 4.7 Smooth
 
@@ -534,9 +565,13 @@ TECHNO's), recording and submitting its own encoder.
   index); the faded palette, 256 linear `vec4<f32>` in a storage buffer, computed on the CPU per
   frame from §4.3. The grid textures are recreated only when the grid's extent changes. The
   shader computes `N_m`, `texel` and the key exactly as §4.2.
-- **Smooth resources**: `font` (`R8Uint`) and the strip palette (256 display-unit `vec4<f32>`);
+- **Smooth resources**: `font` (`R8Uint`) and the strip palette (256 `vec4<f32>`, decoded to
+  linear on the CPU, alpha 1 for a non-zero index; the filter works on linear taps, and S is
+  re-encoded to display units for compositing);
   the scene constants (camera basis, box O, eₐ, e_b and normal, the fit's 18 coefficients,
-  spheres, light, materials) in a uniform block.
+  spheres, light, materials) in a uniform block. In f32 the shader starts reflection and
+  shadow rays 10⁻² off the surface and counts a hit beyond 10⁻⁴ (world units reach ~10³); the
+  CPU model's f64 values are 10⁻³ and 10⁻⁶ (§4.4).
 - **Cost**: at 3840 × 2160 × 4 samples, about 33 M camera rays a frame, most ending after two or
   three segments (water, then sky or nothing), each segment a handful of intersection tests. This
   should be well within the RTX 3090 at 120 fps; the plan checks it by hand (< 8 ms a 4K frame).
@@ -603,6 +638,9 @@ TECHNO's), recording and submitting its own encoder.
       3/255 (the GPU takes 4 samples and works in f32; this is a requirement, set before
       measurement).
   - Every blessed PNG is looked at and compared by eye with the port's frame at the same tick.
+  - No black band (ruling RS-M3): at tick 500, 360×640 (9:16) and 160×640 (1:4), both styles,
+    no run of output rows longer than 2 % of the height has every pixel below 4/255. (The
+    fades are black by design and are not tested.)
 - **Export:** the registry entry exports like any other; no new export test.
 - **By hand:** live smoothness at 120 Hz and above, on a native desktop; a 4K 120 fps export's
   frame time.
@@ -630,7 +668,14 @@ Each is a choice this spec makes; the cost if wrong is stated.
   dithered between two of the picture's entries in its checker, ruling RS-M1; strip with the
   fog-shift and map 0's timing). Cost if wrong: a faint seam (≈ 1.75 6-bit units, and the
   picture's own darker column 0) and a strip whose three-map moiré stops at the frame edge.
-  RS-M1's cost if wrong: the extension is slightly busier than a flat quantisation.
+  RS-M1's cost if wrong: the extension is slightly busier than a flat quantisation. The sides
+  blend from the picture's edge tone over 6 columns (§4.6); cost if wrong: the first outside
+  columns are a little darker than the model.
+- **RS-M3 — tall shapes anchor at the top visible row** (replaces RS-M2, which accepted the
+  black fog above the horizon as content). The view's top is `max(100 − rows/2, −66)`, with −66
+  derived from the model as the highest row still visibly non-black (§4.1). Wide shapes are
+  unchanged and the original stays wholly visible. Cost if wrong: in tall shapes the original's
+  view is no longer centred; it sits in the upper part with more near water below.
 - **RS7 — smooth's strip filter**: premultiplied Catmull-Rom with a crisp antialiased edge, so the
   near sword's big blocks become smooth shapes; unfogged and unlit, as the original's blit. Cost
   if wrong: the blocky pixel-art character near the camera is lost (classic keeps it).

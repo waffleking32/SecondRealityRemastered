@@ -298,20 +298,31 @@ fn strip_box_hit(o: vec3<f32>, d: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(t, a, b);
 }
 
-fn fit(c: array<vec4<f32>, 3>, a: f32, b: f32) -> f32 {
+// The fit's polynomial with coefficients c0..c2 (§4.5). The callers pass the
+// uniform's vec4s, not the array: copying a uniform array into a function
+// argument is a function-scope array, which Dozen handles badly.
+fn fit(c0: vec4<f32>, c1: vec4<f32>, c2: vec4<f32>, a: f32, b: f32) -> f32 {
     let x = a / 100.0;
     let y = b / 32.0;
     let x2 = x * x;
-    return c[0].x + c[0].y * x + c[0].z * x2 + c[0].w * x2 * x + c[1].x * x2 * x2 + c[1].y * y
-        + c[1].z * x * y + c[1].w * x2 * y + c[2].x * y * y;
+    return c0.x + c0.y * x + c0.z * x2 + c0.w * x2 * x + c1.x * x2 * x2 + c1.y * y + c1.z * x * y
+        + c1.w * x2 * y + c2.x * y * y;
+}
+
+fn fit_col(a: f32, b: f32) -> f32 {
+    return fit(scene.col[0], scene.col[1], scene.col[2], a, b);
+}
+
+fn fit_row(a: f32, b: f32) -> f32 {
+    return fit(scene.row[0], scene.row[1], scene.row[2], a, b);
 }
 
 // §4.7: the strip coordinates (u, v, w) at face point (a, b).
 fn strip_uvw(a: f32, b: f32) -> vec3<f32> {
     let s = scene.strip.x;
-    let w = fit(scene.col, a + s, b) - 1.0;
+    let w = fit_col(a + s, b) - 1.0;
     let u = frame.time.y + w - 158.5;
-    let v = 33.5 - fit(scene.row, a + s, b);
+    let v = 33.5 - fit_row(a + s, b);
     return vec3<f32>(u, v, w);
 }
 

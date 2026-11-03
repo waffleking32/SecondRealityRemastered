@@ -41,10 +41,17 @@ impl Rayscrl {
 
 /// Works with a target of any sample count: the pass draws single-sample
 /// into the target's resolved `view`. `render` records and submits its own
-/// encoder. Classic's grid is built on the first render at a new extent.
+/// encoder. `prepare` derives the framing's top row and, in classic, builds
+/// the grid for the initial frame; a later render at a new extent rebuilds
+/// the grid synchronously.
 impl Effect<Gpu> for Rayscrl {
-    fn prepare(&mut self, gpu: &Gpu, _frame: &Framing) {
-        self.ensure(gpu);
+    fn prepare(&mut self, gpu: &Gpu, frame: &Framing) {
+        let style = self.style;
+        let (_, pass) = self.ensure(gpu);
+        crate::grid::top_row();
+        if style == Style::Classic {
+            pass.prepare_classic(gpu, frame);
+        }
     }
 
     fn render(&mut self, gpu: &Gpu, target: &Target, t: &Time, frame: &Framing) {

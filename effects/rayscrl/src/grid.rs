@@ -9,6 +9,8 @@
 //!
 //! Not adapted from the port: the port has no margins.
 
+use std::sync::OnceLock;
+
 use srr_core::Framing;
 
 use crate::data::{Data, HEIGHT, NO_LIST, WIDTH, WINDOW_COLUMNS};
@@ -38,34 +40,76 @@ pub struct GridExtent {
     pub h: u32,
 }
 
-/// The output's reference rectangle, (left, top, right, bottom) in columns
-/// and rows: `Framing::fit_inside(320, 240)` centred on (160, row 100), at
-/// the output's aspect clamped to 1:4..4:1. A degenerate frame counts as
-/// 4:3.
-pub fn reference_rect(frame: &Framing) -> (f64, f64, f64, f64) {
-    let a = frame.aspect();
-    let (ew, eh) = if a.is_finite() && (MIN_ASPECT..=MAX_ASPECT).contains(&a) {
-        frame.fit_inside(REF_W, REF_H)
-    } else {
-        let a = if a.is_finite() {
-            a.clamp(MIN_ASPECT, MAX_ASPECT)
-        } else {
-            REF_W / REF_H
+/// A model colour counts as visibly non-black from 4/255 in some channel
+/// (display units).
+pub const VISIBLE: f64 = 4.0 / 255.0;
+/// How far above row 0 [`top_row`] looks at most.
+const TOP_SEARCH: i32 = 1000;
+
+/// The highest reference row whose scene is still visibly non-black (ruling
+/// RS-M3): going up from row 0, the last row in which some column's model
+/// colour (§4.4, φ = 0, at the cell's centre) reaches [`VISIBLE`]. Above it
+/// lies the fogged far water beyond the pool's edge (z = 500), black.
+/// Derived once from the model: row −66.
+pub fn top_row() -> i32 {
+    static TOP: OnceLock<i32> = OnceLock::new();
+    *TOP.get_or_init(|| {
+        let visible = |y: i32| {
+            (0..WIDTH as i32).any(|x| {
+                shade(CAM_L, camera_ray(f64::from(x), f64::from(y)), 0.0)
+                    .iter()
+                    .any(|&v| v >= VISIBLE)
+            })
         };
-        if a >= REF_W / REF_H {
-            (REF_H * a, REF_H)
-        } else {
-            (REF_W, REF_W / a)
+        let mut y = 0;
+        while y > -TOP_SEARCH && visible(y - 1) {
+            y -= 1;
         }
-    };
+        y
+    })
+}
+
+/// Places an `ew` × `eh`-unit view (a `fit_inside(320, 240)` extent), as
+/// (left, top, right, bottom) in columns and rows (ruling RS-M3). The
+/// columns are centred on 160. The rows are centred on row 100 unless that
+/// would show rows above [`top_row`]; then the top sits at [`top_row`] and
+/// the rest goes below. This is continuous in aspect: 4:3 and wider (200
+/// rows) stay centred, and tall shapes are centred down to the aspect whose
+/// centred top reaches [`top_row`] (≈ 0.80 for row −66), then anchored. As
+/// [`top_row`] ≤ 0 and the view has ≥ 200 rows, rows 0..200 stay inside.
+fn place(ew: f64, eh: f64) -> (f64, f64, f64, f64) {
     let (cx, cy) = (WIDTH as f64 / 2.0, HEIGHT as f64 / 2.0);
     let rows = eh / ROW_UNITS;
-    (
-        cx - ew / 2.0,
-        cy - rows / 2.0,
-        cx + ew / 2.0,
-        cy + rows / 2.0,
-    )
+    let top = (cy - rows / 2.0).max(f64::from(top_row()));
+    (cx - ew / 2.0, top, cx + ew / 2.0, top + rows)
+}
+
+/// The output's view, (left, top, right, bottom) in columns and rows:
+/// `Framing::fit_inside(320, 240)` placed by [`place`]. Both styles draw
+/// it (`pass::view_transform`).
+pub fn view_rect(frame: &Framing) -> (f64, f64, f64, f64) {
+    let (ew, eh) = frame.fit_inside(REF_W, REF_H);
+    place(ew, eh)
+}
+
+/// The grid's reference rectangle: [`view_rect`] at the output's aspect
+/// clamped to 1:4..4:1 (beyond it the grid's edge cells repeat). A
+/// degenerate frame counts as 4:3.
+pub fn reference_rect(frame: &Framing) -> (f64, f64, f64, f64) {
+    let a = frame.aspect();
+    if a.is_finite() && (MIN_ASPECT..=MAX_ASPECT).contains(&a) {
+        return view_rect(frame);
+    }
+    let a = if a.is_finite() {
+        a.clamp(MIN_ASPECT, MAX_ASPECT)
+    } else {
+        REF_W / REF_H
+    };
+    if a >= REF_W / REF_H {
+        place(REF_H * a, REF_H)
+    } else {
+        place(REF_W, REF_W / a)
+    }
 }
 
 impl GridExtent {
@@ -119,6 +163,36 @@ pub struct Quantiser {
     /// Per edge (left, right, top, bottom), whether the darker entry of a
     /// checker pair sits on even `x + y` (see [`Quantiser::dithered`]).
     darker_even: [bool; 4],
+    /// Per row 0..200, the picture's 2×2 tone at its (left, right) edge
+    /// minus the model's there, 6-bit units (see [`side_bias`]).
+    side_bias: Vec<[[f64; 3]; 2]>,
+}
+
+/// Over how many outside columns the 16:9 sides blend from the picture's
+/// edge tone into the model.
+pub const SIDE_BLEND: i32 = 6;
+
+/// Per row 0..200, the picture's tone minus the model's (φ = 0, 6-bit
+/// units) at the (left, right) edge: the mean over the edge's two columns
+/// and the 2×2 block's two rows. The outside cells add it, fading out over
+/// [`SIDE_BLEND`] columns, so the picture's own darker edge column and the
+/// model's small offset there show no line.
+pub fn side_bias(data: &Data) -> Vec<[[f64; 3]; 2]> {
+    let mean = |cols: [usize; 2], y: usize| {
+        let y0 = y & !1;
+        let mut d = [0.0; 3];
+        for r in [y0, y0 + 1] {
+            for x in cols {
+                let pic = data.pal[usize::from(data.bg[r * WIDTH + x])].map(f64::from);
+                let model = shade(CAM_L, camera_ray(x as f64, r as f64), 0.0);
+                (0..3).for_each(|k| d[k] += (pic[k] - 63.0 * model[k]) / 4.0);
+            }
+        }
+        d
+    };
+    (0..HEIGHT)
+        .map(|y| [mean([0, 1], y), mean([WIDTH - 2, WIDTH - 1], y)])
+        .collect()
 }
 
 /// How many of a colour's nearest entries [`Quantiser::dithered`] pairs.
@@ -162,6 +236,7 @@ impl Quantiser {
         Quantiser {
             entries,
             darker_even: checker_phases(data),
+            side_bias: side_bias(data),
         }
     }
 
@@ -341,37 +416,20 @@ fn cell(data: &Data, quantiser: &Quantiser, x: i32, y: i32) -> (u16, u8) {
         return (data.pixel_map[at], data.bg[at]);
     }
     let (fx, fy) = (f64::from(x), f64::from(y));
-    let c = shade(CAM_L, camera_ray(fx, fy), 0.0);
-    let bg = quantiser.dithered(c.map(|v| v * 63.0), &data.pal, x, y);
+    let mut c = shade(CAM_L, camera_ray(fx, fy), 0.0).map(|v| v * 63.0);
+    if (0..HEIGHT as i32).contains(&y) {
+        // The sides blend from the picture's edge tone into the model.
+        let (side, dist) = if x < 0 {
+            (0, -x)
+        } else {
+            (1, x - WIDTH as i32 + 1)
+        };
+        let weight = f64::from(SIDE_BLEND + 1 - dist).max(0.0) / f64::from(SIDE_BLEND + 1);
+        let bias = quantiser.side_bias[y as usize][side];
+        (0..3).for_each(|k| c[k] = (c[k] + weight * bias[k]).max(0.0));
+    }
+    let bg = quantiser.dithered(c, &data.pal, x, y);
     (strip_cell(fx, fy), bg)
-}
-
-/// The last grid built, rebuilt only when the extent changes.
-#[derive(Debug, Default)]
-pub struct GridCache {
-    grid: Option<Grid>,
-    builds: usize,
-}
-
-impl GridCache {
-    pub fn new() -> GridCache {
-        GridCache::default()
-    }
-
-    /// The grid for `frame`'s extent, built synchronously if it is new.
-    pub fn get(&mut self, data: &Data, frame: &Framing) -> &Grid {
-        let extent = GridExtent::from_framing(frame);
-        if self.grid.as_ref().is_none_or(|g| g.extent != extent) {
-            self.grid = Some(build(data, extent));
-            self.builds += 1;
-        }
-        self.grid.as_ref().expect("built above")
-    }
-
-    /// How many grids were built so far.
-    pub fn builds(&self) -> usize {
-        self.builds
-    }
 }
 
 #[cfg(test)]
@@ -389,11 +447,9 @@ mod tests {
     /// The cells holding the output's pixel centres: (first column, last
     /// column, first row, last row).
     fn centre_cells(frame: &Framing) -> (i32, i32, i32, i32) {
-        let (ew, eh) = frame.fit_inside(REF_W, REF_H);
-        let rows = eh / ROW_UNITS;
-        let (l, t) = (160.0 - ew / 2.0, 100.0 - rows / 2.0);
-        let kx = ew / f64::from(frame.width);
-        let ky = rows / f64::from(frame.height);
+        let (l, t, r, b) = view_rect(frame);
+        let kx = (r - l) / f64::from(frame.width);
+        let ky = (b - t) / f64::from(frame.height);
         let col = |p: f64| (l + (p + 0.5) * kx).floor() as i32;
         let row = |p: f64| (t + (p + 0.5) * ky).floor() as i32;
         (
@@ -418,13 +474,15 @@ mod tests {
         );
         assert!(t.abs() < 1e-9 && (b - 200.0).abs() < 1e-9, "{t} {b}");
         assert_eq!(centre_cells(&wide), (-54, 373, 0, 199));
+        // Tall: anchored at the top visible row (RS-M3), not centred on row
+        // 100 (which would put the top at −137.04).
         let (l, t, r, b) = reference_rect(&tall);
         assert!(l.abs() < 1e-9 && (r - 320.0).abs() < 1e-9, "{l} {r}");
         assert!(
-            (t + 137.037).abs() < 1e-3 && (b - 337.037).abs() < 1e-3,
+            (t + 66.0).abs() < 1e-9 && (b - 408.074).abs() < 1e-3,
             "{t} {b}"
         );
-        assert_eq!(centre_cells(&tall), (0, 319, -137, 336));
+        assert_eq!(centre_cells(&tall), (0, 319, -66, 407));
 
         // Rounded outward to 16 cells.
         let ew = GridExtent::from(&wide);
@@ -442,7 +500,7 @@ mod tests {
             et,
             GridExtent {
                 x0: 0,
-                y0: -144,
+                y0: -80,
                 w: 320,
                 h: 496
             }
@@ -511,6 +569,7 @@ mod tests {
             GridExtent::from(&framing(0, 0)),
             GridExtent::from(&framing(4, 3))
         );
+        assert_eq!((wide4.w, wide4.h, tall4.w, tall4.h), (960, 208, 320, 1088));
         for e in [wide4, tall4] {
             assert!(e.cells() <= 410_000, "{e:?}");
             let start = Instant::now();
@@ -531,16 +590,56 @@ mod tests {
             }
         }
 
-        // A 2-cell aspect change inside one 16-cell step reuses the grid.
-        let mut cache = GridCache::new();
-        let first = cache.get(data, &wide).extent;
+        // A 2-cell aspect change inside one 16-cell step keeps the extent,
+        // so the pass's grid is not rebuilt.
         // 1938×1080: the rectangle 2 columns wider on each side.
         let (l2, _, r2, _) = reference_rect(&framing(1938, 1080));
         assert!((l2 - (-55.333)).abs() < 0.01 && (r2 - 375.333).abs() < 0.01);
-        assert_eq!(cache.get(data, &framing(1938, 1080)).extent, first);
-        assert_eq!(cache.builds(), 1);
-        assert_eq!(cache.get(data, &tall).extent, et);
-        assert_eq!(cache.builds(), 2);
+        assert_eq!(GridExtent::from(&framing(1938, 1080)), ew);
+    }
+
+    #[test]
+    fn tall_shapes_anchor_at_the_top_visible_row() {
+        // Derived from the model: row −66 is visible (the water's edge),
+        // row −67 is not.
+        assert_eq!(top_row(), -66);
+        let brightest = |y: i32| {
+            (0..WIDTH as i32)
+                .flat_map(|x| shade(CAM_L, camera_ray(f64::from(x), f64::from(y)), 0.0))
+                .fold(0.0f64, f64::max)
+        };
+        assert!(brightest(-66) >= VISIBLE && brightest(-67) < VISIBLE);
+
+        // Wide shapes are unchanged: 200 rows, centred.
+        for (w, h) in [(1600, 1200), (1920, 1080), (4000, 1000)] {
+            let (_, t, _, b) = view_rect(&framing(w, h));
+            assert!(t.abs() < 1e-9 && (b - 200.0).abs() < 1e-9, "{w}x{h}");
+        }
+        // From 4:3 to 1:4 the top moves continuously from 0 to −66, then
+        // holds; the original's rows 0..200 are always inside; columns stay
+        // 0..320.
+        let mut last = 0.0;
+        for h in 1200..=6400 {
+            let f = framing(1600, h);
+            let (l, t, r, b) = view_rect(&f);
+            assert!(l.abs() < 1e-9 && (r - 320.0).abs() < 1e-9);
+            assert!(t <= 1e-9 && b >= 200.0 - 1e-9, "{h}: {t} {b}");
+            assert!(t >= -66.0 - 1e-9, "{h}: {t}");
+            assert!(t <= last + 1e-9 && last - t < 0.1, "{h}: {last} -> {t}");
+            last = t;
+            assert_eq!(reference_rect(&f), view_rect(&f));
+        }
+        assert!((last + 66.0).abs() < 1e-9);
+        // Centred down to the aspect where the centred top is −66 (332
+        // rows, ≈ 0.803), anchored narrower.
+        let (_, t, _, _) = view_rect(&framing(1650, 2000));
+        assert!((t - (100.0 - 2000.0 * 320.0 / 1650.0 / 1.2 / 2.0)).abs() < 1e-9);
+        assert!(t > -62.0, "{t}");
+        let (_, t, _, b) = view_rect(&framing(1080, 1920));
+        assert!(t == -66.0 && (b - 408.074).abs() < 1e-3);
+        // Beyond the 1:4 clamp the grid keeps the same top.
+        let (_, t, _, _) = reference_rect(&framing(1000, 8000));
+        assert_eq!(t, -66.0);
     }
 
     /// The share of horizontally adjacent cells that differ, and the mean
@@ -645,5 +744,33 @@ mod tests {
         let mut used = [false; 256];
         data.bg.iter().for_each(|&i| used[usize::from(i)] = true);
         assert!(g.bg.iter().all(|&i| used[usize::from(i)]));
+
+        // The sides blend from the picture's edge tone (SIDE_BLEND): the
+        // 2×2 tone step across column 0 (and 320) is within the picture's
+        // own steps between the blocks next to the edge (without the blend:
+        // 2.20 and 1.55).
+        let tone = |x: i32, y: i32| {
+            [(0, 0), (1, 0), (0, 1), (1, 1)]
+                .iter()
+                .map(|&(dx, dy)| {
+                    let i = g.bg[g.extent.index(x + dx, y + dy)];
+                    data.pal[usize::from(i)].map(f64::from).iter().sum::<f64>() / 4.0
+                })
+                .sum::<f64>()
+        };
+        for (inside, next_in, outside) in [(0, 2, -2), (318, 316, 320)] {
+            let (mut edge, mut within) = (0.0, 0.0);
+            for y in (0..HEIGHT as i32).step_by(2) {
+                edge += (tone(inside, y) - tone(outside, y)).abs();
+                within += (tone(inside, y) - tone(next_in, y)).abs();
+            }
+            let n = f64::from(HEIGHT as u32 / 2);
+            eprintln!(
+                "side at column {inside}: step across the edge {:.3}, inside {:.3}",
+                edge / n,
+                within / n
+            );
+            assert!(edge / n < 1.3 && edge <= within * 1.5, "{edge} {within}");
+        }
     }
 }

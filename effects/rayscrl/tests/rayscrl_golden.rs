@@ -100,6 +100,44 @@ fn black_frames() {
     }
 }
 
+/// The longest run of output rows in which every pixel is below 4/255 in
+/// every channel, as a share of the height.
+fn longest_black_band(rgba: &[u8], w: u32, h: u32) -> f64 {
+    let (mut run, mut longest) = (0u32, 0u32);
+    for y in 0..h as usize {
+        let row = &rgba[y * w as usize * 4..(y + 1) * w as usize * 4];
+        if row.chunks(4).all(|p| p[..3].iter().all(|&v| v < 4)) {
+            run += 1;
+            longest = longest.max(run);
+        } else {
+            run = 0;
+        }
+    }
+    f64::from(longest) / f64::from(h)
+}
+
+/// Ruling RS-M3 (no bars): in tall shapes, at the hold, no band of output
+/// rows taller than 2 % of the frame is black (every pixel below 4/255).
+#[test]
+fn tall_frames_have_no_black_band() {
+    let Some(mut rig) = Rig::new() else { return };
+    let mut worst: Vec<String> = Vec::new();
+    for (w, h) in [(360, 640), (160, 640)] {
+        for (style, name) in STYLES {
+            let rgba = rig.render(500.0, style, w, h);
+            let band = longest_black_band(&rgba, w, h);
+            eprintln!(
+                "{name} {w}x{h} at 500: longest black band {:.2} %",
+                100.0 * band
+            );
+            if band > 0.02 {
+                worst.push(format!("{name} {w}x{h}: {:.2} %", 100.0 * band));
+            }
+        }
+    }
+    assert!(worst.is_empty(), "black bands: {worst:?}");
+}
+
 /// At 4:3 an original pixel is 5 × 6 output pixels; its centre is the
 /// closed form's colour.
 #[test]
