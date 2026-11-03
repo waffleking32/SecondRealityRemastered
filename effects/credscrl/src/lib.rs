@@ -5,9 +5,11 @@
 //!   (spec §2, §4.1), and the shipped `ENDSCROL.TXT`;
 //! - [`strip`]: the one glyph-run scan both parts' `init` runs over their font rasters;
 //! - [`cred`]: CRED's screens, iris timeline and classic frame;
-//! - [`endscrl`]: ENDSCRL's text, row table, scroll and classic frame.
+//! - [`endscrl`]: ENDSCRL's text, row table, scroll and classic frame;
+//! - [`glyphs`]: the smooth text's glyph coverage, built into atlases by `srr_text`.
 
 pub mod cred;
 pub mod endscrl;
+pub mod glyphs;
 pub mod image;
 pub mod strip;
