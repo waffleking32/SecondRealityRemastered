@@ -251,9 +251,12 @@ fn the_transforms() {
     assert!(close(entry_scale(&framing(180, 320)), 1.778));
 }
 
+/// Pixels of output row y brighter than smooth JPLOGO's ambient backdrop
+/// can be (its gain is 0.2 of display brightness: at most 51/255), so only
+/// the picture counts.
 fn ink(rgba: &[u8], w: u32, y: usize) -> usize {
     (0..w as usize)
-        .filter(|&x| pixel(rgba, w, x, y).iter().any(|&c| c > 8))
+        .filter(|&x| pixel(rgba, w, x, y).iter().any(|&c| c > 64))
         .count()
 }
 
@@ -280,6 +283,65 @@ fn the_portrait_entry_reaches_the_top() {
     for (style, style_name) in STYLES {
         let rgba = rig.render(Kind::Jp, 40.0, style, w, h);
         assert!(ink(&rgba, w, 0) > 0, "{style_name}: no ink in the top row");
+    }
+}
+
+/// The longest run of whole rows (or, with `columns`, whole columns) whose
+/// every pixel is below 4/255 in every channel.
+fn black_band(rgba: &[u8], w: u32, h: u32, columns: bool) -> u32 {
+    let (outer, inner) = if columns { (w, h) } else { (h, w) };
+    let (mut best, mut run) = (0, 0);
+    for a in 0..outer as usize {
+        let black = (0..inner as usize).all(|b| {
+            let (x, y) = if columns { (a, b) } else { (b, a) };
+            pixel(rgba, w, x, y).iter().all(|&c| c < 4)
+        });
+        run = if black { run + 1 } else { 0 };
+        best = best.max(run);
+    }
+    best
+}
+
+/// Ruling JL-M2: smooth JPLOGO has no black stage. In held frames no
+/// full-width row band over 2% of the height, and no full-height column band
+/// over 2% of the width, is uniformly below 4/255, in 16:9 and 9:16. Classic
+/// keeps the original's black stage.
+#[test]
+fn smooth_jplogo_has_no_black_stage() {
+    let Some(mut rig) = Rig::new() else { return };
+    for (w, h) in [(640u32, 360u32), (360, 640)] {
+        for t in [175.0, 300.0, 635.0] {
+            let rgba = rig.render(Kind::Jp, t, Style::Smooth, w, h);
+            let rows = black_band(&rgba, w, h, false);
+            let cols = black_band(&rgba, w, h, true);
+            assert!(
+                rows * 50 <= h && cols * 50 <= w,
+                "jplogo {t} smooth {w}x{h}: black rows {rows}, columns {cols}"
+            );
+        }
+        let rgba = rig.render(Kind::Jp, 635.0, Style::Classic, w, h);
+        let bands = black_band(&rgba, w, h, false) + black_band(&rgba, w, h, true);
+        assert!(bands > 0, "jplogo 635 classic {w}x{h}: no black stage");
+    }
+}
+
+/// Ruling JL-M2: the backdrop follows the jelly without a jump, across the
+/// entry's landing and the start of doit: a backdrop pixel (the output's
+/// top-left corner) changes by at most 2/255 per 1/10 tick over ticks 80–90.
+#[test]
+fn the_backdrop_is_continuous_in_time() {
+    let Some(mut rig) = Rig::new() else { return };
+    for (w, h) in SHAPES {
+        let mut last: Option<[u8; 3]> = None;
+        for i in 0..=100 {
+            let t = 80.0 + f64::from(i) / 10.0;
+            let p = pixel(&rig.render(Kind::Jp, t, Style::Smooth, w, h), w, 0, 0);
+            if let Some(q) = last {
+                let d = (0..3).map(|c| p[c].abs_diff(q[c])).max().unwrap();
+                assert!(d <= 2, "{w}x{h} at {t}: {q:?} -> {p:?}");
+            }
+            last = Some(p);
+        }
     }
 }
 

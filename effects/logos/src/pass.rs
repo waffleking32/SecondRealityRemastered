@@ -3,10 +3,12 @@
 //! (picture or jelly).
 //!
 //! Its resources: a uniform block written per draw; a storage buffer with the
-//! 256-entry 6-bit palette (classic: the tick's DAC; smooth: the picture's
-//! own, faded in the shader), written per draw; the picture's `R8Uint`
-//! indices (320×400, or JPLOGO's 185×400 strip); and for JPLOGO classic's
-//! doit ticks the 560 row entries −160..399, written per draw.
+//! 256-entry 6-bit palette (classic BEGLOGO/ENDLOGO: the tick's DAC, written
+//! per draw; smooth and JPLOGO: the picture's own, written once and faded in
+//! the shader); the picture's `R8Uint` indices (320×400, or JPLOGO's 185×400
+//! strip); for JPLOGO classic's doit ticks the 560 row entries −160..399,
+//! written per draw; and JPLOGO smooth's ambient backdrop (ruling JL-M2,
+//! [`crate::backdrop`]) with its linear sampler.
 //!
 //! The transforms follow TECHNO's (`effects/techno/src/pass.rs`
 //! `view_transform`, `troll_transform`).
@@ -14,6 +16,7 @@
 use srr_core::{Framing, Style};
 use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
 
+use crate::backdrop;
 use crate::fade::Kind as FadeKind;
 use crate::jelly::{ROW_MIN, ROWS};
 use crate::picture::{HEIGHT, Picture};
@@ -149,11 +152,13 @@ fn uniforms(kind: Kind, state: &LogoState<'_>, frame: &Framing, background: u8) 
     u
 }
 
-fn palette_entries(palette: &[[u8; 3]; 256]) -> Vec<u32> {
-    palette
-        .iter()
-        .flat_map(|c| [u32::from(c[0]), u32::from(c[1]), u32::from(c[2]), 0])
-        .collect()
+/// The palette buffer's layout: one `vec4<u32>` an entry.
+type Palette = [[u32; 4]; 256];
+
+fn palette_entries(out: &mut Palette, palette: &[[u8; 3]; 256]) {
+    for (o, c) in out.iter_mut().zip(palette) {
+        *o = [u32::from(c[0]), u32::from(c[1]), u32::from(c[2]), 0];
+    }
 }
 
 /// The pass: its pipeline, uniform buffer, buffers and texture.
@@ -165,7 +170,13 @@ pub struct LogoPass {
     palette: wgpu::Buffer,
     rows: wgpu::Buffer,
     /// The picture's own palette (smooth; JPLOGO always).
-    own_palette: Vec<u32>,
+    own_palette: Palette,
+    /// Whether `palette` holds `own_palette` (it is rewritten only after a
+    /// classic picture draw has replaced it with a DAC).
+    palette_is_own: bool,
+    /// Per-draw scratch: classic's DAC and JPLOGO classic's row entries.
+    dac: Palette,
+    row_entries: Vec<[i32; 2]>,
     background: u8,
 }
 
@@ -184,7 +195,8 @@ impl LogoPass {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let own_palette = palette_entries(&picture.palette);
+        let mut own_palette: Palette = [[0; 4]; 256];
+        palette_entries(&mut own_palette, &picture.palette);
         let palette = storage(gpu, "logos palette", bytemuck::cast_slice(&own_palette));
         let rows = storage(
             gpu,
@@ -222,6 +234,53 @@ impl LogoPass {
             size,
         );
         let view = texture.create_view(&Default::default());
+        // JPLOGO's backdrop; the pictures bind a 1×1 stand-in they never read.
+        let (bw, bh, brgba) = match kind {
+            Kind::Jp => {
+                let b = backdrop::build(picture);
+                (b.width as u32, b.height as u32, b.rgba)
+            }
+            _ => (1, 1, vec![0; 4]),
+        };
+        let bsize = wgpu::Extent3d {
+            width: bw,
+            height: bh,
+            depth_or_array_layers: 1,
+        };
+        let backdrop_texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("logos backdrop"),
+            size: bsize,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        gpu.queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &backdrop_texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &brgba,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(4 * bw),
+                rows_per_image: Some(bh),
+            },
+            bsize,
+        );
+        let backdrop_view = backdrop_texture.create_view(&Default::default());
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("logos backdrop"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
 
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
             binding,
@@ -249,6 +308,18 @@ impl LogoPass {
                         multisampled: false,
                     },
                 ),
+                entry(
+                    4,
+                    wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                ),
+                entry(
+                    5,
+                    wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                ),
             ],
         });
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -270,6 +341,14 @@ impl LogoPass {
                 wgpu::BindGroupEntry {
                     binding: 3,
                     resource: wgpu::BindingResource::TextureView(&view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(&backdrop_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::Sampler(&sampler),
                 },
             ],
         });
@@ -307,6 +386,9 @@ impl LogoPass {
             palette,
             rows,
             own_palette,
+            palette_is_own: true,
+            dac: [[0; 4]; 256],
+            row_entries: Vec::with_capacity(ROWS),
             background: picture.background,
         }
     }
@@ -338,24 +420,27 @@ impl LogoPass {
             LogoState::Picture {
                 fade: PictureFade::Classic(dac),
             } => {
-                let dac = palette_entries(dac);
+                palette_entries(&mut self.dac, dac);
                 gpu.queue
-                    .write_buffer(&self.palette, 0, bytemuck::cast_slice(&dac));
+                    .write_buffer(&self.palette, 0, bytemuck::cast_slice(&self.dac));
+                self.palette_is_own = false;
             }
-            _ => gpu
-                .queue
-                .write_buffer(&self.palette, 0, bytemuck::cast_slice(&self.own_palette)),
+            _ if !self.palette_is_own => {
+                gpu.queue
+                    .write_buffer(&self.palette, 0, bytemuck::cast_slice(&self.own_palette));
+                self.palette_is_own = true;
+            }
+            _ => {}
         }
         if let LogoState::Jelly {
             jelly: JellyState::Rows(rows),
         } = state
         {
-            let entries: Vec<[i32; 2]> = rows
-                .iter()
-                .map(|e| [i32::from(e[0]), i32::from(e[1])])
-                .collect();
+            self.row_entries.clear();
+            self.row_entries
+                .extend(rows.iter().map(|e| [i32::from(e[0]), i32::from(e[1])]));
             gpu.queue
-                .write_buffer(&self.rows, 0, bytemuck::cast_slice(&entries));
+                .write_buffer(&self.rows, 0, bytemuck::cast_slice(&self.row_entries));
         }
         let u = uniforms(self.kind, state, frame, self.background);
         gpu.queue

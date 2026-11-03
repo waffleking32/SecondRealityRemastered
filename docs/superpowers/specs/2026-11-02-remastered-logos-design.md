@@ -49,8 +49,9 @@ pure function of time.
 - **Outside the original screen** each part shows its own background: BEGLOGO's white (index 1),
   ENDLOGO's black (index 0), JPLOGO's black stage. BEGLOGO and ENDLOGO have a uniform background
   at every edge (BEGLOGO all but three pixels), so this *is* the artwork's edge extended (the
-  TC4/LZ8 rule); JPLOGO's black is the original's own stage around the strip. No part shows bars
-  (§4.1).
+  TC4/LZ8 rule). JPLOGO's stage is the original's black in `classic`; in `smooth` it is an
+  ambient backdrop made of the jelly's own picture, blurred and darkened (ruling JL-M2), because
+  a uniform black stage over up to 44% of the output is a bar. No part shows bars (§4.1).
 
 ### Success criteria
 
@@ -292,7 +293,12 @@ All three originals are 320×400 screens at 4:3, so a row is 0.6 units and the s
   background index (1 and 0), in both styles and per filter tap. Every edge texel is already that
   index except BEGLOGO's three mist pixels (index 71, near-white), so this extends the painted
   edge without smearing them (ruling BL3). The "S" cut at column 1 stays: it is the artwork's own
-  edge. JPLOGO: everything outside the strip is index 0, the original's black stage.
+  edge. JPLOGO classic: everything outside the strip is index 0, the original's black stage.
+  JPLOGO smooth: outside the jelly's silhouette is the ambient backdrop (§4.5, ruling JL-M2).
+- **JPLOGO's flight in 16:9** (ruling JL-M3): 4:3 and 16:9 show rows 0–399, so the top of the
+  jelly leaves the output while it flies above row 0 (to −132). That is the original frame's own
+  composition (its screen has no rows above 0), not a crop of it, and it stays; 9:16 shows the
+  flight because its rows reach −311.
 
 ### 4.2 Shared: palettes, colour and the smooth filter
 
@@ -356,6 +362,36 @@ at column x (integer) takes `DOL.C`'s byte: with `a` clamped as `zoom_row` (`min
 - **The silhouette:** coverage is `y1 ≤ r < y2` and `|x − 160.5| < (a + 1)/2`, evaluated at 4
   rotated-grid samples a pixel, so the jelly's curved sides and its top and bottom are
   antialiased against the stage. No palimpsest.
+- **The rest** (ruling JL-M1): the spring's step 94 is (−22, 6378), so smooth reaches (0, 400)
+  at tick 464, one tick after classic's 463; within JL5's ≤ 1-tick phase. The test asserts the
+  computed value.
+- **The ambient backdrop** (ruling JL-M2), every shape, smooth only; it replaces the black stage
+  wherever a sample misses the silhouette, and nothing inside the silhouette changes:
+  - *The picture:* the strip's colours in linear light (constant in smooth: no fade), box-reduced
+    to mip level `BACKDROP_LEVEL` = 1 (93 × 200), then a separable Gaussian of
+    `BACKDROP_SIGMA` = 16 strip texels (about 9% of the strip's width), clamp-to-edge, stored
+    sRGB-encoded in an `Rgba8Unorm` texture and sampled bilinear (`backdrop.rs`). Built once on
+    the CPU, because the image is constant; the tracking is in the mapping.
+  - *The mapping* (per pixel, `logos.wgsl` `backdrop`): the jelly's current box (rows y1..y2
+    about their centre yc; half-width `(a(v) + 1)/2` about x 160.5) is stretched about its
+    centre, per axis, by the least factor ≥ 1 that makes it cover the output:
+    `zy = max(1, max(yc − top, bottom − yc)/hh)`, `v = 200 + (r − yc)/hh · 200/zy`, then
+    `zx = max(1, max(160.5 − left, right − 160.5)/hw(v))`, `u = 92.5 + (x − 160.5)/hw · 92.5/zx`.
+    So it follows the jelly's rows, bulge and fall continuously, in time and in aspect, and where
+    the jelly already covers an axis (16:9 vertically) it is the jelly's own mapping.
+  - *The entry:* scaled by the square root of the share of the falling picture already on
+    screen, `√clamp(((400 − s·k) − max(−s·k, top))/400, 0, 1)`: 0 at tick 0 (still black), up
+    quickly (half brightness with a quarter of the picture in), 1 from the landing.
+  - *The look:* the blurred display value keeps `BACKDROP_SATURATION` = 0.7 of its chroma
+    (mixed toward its Rec. 709 luma) and is scaled to `BACKDROP_GAIN` = 0.2 of its display
+    brightness, then decoded. The painting's grey sky gives a dark grey field (about 25–45/255),
+    with the hair's warm glow above the jelly in 9:16. Chosen by eye at 3840×2160 and
+    2160×3840.
+  - *Test:* in held smooth frames (ticks 175, 300, 635) at 16:9 and 9:16 no full-width row band
+    over 2% of the height, and no full-height column band over 2% of the width, is uniformly
+    below 4/255; the entry's first ticks (fading up from black) are exempt. Before the ruling the
+    worst bands were 43.8% of the height (9:16, tick 635) and 28.4% of the width (16:9, tick
+    635).
 
 ### 4.6 Rendering
 
@@ -365,7 +401,11 @@ single-sample into the target's `view`, with a mode branch (picture or jelly). R
 - a uniform block written per draw (`queue.write_buffer`): mode, style, transform, fade c and its
   kind (in/out), background index, k, s, y1, y2, the output size;
 - an `R8Uint` texture: the 320×400 picture (BEGLOGO, ENDLOGO) or the 185×400 strip (JPLOGO);
-- a storage buffer: the 256-entry 6-bit palette (JPLOGO: after its upload rules);
+- a storage buffer: the 256-entry 6-bit palette (JPLOGO: after its upload rules). Classic
+  BEGLOGO/ENDLOGO write the tick's DAC per draw; smooth and JPLOGO use the picture's own palette,
+  written once at creation (and again only if a classic draw replaced it);
+- JPLOGO smooth's backdrop: an `Rgba8Unorm` texture (93 × 200) and a linear clamp sampler; the
+  other parts bind a 1×1 stand-in;
 - JPLOGO classic, doit ticks only: a storage buffer of 560 `vec2<i32>` row entries for rows
   −160..399 (b, a; b = −1 for black), written per draw. Entry ticks send s·k in the uniform
   instead and the shader maps rows analytically (§4.5).
@@ -461,6 +501,17 @@ Each `Logo` effect uploads only its own picture.
   4:3/16:9.
 - **JL5 — smooth's jelly**: the spring at f/4 (no held entries, ≤ 1 tick phase), real widths, no
   palimpsest, AA silhouette, linear 84→85. Cost: look only.
+- **JL-M1 — smooth settles at tick 464**, one tick after classic's 463 (spring step 94 is
+  (−22, 6378)); within JL5's phase. Cost: none visible.
+- **JL-M2 — smooth JPLOGO's stage is an ambient backdrop** (§4.5): the jelly's picture blurred
+  (σ 16 strip texels at mip 1), stretched to cover the output through the jelly's current
+  mapping, at 0.7 saturation and 0.2 display brightness, in every shape, because the black
+  stage (43.8% of the height in 9:16 for 4.6 s, 28% each side in 16:9) is a bar under the
+  binding no-bars rule. **Classic keeps the original's black stage** (the TC6 precedent),
+  **flagged for the user's look check**. Cost if wrong: smooth no longer shows the original's
+  black stage.
+- **JL-M3 — in 16:9 the jelly's flight above row 0 leaves the output** (§4.1): the original
+  frame's own composition, not a crop of it. Cost: look only.
 - **SR1 — smooth's de-ringed Catmull-Rom** (clamp to the 2×2 nearest taps). Cost: slightly softer
   edges than plain Catmull-Rom.
 - **sha2** stays a dev-dependency (TC3).

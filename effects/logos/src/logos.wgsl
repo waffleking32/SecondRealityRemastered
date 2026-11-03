@@ -17,6 +17,15 @@ const REST_WIDTH: i32 = 184;
 const STRIP_BYTES: f32 = 185.0;
 const CENTRE_X: f32 = 160.5;
 const PI: f32 = 3.14159265358979;
+// JPLOGO smooth's ambient backdrop (ruling JL-M2, `backdrop.rs`): the
+// blurred strip's display value is desaturated toward its luma, keeping
+// BACKDROP_SATURATION of its chroma, then scaled to BACKDROP_GAIN of its
+// display brightness, before the decode.
+const BACKDROP_GAIN: f32 = 0.2;
+const BACKDROP_SATURATION: f32 = 0.7;
+// The backdrop texture's texel in strip texels (2^BACKDROP_LEVEL).
+const BACKDROP_STEP: f32 = 2.0;
+const STRIP_HEIGHT: f32 = 400.0;
 
 struct U {
     // [kx, ky, cx, cy]: units = p·k + c.
@@ -37,6 +46,8 @@ struct U {
 @group(0) @binding(1) var<storage, read> pal: array<vec4<u32>, 256>;
 @group(0) @binding(2) var<storage, read> rows: array<vec2<i32>, 560>;
 @group(0) @binding(3) var pic: texture_2d<u32>;
+@group(0) @binding(4) var backdrop_tex: texture_2d<f32>;
+@group(0) @binding(5) var backdrop_sampler: sampler;
 
 @vertex
 fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
@@ -192,26 +203,65 @@ fn jelly_classic(p: vec2<f32>) -> vec3<f32> {
     return colour(index);
 }
 
-// One smooth jelly sample at output position p (spec §4.5, ruling JL5).
-fn jelly_sample(p: vec2<f32>) -> vec3<f32> {
+// The jelly's width at source row v (spec §4.5).
+fn jelly_width(v: f32) -> f32 {
+    return 184.0 + 256.0 * sin(2.0 * PI * v * 32.0 / 25.0 / 1024.0) * u.jelly.w / 64.0;
+}
+
+// One smooth jelly sample at output position p (spec §4.5, ruling JL5):
+// rgb, and a = 1 where it falls inside the silhouette (0: the stage).
+fn jelly_sample(p: vec2<f32>) -> vec4<f32> {
     let r = units(p);
     let row = r.y / ROW_UNITS;
     let y1 = u.jelly.x;
     let y2 = u.jelly.y;
     if (row < y1 || row >= y2) {
-        return colour(0u);
+        return vec4<f32>(0.0);
     }
     let v = (row - y1) * 400.0 / (y2 - y1);
-    let a = 184.0 + 256.0 * sin(2.0 * PI * v * 32.0 / 25.0 / 1024.0) * u.jelly.w / 64.0;
+    let a = jelly_width(v);
     let half = (a + 1.0) / 2.0;
     if (abs(r.x - CENTRE_X) >= half) {
-        return colour(0u);
+        return vec4<f32>(0.0);
     }
     let col = (r.x - (CENTRE_X - half)) * STRIP_BYTES / (a + 1.0);
-    return filtered(vec2<f32>(col, v), true);
+    return vec4<f32>(filtered(vec2<f32>(col, v), true), 1.0);
 }
 
-// 4× rotated-grid samples a pixel, averaged in linear light.
+// The ambient backdrop at output position p (ruling JL-M2). The jelly's
+// current box (rows y1..y2 about yc, half-width (a(v) + 1)/2 about 160.5)
+// is stretched about its centre, per axis, by the least factor ≥ 1 that
+// makes it cover the output; a pixel maps through that into the strip and
+// samples the blurred strip. During the entry it is scaled by the square
+// root of the share of the falling (rest-height) picture already on screen:
+// 0 at tick 0, up quickly, 1 from the landing.
+fn backdrop(p: vec2<f32>) -> vec3<f32> {
+    let r = units(p);
+    let row = r.y / ROW_UNITS;
+    let top = u.view.w / ROW_UNITS;
+    let bottom = (u.view.w + u.size.y * u.view.y) / ROW_UNITS;
+    let left = u.view.z;
+    let right = u.view.z + u.size.x * u.view.x;
+    let y1 = u.jelly.x;
+    let y2 = u.jelly.y;
+    let yc = 0.5 * (y1 + y2);
+    let hh = 0.5 * (y2 - y1);
+    let zy = max(1.0, max(yc - top, bottom - yc) / hh);
+    let v = STRIP_HEIGHT * 0.5 + (row - yc) / hh * (STRIP_HEIGHT * 0.5) / zy;
+    let hw = (jelly_width(clamp(v, 0.0, STRIP_HEIGHT)) + 1.0) * 0.5;
+    let zx = max(1.0, max(CENTRE_X - left, right - CENTRE_X) / hw);
+    let col = STRIP_BYTES * 0.5 + (r.x - CENTRE_X) / hw * (STRIP_BYTES * 0.5) / zx;
+    let uv = vec2<f32>(col, v) / (vec2<f32>(textureDimensions(backdrop_tex)) * BACKDROP_STEP);
+    let s = textureSampleLevel(backdrop_tex, backdrop_sampler, uv, 0.0).rgb;
+    let off = u.jelly.z;
+    let shown = sqrt(clamp(((STRIP_HEIGHT - off) - max(-off, top)) / STRIP_HEIGHT, 0.0, 1.0));
+    let luma = dot(s, vec3<f32>(0.2126, 0.7152, 0.0722));
+    let d = mix(vec3<f32>(luma), s, BACKDROP_SATURATION) * (BACKDROP_GAIN * shown);
+    return srgb_decode(d);
+}
+
+// 4× rotated-grid samples a pixel, averaged in linear light, over the
+// backdrop.
 fn jelly_smooth(p: vec2<f32>) -> vec3<f32> {
     var rgss = array<vec2<f32>, 4>(
         vec2<f32>(-0.125, -0.375),
@@ -220,8 +270,14 @@ fn jelly_smooth(p: vec2<f32>) -> vec3<f32> {
         vec2<f32>(-0.375, 0.125),
     );
     var sum = vec3<f32>(0.0);
+    var hits = 0.0;
     for (var i = 0; i < 4; i++) {
-        sum += jelly_sample(p + rgss[i]);
+        let s = jelly_sample(p + rgss[i]);
+        sum += s.rgb;
+        hits += s.a;
+    }
+    if (hits < 4.0) {
+        sum += (4.0 - hits) * backdrop(p);
     }
     return sum * 0.25;
 }

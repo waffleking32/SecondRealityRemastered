@@ -8,7 +8,7 @@
 use srr_core::Style;
 
 use crate::fade::{self, FadeC, Part};
-use crate::jelly::{DOIT_FIRST_TICK, Jelly, Smooth};
+use crate::jelly::{Jelly, Smooth};
 use crate::picture::Picture;
 
 /// Which of the three parts.
@@ -135,17 +135,18 @@ impl Timeline {
     }
 }
 
-/// Whether a JPLOGO tick is a doit tick (classic row table).
-pub fn is_doit_tick(tick: i64) -> bool {
-    tick >= DOIT_FIRST_TICK
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::fade::Kind as F;
+    use crate::jelly::DOIT_FIRST_TICK;
     use crate::jelly::{BLACK, ROW_MIN, Row};
     use crate::picture;
+
+    /// Whether a JPLOGO tick is a doit tick (classic row table).
+    fn is_doit_tick(tick: i64) -> bool {
+        tick >= DOIT_FIRST_TICK
+    }
 
     fn dac(state: LogoState<'_>) -> [[u8; 3]; 256] {
         match state {
