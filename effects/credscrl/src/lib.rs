@@ -1,0 +1,9 @@
+//! CRED and ENDSCRL remastered: the demo's last two parts, the 21 credit screens and the end
+//! scroller (spec `docs/superpowers/specs/2026-11-02-remastered-credscrl-design.md`).
+//!
+//! - [`image`]: the unpacked `CRED.EXE` and `ENDSCRL.EXE` and the reads at the port's offsets
+//!   (spec §2, §4.1), and the shipped `ENDSCROL.TXT`;
+//! - [`strip`]: the one glyph-run scan both parts' `init` runs over their font rasters.
+
+pub mod image;
+pub mod strip;

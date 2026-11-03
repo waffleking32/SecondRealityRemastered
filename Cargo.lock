@@ -533,6 +533,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "credscrl"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "sha2",
+ "sr-assets",
+ "srr-core",
+ "srr-gpu",
+ "srr-text",
+ "wgpu",
+]
+
+[[package]]
 name = "crossbeam-utils"
 version = "0.8.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
