@@ -2056,6 +2056,7 @@ dependencies = [
  "alku",
  "anyhow",
  "clap",
+ "credscrl",
  "ddstars",
  "font8x8",
  "glenz",

@@ -8,6 +8,7 @@ license.workspace = true
 alku.workspace = true
 anyhow.workspace = true
 clap.workspace = true
+credscrl.workspace = true
 ddstars.workspace = true
 font8x8.workspace = true
 glenz.workspace = true

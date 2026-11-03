@@ -645,7 +645,8 @@ pub struct CredPass {
 /// Classic's recomposed offset: `x` in whole original pixels or rows, rounded away from the
 /// hold (`sign(x)·⌈|x|⌉`), so a quantised slide or rise never shows more than the real one
 /// (ruling candidate CR-M2: with `⌊rise·k_y⌋` the 9:16 caption's first row shows at τ 3).
-/// At 4:3 and 16:9 the offsets are whole already and this is the identity.
+/// At 4:3 (k_x = k_y = 1) the offsets are whole and this is the identity; at 16:9 the rise
+/// is whole and the slide `dx·k_x` lands at most one pixel further out than a floor.
 pub fn classic_offset(x: f64) -> i32 {
     (x.signum() * x.abs().ceil()) as i32
 }

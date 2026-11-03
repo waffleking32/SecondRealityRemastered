@@ -144,6 +144,21 @@ pub static EFFECTS: &[EffectEntry] = &[
         music: srr_music::ENDLOGO_START,
         make: |style| Box::new(logos::Logo::endlogo(style)),
     },
+    // MUSIC0 from order 18, 4,517 polls in: ENDLOGO's music continued.
+    EffectEntry {
+        name: "cred",
+        title: "CRED - credits",
+        music: srr_music::CRED_START,
+        make: |style| Box::new(credscrl::Cred::new(style)),
+    },
+    // MUSIC0 from order 18, 12,140 polls in: CRED's music continued, faded out from tick
+    // 22,968 as the demo's exit stage does (ruling ES1).
+    EffectEntry {
+        name: "endscrl",
+        title: "ENDSCRL - end scroller",
+        music: srr_music::ENDSCRL_START,
+        make: |style| Box::new(credscrl::Endscrl::new(style)),
+    },
 ];
 
 /// The entry called `name`, or an error that lists the valid names.
@@ -161,8 +176,8 @@ mod tests {
     #[test]
     fn an_unknown_part_lists_the_names() {
         assert_eq!(find("plzpart").unwrap().name, "plzpart");
-        let e = find("cred").err().unwrap();
-        assert!(e.contains("cred"), "{e}");
+        let e = find("nosuchpart").err().unwrap();
+        assert!(e.contains("nosuchpart"), "{e}");
         for entry in EFFECTS {
             assert!(e.contains(entry.name), "{e}");
         }
@@ -359,5 +374,29 @@ mod tests {
                 assert_eq!((entry.make)(style).name(), name);
             }
         }
+    }
+
+    #[test]
+    fn cred_and_endscrl_continue_endlogos_music0() {
+        let cases = [
+            ("cred", "CRED - credits", 4517, None),
+            ("endscrl", "ENDSCRL - end scroller", 12140, Some(22_968)),
+        ];
+        for (name, title, skip, fade_from) in cases {
+            let entry = find(name).unwrap();
+            assert_eq!(entry.name, name);
+            assert_eq!(entry.title, title);
+            assert_eq!(entry.music.song, "MUSIC0", "{name}");
+            assert_eq!(entry.music.order, 18, "{name}");
+            assert_eq!(entry.music.skip, skip, "{name}");
+            assert_eq!(entry.music.pre_roll, 0, "{name}");
+            assert_eq!(entry.music.fade_from, fade_from, "{name}");
+            for style in [srr_core::Style::Smooth, srr_core::Style::Classic] {
+                assert_eq!((entry.make)(style).name(), name);
+            }
+        }
+        let at = |name| EFFECTS.iter().position(|e| e.name == name).unwrap();
+        assert_eq!(at("cred"), at("endlogo") + 1);
+        assert_eq!(at("endscrl"), at("cred") + 1);
     }
 }
