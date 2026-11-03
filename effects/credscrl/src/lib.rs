@@ -3,7 +3,9 @@
 //!
 //! - [`image`]: the unpacked `CRED.EXE` and `ENDSCRL.EXE` and the reads at the port's offsets
 //!   (spec §2, §4.1), and the shipped `ENDSCROL.TXT`;
-//! - [`strip`]: the one glyph-run scan both parts' `init` runs over their font rasters.
+//! - [`strip`]: the one glyph-run scan both parts' `init` runs over their font rasters;
+//! - [`cred`]: CRED's screens, iris timeline and classic frame.
 
+pub mod cred;
 pub mod image;
 pub mod strip;
