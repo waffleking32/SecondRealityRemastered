@@ -7,12 +7,17 @@
 //! (§3, §4.4) and the classic CPU picture the port's dumps pin
 //! ([`reference`]). Smooth's: the [`grade`] and background page, the
 //! linear-light frame deltas ([`delta`], ruling PM4) and the pinned
-//! motion-compensated in-betweens ([`warp`], ruling PM5).
+//! motion-compensated in-betweens ([`warp`], ruling PM5). Both styles in one
+//! full-screen [`pass`], and the whole part as an `Effect` ([`Pam`]).
 
 pub mod anim;
 pub mod delta;
+pub mod effect;
 pub mod grade;
+pub mod pass;
 pub mod reference;
 pub mod timeline;
 pub mod warp;
 pub mod wash;
+
+pub use effect::{DURATION_TICKS, Pam};
