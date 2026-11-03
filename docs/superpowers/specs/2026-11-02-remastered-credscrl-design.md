@@ -452,7 +452,7 @@ pass.
   9:16's caption at τ 3 at 346.8 units against a bottom edge of 347.56, so its top glyph row
   would show on the last pixel row a tick early; rounding away from the hold never shows more
   of the picture or caption than the real offsets do. At 4:3 (k_x = k_y = 1) the offsets are
-  whole, so the port's frames are unchanged; at 16:9 the rise is whole (k_y = 1) and the slide
+  whole, so the port's index frames are unchanged; at 16:9 the rise is whole (k_y = 1) and the slide
   `dx·1.1667` lands at most one original pixel further out than a floor would put it;
 - per output pixel, the original's cell (⌊x⌋, ⌊y/1.2⌋):
   - the picture texel (index + 16) inside the picture;
@@ -461,7 +461,9 @@ pass.
   - else 0;
 - then the screen's repaired DAC.
 
-At 4:3 this is the port's frame (§5).
+At 4:3 this is the port's frame (§5): the index planes and the DAC are byte-identical to the
+port's; the GPU's RGB, through the shared sRGB path, is within 1/255 of the widened DAC (on
+Dozen some entries, such as 6-bit 32 and 53, land 1/255 low).
 
 **Smooth** (ruling CR4):
 
@@ -533,10 +535,15 @@ units**.
 
 **Classic** (whole ticks):
 
-- s = n(⌊t⌋), and d quantised as `⌊1 + v·(n − 1)⌋ − g` (n ≥ 1; nothing for n = 0);
+- s = n(⌊t⌋), and d quantised as `⌈1 + v·(n − 1)⌉ − g` (n ≥ 1; nothing for n = 0), rounded
+  toward leaving: row g covers output rows [H − d, H − d + 1), so it is gone only once
+  d ≥ H + 1. A floor would leave the last ink row on the top output rows at ticks
+  22,351–22,352 in 9:16 (⌊889.93⌋ = 889 < H + 1 = 889.89 at step 11,175); the ceiling makes it
+  leave at 22,351 for every H, and row 0 still enters at step 1 (⌈1⌉ = 1);
 - per output pixel, the cell (⌊x⌋ in 0–639, the row g it falls on): the rendered row value
   (0–3) through the grey DAC; black outside 0–639, outside the table, or for g < 0.
-- At 4:3 and 16:9 (v = 1) this is the port's frame. In 9:16 it advances by one row, and by two
+- At 4:3 and 16:9 (v = 1) the lead is the whole n, ceiling and floor agree, and this is the
+  port's frame. In 9:16 it advances by one row, and by two
   every 23rd step or so.
 
 **Smooth** (ruling ES4):
@@ -649,7 +656,8 @@ Resources:
     - the states of §3.1's table;
     - the repaired palette (entries 0–9 = 7a; 16–255 = the picture's 0–239);
     - the caption widths (205, 166, 170 for screen 1; 244 the widest);
-    - the classic CPU frame (320 × 200 indices) hashes to the port's `.idx`;
+    - the classic CPU frame (320 × 200 indices) hashes to the port's `.idx` (byte-identical
+      index planes);
     - its DAC, widened, hashes to the port's `.rgb` at the ticks below;
     - smooth: the open curve within 2.78 of every integer step and 0 at u = 101; the close curve
       exact; continuity across τ 103/104 and 303/304.
@@ -660,7 +668,8 @@ Resources:
     - the last ink row 10,774; the widest line 592 at 23–612; the zero-width characters;
     - `n(T)`;
     - `v(400) = 1` and v(888.9) = 1.04376;
-    - row 0 enters at tick 3 and row 10,774 leaves at 22,351 for every H;
+    - row 0 enters at tick 3 and row 10,774 leaves at 22,351 for every H, smooth (d > H) and
+      classic (`⌈1 + v·11174⌉ − 10774 ≥ H + 1`, still < H + 1 at step 11,174);
     - the classic CPU frame (640 × 400) hashes to the port's `.idx` and `.rgb`.
   - `glyphs`: `srr_text::mask_stats` gives the area ratios and the worst cell of §4.4 (to
     ±0.002); every atlas texel within ±2; a glyph's field is negative at an ink cell of value 9 (CRED) or 3 (ENDSCRL).
@@ -706,6 +715,7 @@ Resources:
     - ENDSCRL at 1920×1440 (3 × 3.6 per cell): the same at 1000 and 5000;
   - black everywhere, both styles, every shape: CRED τ 0–3 of screens 1 and 21, and 7622;
     ENDSCRL 0–2, 22,351, 22,967, 23,051;
+  - classic ENDSCRL at 2160×3840 and 1080×1920: ink at 22,350, black at 22,351–22,353;
   - 9:16: ENDSCRL at 5000 has ink above output row H − 400, where a 400-row window's top would
     be (194 inked global rows, 1,720–2,207, lie there); CRED at 200 has its ink inside the middle 60% of the height and none in the top or
     bottom 15%;
@@ -713,7 +723,8 @@ Resources:
 - **Effect tests:** pure function of time (seek order does not matter), the last frame holds, and
   the effects draw the pass goldens.
 - **Export:** the registry entries export like any other. By hand: the ENDSCRL WAV's 84-tick
-  exit stage is a 0.913 s fade (ticks 22,968–23,031) then 20 ticks (0.285 s) of silence, and its
+  exit stage fades the music from tick 22,968 and is audible through 23,030 (63 ticks, 0.899 s),
+  then silent from 23,031 to the end at 23,052 (21 ticks, 0.300 s), and its
   fade can be compared with the port's `--block 4` audio dump.
 - **Byte identity:** adding `fade_from` must not change any other part: PLZPART's `render_wav`
   output (a fixed length) hashes the same before and after the change.
@@ -770,11 +781,14 @@ Resources:
   the backdrop there; black inside the artwork stays. Cost if wrong: smooth no longer shows the
   pictures' black letterboxes, and screen 20's text floats over the backdrop.
 - **CR-M2 — classic rounds the recomposed offsets away from the hold** (§4.2), not the floor of
-  the draft, so 9:16's τ 3 stays black. Identical at 4:3 and 16:9. Cost: none visible; 9:16
-  classic's caption sits up to one row lower.
+  the draft, so 9:16's τ 3 stays black. Identical only at 4:3; at 16:9 the rise is whole but
+  the slide `dx·k_x` can land one original pixel further out than a floor. Cost: none visible;
+  9:16 classic's caption sits up to one row lower, and 16:9's picture up to one pixel further
+  out while it slides.
 - **ES3 — portrait shows more lines:** bottom-anchored, scroll rate `v = (H + 10773)/11173`
   (1.0438 in 9:16), so the first line enters on tick 3 and the last ink leaves on tick 22,351 in
-  every shape. Classic quantises the offset. Cost if wrong: the 9:16 scroll is 4.4% faster than
+  every shape. Classic quantises the offset, rounding toward leaving (`⌈1 + v·(n − 1)⌉`), so its
+  last ink leaves on 22,351 too. Cost if wrong: the 9:16 scroll is 4.4% faster than
   the original.
 - **ES4 — smooth scroll and text:** s = 0 to t = 2, t − 2 to t = 3, then (t − 1)/2; SDF glyphs from the 21 rows; 60/63 grey. Cost:
   look only.
