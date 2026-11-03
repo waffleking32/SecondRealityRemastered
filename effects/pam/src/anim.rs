@@ -4,6 +4,8 @@
 //! Adapted from the port: `SecondRealityRust/bins/secondreality/src/parts/pam.rs`
 //! (`ANI_FRAMES`, `DRAWN_FRAMES`, the frame checks in `prepare`).
 
+use std::sync::OnceLock;
+
 use anyhow::{Context, ensure};
 use sr_assets::{Format, load_frames, pal};
 
@@ -47,6 +49,13 @@ pub fn frames() -> anyhow::Result<Vec<[u8; PIXELS]>> {
                 .with_context(|| format!("PAM/OUT.ANI frame {index}'s pixels"))
         })
         .collect()
+}
+
+/// [`frames`], decoded once and kept for the process.
+pub fn drawn() -> &'static [[u8; PIXELS]] {
+    static FRAMES: OnceLock<Vec<[u8; PIXELS]>> = OnceLock::new();
+    // The embedded file is pinned by its SHA-256 (a test): it always decodes.
+    FRAMES.get_or_init(|| frames().expect("PAM/OUT.ANI decodes (pinned by its SHA-256)"))
 }
 
 /// `PAL.PAL`, six-bit.

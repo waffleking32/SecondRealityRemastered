@@ -185,14 +185,17 @@ The animation was rendered over the landscape, re-graded:
 - **Frame 0 = LUT ∘ U2A's page, but for a spark.** Over rows 25–174, frame 0's index equals
   `LUT[p]` where p is U2A's index − 192 (the panorama index; `U2ABG.UH` = panorama + 192, ALKU §4.2),
   at every pixel except **20 pixels at x 157–162, y 98–101**: the spark at the centre (U2A sky
-  239 there). Measured with the majority map below.
+  239 there). The 20 are that 6 × 4 box but for its four corners, which frame 0 has as the graded
+  sky (36). Measured with the majority map below.
 - **The LUT** (panorama index → PAM index, measured, with the band pixel count):
   0→36 (1), 1–22 → 1–22 (identity), 23→23, 24→23, 25→23, 26→24, 27→25, 28→26, 29→27, 30→28,
   31→29, 32→30, 33→30, 34→31, 35→32, 36→33, 37→33, 38→34, 39→35, 40→35, 41–47 → 36,
   48→37, 49→38, 50→39. (47 is the sky, 25,245 pixels; 1–3 are the dim stars.) Panorama indices
   51 and 52 do not occur in columns 320–639: they map to the LUT entry of the panorama index with
   the nearest HOI colour (Euclidean, 6-bit), ties to the lower index; this matters only in shapes
-  wider than 16:9.
+  wider than 16:9. Computed (plan Task 4): **51 → 1** (HOI (11, 8, 11) ties entries 1 (10, 10, 10)
+  and 5 at d² = 6; the lower wins) and **52 → 6** (HOI (13, 11, 13), nearest 6 (11, 11, 14),
+  d² = 5).
 - **The grade is darker.** Through PAL.PAL, 31,214 of the 48,000 band pixels have the same 6-bit
   colour as U2A's, and 47,699 are within 8 of it; the stars (U2A's shipped 10/30/63 greys) become
   (2, 3, 5), (5, 5, 7), (6, 6, 7). The original hides the change under the gate's flash; so do
@@ -275,6 +278,13 @@ The CPU reference and the GPU pass compute the same thing:
     α = ½): mean error hold **3.32**, crossfade **2.40**, warp **1.61**. Warp is best on 9, ties on
     one (frame 7, S = 1) and loses on one (frame 11: 0.94 against 0.86, the core-dominated phase);
   - all 37 interior mid-frames with the pair-fitted scales: hold 2.74, crossfade 2.01, warp 1.28.
+- **Pinned evidence** (plan Task 4, `effects/pam/tools/fit_scales.py` and `midframe.py`: D in
+  linear light, every pixel, full 0.01 grid, no pair on a bound): the warp beats S = 1 on 37 of
+  39 pairs (5 and 6 best at S = 1; 7–10 by under 2 %); pairs 15–37 at 1.09–1.17 in x and
+  1.05–1.16 in y. Mid-frames, 37 interior frames (2–38), linear-light units: pair-fitted hold
+  0.01992, crossfade 0.01502, warp 0.00922 (0.614× the crossfade; the Rust test's threshold is
+  0.7142×); held out (S fitted on k, k + 2 only) warp 0.00941 (0.627×), best on 35, tied (S = 1)
+  on frames 6 and 7.
 - **Sampling D.** Catmull–Rom over 4 × 4 texels (the 9-tap bilinear form on a `texture_2d_array`),
   then clamped per channel to the min/max of the 2 × 2 nearest taps (LOGOS ruling SR1), so the
   ring's edges do not ring at 12× magnification. Address mode clamp-to-edge in both axes (D is 0

@@ -6,19 +6,11 @@
 //! (`setup`'s clear, `step`'s frame and queued copy) and its dump format
 //! (`.idx`, and `.rgb` as round(v·255/63)).
 
-use std::sync::OnceLock;
-
 use landscape::panorama::to_8bit;
 
 use crate::anim::{self, PIXELS};
 use crate::timeline::{GATE, classic_frame};
 use crate::wash::{classic_copy, copy};
-
-/// The drawn frames, decoded once.
-fn frames() -> &'static [[u8; PIXELS]] {
-    static FRAMES: OnceLock<Vec<[u8; PIXELS]>> = OnceLock::new();
-    FRAMES.get_or_init(|| anim::frames().expect("PAM/OUT.ANI decodes (pinned by its SHA-256)"))
-}
 
 /// A page's 320 × 200 indices.
 pub type Indices = Box<[u8; PIXELS]>;
@@ -33,7 +25,7 @@ pub fn page(tick: i64) -> Option<(Indices, Rgb)> {
         return None;
     }
     // `setup`'s mode set clears the page to index 0 until step 1 draws.
-    let indices: &[u8] = classic_frame(tick).map_or(&[0; PIXELS], |k| &frames()[k]);
+    let indices: &[u8] = classic_frame(tick).map_or(&[0; PIXELS], |k| &anim::drawn()[k]);
     let colours = copy(classic_copy(tick)).map(|rgb| rgb.map(to_8bit));
     let rgb: Vec<u8> = indices
         .iter()
