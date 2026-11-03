@@ -9,7 +9,7 @@ flight), DDSTARS (the hidden starfield, which the original plays only when start
 LNS&ZOOM (the glass ball over the demon face, and the rotozoomer), U2E (the city flight), U2A (the
 ships over the landscape), PAM (the explosion over the landscape), MNTSCRL (the tree and the sky
 scroller), RAYSCRL (the mirror-ball scroller), BEGLOGO (the title picture), JPLOGO (the jelly
-picture) and ENDLOGO (the Future Crew logo). U2E and U2A share the VISU engine (`effects/visu`), and
+picture), ENDLOGO (the Future Crew logo), CRED (the credits) and ENDSCRL (the end scroller). U2E and U2A share the VISU engine (`effects/visu`), and
 ALKU, U2A and PAM share the landscape (`effects/landscape`). U2A, PAM and BEGLOGO follow one another
 on block 1's music (MUSIC0), with no gap between them. The original data and music come from the
 [faithful Rust port](https://github.com/waffleking32/SecondRealityRust).
@@ -29,11 +29,12 @@ adapter.
 
     cargo run --release -p remastered -- --part plzpart
 
-- `--part NAME`: the effect to play (`alku`, `plzpart`, `glenz`, `tunneli`, `techno`, `panicend`, `minvball`, `3dsinfld`, `ddstars`, `lnszoom`, `u2e`, `u2a`, `pam`, `mntscrl`, `rayscrl`, `beglogo`, `jplogo`, `endlogo`; `ddstars` is the hidden part, to MUSIC0, and `alku`, `u2e`, `u2a`, `pam`, `beglogo` and `endlogo` also play to MUSIC0). With none, a menu of the effects (arrows and Enter).
+- `--part NAME`: the effect to play (`alku`, `plzpart`, `glenz`, `tunneli`, `techno`, `panicend`, `minvball`, `3dsinfld`, `ddstars`, `lnszoom`, `u2e`, `u2a`, `pam`, `mntscrl`, `rayscrl`, `beglogo`, `jplogo`, `endlogo`, `cred`, `endscrl`; `ddstars` is the hidden part, to MUSIC0, and `alku`, `u2e`, `u2a`, `pam`, `beglogo`, `endlogo`, `cred` and `endscrl` also play to MUSIC0). With none, a menu of the effects (arrows and Enter).
 - `--aspect W:H`: window shape: `16:9` (default), `9:16`, `4:3` or any W:H.
 - `--style smooth|classic`: smooth (default) or the original look.
 - `--fullscreen`: borderless fullscreen on the current monitor.
 - `--no-audio`: play without sound, timed by the system clock.
+- ENDSCRL ends the way the demo does: its 84-tick exit stage is a 0.913 s music fade, then 0.285 s of silence.
 
 ESC leaves the effect and returns to the menu when you came from the menu; otherwise, and from
 the menu itself, it quits.

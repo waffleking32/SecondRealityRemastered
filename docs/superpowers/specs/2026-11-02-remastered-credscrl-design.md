@@ -1,6 +1,6 @@
 # Second Reality Remastered: CRED and ENDSCRL
 
-Date: 2026-11-02. Status: approved by controller under the user's autonomy grant. Builds on the foundation spec
+Date: 2026-11-02. Status: implemented (branch `remaster-credscrl`), approved by controller under the user's autonomy grant. Builds on the foundation spec
 `docs/superpowers/specs/2026-11-01-remastered-plzpart-design.md` (§1 intent and decisions, §2 the
 `Effect` interface and lifecycle amendment, §3 time, music and output, §5 testing, §6 rules).
 The new crate depends on `crates/srr-text`, the shared glyph distance-field builder that ALKU
@@ -62,8 +62,12 @@ The foundation's binding decisions apply unchanged:
     even 15 (ruling CR2).
 - **No bars:**
   - Both parts are text and small pictures on a uniform black screen. Black (index 0) is their
-    own background at every edge, so outside the content both shapes show black, as ENDLOGO's
-    BL3 does. Nothing is invented around it (rulings CR1, ES2).
+    own background at every edge (ENDLOGO's BL3 rule).
+  - ENDSCRL: outside the text column both shapes show black, the scroller's own text field, and
+    nothing is invented around it (ruling ES2, confirmed by measurement at implementation).
+  - CRED smooth: the picture would otherwise sit in black bands (6.4% rows at 16:9, about a
+    quarter above and below at 9:16), so it gets JPLOGO's ambient backdrop, and the pictures'
+    edge-connected black shows it (rulings CR-M1, CR-M1a). CRED classic keeps the black.
   - Every motion that crosses an edge is anchored to the output's edges, as TECHNO's slides and
     JPLOGO's entry are: the CRED picture enters from the output's right edge and leaves at its
     left, and the caption rises from the output's bottom.
@@ -75,7 +79,7 @@ The foundation's binding decisions apply unchanged:
    rate, landscape or portrait, in both styles.
 2. `--export out.mp4 --size 3840x2160 --fps 120` writes each part deterministically, and so does
    `--size 2160x3840`. CRED lasts 7,623 ticks (108.766 s). ENDSCRL lasts 23,052 ticks
-   (328.910 s): its music fades out from tick 22,968 and is silent from tick 23,032.
+   (328.910 s): its music fades out from tick 22,968 and is silent from tick 23,031.
 3. In `classic` at 4:3, each part's index plane and DAC equal the port's at the ticks of §5,
    hashed with SHA-256 against the port's dumps.
 4. The gate passes: tests, clippy `-D warnings` in debug and release, and the goldens.
@@ -314,7 +318,7 @@ So in effect ticks:
 | 22,968 | the poll at full volume (64) |
 | 22,968 + j | the poll at volume 64 − j |
 | 23,030 | the last audible poll (volume 2) |
-| 23,031 | volume 1: effectively silent (in the port's dump only its first sample is non-zero) |
+| 23,031 | volume 1: silent (every sample 0) and black |
 | 23,032–23,051 | silent (volume 0) and black |
 | 23,052 | the end, 84 ticks after 22,967, as the port's `a_demo_run_ends_after_the_scroller_ends_itself` asserts |
 
@@ -323,9 +327,11 @@ under U2E's draft offset:
 
 - the per-tick peak falls roughly linearly through the fade (1,770 at tick 23,027, 115 at
   23,031);
-- the last non-zero sample is at frame 24,087,663, the first frame of poll 35,171 (tick
-  23,031);
-- everything after it is 0.
+- the last non-zero sample is at frame 24,087,663, the **last** frame of tick 23,030's poll
+  (corrected at implementation: an earlier draft called it the first frame of tick 23,031's
+  poll; `srr-music`'s `Music`, byte-identical to the port's dump, puts it at 23,030's end);
+- everything after it is 0, so the stream is silent from tick 23,031 (the poll at volume 1
+  rounds every sample to 0).
 
 **Duration: 23,052 ticks** (ruling ES1). The last frame (black) holds after it.
 
@@ -441,7 +447,13 @@ pass.
 **Classic** (whole ticks):
 
 - the state (screen, yy, s) of ⌊t⌋ from §3.1's integer ramps;
-- the offsets quantised to whole original pixels and rows: `⌊dx·k_x⌋` and `⌊(s − 100)·k_y⌋`;
+- the offsets quantised to whole original pixels and rows, rounded away from the hold:
+  `q(x) = sign(x)·⌈|x|⌉` of `dx·k_x` and of `(s − 100)·k_y` (ruling CR-M2). A floor would put
+  9:16's caption at τ 3 at 346.8 units against a bottom edge of 347.56, so its top glyph row
+  would show on the last pixel row a tick early; rounding away from the hold never shows more
+  of the picture or caption than the real offsets do. At 4:3 (k_x = k_y = 1) the offsets are
+  whole, so the port's frames are unchanged; at 16:9 the rise is whole (k_y = 1) and the slide
+  `dx·1.1667` lands at most one original pixel further out than a floor would put it;
 - per output pixel, the original's cell (⌊x⌋, ⌊y/1.2⌋):
   - the picture texel (index + 16) inside the picture;
   - else the caption-memory value of logical line 2·(row − s′) (the even rows only, as
@@ -471,8 +483,18 @@ At 4:3 this is the port's frame (§5).
   Glyph row i of line ℓ is at y = 1.2·s + 0.6·(16 + 42ℓ + i).
   - Classic shows even row i over the 1.2 units of rows i and i + 1. Smooth puts each of the 30
     rows in its own 0.6-unit slot (ruling CR2).
-- **Composite:** caption α over black; the picture where its coverage is non-zero. The picture
+- **Composite:** the ambient backdrop (ruling CR-M1), then the picture in linear light
+  (premultiplied, times its rectangle coverage), then the caption α in display units. The picture
   and the caption never overlap.
+- **Backdrop** (ruling CR-M1, JPLOGO's JL-M2 method): the screen's picture in linear light,
+  Gaussian-blurred by σ 14 units (artwork-weighted), stretched about the centre to cover the
+  output, desaturated to 70% and scaled by a gain of 0.2, raised for dark pictures until its mean
+  display luma reaches 0.06, at most 0.5 (screens 0 and 12). The gain is multiplied by the share
+  of the picture's width on screen, so it fades with the iris and τ 0–3 and 361–362 stay black.
+  Classic keeps the original's black.
+- **The pictures' own black** (ruling CR-M1a): pure-black texels 4-connected to a picture's edge
+  are the screen's background (the BL3 rule), so smooth shows the backdrop there; black inside
+  the artwork stays.
 
 ### 4.3 ENDSCRL
 
@@ -671,7 +693,7 @@ Resources:
   - the two anchor tables;
   - `fade_from`: the global volume is 64 after the poll of tick 22,967, 63 after 22,968's, 1 after
     23,030's and 0 after 23,031's, and stays 0;
-  - every sample of the polls of ticks 23,032–23,051 is 0;
+  - every sample of the polls of ticks 23,032–23,051 is 0 (conservative: 23,031's is 0 too);
   - every other `Start` constant has `fade_from: None`.
 - **Golden images** at 320×180 and 180×320, both styles:
   - CRED 50, 200, 330, 3417;
@@ -735,6 +757,21 @@ Resources:
   does not have, and a new field on every `Start`.
 - **ES2 — ENDSCRL framing:** `fit_inside(600, 480)`; widescreen keeps the original 400 rows, the
   column centred on black, no invented backdrop. Cost if wrong: wide black sides.
+  - Confirmed at implementation: the black is the scroller's own text field, not bars. The
+    original 4:3 frame's own row bands (paragraph gaps, up to 71%) and side margins (15.6% mean)
+    match the remaster's; 16:9 adds about 15% black at each side; 9:16 has fewer bands than the
+    original. Nothing is added. Cost if wrong: 16:9 shows about 15% side black (the user's look
+    check).
+- **CR-M1 — smooth CRED gets the ambient backdrop** (§4.2; JPLOGO's JL-M2: σ 14 blur, cover,
+  70% saturation, gain 0.2 up to 0.5 for the night screens 0 and 12, faded with the picture's
+  on-screen share). Black bands go from 6.4% (16:9) and 24–27% (9:16) to 0% at all 21 screens.
+  Classic keeps black. Cost if wrong: smooth no longer shows the original's black surround.
+- **CR-M1a — a picture's edge-connected black is the screen's own black** (BL3), so smooth shows
+  the backdrop there; black inside the artwork stays. Cost if wrong: smooth no longer shows the
+  pictures' black letterboxes, and screen 20's text floats over the backdrop.
+- **CR-M2 — classic rounds the recomposed offsets away from the hold** (§4.2), not the floor of
+  the draft, so 9:16's τ 3 stays black. Identical at 4:3 and 16:9. Cost: none visible; 9:16
+  classic's caption sits up to one row lower.
 - **ES3 — portrait shows more lines:** bottom-anchored, scroll rate `v = (H + 10773)/11173`
   (1.0438 in 9:16), so the first line enters on tick 3 and the last ink leaves on tick 22,351 in
   every shape. Classic quantises the offset. Cost if wrong: the 9:16 scroll is 4.4% faster than
