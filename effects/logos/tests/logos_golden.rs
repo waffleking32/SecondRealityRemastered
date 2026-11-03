@@ -1,0 +1,416 @@
+//! Golden frames of the LOGOS full-screen pass (spec §5): BEGLOGO 20, 100,
+//! 171; JPLOGO 40, 100, 235, 300, 635; ENDLOGO 96, 300, 576, in both styles,
+//! landscape and portrait, rendered through `LogoPass` into a 4-sample target
+//! as the player and export create it (the pass draws single-sample into the
+//! resolved `view`). Also the golden-free checks: whites and blacks, classic's
+//! cells against the CPU model, the transforms, JPLOGO's portrait flight and
+//! entry, and the background outside the pictures.
+
+use logos::fade::{self, Part};
+use logos::pass::{LogoPass, entry_scale, transform};
+use logos::picture::{self, Picture};
+use logos::timeline::{Kind, Timeline};
+use srr_core::{Framing, Style};
+use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
+
+const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
+const STYLES: [(Style, &str); 2] = [(Style::Smooth, "smooth"), (Style::Classic, "classic")];
+const KINDS: [Kind; 3] = [Kind::Beg, Kind::Jp, Kind::End];
+
+fn name(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Beg => "beglogo",
+        Kind::Jp => "jplogo",
+        Kind::End => "endlogo",
+    }
+}
+
+fn load(kind: Kind) -> Picture {
+    match kind {
+        Kind::Beg => picture::beglogo(),
+        Kind::Jp => picture::jplogo_strip(),
+        Kind::End => picture::endlogo(),
+    }
+    .expect("picture")
+}
+
+fn framing(width: u32, height: u32) -> Framing {
+    Framing { width, height }
+}
+
+struct Part3 {
+    picture: Picture,
+    timeline: Timeline,
+    pass: LogoPass,
+}
+
+struct Rig {
+    gpu: Gpu,
+    parts: Vec<Part3>,
+}
+
+impl Rig {
+    fn new() -> Option<Rig> {
+        let gpu = require_adapter()?;
+        let parts = KINDS
+            .iter()
+            .map(|&kind| {
+                let picture = load(kind);
+                let timeline = Timeline::new(kind, &picture);
+                let pass = LogoPass::new(&gpu, kind, &picture);
+                Part3 {
+                    picture,
+                    timeline,
+                    pass,
+                }
+            })
+            .collect();
+        Some(Rig { gpu, parts })
+    }
+
+    fn part(&mut self, kind: Kind) -> &mut Part3 {
+        let i = KINDS.iter().position(|&k| k == kind).unwrap();
+        &mut self.parts[i]
+    }
+
+    fn render(&mut self, kind: Kind, t: f64, style: Style, w: u32, h: u32) -> Vec<u8> {
+        let frame = framing(w, h);
+        let i = KINDS.iter().position(|&k| k == kind).unwrap();
+        let (gpu, part) = (&self.gpu, &mut self.parts[i]);
+        let state = part.timeline.at(t, style);
+        let pass = &mut part.pass;
+        render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
+            pass.draw(gpu, enc, target, &state, &frame, style)
+        })
+    }
+}
+
+/// A 6-bit display value through decode and encode, as the tonemap writes it.
+fn byte(v: u8) -> f32 {
+    (255.0 * srgb::encode(srgb::decode(f32::from(v) / 63.0))).round()
+}
+
+fn pixel(rgba: &[u8], w: u32, x: usize, y: usize) -> [u8; 3] {
+    let at = (y * w as usize + x) * 4;
+    [rgba[at], rgba[at + 1], rgba[at + 2]]
+}
+
+#[test]
+fn logos_frames_match_their_goldens() {
+    let Some(mut rig) = Rig::new() else { return };
+    let ticks: [(Kind, &[i64]); 3] = [
+        (Kind::Beg, &[20, 100, 171]),
+        (Kind::Jp, &[40, 100, 235, 300, 635]),
+        (Kind::End, &[96, 300, 576]),
+    ];
+    for (kind, ticks) in ticks {
+        for &tick in ticks {
+            for (style, style_name) in STYLES {
+                for (w, h) in SHAPES {
+                    let rgba = rig.render(kind, tick as f64, style, w, h);
+                    golden::check(
+                        &format!("{}-{tick}-{style_name}-{w}x{h}", name(kind)),
+                        w,
+                        h,
+                        &rgba,
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn whites_and_blacks() {
+    let Some(mut rig) = Rig::new() else { return };
+    let cases = [
+        (Kind::Beg, 10.0, 255u8),
+        (Kind::End, 20.0, 255),
+        (Kind::End, 607.0, 0),
+        (Kind::Jp, 0.0, 0),
+    ];
+    for (kind, t, want) in cases {
+        for (style, style_name) in STYLES {
+            for (w, h) in SHAPES {
+                let rgba = rig.render(kind, t, style, w, h);
+                let bad = rgba
+                    .chunks(4)
+                    .position(|p| p[..3].iter().any(|&c| c != want));
+                assert_eq!(
+                    bad,
+                    None,
+                    "{} {t} {style_name} {w}x{h}: not all {want}",
+                    name(kind)
+                );
+            }
+        }
+    }
+}
+
+/// At 4:3 (1600×1200) a 320×400 cell is 5 × 3 output pixels; each cell
+/// centre is the CPU model's colour.
+#[test]
+fn classic_cells_are_the_cpu_model() {
+    let Some(mut rig) = Rig::new() else { return };
+    let (w, h) = (1600u32, 1200u32);
+    let cases = [
+        (Kind::Beg, 100i64),
+        (Kind::End, 576),
+        (Kind::Jp, 235),
+        (Kind::Jp, 435),
+    ];
+    for (kind, tick) in cases {
+        let rgba = rig.render(kind, tick as f64, Style::Classic, w, h);
+        let part = rig.part(kind);
+        let (indices, dac) = match kind {
+            Kind::Beg | Kind::End => {
+                let p = if kind == Kind::Beg {
+                    Part::Beg
+                } else {
+                    Part::End
+                };
+                (
+                    part.picture.pixels.clone(),
+                    fade::classic(p, &part.picture, tick),
+                )
+            }
+            Kind::Jp => {
+                let logos::timeline::Timeline::Jelly(jelly) = &part.timeline else {
+                    unreachable!()
+                };
+                (
+                    jelly.classic_indices(&part.picture, tick),
+                    part.picture.palette,
+                )
+            }
+        };
+        for y in 0..400usize {
+            for x in 0..320usize {
+                let index = usize::from(indices[y * 320 + x]);
+                let got = pixel(&rgba, w, 5 * x + 2, 3 * y + 1);
+                for c in 0..3 {
+                    let want = byte(dac[index][c]);
+                    assert!(
+                        (f32::from(got[c]) - want).abs() <= 1.0,
+                        "{} {tick} cell ({x}, {y}): {got:?}, index {index}, want {want} in {c}",
+                        name(kind)
+                    );
+                }
+            }
+        }
+    }
+}
+
+fn close(a: f64, b: f64) -> bool {
+    (a - b).abs() < 1e-3
+}
+
+/// The output's edges in units: (left, right, top, bottom).
+fn edges(kind: Kind, w: u32, h: u32) -> (f64, f64, f64, f64) {
+    let k = transform(kind, &framing(w, h)).map(f64::from);
+    (
+        k[2],
+        f64::from(w) * k[0] + k[2],
+        k[3],
+        f64::from(h) * k[1] + k[3],
+    )
+}
+
+#[test]
+fn the_transforms() {
+    // BEGLOGO at 4:3 is exactly the 320×240 units.
+    for (w, h) in [(320, 240), (1600, 1200), (640, 480)] {
+        let (l, r, t, b) = edges(Kind::Beg, w, h);
+        assert!(close(l, 0.0) && close(r, 320.0), "{w}x{h}: {l} {r}");
+        assert!(close(t, 0.0) && close(b, 240.0), "{w}x{h}: {t} {b}");
+    }
+    // ENDLOGO 9:16 spans the painted columns 12–306; 16:9 is centred on 160.
+    let (l, r, t, b) = edges(Kind::End, 180, 320);
+    assert!(close(l, 12.0) && close(r, 306.0), "{l} {r}");
+    assert!(close((t + b) / 2.0, 120.0), "{t} {b}");
+    let (l, r, t, b) = edges(Kind::End, 320, 180);
+    assert!(close((l + r) / 2.0, 160.0) && close(t, 0.0) && close(b, 240.0));
+    // JPLOGO: the bottom edge is row 400 (unit 240); 9:16's top is row
+    // −311.11, 16:9's row 0; both centred on x 160.
+    let (l, r, t, b) = edges(Kind::Jp, 180, 320);
+    assert!(close(b / 0.6, 400.0), "{b}");
+    assert!(close(t / 0.6, -311.111), "{t}");
+    assert!(close(l, 40.0) && close(r, 280.0), "{l} {r}");
+    let (l, r, t, b) = edges(Kind::Jp, 320, 180);
+    assert!(close(t / 0.6, 0.0) && close(b / 0.6, 400.0), "{t} {b}");
+    assert!(close((l + r) / 2.0, 160.0));
+    // Square output units in every case.
+    for kind in KINDS {
+        for (w, h) in [(320, 180), (180, 320), (3840, 2160), (2160, 3840)] {
+            let k = transform(kind, &framing(w, h));
+            assert!((k[0] - k[1]).abs() < 1e-6, "{kind:?} {w}x{h}");
+        }
+    }
+    assert!(close(entry_scale(&framing(320, 180)), 1.0));
+    assert!(close(entry_scale(&framing(1600, 1200)), 1.0));
+    assert!(close(entry_scale(&framing(180, 320)), 1.778));
+}
+
+/// Pixels of output row y brighter than smooth JPLOGO's ambient backdrop
+/// can be (its gain is 0.2 of display brightness: at most 51/255), so only
+/// the picture counts.
+fn ink(rgba: &[u8], w: u32, y: usize) -> usize {
+    (0..w as usize)
+        .filter(|&x| pixel(rgba, w, x, y).iter().any(|&c| c > 64))
+        .count()
+}
+
+/// The output row where JPLOGO's row 0 falls in 9:16.
+fn row_zero(w: u32, h: u32) -> usize {
+    let k = transform(Kind::Jp, &framing(w, h));
+    (-f64::from(k[3]) / f64::from(k[1])).floor() as usize
+}
+
+#[test]
+fn the_jelly_flies_above_in_portrait() {
+    let Some(mut rig) = Rig::new() else { return };
+    let (w, h) = (180, 320);
+    let rgba = rig.render(Kind::Jp, 175.0, Style::Smooth, w, h);
+    let zero = row_zero(w, h);
+    let above: usize = (0..zero.saturating_sub(2)).map(|y| ink(&rgba, w, y)).sum();
+    assert!(above > 0, "no ink above row 0 (output row {zero})");
+}
+
+#[test]
+fn the_portrait_entry_reaches_the_top() {
+    let Some(mut rig) = Rig::new() else { return };
+    let (w, h) = (180, 320);
+    for (style, style_name) in STYLES {
+        let rgba = rig.render(Kind::Jp, 40.0, style, w, h);
+        assert!(ink(&rgba, w, 0) > 0, "{style_name}: no ink in the top row");
+    }
+}
+
+/// The longest run of whole rows (or, with `columns`, whole columns) whose
+/// every pixel is below 4/255 in every channel.
+fn black_band(rgba: &[u8], w: u32, h: u32, columns: bool) -> u32 {
+    let (outer, inner) = if columns { (w, h) } else { (h, w) };
+    let (mut best, mut run) = (0, 0);
+    for a in 0..outer as usize {
+        let black = (0..inner as usize).all(|b| {
+            let (x, y) = if columns { (a, b) } else { (b, a) };
+            pixel(rgba, w, x, y).iter().all(|&c| c < 4)
+        });
+        run = if black { run + 1 } else { 0 };
+        best = best.max(run);
+    }
+    best
+}
+
+/// Ruling JL-M2: smooth JPLOGO has no black stage. In held frames no
+/// full-width row band over 2% of the height, and no full-height column band
+/// over 2% of the width, is uniformly below 4/255, in 16:9 and 9:16. Classic
+/// keeps the original's black stage.
+#[test]
+fn smooth_jplogo_has_no_black_stage() {
+    let Some(mut rig) = Rig::new() else { return };
+    for (w, h) in [(640u32, 360u32), (360, 640)] {
+        for t in [175.0, 300.0, 635.0] {
+            let rgba = rig.render(Kind::Jp, t, Style::Smooth, w, h);
+            let rows = black_band(&rgba, w, h, false);
+            let cols = black_band(&rgba, w, h, true);
+            assert!(
+                rows * 50 <= h && cols * 50 <= w,
+                "jplogo {t} smooth {w}x{h}: black rows {rows}, columns {cols}"
+            );
+        }
+        let rgba = rig.render(Kind::Jp, 635.0, Style::Classic, w, h);
+        let bands = black_band(&rgba, w, h, false) + black_band(&rgba, w, h, true);
+        assert!(bands > 0, "jplogo 635 classic {w}x{h}: no black stage");
+    }
+}
+
+/// Ruling JL-M2: the backdrop follows the jelly without a jump, across the
+/// entry's landing and the start of doit: a backdrop pixel (the output's
+/// top-left corner) changes by at most 2/255 per 1/10 tick over ticks 80–90.
+#[test]
+fn the_backdrop_is_continuous_in_time() {
+    let Some(mut rig) = Rig::new() else { return };
+    for (w, h) in SHAPES {
+        let mut last: Option<[u8; 3]> = None;
+        for i in 0..=100 {
+            let t = 80.0 + f64::from(i) / 10.0;
+            let p = pixel(&rig.render(Kind::Jp, t, Style::Smooth, w, h), w, 0, 0);
+            if let Some(q) = last {
+                let d = (0..3).map(|c| p[c].abs_diff(q[c])).max().unwrap();
+                assert!(d <= 2, "{w}x{h} at {t}: {q:?} -> {p:?}");
+            }
+            last = Some(p);
+        }
+    }
+}
+
+#[test]
+fn outside_the_picture_is_its_background() {
+    let Some(mut rig) = Rig::new() else { return };
+    let (w, h) = (320u32, 180u32);
+    for (style, style_name) in STYLES {
+        // BEGLOGO at 171: the leftmost 20 columns are white (no mist streaks).
+        let rgba = rig.render(Kind::Beg, 171.0, style, w, h);
+        for y in 0..h as usize {
+            for x in 0..20 {
+                assert_eq!(
+                    pixel(&rgba, w, x, y),
+                    [255; 3],
+                    "beglogo {style_name} ({x}, {y})"
+                );
+            }
+        }
+        // ENDLOGO at 300: the side columns are black.
+        let rgba = rig.render(Kind::End, 300.0, style, w, h);
+        let (l, _, _, _) = edges(Kind::End, w, h);
+        let k = transform(Kind::End, &framing(w, h));
+        // Output columns left of unit 12 and right of 306.
+        let left = ((12.0 - l) / f64::from(k[0])).floor() as usize;
+        for y in 0..h as usize {
+            for x in (0..left).chain(w as usize - left..w as usize) {
+                assert_eq!(
+                    pixel(&rgba, w, x, y),
+                    [0; 3],
+                    "endlogo {style_name} ({x}, {y})"
+                );
+            }
+        }
+    }
+}
+
+/// Not a check: renders every logo in smooth at 3840×2160 and 2160×3840 into
+/// `$SRR_LOGOS_4K_DIR` for inspection by eye. Run with
+/// `SRR_LOGOS_4K_DIR=<dir> cargo test -p logos --release --test logos_golden -- --ignored`.
+#[test]
+#[ignore]
+fn dump_4k() {
+    let Ok(dir) = std::env::var("SRR_LOGOS_4K_DIR") else {
+        eprintln!("SRR_LOGOS_4K_DIR unset");
+        return;
+    };
+    let Some(mut rig) = Rig::new() else { return };
+    let dir = std::path::PathBuf::from(dir);
+    let ticks: [(Kind, &[f64]); 3] = [
+        (Kind::Beg, &[100.0, 171.0]),
+        (Kind::Jp, &[40.0, 100.0, 175.0, 235.0, 300.0, 635.0]),
+        (Kind::End, &[96.0, 300.0]),
+    ];
+    for (kind, ticks) in ticks {
+        for &t in ticks {
+            for (style, style_name) in STYLES {
+                for (w, h) in [(3840, 2160), (2160, 3840)] {
+                    let rgba = rig.render(kind, t, style, w, h);
+                    golden::check_in(
+                        &dir,
+                        &format!("{}-{t}-{style_name}-{w}x{h}", name(kind)),
+                        w,
+                        h,
+                        &rgba,
+                        true,
+                    );
+                }
+            }
+        }
+    }
+}

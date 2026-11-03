@@ -8,10 +8,12 @@ The original Second Reality assets are public domain under the Unlicense.
 |---|---|
 | `assets/ALKU/FONA.UH` | `b17f1487c885ce0f9254a9b7f98316d17c27448d7348b734bf3539bbcbbb0522` |
 | `assets/ALKU/HOI.U` | `eb4e2c96f5f437c0e39cb581f8e464abae0bdc9761e977cdb142fd78ca65064b` |
+| `assets/BEG/SRTITLE.UP` | `ad251af7b501dd6e24637bd0768dd24070380361369ede32d74f071b67ece28d` |
 | `assets/COMAN/W1DTA.BIN` | `3cca133f1eaa7b1dd714688959d477fad401919270cb2cbaaf3faea42db42410` |
 | `assets/COMAN/W2DTA.BIN` | `dcff14a8420a66603b5e17fa93a232187c74dc944cb7cf96c58c90e0ae387d61` |
 | `assets/DDSTARS/PIC.EGA` | `c42cf0062e81fa195c516b80b195334cbb9a3c4cda63ae0f3e4c6730dfebe2b0` |
 | `assets/DDSTARS/TEXTS.16` | `4a582ca51442dc2afb7f822c9b655c13361c86b4fc5dd22bcbda2805eab37912` |
+| `assets/END/PIC.UH` | `551b7e733ad9ae56e9fae3157fddad470b5561320c970e79d5eac5d6c4a1066f` |
 | `assets/FOREST/HILLBACK.CLX` | `505186e04211e0588beb187fa03f8a34a1e339c5dba5e186e49aa16415cf3ac4` |
 | `assets/FOREST/O2.SCI` | `81693b533a77bca4ededc840042486693920b108e1d032d46cab6f81df40386e` |
 | `assets/FOREST/POS1.DAT` | `1ccaefce6474102a4cb2c9b094946a5daf8cd88061af3bb8f53ef2775ea4b5d7` |
@@ -19,6 +21,7 @@ The original Second Reality assets are public domain under the Unlicense.
 | `assets/FOREST/POS3.DAT` | `6ae248adaf228f35cb39644f699d6d0f25bcbe80d14a98fe41cbe945755f3b84` |
 | `assets/GLENZ/FC.UH` | `c63d6290b66b679440643e003cc879fa8e85c9a78ef723e1a2f913c39e3ac15e` |
 | `assets/GLENZ/MATHSIN.INC` | `6e080ce58bb66d98162cb4a8f902428c78600a6ce17fcab8d8fe89f7f095bda3` |
+| `assets/JPLOGO/ICEKNGDM.UP` | `d24f095d95659a2ee38460644c8efa6bc172897d8206e20e1b50382757570ab6` |
 | `assets/LENS/LENS.EX0` | `ab4e2ac886fd12bce80d6d5aa897d98b946b9f22485ba823d9ecba4595bcd4c3` |
 | `assets/LENS/LENS.EX1` | `dec0520aa182b7fffc2af9d346af363d63c1a83f740828522a8595dbe7989bbb` |
 | `assets/LENS/LENS.EX2` | `0fedf56cb2884a8856b1dbd711ba7051e7b8a608124776144bd48343837d9996` |

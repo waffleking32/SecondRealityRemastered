@@ -203,6 +203,40 @@ pub const RAYSCRL_START: Start = Start {
     tick_offset: 269,
 };
 
+/// BEGLOGO: block 1 plays it over PAM's MUSIC0, first polled at frame 400 and not restarted
+/// before GLENZ, so tick 0 (boot 7885) is 7,485 polls in (spec 3.1, ruling BL1); the port's
+/// `--part beglogo` (block 2, MUSIC1 from 0) is not used. `tick_offset` found by search against
+/// the `--block 1` per-tick CSV.
+pub const BEGLOGO_START: Start = Start {
+    song: "MUSIC0",
+    order: 0,
+    skip: 7485,
+    pre_roll: 0,
+    tick_offset: 1,
+};
+
+/// JPLOGO: the port's `music_for_part("jplogo")` and `MUSIC_PRE_ROLL`, fitted to the original's
+/// trace; it overflows the ring, as TECHNO's; no skip, the block-3 chain is 11 ticks later
+/// (spec 3.3, JL1). `tick_offset` found by search against the `--part jplogo` per-tick CSV.
+pub const JPLOGO_START: Start = Start {
+    song: "MUSIC1",
+    order: 96,
+    skip: 0,
+    pre_roll: 483,
+    tick_offset: 484,
+};
+
+/// ENDLOGO: U2E's music continued, its 10 pre-polls plus its 3,899 ticks (blocks 1-4; spec 3.2,
+/// EL1); `--part endlogo` (`SECOND 5`) is not used. `tick_offset` found by search against the
+/// `--block 4` per-tick CSV.
+pub const ENDLOGO_START: Start = Start {
+    song: "MUSIC0",
+    order: 18,
+    skip: 3909,
+    pre_roll: 0,
+    tick_offset: 1,
+};
+
 /// A player plus the poll count the effect clock derives from.
 pub struct Music {
     player: Player,
@@ -1125,6 +1159,105 @@ mod tests {
     #[test]
     fn the_rayscrl_pre_roll_fills_the_ring() {
         let mut m = Music::new(MUSIC1, &RAYSCRL_START).unwrap();
+        let mut s = Vec::new();
+        m.drain(&mut s);
+        assert_eq!(s.len(), m.player.ring_capacity());
+    }
+
+    // `--block 1` positions (measured 2026-11-02): BEGLOGO tick = boot - 7885.
+    const BEGLOGO_ANCHORS: [(i64, (u8, u8)); 9] = [
+        (2, (13, 21)),
+        (3, (13, 22)),
+        (11, (13, 22)),
+        (12, (13, 23)),
+        (125, (13, 35)),
+        (126, (14, 0)),
+        (169, (14, 4)),
+        (170, (14, 5)),
+        (171, (14, 5)),
+    ];
+    // `--part jplogo` positions: the frame index.
+    const JPLOGO_ANCHORS: [(i64, (u8, u8)); 13] = [
+        (2, (96, 58)),
+        (3, (96, 59)),
+        (43, (96, 63)),
+        (44, (98, 0)),
+        (75, (98, 3)),
+        (76, (98, 4)),
+        (431, (98, 47)),
+        (432, (98, 48)),
+        (602, (98, 48)),
+        (603, (98, 49)),
+        (773, (98, 49)),
+        (774, (98, 50)),
+        (784, (98, 50)),
+    ];
+    // `--block 4` positions: ENDLOGO tick = boot - 4317 (`--block 3` agrees from 21331).
+    const ENDLOGO_ANCHORS: [(i64, (u8, u8)); 11] = [
+        (5, (25, 21)),
+        (6, (25, 22)),
+        (14, (25, 22)),
+        (15, (25, 23)),
+        (373, (25, 63)),
+        (374, (26, 0)),
+        (539, (26, 48)),
+        (540, (26, 49)),
+        (601, (26, 55)),
+        (602, (26, 56)),
+        (607, (26, 56)),
+    ];
+
+    fn check_logo(module: &[u8], start: &Start, anchors: &[(i64, (u8, u8))]) {
+        let mut m = Music::new(module, start).unwrap();
+        for &(tick, pos) in anchors {
+            while m.effect_tick() < tick {
+                m.poll();
+            }
+            assert_eq!(m.position(), pos, "at effect tick {tick}");
+        }
+    }
+
+    #[test]
+    fn beglogo_ticks_publish_block_ones_positions() {
+        check_logo(MUSIC0, &BEGLOGO_START, &BEGLOGO_ANCHORS);
+    }
+
+    #[test]
+    fn jplogo_ticks_publish_the_ports_positions() {
+        check_logo(MUSIC1, &JPLOGO_START, &JPLOGO_ANCHORS);
+    }
+
+    #[test]
+    fn endlogo_ticks_publish_block_fours_positions() {
+        check_logo(MUSIC0, &ENDLOGO_START, &ENDLOGO_ANCHORS);
+    }
+
+    #[test]
+    fn the_endlogo_cue_is_musplus_minus_fifteen_at_540() {
+        let mut m = Music::new(MUSIC0, &ENDLOGO_START).unwrap();
+        while m.effect_tick() < 539 {
+            assert!(m.musplus() <= -16, "gate would open at {}", m.effect_tick());
+            m.poll();
+        }
+        assert_eq!(m.musplus(), -16);
+        m.poll();
+        assert_eq!(m.musplus(), -15);
+    }
+
+    #[test]
+    fn the_jplogo_gate_is_open_before_doit() {
+        let mut m = Music::new(MUSIC1, &JPLOGO_START).unwrap();
+        while m.effect_tick() < 75 {
+            m.poll();
+        }
+        assert_eq!(m.musplus(), 3);
+        m.poll();
+        assert_eq!(m.musplus(), 4); // tick 76; doit's first tick is 85
+    }
+
+    #[test]
+    fn the_jplogo_pre_roll_fills_the_ring() {
+        let mut m = Music::new(MUSIC1, &JPLOGO_START).unwrap();
         let mut s = Vec::new();
         m.drain(&mut s);
         assert_eq!(s.len(), m.player.ring_capacity());
