@@ -1,5 +1,5 @@
-# Checks Second Reality Remastered on Linux, Windows and macOS, and on a v* tag publishes the three
-# packages as a GitHub Release. The player is wgpu and winit with no native libraries to bundle
+# Checks Second Reality Remastered on Linux, Windows and macOS, packages it on every push, and on a
+# v* tag publishes the three packages as a GitHub Release. The player is wgpu and winit with no native libraries to bundle
 # (assets come from the sr-assets git dependency, fetched over HTTPS), so a package is the
 # executable and the docs.
 name: Build
@@ -70,12 +70,13 @@ jobs:
       - name: Test
         run: cargo test --workspace --locked
 
+      # Packages are built on every push to main (downloadable from the run's artifacts) and on tags.
       - name: Build release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name != 'pull_request'
         run: cargo build --release --locked -p remastered
 
       - name: Package
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name != 'pull_request'
         shell: bash
         run: |
           out=dist/Remastered
@@ -94,7 +95,7 @@ jobs:
 
       # The tarball keeps the executable bit that an Actions artifact zip would drop.
       - uses: actions/upload-artifact@v7
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name != 'pull_request'
         with:
           name: remastered-${{ matrix.name }}
           path: remastered-${{ matrix.name }}.*
