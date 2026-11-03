@@ -115,6 +115,27 @@ pub static EFFECTS: &[EffectEntry] = &[
         music: srr_music::RAYSCRL_START,
         make: |style| Box::new(rayscrl::Rayscrl::new(style)),
     },
+    // Block 1's MUSIC0 from order 0, 7,485 polls in: BEGLOGO follows U2A.
+    EffectEntry {
+        name: "beglogo",
+        title: "BEGLOGO - title picture",
+        music: srr_music::BEGLOGO_START,
+        make: |style| Box::new(logos::Logo::beglogo(style)),
+    },
+    // MUSIC1 from order 96, which `assets::module` already serves.
+    EffectEntry {
+        name: "jplogo",
+        title: "JPLOGO - jelly picture",
+        music: srr_music::JPLOGO_START,
+        make: |style| Box::new(logos::Logo::jplogo(style)),
+    },
+    // MUSIC0 from order 18, 3,909 polls in: U2E's music continued.
+    EffectEntry {
+        name: "endlogo",
+        title: "ENDLOGO - Future Crew logo",
+        music: srr_music::ENDLOGO_START,
+        make: |style| Box::new(logos::Logo::endlogo(style)),
+    },
 ];
 
 /// The entry called `name`, or an error that lists the valid names.
@@ -132,8 +153,8 @@ mod tests {
     #[test]
     fn an_unknown_part_lists_the_names() {
         assert_eq!(find("plzpart").unwrap().name, "plzpart");
-        let e = find("endlogo").err().unwrap();
-        assert!(e.contains("endlogo"), "{e}");
+        let e = find("nosuchpart").err().unwrap();
+        assert!(e.contains("nosuchpart"), "{e}");
         for entry in EFFECTS {
             assert!(e.contains(entry.name), "{e}");
         }
@@ -292,5 +313,33 @@ mod tests {
         assert_eq!(entry.music.pre_roll, 268);
         assert_eq!(entry.music.skip, 0);
         assert_eq!((entry.make)(srr_core::Style::Smooth).name(), "rayscrl");
+    }
+
+    #[test]
+    fn the_logos_start_where_the_port_plays_them() {
+        let cases = [
+            ("beglogo", "BEGLOGO - title picture", "MUSIC0", 0, 7485, 0),
+            ("jplogo", "JPLOGO - jelly picture", "MUSIC1", 96, 0, 483),
+            (
+                "endlogo",
+                "ENDLOGO - Future Crew logo",
+                "MUSIC0",
+                18,
+                3909,
+                0,
+            ),
+        ];
+        for (name, title, song, order, skip, pre_roll) in cases {
+            let entry = find(name).unwrap();
+            assert_eq!(entry.name, name);
+            assert_eq!(entry.title, title);
+            assert_eq!(entry.music.song, song, "{name}");
+            assert_eq!(entry.music.order, order, "{name}");
+            assert_eq!(entry.music.skip, skip, "{name}");
+            assert_eq!(entry.music.pre_roll, pre_roll, "{name}");
+            for style in [srr_core::Style::Smooth, srr_core::Style::Classic] {
+                assert_eq!((entry.make)(style).name(), name);
+            }
+        }
     }
 }

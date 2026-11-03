@@ -2029,6 +2029,7 @@ dependencies = [
  "font8x8",
  "glenz",
  "lnszoom",
+ "logos",
  "minvball",
  "mntscrl",
  "panicend",
