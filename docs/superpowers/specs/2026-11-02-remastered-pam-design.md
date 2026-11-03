@@ -238,7 +238,7 @@ The CPU reference and the GPU pass compute the same thing:
   none, are index 0. Columns outside 0–319 clamp to the edge column (TECHNO TC4; only wider than
   16:9). The colour is copy a's entry, /63, decoded.
 - One sample, into `view`.
-- The Python model of this rule (`/home/ew/.cache/srr-scratch/pam/scripts/classic_model.py`, to be
+- The Python model of this rule (`effects/pam/tools/classic_model.py`, to be
   committed as the plan says) reproduces every block-1 dump 196–376 in RGB and index plane.
 
 ### 4.5 smooth
