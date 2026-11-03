@@ -174,6 +174,19 @@ pub const U2A_START: Start = Start {
     tick_offset: 1,
 };
 
+/// PAM: block 1's MUSIC0 continued from U2A. PAM's tick 0 is block-1 boot 7508 = 400 + 7108,
+/// and block 1's clock first polls on frame 400, so 7,108 polls are skipped silently; 7108 =
+/// U2A's 5556 + its 1,552 ticks, and BEGLOGO's skip is this plus PAM's 377 (ruling PM1). The
+/// port's `--part pam` entry is not used (its pictures are 4 ticks later). `tick_offset` was
+/// found by search against the `--block 1` per-tick CSV.
+pub const PAM_START: Start = Start {
+    song: "MUSIC0",
+    order: 0,
+    skip: 7108,
+    pre_roll: 0,
+    tick_offset: 1,
+};
+
 /// MNTSCRL: MUSIC1 from order 42, block 3's `restartmus` row (`MAIN/U2.ASM:856-863`), the port's
 /// `music_for_part("mntscrl")`. The 11 pre-roll is the port's `MUSIC_PRE_ROLL` (boot 419 minus
 /// the clock's 408). `tick_offset` was found by search against the port's per-tick CSV (spec
@@ -1162,6 +1175,62 @@ mod tests {
         let mut s = Vec::new();
         m.drain(&mut s);
         assert_eq!(s.len(), m.player.ring_capacity());
+    }
+
+    // `--block 1 --headless --positions` run (measured 2026-11-02): PAM tick = boot - 7508.
+    const PAM_ANCHORS: [(i64, (u8, u8)); 12] = [
+        (0, (12, 42)),
+        (3, (12, 42)),
+        (4, (12, 43)),
+        (187, (12, 63)),
+        (188, (13, 0)),
+        (195, (13, 0)),
+        (196, (13, 1)),
+        (204, (13, 1)),
+        (205, (13, 2)),
+        (370, (13, 20)),
+        (371, (13, 21)),
+        (376, (13, 21)),
+    ];
+
+    #[test]
+    fn pam_effect_ticks_publish_the_demos_positions() {
+        check_logo(MUSIC0, &PAM_START, &PAM_ANCHORS);
+    }
+
+    #[test]
+    fn the_pam_gate_opens_on_tick_196() {
+        let mut m = Music::new(MUSIC0, &PAM_START).unwrap();
+        while m.effect_tick() < 196 {
+            let (order, row) = m.position();
+            assert!(
+                !(order == 13 && row >= 1) && order <= 13,
+                "early gate at {}",
+                m.effect_tick()
+            );
+            m.poll();
+        }
+        assert_eq!(m.position(), (13, 1));
+    }
+
+    #[test]
+    fn the_pam_skip_is_silent() {
+        let mut m = Music::new(MUSIC0, &PAM_START).unwrap();
+        assert_eq!(m.polls(), 0);
+        let mut out = Vec::new();
+        m.drain(&mut out);
+        assert!(out.is_empty());
+    }
+
+    /// Block 1's skips chain with no gap and no overlap: U2A 5556 + its 1552 ticks = PAM 7108,
+    /// and PAM 7108 + its 377 ticks = BEGLOGO 7485.
+    #[test]
+    fn block_ones_skips_chain() {
+        const U2A_TICKS: u32 = 1552;
+        const PAM_TICKS: u32 = 377;
+        assert_eq!(PAM_START.skip, U2A_START.skip + U2A_TICKS);
+        assert_eq!(BEGLOGO_START.skip, PAM_START.skip + PAM_TICKS);
+        assert_eq!(PAM_START.tick_offset, U2A_START.tick_offset);
     }
 
     // `--block 1` positions (measured 2026-11-02): BEGLOGO tick = boot - 7885.
