@@ -1,6 +1,6 @@
 # Second Reality Remastered: BEGLOGO, JPLOGO and ENDLOGO
 
-Date: 2026-11-02. Status: approved by controller under the user's autonomy grant. Builds on the foundation spec
+Date: 2026-11-02. Status: implemented (branch `remaster-logos`, 2026-11-02; approved by controller under the user's autonomy grant). Builds on the foundation spec
 `docs/superpowers/specs/2026-11-01-remastered-plzpart-design.md` (§1 intent and decisions, §2 the
 `Effect` interface and lifecycle amendment, §3 time, music and output, §5 testing, §6 rules).
 Nothing here changes the foundation. Outside the new crate the changes are three
