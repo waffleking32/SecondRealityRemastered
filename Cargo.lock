@@ -1966,6 +1966,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "rayscrl"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "sha2",
+ "sr-assets",
+ "srr-core",
+ "srr-gpu",
+ "wgpu",
+]
+
+[[package]]
 name = "redox_syscall"
 version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2009,6 +2022,7 @@ dependencies = [
  "plzpart",
  "png",
  "pollster",
+ "rayscrl",
  "sha2",
  "sinfld",
  "srr-core",

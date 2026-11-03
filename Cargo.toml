@@ -31,6 +31,7 @@ minvball = { path = "effects/minvball" }
 mntscrl = { path = "effects/mntscrl" }
 panicend = { path = "effects/panicend" }
 plzpart = { path = "effects/plzpart" }
+rayscrl = { path = "effects/rayscrl" }
 sinfld = { path = "effects/sinfld" }
 techno = { path = "effects/techno" }
 tunneli = { path = "effects/tunneli" }
