@@ -101,6 +101,14 @@ pub static EFFECTS: &[EffectEntry] = &[
         music: srr_music::U2A_START,
         make: |style| Box::new(u2a::U2a::new(style)),
     },
+    // Block 1's MUSIC0 from order 0, 7,108 polls in: PAM follows U2A, and
+    // BEGLOGO follows it (ruling PM1).
+    EffectEntry {
+        name: "pam",
+        title: "PAM - the explosion",
+        music: srr_music::PAM_START,
+        make: |style| Box::new(pam::Pam::new(style)),
+    },
     // MUSIC1 from order 42, which `assets::module` already serves.
     EffectEntry {
         name: "mntscrl",
@@ -153,8 +161,8 @@ mod tests {
     #[test]
     fn an_unknown_part_lists_the_names() {
         assert_eq!(find("plzpart").unwrap().name, "plzpart");
-        let e = find("nosuchpart").err().unwrap();
-        assert!(e.contains("nosuchpart"), "{e}");
+        let e = find("cred").err().unwrap();
+        assert!(e.contains("cred"), "{e}");
         for entry in EFFECTS {
             assert!(e.contains(entry.name), "{e}");
         }
@@ -289,6 +297,16 @@ mod tests {
         assert_eq!(entry.music.skip, 5556);
         assert_eq!(entry.music.pre_roll, 0);
         assert_eq!((entry.make)(srr_core::Style::Smooth).name(), "u2a");
+    }
+
+    #[test]
+    fn pam_continues_block_ones_music0() {
+        let entry = find("pam").unwrap();
+        assert_eq!(entry.title, "PAM - the explosion");
+        assert_eq!(entry.music.song, "MUSIC0");
+        assert_eq!(entry.music.order, 0);
+        assert_eq!(entry.music.skip, 7108);
+        assert_eq!((entry.make)(srr_core::Style::Smooth).name(), "pam");
     }
 
     #[test]
