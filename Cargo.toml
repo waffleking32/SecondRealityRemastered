@@ -23,6 +23,7 @@ srr-gpu = { path = "crates/srr-gpu" }
 srr-music = { path = "crates/srr-music" }
 srr-text = { path = "crates/srr-text" }
 alku = { path = "effects/alku" }
+credscrl = { path = "effects/credscrl" }
 ddstars = { path = "effects/ddstars" }
 glenz = { path = "effects/glenz" }
 landscape = { path = "effects/landscape" }

@@ -90,4 +90,19 @@ mod tests {
         assert!(bytes[44..].iter().any(|&b| b != 0), "data is silent");
         assert_eq!(&bytes[40..44], &(96_000u32 * 4).to_le_bytes());
     }
+
+    /// Pinned before `Start::fade_from` existed: the fade must leave every part but ENDSCRL
+    /// byte-identical.
+    #[test]
+    fn plzpart_wav_is_unchanged_by_the_fade() {
+        use sha2::{Digest, Sha256};
+        let path = tmp("pin.wav");
+        render_wav(MUSIC1, &PLZPART_START, 5.0, &path).unwrap();
+        let digest = Sha256::digest(std::fs::read(&path).unwrap());
+        let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(
+            hex,
+            "36c59098841b333e71e3a331a28287d5330210b8672cf7abcba1dd6333886a67"
+        );
+    }
 }

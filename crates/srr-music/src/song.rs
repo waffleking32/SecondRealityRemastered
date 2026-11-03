@@ -21,6 +21,11 @@ pub struct Start {
     pub pre_roll: u32,
     /// Maps polls to the effect tick: `effect_tick = polls - tick_offset`.
     pub tick_offset: i64,
+    /// The shell's exit fade (`MAIN/U2.ASM:935-942`, the port's `Stage::Hold` and
+    /// `audio::fade_music(player, 1)`): from the poll of this effect tick on, each poll is
+    /// followed by lowering the module's global volume by one, saturating. `None` for every
+    /// part but ENDSCRL, the demo's last.
+    pub fade_from: Option<i64>,
 }
 
 /// PLZPART: MUSIC1 from order 62 (port `music_for_part`), 8 pre-rolled polls (spec).
@@ -33,6 +38,7 @@ pub const PLZPART_START: Start = Start {
     skip: 0,
     pre_roll: 8,
     tick_offset: 9,
+    fade_from: None,
 };
 
 /// GLENZ: MUSIC1 from order 0 (port `music_for_part("glenz")`), no part pre-roll.
@@ -43,6 +49,7 @@ pub const GLENZ_START: Start = Start {
     skip: 0,
     pre_roll: 0,
     tick_offset: 1,
+    fade_from: None,
 };
 
 /// TUNNELI: the demo's block-2 music, where TUNNELI's tick 0 is GLENZ's tick 3313 (spec section
@@ -55,6 +62,7 @@ pub const TUNNELI_START: Start = Start {
     skip: 3313,
     pre_roll: 0,
     tick_offset: 1,
+    fade_from: None,
 };
 
 /// PANICEND: block 2's music. PANICEND's tick 0 is GLENZ's tick 8362: block index 8770, with
@@ -68,6 +76,7 @@ pub const PANICEND_START: Start = Start {
     skip: 8362,
     pre_roll: 0,
     tick_offset: 1,
+    fade_from: None,
 };
 
 /// TECHNO: MUSIC1 from order 18 (the port's `music_for_part("techno")`). The 255 pre-roll is the
@@ -81,6 +90,7 @@ pub const TECHNO_START: Start = Start {
     skip: 0,
     pre_roll: 255,
     tick_offset: 256,
+    fade_from: None,
 };
 
 /// MINVBALL: MUSIC1 from order 75 (the port's `music_for_part("minvball")`). The 256 pre-roll is
@@ -94,6 +104,7 @@ pub const MINVBALL_START: Start = Start {
     skip: 0,
     pre_roll: 256,
     tick_offset: 257,
+    fade_from: None,
 };
 
 /// 3DSINFLD: MUSIC1 from order 91 (the port's `music_for_part("3dsinfld")`). The 527 pre-roll is
@@ -107,6 +118,7 @@ pub const SINFLD_START: Start = Start {
     skip: 0,
     pre_roll: 527,
     tick_offset: 528,
+    fade_from: None,
 };
 
 /// LNSZOOM: MUSIC1 from order 45 (the port's `music_for_part("lnszoom")`); the 490 pre-roll is its
@@ -121,6 +133,7 @@ pub const LNSZOOM_START: Start = Start {
     skip: 0,
     pre_roll: 490,
     tick_offset: 491,
+    fade_from: None,
 };
 
 /// DDSTARS: MUSIC0 from order 70, the port's `music_for_part("ddstars")` (`SECOND U`'s restart,
@@ -133,6 +146,7 @@ pub const DDSTARS_START: Start = Start {
     skip: 0,
     pre_roll: 0,
     tick_offset: 1,
+    fade_from: None,
 };
 
 /// U2E: MUSIC0 from order 18, the port's `music_for_part("u2e")`. The 10 pre-polls are
@@ -146,6 +160,7 @@ pub const U2E_START: Start = Start {
     skip: 0,
     pre_roll: 10,
     tick_offset: 11,
+    fade_from: None,
 };
 
 /// ALKU: block 1's MUSIC0 from order 0. Block 1's MUSIC0 starts at boot 400 and ALKU's first
@@ -159,6 +174,7 @@ pub const ALKU_START: Start = Start {
     skip: 4,
     pre_roll: 0,
     tick_offset: 1,
+    fade_from: None,
 };
 
 /// U2A: block 1's MUSIC0 from order 0 (`music_for_part("u2a")`, `MAIN/U2.ASM:766-786`). U2A's
@@ -172,6 +188,7 @@ pub const U2A_START: Start = Start {
     skip: 5556,
     pre_roll: 0,
     tick_offset: 1,
+    fade_from: None,
 };
 
 /// PAM: block 1's MUSIC0 continued from U2A. PAM's tick 0 is block-1 boot 7508 = 400 + 7108,
@@ -185,6 +202,7 @@ pub const PAM_START: Start = Start {
     skip: 7108,
     pre_roll: 0,
     tick_offset: 1,
+    fade_from: None,
 };
 
 /// MNTSCRL: MUSIC1 from order 42, block 3's `restartmus` row (`MAIN/U2.ASM:856-863`), the port's
@@ -198,6 +216,7 @@ pub const MNTSCRL_START: Start = Start {
     skip: 0,
     pre_roll: 11,
     tick_offset: 12,
+    fade_from: None,
 };
 
 /// RAYSCRL: MUSIC1 from order 86, the port's `music_for_part("rayscrl")`. Playing through the
@@ -214,6 +233,7 @@ pub const RAYSCRL_START: Start = Start {
     skip: 0,
     pre_roll: 268,
     tick_offset: 269,
+    fade_from: None,
 };
 
 /// BEGLOGO: block 1 plays it over PAM's MUSIC0, first polled at frame 400 and not restarted
@@ -226,6 +246,7 @@ pub const BEGLOGO_START: Start = Start {
     skip: 7485,
     pre_roll: 0,
     tick_offset: 1,
+    fade_from: None,
 };
 
 /// JPLOGO: the port's `music_for_part("jplogo")` and `MUSIC_PRE_ROLL`, fitted to the original's
@@ -237,6 +258,7 @@ pub const JPLOGO_START: Start = Start {
     skip: 0,
     pre_roll: 483,
     tick_offset: 484,
+    fade_from: None,
 };
 
 /// ENDLOGO: U2E's music continued, its 10 pre-polls plus its 3,899 ticks (blocks 1-4; spec 3.2,
@@ -248,6 +270,33 @@ pub const ENDLOGO_START: Start = Start {
     skip: 3909,
     pre_roll: 0,
     tick_offset: 1,
+    fade_from: None,
+};
+
+/// CRED: blocks 1-4 play MUSIC0 on from U2E through ENDLOGO and CRED with no restart, so CRED's
+/// tick 0 is ENDLOGO's 608: `skip` = `ENDLOGO_START.skip` + 608 (spec 3.1, ruling CS1). The port's
+/// `--part cred` (MUSIC0@26) is not used. `tick_offset` found by search against the `--block 4`
+/// per-tick CSV: 0..=20 over all 7,623 CRED ticks leaves exactly 1 (0 and 2 each miss 864).
+pub const CRED_START: Start = Start {
+    song: "MUSIC0",
+    order: 18,
+    skip: 4517,
+    pre_roll: 0,
+    tick_offset: 1,
+    fade_from: None,
+};
+
+/// ENDSCRL: CRED's chain continued by its 7,623 ticks. The fade is the demo's exit stage, 64
+/// ticks from the tick after the `%` line (spec 3.2-3.3, rulings CS1, ES1). `tick_offset` found
+/// by search against the `--block 4` per-tick CSV: 0..=20 over ticks 0..=23,051 leaves exactly 1
+/// (0 and 2 each miss 2,030).
+pub const ENDSCRL_START: Start = Start {
+    song: "MUSIC0",
+    order: 18,
+    skip: 12140,
+    pre_roll: 0,
+    tick_offset: 1,
+    fade_from: Some(22968),
 };
 
 /// A player plus the poll count the effect clock derives from.
@@ -255,6 +304,7 @@ pub struct Music {
     player: Player,
     polls: u64,
     tick_offset: i64,
+    fade_from: Option<i64>,
 }
 
 impl Music {
@@ -272,6 +322,7 @@ impl Music {
             player,
             polls: 0,
             tick_offset: start.tick_offset,
+            fade_from: start.fade_from,
         };
         let mut scratch = [0i16; 4096];
         for _ in 0..start.skip {
@@ -291,6 +342,18 @@ impl Music {
     pub fn poll(&mut self) {
         self.player.poll();
         self.polls += 1;
+        if self
+            .fade_from
+            .is_some_and(|from| self.effect_tick() >= from)
+        {
+            let v = self.player.global_volume();
+            self.player.set_global_volume(v.saturating_sub(1));
+        }
+    }
+
+    /// The module's global volume (64 for MUSIC0 until a fade lowers it).
+    pub fn global_volume(&self) -> u8 {
+        self.player.global_volume()
     }
 
     pub fn polls(&self) -> u64 {
@@ -1330,5 +1393,115 @@ mod tests {
         let mut s = Vec::new();
         m.drain(&mut s);
         assert_eq!(s.len(), m.player.ring_capacity());
+    }
+
+    // `--block 4` positions (measured 2026-11-02): CRED tick = boot - 4925, ENDSCRL tick =
+    // boot - 12548.
+    const CRED_ANCHORS: [(i64, (u8, u8)); 13] = [
+        (1, (26, 56)),
+        (2, (26, 57)),
+        (45, (26, 61)),
+        (46, (28, 0)),
+        (606, (28, 63)),
+        (607, (29, 0)),
+        (3969, (34, 63)),
+        (3970, (35, 0)),
+        (7390, (42, 63)),
+        (7391, (43, 0)),
+        (7617, (43, 25)),
+        (7618, (43, 26)),
+        (7622, (43, 26)),
+    ];
+    const ENDSCRL_ANCHORS: [(i64, (u8, u8)); 13] = [
+        (3, (43, 26)),
+        (4, (43, 27)),
+        (327, (43, 63)),
+        (328, (44, 0)),
+        (13320, (63, 63)),
+        (13321, (33, 0)),
+        (22906, (47, 63)),
+        (22907, (48, 0)),
+        (22959, (48, 2)),
+        (22960, (48, 3)),
+        (23046, (48, 7)),
+        (23047, (48, 8)),
+        (23051, (48, 8)),
+    ];
+
+    #[test]
+    fn cred_ticks_publish_block_fours_positions() {
+        check_logo(MUSIC0, &CRED_START, &CRED_ANCHORS);
+    }
+
+    /// Block 4's skips chain: ENDLOGO's 608 ticks, then CRED's 7,623, on one tick numbering.
+    #[test]
+    fn block_fours_skips_chain() {
+        assert_eq!(CRED_START.skip, ENDLOGO_START.skip + 608);
+        assert_eq!(ENDSCRL_START.skip, CRED_START.skip + 7623);
+        assert_eq!(CRED_START.tick_offset, ENDLOGO_START.tick_offset);
+        assert_eq!(ENDSCRL_START.tick_offset, CRED_START.tick_offset);
+    }
+
+    #[test]
+    fn endscrl_ticks_publish_block_fours_positions_and_fade_out() {
+        // One Music for all of it: the skip is 12,140 polls.
+        let mut m = Music::new(MUSIC0, &ENDSCRL_START).unwrap();
+        for &(tick, pos) in &ENDSCRL_ANCHORS {
+            while m.effect_tick() < tick {
+                m.poll();
+                match m.effect_tick() {
+                    t if t < 22968 => assert_eq!(m.global_volume(), 64, "tick {t}"),
+                    t if t < 23032 => {
+                        assert_eq!(m.global_volume(), (64 - (t - 22967)) as u8, "tick {t}")
+                    }
+                    t => assert_eq!(m.global_volume(), 0, "tick {t}"),
+                }
+            }
+            assert_eq!(m.position(), pos, "at effect tick {tick}");
+        }
+    }
+
+    #[test]
+    fn the_exit_fade_is_silent_from_tick_23032() {
+        let mut m = Music::new(MUSIC0, &ENDSCRL_START).unwrap();
+        let mut out = Vec::new();
+        while m.effect_tick() < 23031 {
+            m.poll();
+        }
+        m.drain(&mut out);
+        out.clear();
+        while m.effect_tick() < 23051 {
+            m.poll();
+            m.drain(&mut out);
+        }
+        assert!(!out.is_empty() && out.iter().all(|s| *s == 0));
+    }
+
+    #[test]
+    fn only_endscrl_fades() {
+        for s in [
+            PLZPART_START,
+            GLENZ_START,
+            TUNNELI_START,
+            PANICEND_START,
+            TECHNO_START,
+            MINVBALL_START,
+            SINFLD_START,
+            LNSZOOM_START,
+            DDSTARS_START,
+            U2E_START,
+            ALKU_START,
+            U2A_START,
+            PAM_START,
+            MNTSCRL_START,
+            RAYSCRL_START,
+            BEGLOGO_START,
+            JPLOGO_START,
+            ENDLOGO_START,
+            CRED_START,
+        ] {
+            assert_eq!(s.fade_from, None, "{} order {}", s.song, s.order);
+        }
+        assert_eq!(ENDSCRL_START.fade_from, Some(22968));
     }
 }
