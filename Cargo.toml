@@ -30,6 +30,7 @@ lnszoom = { path = "effects/lnszoom" }
 logos = { path = "effects/logos" }
 minvball = { path = "effects/minvball" }
 mntscrl = { path = "effects/mntscrl" }
+pam = { path = "effects/pam" }
 panicend = { path = "effects/panicend" }
 plzpart = { path = "effects/plzpart" }
 rayscrl = { path = "effects/rayscrl" }

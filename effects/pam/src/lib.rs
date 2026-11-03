@@ -1,0 +1,13 @@
+//! PAM remastered: the explosion over the landscape between U2A and BEGLOGO.
+//! Spec `docs/superpowers/specs/2026-11-02-remastered-pam-design.md`.
+//!
+//! The landscape hold (ticks 0–195) is `landscape`'s, exactly as U2A's Done
+//! phase draws it. PAM's own: the embedded animation and palette ([`anim`]),
+//! the palette washes ([`wash`], §3, §4.3), the tick-to-frame [`timeline`]
+//! (§3, §4.4) and the classic CPU picture the port's dumps pin
+//! ([`reference`]).
+
+pub mod anim;
+pub mod reference;
+pub mod timeline;
+pub mod wash;
