@@ -336,6 +336,17 @@ impl App {
                 Key::Named(NamedKey::Escape) => event_loop.exit(),
                 Key::Named(NamedKey::ArrowDown) => state.down(),
                 Key::Named(NamedKey::ArrowUp) => state.up(),
+                Key::Named(NamedKey::ArrowLeft | NamedKey::ArrowRight) => {
+                    let Some(gfx) = &self.gfx else { return };
+                    let size = gfx.window.inner_size();
+                    let titles: Vec<_> = EFFECTS.iter().map(|e| e.title).collect();
+                    let rows = menu::layout(&titles, (size.width, size.height)).rows as usize;
+                    if *key == Key::Named(NamedKey::ArrowLeft) {
+                        state.left(rows);
+                    } else {
+                        state.right(rows);
+                    }
+                }
                 Key::Named(NamedKey::Enter) => {
                     let entry = &EFFECTS[state.selected];
                     self.play(entry, true);
@@ -442,9 +453,9 @@ impl App {
             Scene::Menu { state, drawn } => {
                 if *drawn != Some((state.selected, (w, h))) {
                     let titles: Vec<_> = EFFECTS.iter().map(|e| e.title).collect();
-                    let isize = menu::image_size((w, h));
-                    let rgba = menu::render_image(&titles, state, isize);
-                    gfx.menu.upload(gpu, &rgba, isize);
+                    let layout = menu::layout(&titles, (w, h));
+                    let rgba = menu::render_image(&titles, state, &layout);
+                    gfx.menu.upload(gpu, &rgba, layout.size);
                     *drawn = Some((state.selected, (w, h)));
                 }
                 gfx.menu.draw(&mut enc, &view);
