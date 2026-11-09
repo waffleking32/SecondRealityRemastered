@@ -47,9 +47,7 @@ pub struct Enhanced {
     picture: (u32, u32),
     scale: u32,
     pub(crate) scratch: Option<Scratch>,
-    #[expect(dead_code, reason = "read by the enhancer passes (next task)")]
     pub(crate) params: wgpu::Buffer,
-    #[expect(dead_code, reason = "read by the enhancer passes (next task)")]
     pub(crate) palette: wgpu::Buffer,
 }
 

@@ -2,10 +2,12 @@
 //! `picture_sample` WGSL.
 
 mod enhanced;
+mod enhancer;
 pub mod mips;
 mod palette;
 
 pub use enhanced::{Enhanced, Input, MaskRule};
+pub use enhancer::Enhancer;
 pub use palette::Palette;
 
 /// `picture.wgsl`: `picture_sample` and `picture_lod`.
