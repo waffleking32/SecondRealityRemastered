@@ -2365,6 +2365,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "srr-picture"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "png",
+ "srr-gpu",
+ "wgpu",
+]
+
+[[package]]
 name = "srr-text"
 version = "0.1.0"
 dependencies = [
