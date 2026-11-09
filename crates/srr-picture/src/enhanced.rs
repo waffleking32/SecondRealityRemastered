@@ -189,6 +189,12 @@ impl Enhanced {
             info.color_type
         );
         let (w, h) = (info.width, info.height);
+        anyhow::ensure!(
+            picture.0 > 0 && picture.1 > 0,
+            "the picture size {}x{} is empty",
+            picture.0,
+            picture.1
+        );
         let k = w / picture.0;
         anyhow::ensure!(
             (2..=8).contains(&k) && w == picture.0 * k && h == picture.1 * k,
@@ -206,12 +212,7 @@ impl Enhanced {
                 [c(p[0]), c(p[1]), c(p[2]), a]
             })
             .collect();
-        let out = Enhanced::build(gpu, (w, h), 1, false);
-        let out = Enhanced {
-            picture,
-            scale: k,
-            ..out
-        };
+        let out = Enhanced::build(gpu, picture, k, false);
         for (level, data) in mips::mip_chain(&texels, w, h).iter().enumerate() {
             let (lw, lh) = ((w >> level).max(1), (h >> level).max(1));
             let bytes: Vec<u8> = data
