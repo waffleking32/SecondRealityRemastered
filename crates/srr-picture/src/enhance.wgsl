@@ -26,6 +26,7 @@ struct Params {
 @group(1) @binding(1) var e_tex: texture_2d<f32>; // E
 @group(1) @binding(2) var lin_clamp: sampler;
 
+// Shares (0, 0) with `p`: no entry point uses both.
 @group(0) @binding(0) var down_src: texture_2d<f32>;
 
 @vertex
@@ -111,16 +112,30 @@ fn fs_upscale(@builtin(position) f: vec4<f32>) -> @location(0) vec4<f32> {
     return textureLoad(s_tex, vec2<i32>(f.xy) / i32(p.scale), 0);
 }
 
-// The levels below: a 2×2 box of the level above.
+// The source range [lo, hi) of one axis's destination texel i: 2i and 2i+1, and on an odd size the
+// last texel also takes the edge texel (as mips::taps on the CPU).
+fn taps(i: i32, n: i32) -> vec2<i32> {
+    if n == 1 {
+        return vec2<i32>(0, 1);
+    }
+    let last = n / 2 - 1;
+    let extra = select(2, 3, i == last && (n % 2) == 1);
+    return vec2<i32>(2 * i, 2 * i + extra);
+}
+
+// The levels below: a 2×2 box of the level above, folding the odd edge in (the same construction
+// as mips::mip_chain, so GPU and CPU chains agree).
 @fragment
 fn fs_down(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
-    let hi = vec2<i32>(textureDimensions(down_src, 0)) - 1;
-    let b = vec2<i32>(frag.xy) * 2;
+    let n = vec2<i32>(textureDimensions(down_src, 0));
+    let d = vec2<i32>(frag.xy);
+    let tx = taps(d.x, n.x);
+    let ty = taps(d.y, n.y);
     var sum = vec4<f32>(0.0);
-    for (var j = 0; j < 2; j++) {
-        for (var i = 0; i < 2; i++) {
-            sum += textureLoad(down_src, min(b + vec2<i32>(i, j), hi), 0);
+    for (var y = ty.x; y < ty.y; y++) {
+        for (var x = tx.x; x < tx.y; x++) {
+            sum += textureLoad(down_src, vec2<i32>(x, y), 0);
         }
     }
-    return sum * 0.25;
+    return sum / f32((tx.y - tx.x) * (ty.y - ty.x));
 }
