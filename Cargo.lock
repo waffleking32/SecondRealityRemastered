@@ -2367,6 +2367,9 @@ dependencies = [
 [[package]]
 name = "srr-text"
 version = "0.1.0"
+dependencies = [
+ "srr-gpu",
+]
 
 [[package]]
 name = "static_assertions"

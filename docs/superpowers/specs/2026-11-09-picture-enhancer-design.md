@@ -154,9 +154,9 @@ impl Enhancer {
     pub fn new(gpu: &Gpu) -> Enhancer;
     /// Runs both passes and the mip chain into `out`, which must have been created for this
     /// picture size and scale. `palette` is 6-bit RGB.
-    pub fn run(&self, gpu: &Gpu, enc: &mut wgpu::CommandEncoder, input: &Input, palette: &[[u8; 3]; 256], out: &Enhanced);
+    pub fn run(&self, gpu: &Gpu, enc: &mut wgpu::CommandEncoder, input: &Input, palette: &Palette, out: &Enhanced);
 }
-pub struct Input<'a> { pub index: &'a wgpu::TextureView, pub size: (u32, u32), pub mask: MaskRule }
+pub struct Input<'a> { pub index: &'a wgpu::TextureView, pub size: (u32, u32), pub mask: MaskRule, pub cutout: bool }
 pub enum MaskRule { None, Green, IndexAtLeast(u8), IndexIsNot(u8) }
 pub struct Enhanced { texture, view (all mips), size: (u32, u32), scale: u32, mip_levels: u32 }
 impl Enhanced {
@@ -210,7 +210,8 @@ clamp sampling.
 those rows with `copy_texture_to_texture` (both `Rgba16Float`) before building the canvas's
 mips. `landscape_catmull9` becomes a call to `picture_sample`; `landscape_canvas_at` and
 `landscape_smooth` keep their mirror-repeat/clamp semantics and the AK-M2 ground perspective.
-Mask `None`, name `hoi`.
+Mask `None`, name `hoi`. The 2× canvas is composed on the GPU, not by the copy described
+above: see A4 (§9).
 
 ### 4.6 LNS&ZOOM
 
@@ -221,11 +222,11 @@ picture asset and stays as it is.
 
 ### 4.7 MNTSCRL and PAM
 
-- **MNTSCRL**: the per-frame `fs_picture` and `fs_down` passes are replaced by one enhancer run
+- **MNTSCRL** (see also A2 and A5, §9): the per-frame `fs_picture` and `fs_down` passes are replaced by one enhancer run
   per tick with the tick's palette and mask `IndexAtLeast(32)`; `picture_cr`/`picture_at` become
   `picture_sample` through the existing mirror-repeat sampler, so MS-M3's continuation is
   unchanged. No art slot (per-tick palette).
-- **PAM**: per tick, enhance the current frame (one layer of the 320×200×40 `R8Uint` array,
+- **PAM** (superseded by A3, §9; this is the original text): per tick, enhance the current frame (one layer of the 320×200×40 `R8Uint` array,
   mask `IndexIsNot(background)`) into one `Enhanced` and composite over the grade canvas as
   `canvas + rgb − α·lin(bg)`, where `rgb` is premultiplied. Where α is 0 or 1 this equals
   today's delta `lin(PAL[F]) − lin(PAL[bg])`; between, the edge is smooth. The `delta.rs` array
@@ -326,3 +327,44 @@ any shimmer from the per-tick reruns; BEGLOGO's and ENDLOGO's fades.
 Pictures classic draws and smooth does not (RAYSCRL `BKG.CLX`, GLENZ `FC.UH`); generative fill
 of the 16:9/9:16 margins; AI upscaling (either would arrive as replacement PNGs under §5 if the
 user wants them later); a CRT look for classic; output HDR.
+
+## 9. Amendments
+
+Surveying the seven consuming crates (2026-11-09) found facts this spec did not have. These
+amendments take precedence over the sections above; every later task follows them.
+
+- **A1 — fractional palettes.** MNTSCRL's smooth palette is 6-bit *f32* with fractional entries
+  (`smooth::palette` gives 0.5, 11.5). The enhancer's palette type is `Palette`, 256 × `[f32; 4]`
+  in 6-bit units; `[[u8; 3]; 256]` palettes convert losslessly.
+- **A2 — cut-out or coverage.** `Input` gets `cutout: bool`. `true` (CRED): the colour is
+  premultiplied by the mask, as the spec says. `false` (MNTSCRL leaves, PAM frames): the colour
+  is kept everywhere and α is a coverage channel; MNTSCRL's composite draws sky colour under the
+  letters and uses α only to hide them, so premultiplying would blacken the sky. The mask takes
+  part in the distance either way.
+- **A3 — PAM.** Its palette is static and smooth blends *two* frames per tick (k and k+1, each
+  scaled about the centre, `warp::SCALES`); its background B is a per-pixel page
+  (`grade::background`), not an index. So: frames upload as `Rg8Uint` with g = (F_k ≠ B), rule
+  `Green`, `cutout: false`; two `Enhanced` slots hold frames k and k+1 and re-run only when a
+  slot's frame changes (every 4 ticks); B is enhanced once with `MaskRule::None`; the composite
+  is `base + Σ_j w_j · s_j.a · (s_j.rgb − b.rgb)` with `s_j`, `b` sampled at layer j's scale.
+  Where α is 0 or 1 this is today's delta. PE3 stands; `delta.rs` goes.
+- **A4 — landscape canvas on the GPU.** The 2× canvas (1280×1900) is composed by one pass: sky
+  rows from the 1× star indices (each 2×2), the enhanced band, and ground rows mirrored from the
+  enhanced band at the 1× per-row gains; the enhancer's mip pass builds its chain. `canvas.rs`
+  keeps the star hash, the histogram, `ground_source_row` and the gains on the CPU.
+- **A5 — MNTSCRL classic keeps `fs_picture`/`fs_down`.** Classic's outside (ruling MS-M3) reads
+  that chain, so it stays; only the smooth composite's `picture` binding becomes the `Enhanced`.
+- **A6 — JPLOGO.** The enhanced texture is the whole 320×400 picture under the strip's palette
+  (`picture::jplogo()`, new); the shader maps strip column `c < 184` to picture x `70 + c` and
+  draws the border (`c ≥ 184`) itself, from a uniform colour. Classic keeps the 185-wide strip.
+- **A7 — a review tool exists.** `tools/picture-review` (a workspace member, not shipped) writes
+  the nine pictures before/after at 4× and their 1× sources, for the §3.5 tuning pass and the
+  §5.4 xBRZ recipe. §5.4's "the repo gains no dump tool" is replaced by a pointer to it.
+- **A8 — LOD.** Consumers compute the LOD in enhanced-texture levels: `log2(scale × source texels
+  per output pixel).max(0)`. The spec's `picture_lod(duv_dx, duv_dy, size)` is kept for shaders
+  that have derivatives; the seven adoptions all compute it on the CPU as they do today.
+- **A9 — API additions.** `Enhanced::from_art` takes `alpha: bool` (true only for `cred-*`);
+  `Enhanced::target` makes a canvas the consumer composes itself (the landscape); `level_view`,
+  `edge_texture`, `deband_texture` and `lod_bias` exist for consumers, tests and the review tool;
+  `Enhancer::mips` is public. Every `new` that can run the enhancer runs it once at
+  construction with the plain palette, so a consumer never samples an empty texture.

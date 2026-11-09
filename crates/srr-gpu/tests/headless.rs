@@ -1,6 +1,7 @@
 //! Headless GPU tests: clears go through the float target, tonemap and readback.
 
-use srr_gpu::{Gpu, Readback, Target, Tonemap, render_to_rgba, require_adapter};
+use srr_gpu::f16::f32_to_f16;
+use srr_gpu::{Gpu, Readback, Target, Tonemap, read_f16, render_to_rgba, require_adapter};
 
 fn clear(enc: &mut wgpu::CommandEncoder, t: &Target, rgba: [f64; 4]) {
     let (view, resolve) = match &t.msaa_view {
@@ -176,4 +177,79 @@ fn rgba_of(
     tonemap.run(gpu, &mut enc, t, &view, dither);
     ring.submit(gpu, enc, &out, 0);
     ring.next_ready(gpu, true).expect("frame").1
+}
+
+fn f16_texture(gpu: &Gpu, format: wgpu::TextureFormat, w: u32, h: u32, mips: u32) -> wgpu::Texture {
+    gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("read_f16 test"),
+        size: wgpu::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: mips,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    })
+}
+
+fn write_level0(gpu: &Gpu, t: &wgpu::Texture, w: u32, h: u32, channels: u32, texels: &[u16]) {
+    gpu.queue.write_texture(
+        t.as_image_copy(),
+        &bytes_of(texels),
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(w * channels * 2),
+            rows_per_image: Some(h),
+        },
+        wgpu::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
+    );
+}
+
+fn bytes_of(v: &[u16]) -> Vec<u8> {
+    v.iter().flat_map(|x| x.to_le_bytes()).collect()
+}
+
+#[test]
+fn read_f16_returns_a_levels_values() {
+    let Some(gpu) = require_adapter() else { return };
+    let (w, h) = (5u32, 3u32);
+    let t = f16_texture(&gpu, wgpu::TextureFormat::Rgba16Float, w, h, 2);
+    let mut want = Vec::new();
+    for y in 0..h {
+        for x in 0..w {
+            want.extend([x as f32, y as f32, 0.25, 1.0]);
+        }
+    }
+    let bits: Vec<u16> = want.iter().map(|&v| f32_to_f16(v)).collect();
+    write_level0(&gpu, &t, w, h, 4, &bits);
+    let (rw, rh, got) = read_f16(&gpu, &t, 0);
+    assert_eq!((rw, rh), (5, 3));
+    assert_eq!(got.len(), 60);
+    for (g, e) in got.iter().zip(&want) {
+        assert!((g - e).abs() <= 1.0 / 1024.0, "{g} vs {e}");
+    }
+    let (mw, mh, mip) = read_f16(&gpu, &t, 1);
+    assert_eq!((mw, mh), (2, 1));
+    assert_eq!(mip.len(), 2 * 4);
+
+    let r = f16_texture(&gpu, wgpu::TextureFormat::R16Float, 3, 1, 1);
+    write_level0(
+        &gpu,
+        &r,
+        3,
+        1,
+        1,
+        &[f32_to_f16(0.5), f32_to_f16(1.0), f32_to_f16(2.0)],
+    );
+    let (rw, rh, got) = read_f16(&gpu, &r, 0);
+    assert_eq!((rw, rh), (3, 1));
+    assert_eq!(got, vec![0.5, 1.0, 2.0]);
 }

@@ -3,6 +3,7 @@
 use std::collections::VecDeque;
 use std::sync::mpsc;
 
+use crate::f16::f16_to_f32;
 use crate::{Gpu, Target, Tonemap, shader_encode_format};
 
 const RING: usize = 4;
@@ -260,4 +261,86 @@ impl RgbaOut {
     pub fn texture(&self) -> &wgpu::Texture {
         &self.texture
     }
+}
+
+/// Reads one mip level of a float texture back as `f32` values.
+///
+/// Returns the level's width and height, then `channels × width × height` values in row-major
+/// order, the channels interleaved. The channel count comes from the format: `R16Float` 1,
+/// `Rg16Float` 2, `Rgba16Float` 4; any other format panics. The texture needs `COPY_SRC`.
+/// Blocks on the device until the copy lands.
+pub fn read_f16(gpu: &Gpu, texture: &wgpu::Texture, mip: u32) -> (u32, u32, Vec<f32>) {
+    let channels: u32 = match texture.format() {
+        wgpu::TextureFormat::R16Float => 1,
+        wgpu::TextureFormat::Rg16Float => 2,
+        wgpu::TextureFormat::Rgba16Float => 4,
+        other => panic!(
+            "read_f16: unsupported format {other:?} (need R16Float, Rg16Float or Rgba16Float)"
+        ),
+    };
+    assert!(
+        mip < texture.mip_level_count(),
+        "read_f16: mip {mip} out of range ({} levels)",
+        texture.mip_level_count()
+    );
+    let size = texture.size().mip_level_size(mip, texture.dimension());
+    let (w, h) = (size.width, size.height);
+    let row = w * channels * 2;
+    let padded_row = row.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+    let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("read_f16"),
+        size: u64::from(padded_row) * u64::from(h),
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut enc = gpu
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("read_f16"),
+        });
+    enc.copy_texture_to_buffer(
+        wgpu::TexelCopyTextureInfo {
+            texture,
+            mip_level: mip,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        wgpu::TexelCopyBufferInfo {
+            buffer: &buffer,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(padded_row),
+                rows_per_image: Some(h),
+            },
+        },
+        wgpu::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
+    );
+    let submission = gpu.queue.submit([enc.finish()]);
+    let (tx, rx) = mpsc::channel();
+    buffer.map_async(wgpu::MapMode::Read, .., move |r| {
+        let _ = tx.send(r);
+    });
+    wait(gpu, &submission);
+    rx.recv()
+        .expect("read_f16 map callback dropped")
+        .expect("read_f16 buffer failed to map");
+    let mut out = Vec::with_capacity((w * h * channels) as usize);
+    {
+        let view = buffer.get_mapped_range(..).expect("mapped range");
+        for chunk in view.chunks(padded_row as usize) {
+            out.extend(
+                chunk[..row as usize]
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|&b| f16_to_f32(u16::from_le_bytes(b))),
+            );
+        }
+    }
+    buffer.unmap();
+    (w, h, out)
 }
