@@ -661,3 +661,98 @@ fn a_run_fits_the_budget() {
     );
     assert!(ms <= limit_ms, "{ms:.3} ms > {limit_ms} ms");
 }
+
+#[test]
+fn a_band_step_is_still_smoothed() {
+    let Some(gpu) = require_adapter() else { return };
+    let pal = grey_palette(&[30.0, 32.0]);
+    let r = enhance(
+        &gpu,
+        8,
+        8,
+        &halves(8, 8, 0, 1),
+        None,
+        &pal,
+        MaskRule::None,
+        false,
+        4,
+    );
+    for y in 0..8 {
+        let (a, b) = (r.s[y * 8 + 3][0], r.s[y * 8 + 4][0]);
+        assert!((a - lin(30.0)).abs() > TOL, "({y}) {a}");
+        assert!((b - lin(32.0)).abs() > TOL, "({y}) {b}");
+        assert!(a < b);
+    }
+}
+
+/// A diagonal pattern over six greys one step apart, with at least four colours in every interior 3x3.
+fn texture_pattern() -> Vec<u8> {
+    let idx: Vec<u8> = (0..64u32)
+        .map(|i| {
+            let (x, y) = (i % 8, i / 8);
+            ((x + 2 * y) % 6) as u8
+        })
+        .collect();
+    for y in 1..7usize {
+        for x in 1..7usize {
+            let mut seen = std::collections::BTreeSet::new();
+            for j in y - 1..=y + 1 {
+                for i in x - 1..=x + 1 {
+                    seen.insert(idx[j * 8 + i]);
+                }
+            }
+            assert!(seen.len() >= 4, "({x},{y}) has {} colours", seen.len());
+        }
+    }
+    idx
+}
+
+#[test]
+fn texture_is_kept() {
+    let Some(gpu) = require_adapter() else { return };
+    let greys: Vec<f32> = (30..36).map(|v| v as f32).collect();
+    let pal = grey_palette(&greys);
+    let idx = texture_pattern();
+    let r = enhance(&gpu, 8, 8, &idx, None, &pal, MaskRule::None, false, 4);
+    for y in 1..7 {
+        for x in 1..7 {
+            let want = lin(greys[idx[y * 8 + x] as usize]);
+            assert!((r.s[y * 8 + x][0] - want).abs() <= TOL, "({x},{y})");
+        }
+    }
+}
+
+#[test]
+fn three_colours_mix_half() {
+    let Some(gpu) = require_adapter() else { return };
+    let pal = grey_palette(&[30.0, 32.0, 36.0]);
+    let idx: Vec<u8> = (0..64u32)
+        .map(|i| match i % 8 {
+            0..=3 => 0,
+            4 => 1,
+            _ => 2,
+        })
+        .collect();
+    let run = |t: Tuning| enhance_tuned(&gpu, 8, 8, &idx, None, &pal, MaskRule::None, false, 4, &t);
+    let gated = run(Tuning::default());
+    let full = run(Tuning {
+        n_band: 100.0,
+        n_texture: 101.0,
+        ..Tuning::default()
+    });
+    let original = run(Tuning {
+        n_band: 0.0,
+        n_texture: 0.5,
+        ..Tuning::default()
+    });
+    for y in 2..6 {
+        let i = y * 8 + 4;
+        let (g, f, o) = (gated.s[i][0], full.s[i][0], original.s[i][0]);
+        assert!((o - lin(32.0)).abs() <= TOL);
+        assert!((f - o).abs() > 3.0 * TOL, "full {f} original {o}");
+        assert!(
+            (g - (o + f) / 2.0).abs() <= 1.0 / 512.0,
+            "gated {g} original {o} full {f}"
+        );
+    }
+}

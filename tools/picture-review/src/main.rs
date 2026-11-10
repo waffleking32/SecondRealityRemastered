@@ -49,7 +49,7 @@ struct Args {
     crops: Vec<Crop>,
 }
 
-const USAGE: &str = "usage: picture-review [--tuning T_LO,T_HI,SIGMA_C,SIGMA_S] \
+const USAGE: &str = "usage: picture-review [--tuning T_LO,T_HI,SIGMA_C,SIGMA_S[,N_BAND,N_TEXTURE]] \
 [--crop NAME:X,Y,W,H:ZOOM]... OUT_DIR";
 
 fn numbers<T: std::str::FromStr>(s: &str, n: usize) -> Result<Vec<T>> {
@@ -68,12 +68,17 @@ fn parse_args() -> Result<Args> {
     while let Some(a) = args.next() {
         match a.as_str() {
             "--tuning" => {
-                let v: Vec<f32> = numbers(&args.next().context(USAGE)?, 4)?;
+                let text = args.next().context(USAGE)?;
+                let n = text.split(',').count();
+                anyhow::ensure!(n == 4 || n == 6, "{USAGE}");
+                let v: Vec<f32> = numbers(&text, n)?;
                 tuning = Tuning {
                     t_lo: v[0],
                     t_hi: v[1],
                     sigma_c: v[2],
                     sigma_s: v[3],
+                    n_band: v.get(4).copied().unwrap_or(tuning.n_band),
+                    n_texture: v.get(5).copied().unwrap_or(tuning.n_texture),
                     ..tuning
                 };
             }
@@ -105,8 +110,8 @@ fn run() -> Result<()> {
     let Args { out, tuning, crops } = parse_args()?;
     let t = &tuning;
     eprintln!(
-        "tuning: T_LO={} T_HI={} SIGMA_C={} SIGMA_S={} LV2={}",
-        t.t_lo, t.t_hi, t.sigma_c, t.sigma_s, t.lv2_coefficient
+        "tuning: T_LO={} T_HI={} SIGMA_C={} SIGMA_S={} LV2={} N_BAND={} N_TEXTURE={}",
+        t.t_lo, t.t_hi, t.sigma_c, t.sigma_s, t.lv2_coefficient, t.n_band, t.n_texture
     );
     for dir in ["src", "before", "after", "edge", "pairs", "crops"] {
         std::fs::create_dir_all(out.join(dir))?;

@@ -8,6 +8,8 @@ override T_HI: f32;
 override SIGMA_C: f32;
 override SIGMA_S: f32;
 override LV2_COEFFICIENT: f32;
+override N_BAND: f32;
+override N_TEXTURE: f32;
 
 struct Params {
     size: vec2<u32>,
@@ -77,7 +79,9 @@ struct Out {
     @location(1) e: f32,
 }
 
-// Pass 1 (spec §3.2): S the de-banded colour, E the edge-ness.
+// Pass 1 (spec §3.2, A10): S the de-banded colour, E the edge-ness. The bilateral mean only shows
+// where the 3x3 around the pixel holds at most N_BAND distinct palette entries (a band step or a
+// dither checker); from N_TEXTURE entries up (fine texture) S is the pixel's own colour.
 @fragment
 fn fs_classify(@builtin(position) f: vec4<f32>) -> Out {
     let c = vec2<i32>(f.xy);
@@ -100,8 +104,27 @@ fn fs_classify(@builtin(position) f: vec4<f32>) -> Out {
             }
         }
     }
+    // Distinct palette entries (index and mask flag) in the 3x3.
+    var seen: array<vec2<u32>, 9>;
+    var n = 0;
+    for (var j = -1; j <= 1; j++) {
+        for (var i = -1; i <= 1; i++) {
+            let v = index_at(c + vec2<i32>(i, j));
+            var fresh = true;
+            for (var q = 0; q < n; q++) {
+                if all(seen[q] == v) {
+                    fresh = false;
+                }
+            }
+            if fresh {
+                seen[n] = v;
+                n++;
+            }
+        }
+    }
+    let k = 1.0 - smoothstep(N_BAND, N_TEXTURE, f32(n));
     var o: Out;
-    o.s = sum / wsum;
+    o.s = mix(linear_at(c), sum / wsum, k);
     o.e = smoothstep(T_LO, T_HI, edge);
     return o;
 }

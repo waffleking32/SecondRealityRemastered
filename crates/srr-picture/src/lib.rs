@@ -27,6 +27,8 @@ pub mod tuning {
     pub const SIGMA_C: f32 = 0.05;
     pub const SIGMA_S: f32 = 1.4;
     pub const LV2_COEFFICIENT: f32 = 2.0;
+    pub const N_BAND: f32 = 2.0;
+    pub const N_TEXTURE: f32 = 4.0;
 }
 
 /// The enhancer's tuning as values, for comparing variants at run time; [`Default`] is the
@@ -38,6 +40,8 @@ pub struct Tuning {
     pub sigma_c: f32,
     pub sigma_s: f32,
     pub lv2_coefficient: f32,
+    pub n_band: f32,
+    pub n_texture: f32,
 }
 
 impl Default for Tuning {
@@ -48,6 +52,8 @@ impl Default for Tuning {
             sigma_c: tuning::SIGMA_C,
             sigma_s: tuning::SIGMA_S,
             lv2_coefficient: tuning::LV2_COEFFICIENT,
+            n_band: tuning::N_BAND,
+            n_texture: tuning::N_TEXTURE,
         }
     }
 }
