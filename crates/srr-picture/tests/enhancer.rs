@@ -1,8 +1,9 @@
-//! The enhancer's pass 1 (classify, de-band) and the mip pass on the GPU.
+//! The enhancer on the GPU: pass 1 (classify, de-band), pass 2 (upscale and blend), the mips and
+//! the time budget.
 
 mod common;
 
-use common::{enhance, grey_palette};
+use common::{enhance, grey_palette, upload};
 use srr_gpu::{read_f16, require_adapter, srgb};
 use srr_picture::mips::mip_chain;
 use srr_picture::{Enhanced, Enhancer, Input, MaskRule};
@@ -380,4 +381,255 @@ fn index_at_least_masks_the_high_indices() {
             }
         }
     }
+}
+
+/// Output row `y` of `r`, channel `c`.
+fn row(r: &common::Run, y: u32, c: usize) -> Vec<f32> {
+    let w = r.size.0;
+    (0..w).map(|x| r.out[(y * w + x) as usize][c]).collect()
+}
+
+/// How far each value lies from `a` towards `b` (0 at a, 1 at b).
+fn fractions(values: &[f32], a: f32, b: f32) -> Vec<f32> {
+    values.iter().map(|v| (v - a) / (b - a)).collect()
+}
+
+/// The number of values strictly between 10 % and 90 %.
+fn transition_width(f: &[f32]) -> usize {
+    f.iter().filter(|&&v| v > 0.1 && v < 0.9).count()
+}
+
+/// Where `f` first crosses 0.5 going up, in output coordinates (pixel x has its centre at x + 0.5),
+/// interpolating linearly between neighbouring pixels.
+fn crossing(f: &[f32]) -> f32 {
+    let x = f
+        .windows(2)
+        .position(|w| w[0] < 0.5 && w[1] >= 0.5)
+        .unwrap_or_else(|| panic!("no crossing: {f:?}"));
+    x as f32 + 0.5 + (0.5 - f[x]) / (f[x + 1] - f[x])
+}
+
+#[test]
+fn a_ramp_is_monotone_with_no_flat_runs() {
+    let Some(gpu) = require_adapter() else { return };
+    let pal = grey_palette(&[20.0, 22.0, 24.0, 26.0, 28.0, 30.0]);
+    let idx: Vec<u8> = (0..48u32).map(|i| (i % 12 / 2) as u8).collect();
+    let r = enhance(&gpu, 12, 4, &idx, None, &pal, MaskRule::None, false, 4);
+    let v = row(&r, 8, 0);
+    let eps = 1.0 / 2048.0;
+    let mut run = 1;
+    for x in 1..v.len() {
+        assert!(v[x] >= v[x - 1] - eps, "decreases at {x}: {v:?}");
+        run = if (v[x] - v[x - 1]).abs() <= eps {
+            run + 1
+        } else {
+            1
+        };
+        assert!(run <= 4, "a flat run of {run} ending at {x}: {v:?}");
+    }
+}
+
+/// An 8×8 stair: index 0 where y > x, else index 1.
+fn stair() -> Vec<u8> {
+    (0..64u32).map(|i| u8::from(i / 8 <= i % 8)).collect()
+}
+
+#[test]
+fn a_sharp_stair_becomes_a_straight_edge() {
+    let Some(gpu) = require_adapter() else { return };
+    let pal = grey_palette(&[10.0, 50.0]);
+    let r = enhance(&gpu, 8, 8, &stair(), None, &pal, MaskRule::None, false, 4);
+    for k in 0..8 {
+        assert_eq!(r.e[k * 8 + k], 1.0, "e on the diagonal at {k}");
+    }
+    // The staircase's midline is source y = x + 1/2, output Y = X + 2: row 14 (centre 14.5) at
+    // x = 12.5, row 22 at x = 20.5.
+    for (y, line) in [(14, 12.5), (22, 20.5)] {
+        let f = fractions(&row(&r, y, 0), lin(10.0), lin(50.0));
+        assert!(transition_width(&f) <= 2, "row {y}: {f:?}");
+        let mid = crossing(&f);
+        assert!((mid - line).abs() <= 1.0, "row {y}: midpoint {mid}, {f:?}");
+    }
+    // The stair's inner corner (texel (3,3)'s bottom-left) takes the neighbour's colour.
+    let corner = r.out[15 * 32 + 12][0];
+    assert!(
+        (corner - lin(10.0)).abs() <= 0.1 * lin(10.0),
+        "corner {corner} vs {}",
+        lin(10.0)
+    );
+}
+
+#[test]
+fn a_soft_stair_is_left_to_the_smooth_path() {
+    let Some(gpu) = require_adapter() else { return };
+    let pal = grey_palette(&[30.0, 32.0]);
+    let r = enhance(&gpu, 8, 8, &stair(), None, &pal, MaskRule::None, false, 4);
+    assert!(r.e.iter().all(|&e| e == 0.0), "e: {:?}", r.e);
+    let f = fractions(&row(&r, 14, 0), lin(30.0), lin(32.0));
+    assert!(transition_width(&f) >= 3, "{f:?}");
+}
+
+#[test]
+fn a_near_checker_flattens() {
+    let Some(gpu) = require_adapter() else { return };
+    let pal = grey_palette(&[30.0, 32.0]);
+    let idx: Vec<u8> = (0..64).map(|i| ((i % 8 + i / 8) % 2) as u8).collect();
+    let r = enhance(&gpu, 8, 8, &idx, None, &pal, MaskRule::None, false, 4);
+    let mean = (lin(30.0) + lin(32.0)) / 2.0;
+    for y in 8..24 {
+        for x in 8..24 {
+            let v = r.out[y * 32 + x][0];
+            assert!((v - mean).abs() <= 0.02 * mean, "({x},{y}) {v} vs {mean}");
+        }
+    }
+}
+
+#[test]
+fn a_mask_edge_is_crisp_and_premultiplied() {
+    let Some(gpu) = require_adapter() else { return };
+    let mut greys = vec![0.0; 8];
+    greys[3] = 30.0;
+    greys[7] = 30.0;
+    let pal = grey_palette(&greys);
+    let r = enhance(
+        &gpu,
+        8,
+        8,
+        &halves(8, 8, 3, 7),
+        None,
+        &pal,
+        MaskRule::IndexIsNot(7),
+        true,
+        4,
+    );
+    let alpha = row(&r, 16, 3);
+    let mid = crossing(&fractions(&alpha, 1.0, 0.0));
+    assert!(
+        (15.0..=17.0).contains(&mid),
+        "α crosses at {mid}: {alpha:?}"
+    );
+    for t in &r.out {
+        for c in 0..3 {
+            assert!(t[c] <= t[3] + TOL, "{t:?}");
+        }
+    }
+}
+
+#[test]
+fn one_colour_is_the_identity() {
+    let Some(gpu) = require_adapter() else { return };
+    let pal = grey_palette(&[0.0, 0.0, 0.0, 40.0]);
+    let r = enhance(&gpu, 8, 8, &[3; 64], None, &pal, MaskRule::None, false, 4);
+    for t in &r.out {
+        for c in 0..3 {
+            assert!((t[c] - lin(40.0)).abs() <= TOL, "{t:?}");
+        }
+        assert!((t[3] - 1.0).abs() <= TOL, "{t:?}");
+    }
+}
+
+#[test]
+fn a_one_texel_picture_scales_to_a_block() {
+    let Some(gpu) = require_adapter() else { return };
+    let pal = grey_palette(&[40.0]);
+    let r = enhance(&gpu, 1, 1, &[0], None, &pal, MaskRule::None, false, 4);
+    assert_eq!(r.size, (4, 4));
+    assert_eq!(Enhanced::new(&gpu, (1, 1), 4).mip_levels(), 3);
+    for t in &r.out {
+        for c in 0..3 {
+            assert!((t[c] - lin(40.0)).abs() <= TOL, "{t:?}");
+        }
+        assert!((t[3] - 1.0).abs() <= TOL, "{t:?}");
+    }
+}
+
+#[test]
+fn two_runs_in_one_encoder_keep_their_palettes() {
+    let Some(gpu) = require_adapter() else { return };
+    let tex = upload(&gpu, 4, 4, wgpu::TextureFormat::R8Uint, &[0; 16]);
+    let view = tex.create_view(&Default::default());
+    let input = Input {
+        index: &view,
+        size: (4, 4),
+        mask: MaskRule::None,
+        cutout: false,
+    };
+    let enhancer = Enhancer::new(&gpu);
+    let a = Enhanced::new(&gpu, (4, 4), 4);
+    let b = Enhanced::new(&gpu, (4, 4), 4);
+    let mut enc = gpu.device.create_command_encoder(&Default::default());
+    enhancer.run(&gpu, &mut enc, &input, &grey_palette(&[10.0]), &a);
+    enhancer.run(&gpu, &mut enc, &input, &grey_palette(&[50.0]), &b);
+    gpu.queue.submit([enc.finish()]);
+    for (out, grey) in [(&a, 10.0), (&b, 50.0)] {
+        let (_, _, l0) = read_f16(&gpu, out.texture(), 0);
+        for t in l0.as_chunks::<4>().0 {
+            assert!((t[0] - lin(grey)).abs() <= TOL, "grey {grey}: {t:?}");
+        }
+    }
+}
+
+/// Wall-clock of one `Enhancer::run` (320×400 at 4×), command encoding included: 12 render passes
+/// (classify, upscale, 10 mips), whose per-pass encoding cost dominates on WSL2/Dozen and in debug
+/// builds. Hence 3 ms release / 6 ms debug (50 / 100 ms on llvmpipe) rather than spec §7.4's 2 ms;
+/// the binding performance gate is §7.4's export-fps check of MNTSCRL and PAM.
+#[test]
+fn a_run_fits_the_budget() {
+    let Some(gpu) = require_adapter() else { return };
+    let (w, h) = (320u32, 400u32);
+    let mut seed = 0x2545_f491u32;
+    let mut next = move || {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (seed >> 24) as u8
+    };
+    let idx: Vec<u8> = (0..w * h).map(|_| next()).collect();
+    let mut entries = [[0u8; 3]; 256];
+    for e in entries.iter_mut() {
+        *e = [next() % 64, next() % 64, next() % 64];
+    }
+    let pal = srr_picture::Palette::from_6bit(&entries);
+    let tex = upload(&gpu, w, h, wgpu::TextureFormat::R8Uint, &idx);
+    let view = tex.create_view(&Default::default());
+    let input = Input {
+        index: &view,
+        size: (w, h),
+        mask: MaskRule::None,
+        cutout: false,
+    };
+    let enhancer = Enhancer::new(&gpu);
+    let out = Enhanced::new(&gpu, (w, h), 4);
+    let once = || {
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        enhancer.run(&gpu, &mut enc, &input, &pal, &out);
+        let submission = gpu.queue.submit([enc.finish()]);
+        gpu.device
+            .poll(wgpu::PollType::Wait {
+                submission_index: Some(submission),
+                timeout: None,
+            })
+            .expect("device poll failed");
+    };
+    once();
+    let best = (0..5)
+        .map(|_| {
+            let start = std::time::Instant::now();
+            once();
+            start.elapsed()
+        })
+        .min()
+        .unwrap();
+    let debug = cfg!(debug_assertions);
+    let limit_ms = match (gpu.adapter_info.name.contains("llvmpipe"), debug) {
+        (true, true) => 100.0,
+        (true, false) => 50.0,
+        (false, true) => 6.0,
+        (false, false) => 3.0,
+    };
+    let ms = best.as_secs_f64() * 1000.0;
+    let profile = if debug { "debug" } else { "release" };
+    eprintln!(
+        "Enhancer::run 320x400 at 4x on {} ({profile}): {ms:.3} ms",
+        gpu.adapter_info.name
+    );
+    assert!(ms <= limit_ms, "{ms:.3} ms > {limit_ms} ms");
 }

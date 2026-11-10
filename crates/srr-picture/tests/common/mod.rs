@@ -43,35 +43,7 @@ pub fn enhance(
         ),
         None => (wgpu::TextureFormat::R8Uint, indices.to_vec()),
     };
-    let bpp = data.len() as u32 / (w * h);
-    let tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("test index"),
-        size: wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-    });
-    gpu.queue.write_texture(
-        tex.as_image_copy(),
-        &data,
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(w * bpp),
-            rows_per_image: Some(h),
-        },
-        wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
-    );
+    let tex = upload(gpu, w, h, format, &data);
     let view = tex.create_view(&Default::default());
     let enhanced = Enhanced::new(gpu, (w, h), scale);
     let enhancer = Enhancer::new(gpu);
@@ -98,6 +70,46 @@ pub fn enhance(
         e,
         s: quads(&s),
     }
+}
+
+/// A `w` x `h` texture of `format` holding `data` (tightly packed).
+pub fn upload(
+    gpu: &Gpu,
+    w: u32,
+    h: u32,
+    format: wgpu::TextureFormat,
+    data: &[u8],
+) -> wgpu::Texture {
+    let bpp = data.len() as u32 / (w * h);
+    let tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("test index"),
+        size: wgpu::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    gpu.queue.write_texture(
+        tex.as_image_copy(),
+        data,
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(w * bpp),
+            rows_per_image: Some(h),
+        },
+        wgpu::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
+    );
+    tex
 }
 
 /// A grey of 6-bit level `v`.

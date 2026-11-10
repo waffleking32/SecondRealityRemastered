@@ -106,10 +106,177 @@ fn fs_classify(@builtin(position) f: vec4<f32>) -> Out {
     return o;
 }
 
-// Pass 2: placeholder, nearest S (replaced by the real upscale).
+// Catmull-Rom weights of taps -1, 0, 1, 2 at fraction t.
+fn catmull_rom(t: f32) -> vec4<f32> {
+    let t2 = t * t;
+    let t3 = t2 * t;
+    return 0.5 * vec4<f32>(
+        -t3 + 2.0 * t2 - t,
+        3.0 * t3 - 5.0 * t2 + 2.0,
+        -3.0 * t3 + 4.0 * t2 + t,
+        t3 - t2,
+    );
+}
+
+// The smooth candidate: Catmull-Rom of S at picture position `pos` (texel centres at k + 0.5),
+// clamped per channel to the 2×2 nearest taps so it cannot ring (ruling SR1, as LOGOS' `filtered`).
+fn smooth_at(pos: vec2<f32>) -> vec4<f32> {
+    let q = pos - 0.5;
+    let base = floor(q);
+    let wx = catmull_rom(q.x - base.x);
+    let wy = catmull_rom(q.y - base.y);
+    let b = vec2<i32>(base);
+    var sum = vec4<f32>(0.0);
+    var lo = vec4<f32>(1.0e9);
+    var hi = vec4<f32>(-1.0e9);
+    for (var j = 0; j < 4; j++) {
+        var row = vec4<f32>(0.0);
+        for (var i = 0; i < 4; i++) {
+            let s = textureLoad(s_tex, clamp_tap(b + vec2<i32>(i - 1, j - 1)), 0);
+            row += wx[i] * s;
+            if (i == 1 || i == 2) && (j == 1 || j == 2) {
+                lo = min(lo, s);
+                hi = max(hi, s);
+            }
+        }
+        sum += wy[j] * row;
+    }
+    return clamp(sum, lo, hi);
+}
+
+// xBR's colour tests on encoded colours: equal within T_LO, and exactly different.
+fn eq(a: vec4<f32>, b: vec4<f32>) -> f32 {
+    return select(0.0, 1.0, dist(a, b) <= T_LO);
+}
+
+fn neq(a: vec4<f32>, b: vec4<f32>) -> f32 {
+    return 1.0 - eq(a, b);
+}
+
+fn differ(a: vec4<f32>, b: vec4<f32>) -> f32 {
+    return select(0.0, 1.0, any(a != b));
+}
+
+// The 5×5 neighbourhood that the bottom-right corner of the centre texel E and its two neighbouring
+// corners read, mirrored so the corner in question is the bottom-right one (Hyllian's names):
+//
+//           B1 C1
+//         A  B  C C4
+//     D0  D  E  F F4
+//     G0  G  H  I I4
+//        G5 H5 I5
+struct Hood {
+    b1: vec4<f32>, c1: vec4<f32>,
+    a: vec4<f32>, b: vec4<f32>, c: vec4<f32>, c4: vec4<f32>,
+    d0: vec4<f32>, d: vec4<f32>, e: vec4<f32>, f: vec4<f32>, f4: vec4<f32>,
+    g0: vec4<f32>, g: vec4<f32>, h: vec4<f32>, i: vec4<f32>, i4: vec4<f32>,
+    g5: vec4<f32>, h5: vec4<f32>, i5: vec4<f32>,
+}
+
+// Encoded colours (with mask) around source texel `c`, mirrored by `flip` (±1 per axis).
+fn hood_at(c: vec2<i32>, flip: vec2<i32>) -> Hood {
+    var n: Hood;
+    n.b1 = encoded_at(c + vec2<i32>(0, -2) * flip);
+    n.c1 = encoded_at(c + vec2<i32>(1, -2) * flip);
+    n.a = encoded_at(c + vec2<i32>(-1, -1) * flip);
+    n.b = encoded_at(c + vec2<i32>(0, -1) * flip);
+    n.c = encoded_at(c + vec2<i32>(1, -1) * flip);
+    n.c4 = encoded_at(c + vec2<i32>(2, -1) * flip);
+    n.d0 = encoded_at(c + vec2<i32>(-2, 0) * flip);
+    n.d = encoded_at(c + vec2<i32>(-1, 0) * flip);
+    n.e = encoded_at(c);
+    n.f = encoded_at(c + vec2<i32>(1, 0) * flip);
+    n.f4 = encoded_at(c + vec2<i32>(2, 0) * flip);
+    n.g0 = encoded_at(c + vec2<i32>(-2, 1) * flip);
+    n.g = encoded_at(c + vec2<i32>(-1, 1) * flip);
+    n.h = encoded_at(c + vec2<i32>(0, 1) * flip);
+    n.i = encoded_at(c + vec2<i32>(1, 1) * flip);
+    n.i4 = encoded_at(c + vec2<i32>(2, 1) * flip);
+    n.g5 = encoded_at(c + vec2<i32>(-1, 2) * flip);
+    n.h5 = encoded_at(c + vec2<i32>(0, 2) * flip);
+    n.i5 = encoded_at(c + vec2<i32>(1, 2) * flip);
+    return n;
+}
+
+// xBR's dominant-diagonal test for the corner between f and h (e the centre, i the diagonal
+// across that corner, c and g the other two diagonals, b and d the far sides, h5 f4 i5 i4 the
+// level-2 ring): (wd1, wd2), the weighted distances across and along the e-i diagonal. An edge
+// crosses that diagonal, cutting the corner, where wd1 < wd2.
+fn corner_cut(
+    e: vec4<f32>, f: vec4<f32>, h: vec4<f32>, i: vec4<f32>,
+    c: vec4<f32>, g: vec4<f32>, b: vec4<f32>, d: vec4<f32>,
+    h5: vec4<f32>, f4: vec4<f32>, i5: vec4<f32>, i4: vec4<f32>,
+) -> vec2<f32> {
+    let wd1 = dist(e, c) + dist(e, g) + dist(i, h5) + dist(i, f4) + 4.0 * dist(h, f);
+    let wd2 = dist(h, d) + dist(h, i5) + dist(f, i4) + dist(f, b) + 4.0 * dist(e, i);
+    return vec2<f32>(wd1, wd2);
+}
+
+// The edge candidate after Hyllian's xBR-lv2 (blending on, corner rule C), for the bottom-right
+// corner of n.e; `fp` is the position in the texel, `aa` the anti-aliasing width (2 output pixels
+// in texel units, as the reference). Returns how much of the side neighbour's colour fills in.
+fn xbr_corner(n: Hood, fp: vec2<f32>, aa: f32) -> f32 {
+    // This corner (bottom-right) and its two neighbours (top-right, bottom-left), as wd1/wd2.
+    let w = corner_cut(n.e, n.f, n.h, n.i, n.c, n.g, n.b, n.d, n.h5, n.f4, n.i5, n.i4);
+    let w_tr = corner_cut(n.e, n.b, n.f, n.c, n.a, n.i, n.d, n.h, n.f4, n.b1, n.c4, n.c1);
+    let w_bl = corner_cut(n.e, n.h, n.d, n.g, n.i, n.a, n.f, n.b, n.d0, n.h5, n.g0, n.g5);
+
+    let irlv0 = differ(n.e, n.f) * differ(n.e, n.h);
+    let irlv1 = saturate(irlv0 * (
+        neq(n.f, n.b) * neq(n.f, n.c) + neq(n.h, n.d) * neq(n.h, n.g)
+        + eq(n.e, n.i) * (neq(n.f, n.f4) * neq(n.f, n.i4) + neq(n.h, n.h5) * neq(n.h, n.i5))
+        + eq(n.e, n.g) + eq(n.e, n.c)));
+    let irlv2l = differ(n.e, n.g) * differ(n.d, n.g);
+    let irlv2u = differ(n.e, n.c) * differ(n.b, n.c);
+
+    let edri = step(w.x, w.y) * irlv0;
+    let edri_tr = step(w_tr.x, w_tr.y) * differ(n.e, n.b) * differ(n.e, n.f);
+    let edri_bl = step(w_bl.x, w_bl.y) * differ(n.e, n.h) * differ(n.e, n.d);
+    let edr = select(0.0, 1.0, w.x < w.y) * irlv1 * (1.0 - edri_tr * edri_bl);
+    let d_fg = dist(n.f, n.g);
+    let d_hc = dist(n.h, n.c);
+    let edr_l = step(LV2_COEFFICIENT * d_fg, d_hc) * irlv2l * edr * (1.0 - edri_tr) * eq(n.e, n.c);
+    let edr_u = step(LV2_COEFFICIENT * d_hc, d_fg) * irlv2u * edr * (1.0 - edri_bl) * eq(n.e, n.g);
+
+    // The three lines through the corner: 45° (and its inner variant), shallow, steep.
+    let fx = fp.y + fp.x;
+    let fx_l = fp.y + 0.5 * fp.x;
+    let fx_u = fp.y + 2.0 * fp.x;
+    let fx45i = edri * saturate(0.5 + (fx - 1.5 - 0.25) / aa);
+    let fx45 = edr * saturate(0.5 + (fx - 1.5) / aa);
+    let fx30 = edr_l * saturate(0.5 + (fx_l - 1.0) / (0.5 * aa));
+    let fx60 = edr_u * saturate(0.5 + (fx_u - 2.0) / aa);
+    return max(max(fx30, fx60), max(fx45, fx45i));
+}
+
+// The edge candidate at position `f` in source texel `c`: the xBR rule for the corner `f` points
+// at, filling with the nearer of the two side neighbours. No edge: the texel's own colour.
+fn xbr_edge(c: vec2<i32>, f: vec2<f32>) -> vec4<f32> {
+    let flip = select(vec2<i32>(1), vec2<i32>(-1), f < vec2<f32>(0.5));
+    let fp = select(f, 1.0 - f, f < vec2<f32>(0.5));
+    let n = hood_at(c, flip);
+    let cover = xbr_corner(n, fp, 2.0 / f32(p.scale));
+    let side = select(vec2<i32>(0, 1), vec2<i32>(1, 0), dist(n.e, n.f) <= dist(n.e, n.h));
+    return mix(linear_at(c), linear_at(c + side * flip), cover);
+}
+
+// Pass 2 (spec §3.3): the smooth candidate from S and the edge candidate from the palette colours,
+// blended by E at the output pixel. Each candidate is computed only where it has weight.
 @fragment
-fn fs_upscale(@builtin(position) f: vec4<f32>) -> @location(0) vec4<f32> {
-    return textureLoad(s_tex, vec2<i32>(f.xy) / i32(p.scale), 0);
+fn fs_upscale(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
+    let o = vec2<i32>(frag.xy);
+    let c = o / i32(p.scale);
+    let pos = (vec2<f32>(o) + 0.5) / f32(p.scale);
+    let e = textureSampleLevel(e_tex, lin_clamp, pos / vec2<f32>(p.size), 0.0).r;
+    var soft = vec4<f32>(0.0);
+    if e < 1.0 {
+        soft = smooth_at(pos);
+    }
+    var edge = vec4<f32>(0.0);
+    if e > 0.0 {
+        edge = xbr_edge(c, pos - vec2<f32>(c));
+    }
+    return mix(soft, edge, e);
 }
 
 // The source range [lo, hi) of one axis's destination texel i: 2i and 2i+1, and on an odd size the
