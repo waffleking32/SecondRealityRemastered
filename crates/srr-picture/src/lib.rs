@@ -28,9 +28,9 @@ pub mod tuning {
     pub const SIGMA_S: f32 = 1.4;
     pub const LV2_COEFFICIENT: f32 = 2.0;
     pub const N_BAND: f32 = 2.0;
-    pub const N_TEXTURE: f32 = 4.0;
+    pub const N_TEXTURE: f32 = 3.0;
     /// Radius of the distinct-colour window: 1 is 3×3, 2 is 5×5, 3 is 7×7.
-    pub const N_RADIUS: i32 = 1;
+    pub const N_RADIUS: i32 = 2;
 }
 
 /// The enhancer's tuning as values, for comparing variants at run time; [`Default`] is the

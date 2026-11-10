@@ -126,10 +126,17 @@ similar. The output's α is the premultiplied coverage, and consumers composite 
 
 ### 3.5 Tuning
 
-`T_LO`, `T_HI`, `σ_C` and the spatial σ are constants in one place, `srr_picture::tuning`, with
-the starting values above. They are chosen once by looking at 4K crops of all nine pictures
-(the implementer produces them, the controller reviews them, the user sees before/after of each
-picture) and then frozen by the per-effect goldens (§7.3). They are not exposed as options.
+The constants live in one place, `srr_picture::tuning`. They were chosen by looking at 4K crops
+of all nine pictures and are frozen: `T_LO = 0.06`, `T_HI = 0.14`, `σ_C = 0.05`, `σ_S = 1.4`,
+`LV2_COEFFICIENT = 2.0`, `N_BAND = 2`, `N_TEXTURE = 3`, `N_RADIUS = 2` (A10). They are not exposed
+as options; the per-effect goldens (§7.3) freeze the result.
+
+- `σ_C`, `σ_S` and `T_LO` changes moved the output by less than 0.8/255 mean on the real pictures,
+  so the starting values stay.
+- De-banding smeared fine textures until it was gated on the 5×5 distinct-colour count (A10):
+  two colours are a band and are smoothed, three or more are texture and are kept.
+- Stars and stipple become crisp xBR shapes; whether that suits them is left to the user's
+  judgement on the Windows build.
 
 ### 3.6 Re-running
 

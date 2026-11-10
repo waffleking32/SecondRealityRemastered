@@ -734,16 +734,22 @@ fn three_colours_mix_half() {
         })
         .collect();
     let run = |t: Tuning| enhance_tuned(&gpu, 8, 8, &idx, None, &pal, MaskRule::None, false, 4, &t);
-    let gated = run(Tuning::default());
+    // The 3x3 window with the gate from 2 to 4 colours: the stripe sees three, so k is a half.
+    let base = Tuning {
+        n_radius: 1,
+        n_texture: 4.0,
+        ..Tuning::default()
+    };
+    let gated = run(base);
     let full = run(Tuning {
         n_band: 100.0,
         n_texture: 101.0,
-        ..Tuning::default()
+        ..base
     });
     let original = run(Tuning {
         n_band: 0.0,
         n_texture: 0.5,
-        ..Tuning::default()
+        ..base
     });
     for y in 2..6 {
         let i = y * 8 + 4;
