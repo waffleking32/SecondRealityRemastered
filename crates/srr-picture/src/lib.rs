@@ -29,6 +29,8 @@ pub mod tuning {
     pub const LV2_COEFFICIENT: f32 = 2.0;
     pub const N_BAND: f32 = 2.0;
     pub const N_TEXTURE: f32 = 4.0;
+    /// Radius of the distinct-colour window: 1 is 3×3, 2 is 5×5, 3 is 7×7.
+    pub const N_RADIUS: i32 = 1;
 }
 
 /// The enhancer's tuning as values, for comparing variants at run time; [`Default`] is the
@@ -42,6 +44,7 @@ pub struct Tuning {
     pub lv2_coefficient: f32,
     pub n_band: f32,
     pub n_texture: f32,
+    pub n_radius: i32,
 }
 
 impl Default for Tuning {
@@ -54,6 +57,7 @@ impl Default for Tuning {
             lv2_coefficient: tuning::LV2_COEFFICIENT,
             n_band: tuning::N_BAND,
             n_texture: tuning::N_TEXTURE,
+            n_radius: tuning::N_RADIUS,
         }
     }
 }

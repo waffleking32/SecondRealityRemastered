@@ -756,3 +756,52 @@ fn three_colours_mix_half() {
         );
     }
 }
+
+#[test]
+fn a_wider_window_sees_more_colours() {
+    let Some(gpu) = require_adapter() else { return };
+    let wide = Tuning {
+        n_radius: 2,
+        ..Tuning::default()
+    };
+    // The texture still has at least four colours in a 5x5, so it is kept.
+    let greys: Vec<f32> = (30..36).map(|v| v as f32).collect();
+    let pal = grey_palette(&greys);
+    let idx = texture_pattern();
+    let r = enhance_tuned(
+        &gpu,
+        8,
+        8,
+        &idx,
+        None,
+        &pal,
+        MaskRule::None,
+        false,
+        4,
+        &wide,
+    );
+    for y in 2..6 {
+        for x in 2..6 {
+            let want = lin(greys[idx[y * 8 + x] as usize]);
+            assert!((r.s[y * 8 + x][0] - want).abs() <= TOL, "texture ({x},{y})");
+        }
+    }
+    // Two colours in a 5x5 are still a band, so the step is smoothed.
+    let pal = grey_palette(&[30.0, 32.0]);
+    let r = enhance_tuned(
+        &gpu,
+        8,
+        8,
+        &halves(8, 8, 0, 1),
+        None,
+        &pal,
+        MaskRule::None,
+        false,
+        4,
+        &wide,
+    );
+    for y in 0..8 {
+        assert!((r.s[y * 8 + 3][0] - lin(30.0)).abs() > TOL, "row {y}");
+        assert!((r.s[y * 8 + 4][0] - lin(32.0)).abs() > TOL, "row {y}");
+    }
+}

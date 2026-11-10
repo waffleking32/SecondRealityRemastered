@@ -10,6 +10,7 @@ override SIGMA_S: f32;
 override LV2_COEFFICIENT: f32;
 override N_BAND: f32;
 override N_TEXTURE: f32;
+override N_RADIUS: i32; // 1 = 3×3, 2 = 5×5, 3 = 7×7
 
 struct Params {
     size: vec2<u32>,
@@ -80,7 +81,7 @@ struct Out {
 }
 
 // Pass 1 (spec §3.2, A10): S the de-banded colour, E the edge-ness. The bilateral mean only shows
-// where the 3x3 around the pixel holds at most N_BAND distinct palette entries (a band step or a
+// where the (2·N_RADIUS+1)² window around the pixel holds at most N_BAND distinct palette entries (a band step or a
 // dither checker); from N_TEXTURE entries up (fine texture) S is the pixel's own colour.
 @fragment
 fn fs_classify(@builtin(position) f: vec4<f32>) -> Out {
@@ -104,11 +105,14 @@ fn fs_classify(@builtin(position) f: vec4<f32>) -> Out {
             }
         }
     }
-    // Distinct palette entries (index and mask flag) in the 3x3.
-    var seen: array<vec2<u32>, 9>;
+    // Distinct palette entries (index and mask flag) in the window.
+    var seen: array<vec2<u32>, 49>;
     var n = 0;
-    for (var j = -1; j <= 1; j++) {
-        for (var i = -1; i <= 1; i++) {
+    for (var j = -3; j <= 3; j++) {
+        for (var i = -3; i <= 3; i++) {
+            if max(abs(i), abs(j)) > N_RADIUS {
+                continue;
+            }
             let v = index_at(c + vec2<i32>(i, j));
             var fresh = true;
             for (var q = 0; q < n; q++) {

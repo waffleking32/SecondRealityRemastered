@@ -102,6 +102,7 @@ impl Enhancer {
             ("LV2_COEFFICIENT", f64::from(t.lv2_coefficient)),
             ("N_BAND", f64::from(t.n_band)),
             ("N_TEXTURE", f64::from(t.n_texture)),
+            ("N_RADIUS", f64::from(t.n_radius)),
         ];
         let pipeline = |label: &str,
                         layout: &wgpu::PipelineLayout,
