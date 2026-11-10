@@ -98,11 +98,7 @@ pub fn jplogo_strip() -> anyhow::Result<Picture> {
         );
         pixels.push(STRIP_BORDER);
     }
-    let mut palette = [[0u8; 3]; 256];
-    palette[..STRIP_ENTRIES_WHOLE].copy_from_slice(&image.palette[..STRIP_ENTRIES_WHOLE]);
-    palette[usize::from(STRIP_BLACK)] = [0, 0, 0];
-    let [r, g, _] = image.palette[STRIP_ENTRIES_WHOLE];
-    palette[STRIP_ENTRIES_WHOLE] = [r, g, 0];
+    let palette = strip_palette(&image.palette);
     Ok(Picture {
         width: STRIP_WIDTH,
         height: HEIGHT,
@@ -110,6 +106,24 @@ pub fn jplogo_strip() -> anyhow::Result<Picture> {
         palette,
         background: 0,
     })
+}
+
+/// The DAC after `palette_upload` over a cleared DAC, from the file's palette.
+fn strip_palette(file: &[[u8; 3]; 256]) -> [[u8; 3]; 256] {
+    let mut palette = [[0u8; 3]; 256];
+    palette[..STRIP_ENTRIES_WHOLE].copy_from_slice(&file[..STRIP_ENTRIES_WHOLE]);
+    palette[usize::from(STRIP_BLACK)] = [0, 0, 0];
+    let [r, g, _] = file[STRIP_ENTRIES_WHOLE];
+    palette[STRIP_ENTRIES_WHOLE] = [r, g, 0];
+    palette
+}
+
+/// JPLOGO's whole 320×400 painting with the strip's palette (for the picture review and the
+/// enhancer); the background is index 0.
+pub fn jplogo() -> anyhow::Result<Picture> {
+    let mut picture = load(ICEKNGDM_UP, "JPLOGO/ICEKNGDM.UP", 0)?;
+    picture.palette = strip_palette(&picture.palette);
+    Ok(picture)
 }
 
 /// The first and last column and row holding a non-background index:
@@ -228,5 +242,22 @@ mod tests {
             sha(&screen),
             "201e9833044ab30a3d299ca63e055b8e5259fbae66205f5b158c4eb0e3659a6b"
         );
+    }
+
+    #[test]
+    fn the_whole_picture_is_the_strips_source() {
+        let whole = jplogo().unwrap();
+        let strip = jplogo_strip().unwrap();
+        assert_eq!((whole.width, whole.height), (WIDTH, HEIGHT));
+        assert_eq!(whole.background, 0);
+        assert_eq!(whole.palette, strip.palette);
+        for row in 0..HEIGHT {
+            for x in 0..CROP_WIDTH {
+                let s = strip.pixels[row * STRIP_WIDTH + x];
+                if s != STRIP_BLACK {
+                    assert_eq!(whole.pixels[row * WIDTH + CROP_LEFT + x], s, "({x}, {row})");
+                }
+            }
+        }
     }
 }
