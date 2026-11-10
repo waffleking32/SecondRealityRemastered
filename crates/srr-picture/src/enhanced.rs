@@ -6,17 +6,90 @@ use srr_gpu::{Gpu, srgb};
 
 use crate::mips;
 
-/// Which texels of an index picture are transparent (cut out).
+/// Which texels of an index picture are covered (mask 1, kept) rather than cut out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MaskRule {
-    /// Nothing is masked.
+    /// Covered everywhere: nothing is masked.
     None,
-    /// Texels whose palette green is zero.
+    /// Covered where the index texture's g channel is non-zero.
     Green,
-    /// Texels whose index is at least the value.
+    /// Covered where the index texture's r channel is at least the value.
     IndexAtLeast(u8),
-    /// Texels whose index is not the value.
+    /// Covered where the index texture's r channel is not the value.
     IndexIsNot(u8),
+}
+
+/// A decoded replacement-art PNG: linear premultiplied texels, row-major.
+pub struct ArtImage {
+    /// Width in texels.
+    pub width: u32,
+    /// Height in texels.
+    pub height: u32,
+    /// The whole multiple of the picture size.
+    pub scale: u32,
+    /// Linear RGB premultiplied by alpha, then alpha.
+    pub texels: Vec<[f32; 4]>,
+}
+
+/// Decodes and checks a replacement-art PNG without a GPU: 8-bit RGB or RGBA (after expansion),
+/// a non-empty `picture`, and a size that is a whole multiple of it with the multiple in
+/// `allowed`. Alpha is read only when `alpha`, else 1.
+pub fn validate_art(
+    png: &[u8],
+    picture: (u32, u32),
+    alpha: bool,
+    allowed: &[u32],
+) -> anyhow::Result<ArtImage> {
+    let mut dec = png::Decoder::new(std::io::Cursor::new(png));
+    dec.set_transformations(png::Transformations::EXPAND | png::Transformations::ALPHA);
+    let mut reader = dec.read_info()?;
+    let mut buf = vec![
+        0;
+        reader
+            .output_buffer_size()
+            .ok_or_else(|| anyhow::anyhow!("png too large"))?
+    ];
+    let info = reader.next_frame(&mut buf)?;
+    anyhow::ensure!(
+        info.bit_depth == png::BitDepth::Eight,
+        "art PNG must be 8-bit, is {:?}",
+        info.bit_depth
+    );
+    anyhow::ensure!(
+        info.color_type == png::ColorType::Rgba,
+        "art PNG did not expand to RGBA ({:?}): it must be RGB or RGBA, not greyscale or indexed",
+        info.color_type
+    );
+    let (w, h) = (info.width, info.height);
+    anyhow::ensure!(
+        picture.0 > 0 && picture.1 > 0,
+        "the picture size {}x{} is empty",
+        picture.0,
+        picture.1
+    );
+    let k = w / picture.0;
+    anyhow::ensure!(
+        allowed.contains(&k) && w == picture.0 * k && h == picture.1 * k,
+        "art PNG is {w}x{h}, not a multiple ({allowed:?}) of the {}x{} picture",
+        picture.0,
+        picture.1
+    );
+    let texels = buf[..info.buffer_size()]
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|p| {
+            let a = if alpha { f32::from(p[3]) / 255.0 } else { 1.0 };
+            let c = |v: u8| srgb::decode(f32::from(v) / 255.0) * a;
+            [c(p[0]), c(p[1]), c(p[2]), a]
+        })
+        .collect();
+    Ok(ArtImage {
+        width: w,
+        height: h,
+        scale: k,
+        texels,
+    })
 }
 
 /// An index picture to enhance.
@@ -166,50 +239,12 @@ impl Enhanced {
         picture: (u32, u32),
         alpha: bool,
     ) -> anyhow::Result<Enhanced> {
-        let mut dec = png::Decoder::new(std::io::Cursor::new(png));
-        dec.set_transformations(png::Transformations::EXPAND | png::Transformations::ALPHA);
-        let mut reader = dec.read_info()?;
-        let mut buf = vec![
-            0;
-            reader
-                .output_buffer_size()
-                .ok_or_else(|| anyhow::anyhow!("png too large"))?
-        ];
-        let info = reader.next_frame(&mut buf)?;
-        anyhow::ensure!(
-            info.bit_depth == png::BitDepth::Eight,
-            "art PNG must be 8-bit, is {:?}",
-            info.bit_depth
-        );
-        anyhow::ensure!(
-            info.color_type == png::ColorType::Rgba,
-            "art PNG did not expand to RGBA ({:?})",
-            info.color_type
-        );
-        let (w, h) = (info.width, info.height);
-        anyhow::ensure!(
-            picture.0 > 0 && picture.1 > 0,
-            "the picture size {}x{} is empty",
-            picture.0,
-            picture.1
-        );
-        let k = w / picture.0;
-        anyhow::ensure!(
-            (2..=8).contains(&k) && w == picture.0 * k && h == picture.1 * k,
-            "art PNG is {w}x{h}, not a multiple (2..=8) of the {}x{} picture",
-            picture.0,
-            picture.1
-        );
-        let texels: Vec<[f32; 4]> = buf[..info.buffer_size()]
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|p| {
-                let a = if alpha { f32::from(p[3]) / 255.0 } else { 1.0 };
-                let c = |v: u8| srgb::decode(f32::from(v) / 255.0) * a;
-                [c(p[0]), c(p[1]), c(p[2]), a]
-            })
-            .collect();
+        let ArtImage {
+            width: w,
+            height: h,
+            scale: k,
+            texels,
+        } = validate_art(png, picture, alpha, &[2, 3, 4, 5, 6, 7, 8])?;
         let out = Enhanced::build(gpu, picture, k, false);
         for (level, data) in mips::mip_chain(&texels, w, h).iter().enumerate() {
             let (lw, lh) = ((w >> level).max(1), (h >> level).max(1));

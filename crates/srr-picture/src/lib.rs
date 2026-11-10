@@ -7,7 +7,7 @@ mod enhancer;
 pub mod mips;
 mod palette;
 
-pub use enhanced::{Enhanced, Input, MaskRule};
+pub use enhanced::{ArtImage, Enhanced, Input, MaskRule, validate_art};
 pub use enhancer::Enhancer;
 pub use palette::Palette;
 

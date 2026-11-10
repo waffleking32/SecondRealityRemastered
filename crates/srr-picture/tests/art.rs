@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use srr_gpu::{read_f16, require_adapter, srgb};
-use srr_picture::{Enhanced, art};
+use srr_picture::{Enhanced, art, validate_art};
 
 fn folder() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/art")
@@ -23,23 +23,84 @@ fn stem(p: &Path) -> String {
     p.file_stem().unwrap().to_str().unwrap().to_owned()
 }
 
+/// The name of a `<name>.png` file (lowercase extension), else `None`.
+fn art_stem(file: &str) -> Option<&str> {
+    file.strip_suffix(".png")
+}
+
 #[test]
 fn the_folder_is_valid() {
-    for p in pngs() {
-        let name = stem(&p);
-        let (ew, eh) = art::expected_size(&name)
+    for e in std::fs::read_dir(folder()).unwrap() {
+        let p = e.unwrap().path();
+        let file = p.file_name().unwrap().to_str().unwrap().to_owned();
+        if file == "README.md" {
+            continue;
+        }
+        let name = art_stem(&file).unwrap_or_else(|| {
+            panic!("{p:?}: only README.md and <name>.png (lowercase) belong here")
+        });
+        let size = art::expected_size(name)
             .unwrap_or_else(|| panic!("{p:?}: {name} is not one of the art names"));
-        let reader = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(&p).unwrap()))
-            .read_info()
-            .unwrap();
-        let info = reader.info();
-        assert_eq!(info.bit_depth, png::BitDepth::Eight, "{p:?} must be 8-bit");
-        assert!(
-            (2..=8).any(|k| (info.width, info.height) == (k * ew, k * eh)),
-            "{p:?} is {}x{}, not a 2..8x multiple of {ew}x{eh}",
-            info.width,
-            info.height
-        );
+        validate_art(
+            &std::fs::read(&p).unwrap(),
+            size,
+            name.starts_with("cred-"),
+            art::allowed_scales(name),
+        )
+        .unwrap_or_else(|e| panic!("{p:?}: {e:#}"));
+    }
+}
+
+fn encode(w: u32, h: u32, color: png::ColorType, bytes_per_px: usize) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut enc = png::Encoder::new(&mut out, w, h);
+    enc.set_color(color);
+    enc.set_depth(png::BitDepth::Eight);
+    enc.write_header()
+        .unwrap()
+        .write_image_data(&vec![7u8; (w * h) as usize * bytes_per_px])
+        .unwrap();
+    out
+}
+
+#[test]
+fn a_greyscale_png_is_rejected() {
+    let png = encode(8, 4, png::ColorType::Grayscale, 1);
+    let err = validate_art(&png, (4, 2), false, art::allowed_scales("troll"))
+        .err()
+        .unwrap();
+    assert!(err.to_string().contains("RGB"), "{err}");
+}
+
+#[test]
+fn hoi_at_six_times_is_rejected_and_four_times_passes() {
+    let six = encode(3840, 900, png::ColorType::Rgb, 3);
+    let err = validate_art(&six, (640, 150), false, art::allowed_scales("hoi"))
+        .err()
+        .unwrap();
+    assert!(err.to_string().contains("multiple"), "{err}");
+    let four = encode(2560, 600, png::ColorType::Rgb, 3);
+    let ok = validate_art(&four, (640, 150), false, art::allowed_scales("hoi")).unwrap();
+    assert_eq!(ok.scale, 4);
+    assert_eq!(art::allowed_scales("troll"), &[2, 3, 4, 5, 6, 7, 8]);
+}
+
+/// The folder test's name rule, as a function so it can be shown to reject bad names.
+fn name_ok(file: &str) -> bool {
+    file == "README.md" || art_stem(file).is_some_and(|s| art::expected_size(s).is_some())
+}
+
+#[test]
+fn only_lowercase_png_names_pass_the_name_rule() {
+    assert!(name_ok("troll.png") && name_ok("cred-07.png") && name_ok("README.md"));
+    for bad in [
+        "TROLL.PNG",
+        "troll.PNG",
+        "troll.jpg",
+        "troll.png.bak",
+        "nope.png",
+    ] {
+        assert!(!name_ok(bad), "{bad}");
     }
 }
 

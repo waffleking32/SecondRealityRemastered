@@ -32,3 +32,13 @@ pub fn expected_size(name: &str) -> Option<(u32, u32)> {
         _ => None,
     }
 }
+
+/// The scales `name`'s replacement may have. The landscape canvas reads the `hoi` band's 2x mip
+/// level, which exists only for 2x, 4x and 8x art.
+pub fn allowed_scales(name: &str) -> &'static [u32] {
+    if name == "hoi" {
+        &[2, 4, 8]
+    } else {
+        &[2, 3, 4, 5, 6, 7, 8]
+    }
+}

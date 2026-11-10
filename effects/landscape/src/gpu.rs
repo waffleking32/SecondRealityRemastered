@@ -132,6 +132,12 @@ impl LandscapeGpu {
                 band
             }
         };
+        assert!(
+            art::allowed_scales("hoi").contains(&band.scale()),
+            "assets/art/hoi.png is {}x the picture: hoi art must be {:?}x (the canvas reads the band's 2x mip level)",
+            band.scale(),
+            art::allowed_scales("hoi")
+        );
         // The band level whose texels are the canvas's: 0 at 2×; art at 4× or 8× is read
         // from its level 1 or 2.
         let band_level = (0..band.mip_levels())
