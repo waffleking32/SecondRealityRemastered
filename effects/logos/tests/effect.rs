@@ -98,3 +98,38 @@ fn the_effects_draw_the_pass_goldens() {
         }
     }
 }
+
+/// A classic draw between two smooth draws of the same tick (through one
+/// pass, as the player's style switch does) leaves the smooth frame
+/// byte-identical: the enhanced picture belongs to the fade, not the draw.
+#[test]
+fn a_classic_draw_between_smooth_draws_changes_nothing() {
+    use logos::pass::LogoPass;
+    use logos::picture;
+    use logos::timeline::{Kind, Timeline};
+    let Some(gpu) = require_adapter() else { return };
+    let (w, h) = (320, 180);
+    let frame = Framing {
+        width: w,
+        height: h,
+    };
+    for (kind, tick) in [(Kind::Beg, 100.5), (Kind::End, 560.5)] {
+        let picture = match kind {
+            Kind::Beg => picture::beglogo(),
+            _ => picture::endlogo(),
+        }
+        .unwrap();
+        let timeline = Timeline::new(kind, &picture);
+        let mut pass = LogoPass::new(&gpu, kind, &picture);
+        let mut draw = |style: Style, t: f64| {
+            let state = timeline.at(t, style);
+            render_to_rgba_samples(&gpu, w, h, SAMPLES, |enc, target| {
+                pass.draw(&gpu, enc, target, &state, &frame, style)
+            })
+        };
+        let first = draw(Style::Smooth, tick);
+        draw(Style::Classic, tick);
+        let second = draw(Style::Smooth, tick);
+        assert!(first == second, "{kind:?}");
+    }
+}

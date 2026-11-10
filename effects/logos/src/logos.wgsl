@@ -26,6 +26,9 @@ const BACKDROP_SATURATION: f32 = 0.7;
 // The backdrop texture's texel in strip texels (2^BACKDROP_LEVEL).
 const BACKDROP_STEP: f32 = 2.0;
 const STRIP_HEIGHT: f32 = 400.0;
+// The enhancer's picture, 320×400; JPLOGO's strip is its columns 70..254.
+const PICTURE_SIZE: vec2<f32> = vec2<f32>(320.0, 400.0);
+const STRIP_LEFT: f32 = 70.0;
 
 struct U {
     // [kx, ky, cx, cy]: units = p·k + c.
@@ -33,13 +36,17 @@ struct U {
     // x: mode (0 picture, 1 jelly); y: 1 = classic; z: the background
     // index; w: jelly classic's phase (0 entry, 1 row table).
     misc: vec4<f32>,
-    // x: the fade kind (0 white, 1 in, 2 held, 3 out, 4 black); y: c.
+    // rgb: the (faded) background index in linear light (BL3's outside);
+    // w: the enhanced picture's level of detail.
     fade: vec4<f32>,
     // Jelly. Classic entry: z = ⌊s·k⌋. Smooth: x, y = the jelly's top and
     // bottom rows on screen (y1 − s·k, y2 − s·k); w = xsc.
     jelly: vec4<f32>,
-    // xy: the output's width and height in pixels.
+    // xy: the output's width and height in pixels; z: the art fade factor
+    // (encoded; 1 for everything but a hand-made picture).
     size: vec4<f32>,
+    // The linear colour of JPLOGO's strip border (palette entry 65).
+    border: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> u: U;
@@ -48,6 +55,8 @@ struct U {
 @group(0) @binding(3) var pic: texture_2d<u32>;
 @group(0) @binding(4) var backdrop_tex: texture_2d<f32>;
 @group(0) @binding(5) var backdrop_sampler: sampler;
+@group(0) @binding(6) var picture_tex: texture_2d<f32>;
+@group(0) @binding(7) var picture_sampler: sampler;
 
 @vertex
 fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
@@ -55,32 +64,10 @@ fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
     return vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
 }
 
-// The fade over one 6-bit colour (`fade::apply`).
-fn fade6(v: vec3<f32>) -> vec3<f32> {
-    let c = u.fade.y;
-    switch (i32(u.fade.x)) {
-        case 0: {
-            return vec3<f32>(63.0);
-        }
-        case 1: {
-            return ((128.0 - c) * 63.0 + v * c) / 128.0;
-        }
-        case 2: {
-            return v;
-        }
-        case 3: {
-            return v * c / 64.0;
-        }
-        default: {
-            return vec3<f32>(0.0);
-        }
-    }
-}
-
-// An index's colour, faded and decoded to linear.
+// An index's colour in linear light. Classic's fade is already in the DAC
+// the pass writes.
 fn colour(index: u32) -> vec3<f32> {
-    let six = fade6(vec3<f32>(pal[index].rgb));
-    return srgb_decode(clamp(six, vec3<f32>(0.0), vec3<f32>(63.0)) / 63.0);
+    return srgb_decode(vec3<f32>(pal[index].rgb) / 63.0);
 }
 
 fn units(p: vec2<f32>) -> vec2<f32> {
@@ -104,52 +91,6 @@ fn strip_index(t: vec2<i32>) -> u32 {
     return textureLoad(pic, clamp(t, vec2<i32>(0), d - 1), 0).r;
 }
 
-fn tap(t: vec2<i32>, strip: bool) -> vec3<f32> {
-    if (strip) {
-        return colour(strip_index(t));
-    }
-    return colour(picture_index(t));
-}
-
-// Catmull-Rom weights for taps −1, 0, 1, 2 at fraction t.
-fn catmull_rom(t: f32) -> vec4<f32> {
-    let t2 = t * t;
-    let t3 = t2 * t;
-    return 0.5 * vec4<f32>(
-        -t3 + 2.0 * t2 - t,
-        3.0 * t3 - 5.0 * t2 + 2.0,
-        -3.0 * t3 + 4.0 * t2 + t,
-        t3 - t2,
-    );
-}
-
-// Smooth's filter at texel position s (spec §4.2): Catmull-Rom over 4×4
-// taps in linear light, clamped per channel to the min/max of the 2×2
-// nearest taps (de-ringing, ruling SR1).
-fn filtered(s: vec2<f32>, strip: bool) -> vec3<f32> {
-    let q = s - 0.5;
-    let base = floor(q);
-    let wx = catmull_rom(q.x - base.x);
-    let wy = catmull_rom(q.y - base.y);
-    let b = vec2<i32>(base);
-    var sum = vec3<f32>(0.0);
-    var lo = vec3<f32>(1.0e9);
-    var hi = vec3<f32>(-1.0e9);
-    for (var j = 0; j < 4; j++) {
-        var row = vec3<f32>(0.0);
-        for (var i = 0; i < 4; i++) {
-            let c = tap(b + vec2<i32>(i - 1, j - 1), strip);
-            row += wx[i] * c;
-            if ((i == 1 || i == 2) && (j == 1 || j == 2)) {
-                lo = min(lo, c);
-                hi = max(hi, c);
-            }
-        }
-        sum += wy[j] * row;
-    }
-    return clamp(sum, lo, hi);
-}
-
 // ---- Picture mode (BEGLOGO, ENDLOGO) ----
 
 fn picture_mode(p: vec2<f32>) -> vec3<f32> {
@@ -158,7 +99,11 @@ fn picture_mode(p: vec2<f32>) -> vec3<f32> {
     if (u.misc.y > 0.5) {
         return colour(picture_index(vec2<i32>(floor(s + TIE_BIAS))));
     }
-    return filtered(s, false);
+    if (any(s < vec2<f32>(0.0)) || any(s >= PICTURE_SIZE)) {
+        return u.fade.rgb;
+    }
+    let c = picture_sample(picture_tex, picture_sampler, s / PICTURE_SIZE, u.fade.w).rgb;
+    return c * srgb_decode(vec3<f32>(u.size.z));
 }
 
 // ---- Jelly mode (JPLOGO) ----
@@ -225,7 +170,16 @@ fn jelly_sample(p: vec2<f32>) -> vec4<f32> {
         return vec4<f32>(0.0);
     }
     let col = (r.x - (CENTRE_X - half)) * STRIP_BYTES / (a + 1.0);
-    return vec4<f32>(filtered(vec2<f32>(col, v), true), 1.0);
+    if (col >= STRIP_BYTES - 1.0) {
+        return vec4<f32>(u.border.rgb, 1.0);
+    }
+    let c = picture_sample(
+        picture_tex,
+        picture_sampler,
+        vec2<f32>(STRIP_LEFT + col, v) / PICTURE_SIZE,
+        u.fade.w,
+    );
+    return vec4<f32>(c.rgb, 1.0);
 }
 
 // The ambient backdrop at output position p (ruling JL-M2). The jelly's

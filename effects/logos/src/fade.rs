@@ -62,6 +62,14 @@ pub fn apply(kind: Kind, c: f64, v: f64) -> f64 {
     }
 }
 
+/// The picture's palette under the smooth fade `f`, real 6-bit values: the
+/// input of the picture enhancer's palette-dependent pass. `part` is kept for
+/// symmetry with [`classic`] (both parts fade the same way).
+pub fn smooth_palette(_part: Part, pic: &Picture, f: FadeC) -> [[f32; 3]; 256] {
+    pic.palette
+        .map(|e| e.map(|v| apply(f.kind, f.c, f64::from(v)) as f32))
+}
+
 /// The classic DAC at whole tick `tick`: the port's integer ramps.
 ///
 /// - BEGLOGO: white before 42; `c = T − 42` to 169; the picture from 170.
