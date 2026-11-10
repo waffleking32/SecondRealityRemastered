@@ -68,6 +68,9 @@ struct U {
 @group(0) @binding(6) var backdrops: texture_2d_array<f32>;
 @group(0) @binding(7) var backdrop_sampler: sampler;
 @group(0) @binding(8) var<storage, read> rows: array<u32>;
+// The screen's enhanced picture (linear, premultiplied) and its sampler.
+@group(0) @binding(9) var picture_tex: texture_2d<f32>;
+@group(0) @binding(10) var picture_sampler: sampler;
 @group(1) @binding(0) var coverage: texture_2d<f32>;
 
 // ---- The glyph pass ----
@@ -174,52 +177,10 @@ fn cred_classic(r: vec2<f32>) -> vec3<f32> {
     return srgb_decode(palette6(screen, index) / 63.0);
 }
 
-// A picture texel's colour, linear, and 1 where it is artwork (its background is black, so
-// the colour is premultiplied); taps clamp to the picture's own edge.
-fn picture_tap(t: vec2<i32>, screen: u32) -> vec4<f32> {
-    let c = clamp(t, vec2<i32>(0), vec2<i32>(PICTURE_W - 1, PICTURE_H - 1));
-    let texel = textureLoad(pictures, c, screen, 0);
-    let colour = srgb_decode(palette6(screen, texel.r + COLOUR_OFFSET) / 63.0);
-    return vec4<f32>(colour, f32(texel.g));
-}
-
-// Catmull-Rom weights for taps −1, 0, 1, 2 at fraction t.
-fn catmull_rom(t: f32) -> vec4<f32> {
-    let t2 = t * t;
-    let t3 = t2 * t;
-    return 0.5 * vec4<f32>(
-        -t3 + 2.0 * t2 - t,
-        3.0 * t3 - 5.0 * t2 + 2.0,
-        -3.0 * t3 + 4.0 * t2 + t,
-        t3 - t2,
-    );
-}
-
-// The picture at texel position s (LOGOS's `filtered`, ruling SR1/CR3): Catmull-Rom over
-// 4×4 decoded taps, clamped per channel to the 2×2 nearest taps' range (de-ringing). The
-// artwork's opacity is filtered the same way, as premultiplied alpha.
-fn picture_filtered(s: vec2<f32>, screen: u32) -> vec4<f32> {
-    let q = s - 0.5;
-    let base = floor(q);
-    let wx = catmull_rom(q.x - base.x);
-    let wy = catmull_rom(q.y - base.y);
-    let b = vec2<i32>(base);
-    var sum = vec4<f32>(0.0);
-    var lo = vec4<f32>(1.0e9);
-    var hi = vec4<f32>(-1.0e9);
-    for (var j = 0; j < 4; j++) {
-        var row = vec4<f32>(0.0);
-        for (var i = 0; i < 4; i++) {
-            let c = picture_tap(b + vec2<i32>(i - 1, j - 1), screen);
-            row += wx[i] * c;
-            if ((i == 1 || i == 2) && (j == 1 || j == 2)) {
-                lo = min(lo, c);
-                hi = max(hi, c);
-            }
-        }
-        sum += wy[j] * row;
-    }
-    return clamp(sum, lo, hi);
+// The picture at texel position s (premultiplied linear rgba, 1 α on artwork): the
+// enhancer's output sampled de-ringed Catmull-Rom at the level of detail in `u.glyph.z`.
+fn picture_filtered(s: vec2<f32>) -> vec4<f32> {
+    return picture_sample(picture_tex, picture_sampler, s / vec2<f32>(f32(PICTURE_W), f32(PICTURE_H)), u.glyph.z);
 }
 
 // The share of the output pixel's footprint (k units across, centred on r) inside
@@ -257,7 +218,7 @@ fn cred_smooth(p: vec2<f32>, r: vec2<f32>) -> vec3<f32> {
         * overlap(r.y, u.view.y, 0.0, PICTURE_UNITS_H);
     if (cov > 0.0) {
         let s = vec2<f32>(r.x - left, r.y / ROW_UNITS);
-        let c = picture_filtered(s, screen);
+        let c = picture_filtered(s);
         lin = c.rgb * cov + lin * (1.0 - c.a * cov);
     }
     var d = srgb_encode(max(lin, vec3<f32>(0.0)));

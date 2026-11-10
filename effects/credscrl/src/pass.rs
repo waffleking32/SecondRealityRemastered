@@ -18,11 +18,12 @@ use std::ops::Range;
 use bytemuck::{Pod, Zeroable};
 use srr_core::{Framing, Style};
 use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
+use srr_picture::{Enhanced, Enhancer, Input, MaskRule, Palette, art};
 
 use crate::backdrop;
 use crate::cred::{
-    self, CAPTION_LINES, Credits, LINE_LEN, PICTURE_HEIGHT, PICTURE_WIDTH, ROW_UNITS, TEXT_CENTRE,
-    TEXT_FIRST_LINE, TEXT_LINE_STEP,
+    self, CAPTION_LINES, Credits, LINE_LEN, PICTURE_COLOUR_OFFSET, PICTURE_HEIGHT, PICTURE_WIDTH,
+    ROW_UNITS, TEXT_CENTRE, TEXT_FIRST_LINE, TEXT_LINE_STEP,
 };
 use crate::endscrl::{self, Scroller};
 use crate::glyphs;
@@ -49,6 +50,8 @@ const ROW_WORDS: usize = endscrl::FRAME_WIDTH / 16;
 const COVERAGE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
 /// The composites' group for the coverage target.
 const COVERAGE_GROUP: u32 = 1;
+/// The enhanced picture's texture binding in group 0 (its sampler follows).
+const PICTURE_BINDING: u32 = 9;
 
 /// `[kx, ky, cx, cy]` from an output pixel position (pixels, y down) to units,
 /// `units = p·k + c`, for an extent `(ew, eh)` whose top-left is `(left, top)`.
@@ -241,7 +244,7 @@ fn array_texture(
     format: wgpu::TextureFormat,
     texel_bytes: u32,
     bytes: &[u8],
-) -> wgpu::TextureView {
+) -> (wgpu::Texture, wgpu::TextureView) {
     let size = wgpu::Extent3d {
         width,
         height,
@@ -272,10 +275,11 @@ fn array_texture(
         },
         size,
     );
-    texture.create_view(&wgpu::TextureViewDescriptor {
+    let view = texture.create_view(&wgpu::TextureViewDescriptor {
         dimension: Some(wgpu::TextureViewDimension::D2Array),
         ..Default::default()
-    })
+    });
+    (texture, view)
 }
 
 fn storage_buffer(gpu: &Gpu, label: &str, words: &[u32]) -> wgpu::Buffer {
@@ -298,7 +302,8 @@ struct Core {
     glyph_bind: wgpu::BindGroup,
     instances: wgpu::Buffer,
     composite: wgpu::RenderPipeline,
-    composite_bind: wgpu::BindGroup,
+    /// One per picture view `new` was given: group 0 with that picture bound.
+    composite_binds: Vec<wgpu::BindGroup>,
     coverage_layout: wgpu::BindGroupLayout,
     coverage: Option<Coverage>,
     /// A 1 × 1 stand-in the composite binds when it reads no coverage.
@@ -307,7 +312,9 @@ struct Core {
 
 impl Core {
     /// The pipelines over `credscrl.wgsl`: the glyph pass over `atlas` and `instances`, and
-    /// the composite `entry` with `entries` (and the uniform) in group 0.
+    /// the composite `entry` with `entries` (and the uniform) in group 0, once for each of
+    /// `pictures` (the enhanced picture at bindings 9 and 10).
+    #[allow(clippy::too_many_arguments)]
     fn new(
         gpu: &Gpu,
         label: &str,
@@ -316,11 +323,14 @@ impl Core {
         entry: &str,
         layout_entries: &[wgpu::BindGroupLayoutEntry],
         resources: &[wgpu::BindGroupEntry],
+        pictures: &[&wgpu::TextureView],
     ) -> Core {
         let device = &gpu.device;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some(label),
-            source: wgpu::ShaderSource::Wgsl(srgb::with_wgsl(include_str!("credscrl.wgsl")).into()),
+            source: wgpu::ShaderSource::Wgsl(
+                srgb::with_wgsl(&srr_picture::with_wgsl(include_str!("credscrl.wgsl"))).into(),
+            ),
         });
         let params = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some(label),
@@ -332,6 +342,17 @@ impl Core {
         // The composite.
         let mut entries = vec![uniform_entry(wgpu::ShaderStages::FRAGMENT)];
         entries.extend_from_slice(layout_entries);
+        entries.push(texture_entry(
+            PICTURE_BINDING,
+            wgpu::TextureSampleType::Float { filterable: true },
+            wgpu::TextureViewDimension::D2,
+        ));
+        entries.push(wgpu::BindGroupLayoutEntry {
+            binding: PICTURE_BINDING + 1,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+            count: None,
+        });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some(label),
             entries: &entries,
@@ -341,11 +362,36 @@ impl Core {
             resource: params.as_entire_binding(),
         }];
         bind_entries.extend_from_slice(resources);
-        let composite_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let picture_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some(label),
-            layout: &layout,
-            entries: &bind_entries,
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            address_mode_w: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            ..Default::default()
         });
+        assert!(!pictures.is_empty(), "{label}: no picture");
+        let composite_binds = pictures
+            .iter()
+            .map(|&view| {
+                let mut entries = bind_entries.clone();
+                entries.push(wgpu::BindGroupEntry {
+                    binding: PICTURE_BINDING,
+                    resource: wgpu::BindingResource::TextureView(view),
+                });
+                entries.push(wgpu::BindGroupEntry {
+                    binding: PICTURE_BINDING + 1,
+                    resource: wgpu::BindingResource::Sampler(&picture_sampler),
+                });
+                device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some(label),
+                    layout: &layout,
+                    entries: &entries,
+                })
+            })
+            .collect();
         let coverage_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("credscrl coverage"),
             entries: &[texture_entry(
@@ -513,7 +559,7 @@ impl Core {
             glyph_bind,
             instances: instance_buffer,
             composite,
-            composite_bind,
+            composite_binds,
             coverage_layout,
             coverage: None,
             no_coverage,
@@ -600,7 +646,8 @@ impl Core {
             multiview_mask: None,
         });
         pass.set_pipeline(&self.composite);
-        pass.set_bind_group(0, &self.composite_bind, &[]);
+        let bind = (p.mode[2].max(0) as usize).min(self.composite_binds.len() - 1);
+        pass.set_bind_group(0, &self.composite_binds[bind], &[]);
         pass.set_bind_group(COVERAGE_GROUP, coverage_bind, &[]);
         pass.draw(0..3, 0..1);
     }
@@ -635,11 +682,61 @@ fn cred_instances(
     (all, ranges)
 }
 
+/// Each screen's picture through the enhancer at 4× (bundled replacement art, `cred-NN`, when
+/// there is some), all in one construction encoder. The enhancer's index `i` reads the
+/// screen's palette entry `i + 16`, the drawn colour's offset.
+fn enhance_pictures(gpu: &Gpu, credits: &Credits, array: &wgpu::Texture) -> Vec<Enhanced> {
+    let size = (PICTURE_WIDTH as u32, PICTURE_HEIGHT as u32);
+    let enhancer = Enhancer::new(gpu);
+    let mut enc = gpu
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("cred enhance"),
+        });
+    let enhanced = credits
+        .screens
+        .iter()
+        .enumerate()
+        .map(|(s, screen)| {
+            let name = format!("cred-{s:02}");
+            if let Some(png) = art::lookup(&name) {
+                return Enhanced::from_art(gpu, png, size, true).unwrap_or_else(|e| {
+                    panic!("assets/art/{name}.png (bundled replacement art) is unusable: {e:#}")
+                });
+            }
+            let layer = array.create_view(&wgpu::TextureViewDescriptor {
+                dimension: Some(wgpu::TextureViewDimension::D2),
+                base_array_layer: s as u32,
+                array_layer_count: Some(1),
+                ..Default::default()
+            });
+            let out = Enhanced::new(gpu, size, 4);
+            enhancer.run(
+                gpu,
+                &mut enc,
+                &Input {
+                    index: &layer,
+                    size,
+                    mask: MaskRule::Green,
+                    cutout: true,
+                },
+                &Palette::from_6bit(&screen.palette).shifted(PICTURE_COLOUR_OFFSET),
+                &out,
+            );
+            out
+        })
+        .collect();
+    gpu.queue.submit([enc.finish()]);
+    enhanced
+}
+
 /// CRED's pass.
 pub struct CredPass {
     core: Core,
     ranges: Vec<Range<u32>>,
     gains: Vec<f32>,
+    /// The 21 pictures through the enhancer, kept alive for the bind groups.
+    pictures: Vec<Enhanced>,
 }
 
 /// Classic's recomposed offset: `x` in whole original pixels or rows, rounded away from the
@@ -669,7 +766,7 @@ impl CredPass {
                     .collect::<Vec<u8>>()
             })
             .collect();
-        let pictures = array_texture(
+        let (picture_texture, pictures) = array_texture(
             gpu,
             "cred pictures",
             (PICTURE_WIDTH as u32, PICTURE_HEIGHT as u32, layers),
@@ -695,7 +792,8 @@ impl CredPass {
             wgpu::TextureFormat::R8Uint,
             1,
             &captions,
-        );
+        )
+        .1;
         let palettes: Vec<u32> = credits
             .screens
             .iter()
@@ -716,8 +814,12 @@ impl CredPass {
             wgpu::TextureFormat::Rgba8Unorm,
             4,
             &backdrops,
-        );
+        )
+        .1;
         let sampler = linear_clamp(gpu, "cred backdrops");
+
+        let enhanced = enhance_pictures(gpu, credits, &picture_texture);
+        let enhanced_views: Vec<&wgpu::TextureView> = enhanced.iter().map(|e| e.view()).collect();
 
         let atlas = glyphs::cred_atlas(credits);
         let (instances, ranges) = cred_instances(credits, &atlas);
@@ -767,12 +869,19 @@ impl CredPass {
                     resource: wgpu::BindingResource::Sampler(&sampler),
                 },
             ],
+            &enhanced_views,
         );
         CredPass {
             core,
             ranges,
             gains,
+            pictures: enhanced,
         }
+    }
+
+    /// How many pictures went through the enhancer (one per screen).
+    pub fn picture_count(&self) -> usize {
+        self.pictures.len()
     }
 
     /// Draws `state` over the whole of `target.view` (single-sample), framed by `frame`
@@ -831,7 +940,12 @@ impl CredPass {
             (h_units / (PICTURE_HEIGHT as f64 * ROW_UNITS)) as f32,
         ];
         let rise = ROW_UNITS * state.rise * k_y;
-        p.glyph = [0.0, rise as f32, 0.0, 0.0];
+        // The enhanced picture's level of detail: four texels (its scale) per source texel
+        // across the larger of an output pixel's two footprints.
+        let lod = (4.0 * f64::from(view[0]).max(f64::from(view[1]) / ROW_UNITS))
+            .log2()
+            .max(0.0);
+        p.glyph = [0.0, rise as f32, lod as f32, 0.0];
         // Nothing of the caption can be on screen once its first line's top is past the
         // bottom edge.
         let bottom = f64::from(view[3]) + h_units;
@@ -926,6 +1040,20 @@ impl EndscrlPass {
             .collect();
         assert_eq!(words.len(), scroller.rows.len() * ROW_WORDS);
         let rows = storage_buffer(gpu, "endscrl rows", &words);
+        // ENDSCRL shows no picture; the composite's binding gets a 1 × 1 stand-in.
+        let no_picture = gpu
+            .device
+            .create_texture(&wgpu::TextureDescriptor {
+                label: Some("endscrl no picture"),
+                size: wgpu::Extent3d::default(),
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba16Float,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            })
+            .create_view(&Default::default());
         let atlas = glyphs::endscrl_atlas(scroller);
         let (instances, lines) = endscrl_instances(scroller, &atlas);
         let core = Core::new(
@@ -939,6 +1067,7 @@ impl EndscrlPass {
                 binding: 8,
                 resource: rows.as_entire_binding(),
             }],
+            &[&no_picture],
         );
         EndscrlPass {
             core,

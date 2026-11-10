@@ -353,3 +353,23 @@ fn dump_4k() {
         }
     }
 }
+
+/// Each of the 21 screens has its own enhanced picture (so two screens' holds differ), and
+/// a classic draw between two smooth draws of one tick leaves the smooth frame untouched.
+#[test]
+fn every_screen_has_its_own_enhanced_picture() {
+    let Some(mut rig) = Rig::new() else { return };
+    assert_eq!(rig.cred.picture_count(), 21);
+    let (w, h) = (320, 180);
+    let a = rig.cred((5 * cred::SCREEN_TICKS + 200) as f64, Style::Smooth, w, h);
+    let b = rig.cred((6 * cred::SCREEN_TICKS + 200) as f64, Style::Smooth, w, h);
+    let differing = a.chunks(4).zip(b.chunks(4)).filter(|(p, q)| p != q).count();
+    assert!(
+        differing * 100 > (w * h) as usize,
+        "screens 5 and 6 differ in {differing} pixels"
+    );
+    let tick = (5 * cred::SCREEN_TICKS + 200) as f64;
+    rig.cred(tick, Style::Classic, w, h);
+    let again = rig.cred(tick, Style::Smooth, w, h);
+    assert!(a == again, "a classic draw changed the next smooth frame");
+}
