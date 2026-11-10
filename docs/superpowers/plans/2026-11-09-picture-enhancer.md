@@ -841,6 +841,36 @@ Decisions (A3):
 - [ ] **Step 5: Gate, commit** `pam: frames through srr-picture; delta textures removed`.
   **Step 6: Re-bless** the 16, commit.
 
+### Task 15: PANICEND (TECHNO's hand-off frame)
+
+Added during execution: PANICEND draws TECHNO's troll with its own copy of the Catmull-Rom
+(`panicend.wgsl` `bicubic`, `texel`, `catmull_rom`) and its own per-tick fade (`faded`), and
+`smooth_starts_where_techno_ends` requires its first smooth frame to equal TECHNO's last. With the
+troll enhanced in Task 9 that test fails, so PANICEND adopts the enhancer for the un-squeezed
+picture; the squeeze's box averages (`boxed`, the `sums` prefix table) stay as they are.
+
+**Files:**
+- Modify: `effects/panicend/Cargo.toml`, `src/pass.rs` (`PanicendPass::new`, `uniforms`, `draw`),
+  `src/panicend.wgsl` (`bicubic`, `texel`, `catmull_rom`, `faded`'s smooth use), `tests/panicend_golden.rs`
+- Goldens: `panicend-{1.5,4,30,61}-smooth-{320x180,180x320}` (8 files; 61 is the dot and may not change)
+
+**Interfaces:**
+- Consumes: `techno::troll::Picture`, `timeline::fade(t) -> f64` (0–60), `timeline::flash(t) -> f64` (w),
+  the crate API; TECHNO's smooth troll at rest (Task 9): `picture_sample` at `x` clamped to `[44.5, 276.5]`.
+- Produces: `PanicendPass { …, enhancer, troll: Enhanced, troll_index: TextureView, palette: [[u8;3];256], last_key: Option<(f32, f32)>, runs: u32, is_art: bool }`, `pub fn runs(&self) -> u32`;
+  `pass::faded_palette(palette: &[[u8;3];256], f: f32, w: f32) -> [[f32;3];256]` — entry 0 → `[w·63; 3]`, others `(f·63 + v·(64 − f))/64` (the CPU twin of the shader's `faded`).
+
+Decisions:
+- Mask `None`, `cutout: false`, scale 4, name `troll` (shared with TECHNO: the same `assets/art/troll.png` serves both). Construction run with `faded_palette(pal, 0, 0)`; `last_key = Some((0.0, 0.0))`, `runs() == 1`.
+- In `draw`, smooth only: `key = (fade(t) as f32, flash(t) as f32)`; `key != last_key` → run with `Palette::from_6bit_f32(&faded_palette(..))` into the draw's encoder before the render pass. Art: no re-run; the shader applies PE1's affine fade `mix(vec3(k), sample, t)` with k = 1 (white), t = (64 − f)/64, and ignores the index-0 flash substitution (no index to key it on) — documented in the shader.
+- Bindings 6 `troll_tex: texture_2d<f32>` (Float filterable) and 7 `troll_sampler` (linear clamp, mip linear).
+- WGSL: `bicubic(s)` → `picture_sample(troll_tex, troll_sampler, vec2(clamp(s.x, 44.5, 276.5), s.y) / vec2(320.0, 400.0), lod).rgb` with `lod = max(u.phase.z + log2(max(rr / h, 1.0)), 0.0)` where `u.phase.z = (4 · view.y / ROW_UNITS).log2()` (unclamped base, computed in `uniforms`; the squeeze factor `rr/h` is already in `band`); delete `texel`, `catmull_rom`'s use in `bicubic` (keep `catmull_rom` only if `boxed` still needs it — it does; keep it with a comment), and `faded`'s use in the smooth path (classic keeps `dac`).
+- The hand-off: TECHNO at 3967 (rest 1, flash 0) and PANICEND at 0 (f 0, w 0, m 0, scale 1) sample the same `Enhanced` the same way, so `smooth_starts_where_techno_ends` passes unchanged.
+
+- [ ] **Step 1: Tests.** `pass.rs` unit test `faded_palette_is_the_shaders_faded` (entry 0 → w·63; entry v at f = 0 → v; at f = 64 → 63). `tests/panicend_golden.rs`: `the_fade_reruns_the_enhancer_once_per_change` — smooth draws at t 0, 0 (no run), 10, 10.5 (two runs), 61 (dot phase; f and w still define the key — assert whatever the key does, deterministically) → counts asserted after each draw; a pass-level purity test with a classic draw between two smooth draws. `smooth_starts_where_techno_ends` unchanged and passing.
+- [ ] **Step 2–4:** fail, implement, `cargo test -p panicend -p techno`: only the panicend smooth goldens fail; `classic_cells_are_the_replays_colours`, `classic_9_16_*`, `black_at_tick_60`, `classic_flash_is_white_outside_the_band`, classic goldens pass.
+- [ ] **Step 5: Gate, commit** `panicend: the troll through srr-picture (TECHNO hand-off)`. **Step 6: Re-bless** the changed smooth goldens, commit.
+
 ---
 
 ### Task 14: closing — README, rulings, performance, no-bars, CI
