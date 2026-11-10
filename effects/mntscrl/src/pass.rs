@@ -28,10 +28,11 @@
 
 use srr_core::{Framing, Style};
 use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
+use srr_picture::{Enhanced, Enhancer, Input, MaskRule, Palette};
 
 use crate::classic;
 use crate::data::{HEIGHT, STRIP_ROWS, STRIP_WIDTH, WIDTH};
-use crate::smooth;
+use crate::smooth::{self, LEAF_INDEX};
 use crate::surface::{MESH_U_MAX, MESH_U_MIN, Vertex};
 use crate::timeline::{MntscrlState, Timeline};
 
@@ -225,7 +226,13 @@ pub struct MntscrlPass {
     /// of the level above (the downsample's source).
     picture_levels: Vec<wgpu::TextureView>,
     down_binds: Vec<wgpu::BindGroup>,
-    picture_view: wgpu::TextureView,
+    /// Smooth's picture through the enhancer, 4× over HILLBACK's 320×200.
+    enhancer: Enhancer,
+    enhanced: Enhanced,
+    index_view: wgpu::TextureView,
+    /// The palette the enhancer last ran with.
+    last_palette: Option<[[f32; 3]; 256]>,
+    runs: u32,
     composite_layout: wgpu::BindGroupLayout,
     /// Classic's group 2: the picture alone, for the outside (ruling MS-M3).
     classic_bind: wgpu::BindGroup,
@@ -251,7 +258,9 @@ impl MntscrlPass {
         let data = &timeline.data;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("mntscrl"),
-            source: wgpu::ShaderSource::Wgsl(srgb::with_wgsl(include_str!("mntscrl.wgsl")).into()),
+            source: wgpu::ShaderSource::Wgsl(
+                srgb::with_wgsl(&srr_picture::with_wgsl(include_str!("mntscrl.wgsl"))).into(),
+            ),
         });
         let params = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("mntscrl params"),
@@ -570,7 +579,10 @@ impl MntscrlPass {
         gpu.queue
             .write_buffer(&indices, 0, bytemuck::cast_slice(&timeline.indices));
 
-        MntscrlPass {
+        // Smooth's picture, enhanced once in the tick-0 palette.
+        let enhancer = Enhancer::new(gpu);
+        let enhanced = Enhanced::new(gpu, pic, 4);
+        let mut pass = MntscrlPass {
             params,
             statics,
             classic,
@@ -580,14 +592,24 @@ impl MntscrlPass {
             composite,
             picture_levels,
             down_binds,
-            picture_view,
+            enhancer,
+            enhanced,
+            index_view: index.clone(),
+            last_palette: None,
+            runs: 0,
             composite_layout,
             classic_bind,
             vertices,
             indices,
             index_count: timeline.indices.len() as u32,
             target: None,
-        }
+        };
+        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("mntscrl enhance"),
+        });
+        pass.enhance(gpu, &mut enc, &smooth::palette(data, 0.0));
+        gpu.queue.submit([enc.finish()]);
+        pass
     }
 
     /// Makes the surface target `size`, if it is not already.
@@ -622,7 +644,7 @@ impl MntscrlPass {
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&self.picture_view),
+                    resource: wgpu::BindingResource::TextureView(self.enhanced.view()),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
@@ -693,15 +715,36 @@ impl MntscrlPass {
         }
     }
 
-    /// Records the picture and its mips, then the surface into the target
-    /// of `size`. The uniforms must already be written.
+    /// Runs the enhancer on HILLBACK's indices in `palette` (6-bit).
+    fn enhance(&mut self, gpu: &Gpu, enc: &mut wgpu::CommandEncoder, palette: &[[f32; 3]; 256]) {
+        self.enhancer.run(
+            gpu,
+            enc,
+            &Input {
+                index: &self.index_view,
+                size: (WIDTH as u32, HEIGHT as u32),
+                mask: MaskRule::IndexAtLeast(LEAF_INDEX),
+                cutout: false,
+            },
+            &Palette::from_6bit_f32(palette),
+            &self.enhanced,
+        );
+        self.last_palette = Some(*palette);
+        self.runs += 1;
+    }
+
+    /// How many times the enhancer has run on the picture.
+    pub fn runs(&self) -> u32 {
+        self.runs
+    }
+
+    /// Records the surface into the target of `size`. The uniforms must already be written.
     fn record_smooth_inputs(
         &mut self,
         gpu: &Gpu,
         enc: &mut wgpu::CommandEncoder,
         size: (u32, u32),
     ) {
-        self.record_picture(enc);
         self.ensure_target(gpu, size);
         let target = self.target.as_ref().expect("just made");
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -768,6 +811,9 @@ impl MntscrlPass {
                 );
             }
             Style::Smooth => {
+                if self.last_palette.as_ref() != Some(&state.palette) {
+                    self.enhance(gpu, enc, &state.palette);
+                }
                 self.record_smooth_inputs(gpu, enc, (frame.width, frame.height));
                 let bind = &self.target.as_ref().expect("made").bind;
                 self.full_screen(

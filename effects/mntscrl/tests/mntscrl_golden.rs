@@ -260,3 +260,41 @@ fn the_nearer_surface_wins() {
     assert!(checked >= 5, "only {checked} fold pixels found");
     assert_eq!(nearer, checked);
 }
+
+/// The enhancer runs at construction (the tick-0 palette), then only when
+/// smooth's palette changes; classic draws never run it.
+#[test]
+fn the_enhancer_reruns_only_on_palette_change() {
+    let Some(mut rig) = Rig::new() else { return };
+    assert_eq!(rig.pass.runs(), 1, "new runs once");
+    let mut last = rig.timeline.at(0.0, Style::Smooth).palette;
+    let mut expected = 1;
+    for tick in [300.0, 400.0, 100.0] {
+        let palette = rig.timeline.at(tick, Style::Smooth).palette;
+        if palette != last {
+            expected += 1;
+        }
+        last = palette;
+        rig.render(tick, Style::Smooth, 320, 180);
+        assert_eq!(rig.pass.runs(), expected, "smooth {tick}");
+    }
+    // 300 and 400 are inside the constant ramp: the second run is skipped.
+    assert_eq!(
+        rig.timeline.at(300.0, Style::Smooth).palette,
+        rig.timeline.at(400.0, Style::Smooth).palette
+    );
+    assert_eq!(expected, 3);
+    rig.render(1500.0, Style::Classic, 320, 180);
+    assert_eq!(rig.pass.runs(), expected, "classic does not run it");
+}
+
+/// A classic draw between two smooth draws of one tick leaves the second
+/// smooth frame unchanged.
+#[test]
+fn a_classic_draw_between_smooth_draws_changes_nothing() {
+    let Some(mut rig) = Rig::new() else { return };
+    let before = rig.render(900.0, Style::Smooth, 320, 180);
+    rig.render(1500.0, Style::Classic, 320, 180);
+    let after = rig.render(900.0, Style::Smooth, 320, 180);
+    assert!(before == after);
+}
