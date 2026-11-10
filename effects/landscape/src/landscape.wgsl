@@ -1,10 +1,13 @@
 // The landscape's sampling module (spec §4.2, §4.9), shared by ALKU and U2A:
-// `landscape::WGSL`. Prepend it to a part's shader (after `srr_gpu::srgb::with_wgsl`'s
-// transfer functions) and bind `LandscapeGpu::bind_group()` at group 1.
+// `landscape::WGSL`. `landscape::shader` prepends it to a part's shader, after
+// `srr_gpu::srgb`'s transfer functions and `srr_picture::WGSL`; bind
+// `LandscapeGpu::bind_group()` at group 1.
 //
 // Coordinates: X is a panorama column position and Y a band row position, so column c
 // spans [c, c + 1) with its centre at c + 0.5, and band row r spans [r, r + 1). The band
-// is rows 0-149; the canvas holds it at rows EXTEND..EXTEND + 150.
+// is rows 0-149; the canvas holds it at rows EXTEND..EXTEND + 150 (in 1× rows: the
+// texture is the 2× canvas, sampled in normalised coordinates). Needs `srr_picture::WGSL`
+// prepended (`picture_sample`): build a part's shader with `landscape::shader`.
 
 @group(1) @binding(0) var landscape_panorama: texture_2d<u32>;
 @group(1) @binding(1) var<uniform> landscape_pal: array<vec4<u32>, 64>;
@@ -15,6 +18,8 @@
 const LANDSCAPE_WIDTH: i32 = 640;
 const LANDSCAPE_ROWS: i32 = 150;
 const LANDSCAPE_EXTEND: f32 = 400.0;
+// The canvas's rows at 1×: sky, band, ground (`canvas::HEIGHT`).
+const LANDSCAPE_CANVAS_ROWS: f32 = 950.0;
 // The index classic shows off the band: entry 0, which is black.
 const LANDSCAPE_BLACK: u32 = 0u;
 
@@ -53,7 +58,7 @@ fn landscape_palette(v: u32) -> vec3<u32> {
     return landscape_pal[min(v, 63u)].rgb;
 }
 
-// Catmull-Rom weights for taps -1, 0, 1, 2 at fraction t.
+// Catmull-Rom weights for taps -1, 0, 1, 2 at fraction t. PAM's `pam_delta` still uses it.
 fn landscape_catmull_rom(t: f32) -> vec4<f32> {
     let t2 = t * t;
     let t3 = t2 * t;
@@ -65,73 +70,13 @@ fn landscape_catmull_rom(t: f32) -> vec4<f32> {
     );
 }
 
-// Catmull-Rom on the canvas at mip `level`, as nine bilinear taps (LNS&ZOOM's form):
-// `pos` in level-0 texels. The sampler mirrors past the panorama's ends and clamps
-// above the sky and below the ground.
-//
-// De-ringed: the result is clamped, per channel, to the range of the 2 × 2 texels it
-// interpolates between (four more taps, each at a texel centre, so exact and still
-// mirrored). Without it, Catmull-Rom's negative lobes ring around every star: a dark
-// halo on the sky, black where it undershoots past 0.
-fn landscape_catmull9(pos: vec2<f32>, level: i32) -> vec3<f32> {
-    let dims = vec2<f32>(textureDimensions(landscape_canvas, level));
-    let full = vec2<f32>(textureDimensions(landscape_canvas, 0));
-    let q = pos * dims / full - 0.5;
-    let b = floor(q);
-    let f = q - b;
-    let wx = landscape_catmull_rom(f.x);
-    let wy = landscape_catmull_rom(f.y);
-    let mx = wx.y + wx.z;
-    let my = wy.y + wy.z;
-    let tx = vec3<f32>(b.x - 0.5, b.x + 0.5 + wx.z / mx, b.x + 2.5) / dims.x;
-    let ty = vec3<f32>(b.y - 0.5, b.y + 0.5 + wy.z / my, b.y + 2.5) / dims.y;
-    let kx = vec3<f32>(wx.x, mx, wx.w);
-    let ky = vec3<f32>(wy.x, my, wy.w);
-    var sum = vec3<f32>(0.0);
-    for (var j = 0; j < 3; j++) {
-        var row = vec3<f32>(0.0);
-        for (var i = 0; i < 3; i++) {
-            row += kx[i] * textureSampleLevel(
-                landscape_canvas,
-                landscape_canvas_sampler,
-                vec2<f32>(tx[i], ty[j]),
-                f32(level),
-            ).rgb;
-        }
-        sum += ky[j] * row;
-    }
-    let c0 = (b + 0.5) / dims;
-    let c1 = (b + 1.5) / dims;
-    let n00 = textureSampleLevel(landscape_canvas, landscape_canvas_sampler, c0, f32(level)).rgb;
-    let n10 = textureSampleLevel(
-        landscape_canvas,
-        landscape_canvas_sampler,
-        vec2<f32>(c1.x, c0.y),
-        f32(level),
-    ).rgb;
-    let n01 = textureSampleLevel(
-        landscape_canvas,
-        landscape_canvas_sampler,
-        vec2<f32>(c0.x, c1.y),
-        f32(level),
-    ).rgb;
-    let n11 = textureSampleLevel(landscape_canvas, landscape_canvas_sampler, c1, f32(level)).rgb;
-    let lo = min(min(n00, n10), min(n01, n11));
-    let hi = max(max(n00, n10), max(n01, n11));
-    return clamp(sum, lo, hi);
-}
-
-// Catmull-Rom at canvas position `pos` (level-0 texels), blending the two mip levels
-// nearest `lod`.
+// The canvas at canvas position `pos` (1× texels: the band is rows 400-549), `lod` in the
+// 2× canvas's levels (`landscape::canvas_lod`): `picture_sample`'s de-ringed Catmull-Rom,
+// blending the two nearest levels. The sampler mirrors past the panorama's ends and
+// clamps above the sky and below the ground.
 fn landscape_canvas_at(pos: vec2<f32>, lod: f32) -> vec3<f32> {
-    let top = f32(textureNumLevels(landscape_canvas) - 1u);
-    let l = clamp(lod, 0.0, top);
-    let l0 = floor(l);
-    var c = landscape_catmull9(pos, i32(l0));
-    if (l > l0) {
-        c = mix(c, landscape_catmull9(pos, i32(l0) + 1), l - l0);
-    }
-    return c;
+    let uv = pos / vec2<f32>(f32(LANDSCAPE_WIDTH), LANDSCAPE_CANVAS_ROWS);
+    return picture_sample(landscape_canvas, landscape_canvas_sampler, uv, lod).rgb;
 }
 
 // The ground below the band (ruling AK-M2). The canvas holds the painted ice rows below
@@ -147,7 +92,7 @@ const LANDSCAPE_GROUND_BLUR: f32 = 1.0;
 
 // Smooth: the canvas at panorama position (X, Y), band row Y (negative above the band,
 // 150 and more below), Catmull-Rom in linear light at level of detail `lod` (log2 of
-// canvas texels per output pixel), blending the two nearest levels. Linear RGB, 0-1.
+// 2× canvas texels per output pixel), blending the two nearest levels. Linear RGB, 0-1.
 // `centre` is the panorama column at the view's centre (u = 160, so 160 + the pan):
 // below the band the ground is magnified about it.
 fn landscape_smooth(X: f32, Y: f32, lod: f32, centre: f32) -> vec3<f32> {

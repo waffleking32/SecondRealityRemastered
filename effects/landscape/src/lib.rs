@@ -2,11 +2,12 @@
 //! `docs/superpowers/specs/2026-11-02-remastered-alku-design.md` §4.2 and §4.9.
 //!
 //! [`panorama`]: `HOI.U`'s 640 × 150 painted band and its palette (D24), and
-//! U2A's 320 × 200 page cut from it. [`canvas`]: smooth's linear-light canvas,
-//! the band with a star-field sky above and the painted ice below, which
+//! U2A's 320 × 200 page cut from it. [`canvas`]: smooth's canvas, the band
+//! with a star-field sky above and the painted ice below, which
 //! `landscape_smooth` continues toward the viewer (ruling AK-M2). [`gpu`]:
-//! both on the GPU, sampled through [`WGSL`]. [`band_transform`] and
-//! [`canvas_lod`]: the view both parts share.
+//! both on the GPU, the band through the picture enhancer at 2× and the
+//! canvas composed from it, sampled through [`WGSL`] (built with [`shader`]).
+//! [`band_transform`] and [`canvas_lod`]: the view both parts share.
 
 pub mod canvas;
 pub mod gpu;
@@ -23,9 +24,15 @@ use srr_core::Framing;
 /// nudged off cell ties by `LANDSCAPE_TIE_BIAS`) and `landscape_classic_index`,
 /// `landscape_palette`, and smooth's `landscape_view` and `landscape_smooth`.
 /// ALKU and U2A both look up through these, so the hand-over between them
-/// matches pixel for pixel. Prepend it to a part's shader, and the result with
-/// `srr_gpu::srgb::with_wgsl`.
+/// matches pixel for pixel. It calls `srr_picture`'s `picture_sample`: build a
+/// part's shader with [`shader`].
 pub const WGSL: &str = include_str!("landscape.wgsl");
+
+/// A part's shader over the landscape: `srr_gpu::srgb`'s and `srr_picture`'s
+/// WGSL, then [`WGSL`], then `effect_wgsl`.
+pub fn shader(effect_wgsl: &str) -> String {
+    srr_gpu::srgb::with_wgsl(&srr_picture::with_wgsl(&format!("{WGSL}\n{effect_wgsl}")))
+}
 
 /// The band in reference units: u ∈ [0, 320), v ∈ [0, 180) (spec §4.1).
 pub const BAND_W: f64 = 320.0;
@@ -46,13 +53,21 @@ pub fn band_transform(frame: &Framing) -> [f32; 4] {
     ]
 }
 
-/// `landscape_smooth`'s level of detail for a view `xform` (as
-/// [`band_transform`]'s) on a target `width` pixels wide: log2 of canvas
-/// texels per output pixel, at least 0. Texels are 1 × 1.2 units, and the
-/// view is isotropic, so the horizontal scale decides.
-pub fn canvas_lod(xform: [f32; 4], width: u32) -> f32 {
+/// The level of detail, in the levels of a picture enhanced `scale` times
+/// (ruling A8), for a view `xform` (as [`band_transform`]'s) on a target
+/// `width` pixels wide whose source texels are one unit wide: log2 of
+/// `scale` × source texels per output pixel, at least 0. The view is
+/// isotropic, so the horizontal scale decides.
+pub fn lod_for(xform: [f32; 4], width: u32, scale: u32) -> f32 {
     let units_per_px = 2.0 / (xform[0].abs() * width.max(1) as f32);
-    units_per_px.log2().max(0.0)
+    (scale as f32 * units_per_px).log2().max(0.0)
+}
+
+/// `landscape_smooth`'s level of detail: [`lod_for`] the canvas, whose 1×
+/// texels are 1 × 1.2 units, at its [`canvas::SCALE`]. It is in the 2×
+/// canvas's levels, so a unit a pixel is level 1.
+pub fn canvas_lod(xform: [f32; 4], width: u32) -> f32 {
+    lod_for(xform, width, canvas::SCALE)
 }
 
 #[cfg(test)]
@@ -100,11 +115,20 @@ mod tests {
                 w,
             )
         };
-        // A unit a pixel or less: magnified, level 0.
+        // Half a unit a pixel or less: magnified, level 0 of the 2× canvas.
         assert_eq!(at(3840, 2160), 0.0);
-        assert_eq!(at(320, 180), 0.0);
-        // 320 units across 80 pixels: 4 texels a pixel.
-        assert!((at(80, 45) - 2.0).abs() < 1e-6);
+        assert_eq!(at(640, 360), 0.0);
+        // A unit a pixel: two 2× texels, level 1.
+        assert!((at(320, 180) - 1.0).abs() < 1e-6);
+        // 320 units across 80 pixels: 8 texels a pixel.
+        assert!((at(80, 45) - 3.0).abs() < 1e-6);
+        // lod_for at scale 1 is the 1× count; at 4, two levels more.
+        let x = band_transform(&Framing {
+            width: 80,
+            height: 45,
+        });
+        assert!((lod_for(x, 80, 1) - 2.0).abs() < 1e-6);
+        assert!((lod_for(x, 80, 4) - 4.0).abs() < 1e-6);
         // A mirrored view counts the same.
         let x = band_transform(&Framing {
             width: 80,

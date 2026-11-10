@@ -18,7 +18,7 @@ use bytemuck::{Pod, Zeroable};
 use landscape::gpu::LANDSCAPE_GROUP;
 use landscape::{LandscapeGpu, Panorama};
 use srr_core::Style;
-use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
+use srr_gpu::{COLOR_FORMAT, Gpu, Target};
 
 use crate::anim::{self, HEIGHT, WIDTH};
 use crate::grade::grade_panorama;
@@ -256,11 +256,7 @@ impl PamPass {
             ],
         });
 
-        let source = srgb::with_wgsl(&format!(
-            "{}\n{}",
-            landscape::WGSL,
-            include_str!("pam.wgsl")
-        ));
+        let source = landscape::shader(include_str!("pam.wgsl"));
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("pam"),
             source: wgpu::ShaderSource::Wgsl(source.into()),

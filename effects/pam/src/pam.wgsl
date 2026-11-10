@@ -76,7 +76,7 @@ fn pam_classic(r: vec2<f32>) -> vec3<f32> {
 // D_layer at continuous frame position `p` (texel i centred at i + 0.5): Catmull-Rom over
 // 4 × 4 texels as nine bilinear taps through `landscape_linear_clamp` (clamp-to-edge),
 // de-ringed by clamping per channel to the 2 × 2 nearest texels (LOGOS ruling SR1, PAM
-// PM8). Written here: the landscape's `landscape_catmull9` reads its own canvas only.
+// PM8). Written here: the landscape's `landscape_canvas_at` reads its own canvas only.
 fn pam_delta(layer: i32, p: vec2<f32>) -> vec3<f32> {
     let dims = vec2<f32>(f32(PAM_WIDTH), f32(PAM_HEIGHT));
     let q = p - 0.5;
