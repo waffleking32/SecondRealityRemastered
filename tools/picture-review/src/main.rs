@@ -12,7 +12,7 @@ use anyhow::{Context, Result, bail};
 use image::Rgb;
 use sources::Source;
 use srr_gpu::{Gpu, read_f16, srgb};
-use srr_picture::{Enhanced, Enhancer, Input, MaskRule};
+use srr_picture::{Enhanced, Enhancer, Input, MaskRule, Tuning};
 
 const SCALE: u32 = 4;
 
@@ -36,20 +36,91 @@ fn main() {
     }
 }
 
+/// A requested crop of the 4x images, zoomed by `zoom`.
+struct Crop {
+    name: String,
+    rect: [usize; 4],
+    zoom: usize,
+}
+
+struct Args {
+    out: PathBuf,
+    tuning: Tuning,
+    crops: Vec<Crop>,
+}
+
+const USAGE: &str = "usage: picture-review [--tuning T_LO,T_HI,SIGMA_C,SIGMA_S] \
+[--crop NAME:X,Y,W,H:ZOOM]... OUT_DIR";
+
+fn numbers<T: std::str::FromStr>(s: &str, n: usize) -> Result<Vec<T>> {
+    let v: Vec<T> = s
+        .split(',')
+        .map(|v| v.trim().parse().ok())
+        .collect::<Option<_>>()
+        .context(USAGE)?;
+    anyhow::ensure!(v.len() == n, "{USAGE}");
+    Ok(v)
+}
+
+fn parse_args() -> Result<Args> {
+    let mut args = std::env::args().skip(1);
+    let (mut out, mut tuning, mut crops) = (None, Tuning::default(), Vec::new());
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--tuning" => {
+                let v: Vec<f32> = numbers(&args.next().context(USAGE)?, 4)?;
+                tuning = Tuning {
+                    t_lo: v[0],
+                    t_hi: v[1],
+                    sigma_c: v[2],
+                    sigma_s: v[3],
+                    ..tuning
+                };
+            }
+            "--crop" => {
+                let spec = args.next().context(USAGE)?;
+                let parts: Vec<&str> = spec.split(':').collect();
+                anyhow::ensure!(parts.len() == 3, "{USAGE}");
+                let r: Vec<usize> = numbers(parts[1], 4)?;
+                let zoom: Vec<usize> = numbers(parts[2], 1)?;
+                anyhow::ensure!(zoom[0] >= 1, "zoom must be at least 1");
+                crops.push(Crop {
+                    name: parts[0].to_string(),
+                    rect: [r[0], r[1], r[2], r[3]],
+                    zoom: zoom[0],
+                });
+            }
+            _ if out.is_none() => out = Some(PathBuf::from(a)),
+            _ => bail!("{USAGE}"),
+        }
+    }
+    Ok(Args {
+        out: out.context(USAGE)?,
+        tuning,
+        crops,
+    })
+}
+
 fn run() -> Result<()> {
-    let Some(out) = std::env::args_os().nth(1).map(PathBuf::from) else {
-        bail!("usage: picture-review OUT_DIR");
-    };
+    let Args { out, tuning, crops } = parse_args()?;
+    let t = &tuning;
+    eprintln!(
+        "tuning: T_LO={} T_HI={} SIGMA_C={} SIGMA_S={} LV2={}",
+        t.t_lo, t.t_hi, t.sigma_c, t.sigma_s, t.lv2_coefficient
+    );
     for dir in ["src", "before", "after", "edge", "pairs", "crops"] {
         std::fs::create_dir_all(out.join(dir))?;
     }
     let gpu = Gpu::headless().context("no GPU adapter")?;
-    let enhancer = Enhancer::new(&gpu);
+    let enhancer = Enhancer::with_tuning(&gpu, &tuning);
     let started = std::time::Instant::now();
     let mut failed = Vec::new();
     for source in sources::all()? {
+        if !crops.is_empty() && !crops.iter().any(|c| c.name == source.name) {
+            continue;
+        }
         let t = std::time::Instant::now();
-        match dump(&gpu, &enhancer, &source, &out) {
+        match dump(&gpu, &enhancer, &source, &out, &crops) {
             Ok(()) => eprintln!("{}: ok ({:.1}s)", source.name, t.elapsed().as_secs_f32()),
             Err(e) => {
                 eprintln!("{}: FAILED: {e:#}", source.name);
@@ -64,7 +135,7 @@ fn run() -> Result<()> {
     Ok(())
 }
 
-fn dump(gpu: &Gpu, enhancer: &Enhancer, s: &Source, out: &Path) -> Result<()> {
+fn dump(gpu: &Gpu, enhancer: &Enhancer, s: &Source, out: &Path, crops: &[Crop]) -> Result<()> {
     let (w, h) = (s.size.0 as usize, s.size.1 as usize);
     let file = |dir: &str| out.join(dir).join(format!("{}.png", s.name));
 
@@ -159,13 +230,23 @@ fn dump(gpu: &Gpu, enhancer: &Enhancer, s: &Source, out: &Path) -> Result<()> {
     );
     image::write_grey(&file("edge"), ew as usize, eh as usize, &grey)?;
 
-    before.beside(&after).write(&file("pairs"))?;
-    for (_, label, x, y, cw, ch) in CROPS.iter().filter(|c| c.0 == s.name) {
-        let path = out.join("crops").join(format!("{}-{label}.png", s.name));
-        before
-            .crop(*x, *y, *cw, *ch)
-            .beside(&after.crop(*x, *y, *cw, *ch))
-            .write(&path)?;
+    if crops.is_empty() {
+        before.beside(&after).write(&file("pairs"))?;
+        for (_, label, x, y, cw, ch) in CROPS.iter().filter(|c| c.0 == s.name) {
+            let path = out.join("crops").join(format!("{}-{label}.png", s.name));
+            before
+                .crop(*x, *y, *cw, *ch)
+                .beside(&after.crop(*x, *y, *cw, *ch))
+                .write(&path)?;
+        }
+    }
+    for c in crops.iter().filter(|c| c.name == s.name) {
+        let [x, y, cw, ch] = c.rect;
+        let path = out
+            .join("crops")
+            .join(format!("{}-{x}x{y}-z{}.png", s.name, c.zoom));
+        let (b, a) = (before.crop(x, y, cw, ch), after.crop(x, y, cw, ch));
+        b.zoom(c.zoom).beside(&a.zoom(c.zoom)).write(&path)?;
     }
     Ok(())
 }

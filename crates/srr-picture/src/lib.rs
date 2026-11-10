@@ -28,3 +28,26 @@ pub mod tuning {
     pub const SIGMA_S: f32 = 1.4;
     pub const LV2_COEFFICIENT: f32 = 2.0;
 }
+
+/// The enhancer's tuning as values, for comparing variants at run time; [`Default`] is the
+/// production [`tuning`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tuning {
+    pub t_lo: f32,
+    pub t_hi: f32,
+    pub sigma_c: f32,
+    pub sigma_s: f32,
+    pub lv2_coefficient: f32,
+}
+
+impl Default for Tuning {
+    fn default() -> Tuning {
+        Tuning {
+            t_lo: tuning::T_LO,
+            t_hi: tuning::T_HI,
+            sigma_c: tuning::SIGMA_C,
+            sigma_s: tuning::SIGMA_S,
+            lv2_coefficient: tuning::LV2_COEFFICIENT,
+        }
+    }
+}

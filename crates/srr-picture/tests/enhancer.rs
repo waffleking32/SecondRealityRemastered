@@ -3,10 +3,10 @@
 
 mod common;
 
-use common::{enhance, grey_palette, upload};
+use common::{enhance, enhance_tuned, grey_palette, upload};
 use srr_gpu::{read_f16, require_adapter, srgb};
 use srr_picture::mips::mip_chain;
-use srr_picture::{Enhanced, Enhancer, Input, MaskRule};
+use srr_picture::{Enhanced, Enhancer, Input, MaskRule, Tuning};
 
 const TOL: f32 = 1.0 / 1024.0;
 
@@ -77,6 +77,34 @@ fn one_palette_step_is_not_an_edge() {
         4,
     );
     assert!(r.e.iter().all(|&e| e == 0.0), "e: {:?}", r.e);
+}
+
+#[test]
+fn with_tuning_changes_the_edge_threshold() {
+    let Some(gpu) = require_adapter() else { return };
+    let pal = grey_palette(&[30.0, 32.0]);
+    let run = |t: &Tuning| {
+        enhance_tuned(
+            &gpu,
+            8,
+            8,
+            &halves(8, 8, 0, 1),
+            None,
+            &pal,
+            MaskRule::None,
+            false,
+            4,
+            t,
+        )
+    };
+    let default = run(&Tuning::default());
+    assert!(default.e.iter().all(|&e| e == 0.0));
+    let low = run(&Tuning {
+        t_lo: 0.01,
+        t_hi: 0.02,
+        ..Default::default()
+    });
+    assert!(low.e.contains(&1.0), "e: {:?}", low.e);
 }
 
 #[test]

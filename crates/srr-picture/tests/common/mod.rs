@@ -3,7 +3,7 @@
 #![allow(dead_code, reason = "each test file uses a subset")]
 
 use srr_gpu::{Gpu, read_f16};
-use srr_picture::{Enhanced, Enhancer, Input, MaskRule, Palette};
+use srr_picture::{Enhanced, Enhancer, Input, MaskRule, Palette, Tuning};
 
 /// What one enhancer run produced.
 pub struct Run {
@@ -35,6 +35,34 @@ pub fn enhance(
     cutout: bool,
     scale: u32,
 ) -> Run {
+    enhance_tuned(
+        gpu,
+        w,
+        h,
+        indices,
+        green,
+        palette,
+        mask,
+        cutout,
+        scale,
+        &Tuning::default(),
+    )
+}
+
+/// [`enhance`] with an explicit tuning.
+#[allow(clippy::too_many_arguments)]
+pub fn enhance_tuned(
+    gpu: &Gpu,
+    w: u32,
+    h: u32,
+    indices: &[u8],
+    green: Option<&[u8]>,
+    palette: &Palette,
+    mask: MaskRule,
+    cutout: bool,
+    scale: u32,
+    tuning: &Tuning,
+) -> Run {
     assert_eq!(indices.len(), (w * h) as usize);
     let (format, data): (_, Vec<u8>) = match green {
         Some(g) => (
@@ -46,7 +74,7 @@ pub fn enhance(
     let tex = upload(gpu, w, h, format, &data);
     let view = tex.create_view(&Default::default());
     let enhanced = Enhanced::new(gpu, (w, h), scale);
-    let enhancer = Enhancer::new(gpu);
+    let enhancer = Enhancer::with_tuning(gpu, tuning);
     let mut enc = gpu.device.create_command_encoder(&Default::default());
     enhancer.run(
         gpu,

@@ -30,6 +30,22 @@ impl Rgb {
         Rgb { w, h, data }
     }
 
+    /// Nearest-neighbour enlargement by the integer `k`.
+    pub fn zoom(&self, k: usize) -> Rgb {
+        let mut data = Vec::with_capacity(self.data.len() * k * k);
+        for y in 0..self.h * k {
+            for x in 0..self.w * k {
+                let i = ((y / k) * self.w + x / k) * 3;
+                data.extend_from_slice(&self.data[i..i + 3]);
+            }
+        }
+        Rgb {
+            w: self.w * k,
+            h: self.h * k,
+            data,
+        }
+    }
+
     /// `self` left, `right` right, with a 16-pixel black gutter.
     pub fn beside(&self, right: &Rgb) -> Rgb {
         const GUTTER: usize = 16;

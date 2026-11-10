@@ -3,7 +3,7 @@
 use srr_gpu::Gpu;
 
 use crate::enhanced::{Enhanced, Input, MaskRule};
-use crate::{Palette, tuning};
+use crate::{Palette, Tuning};
 
 /// The pipelines and layouts of the enhancer; shared by every [`Enhanced`] it fills.
 pub struct Enhancer {
@@ -44,8 +44,13 @@ fn uniform_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
 }
 
 impl Enhancer {
-    /// Builds the pipelines.
+    /// Builds the pipelines with the production [`Tuning`].
     pub fn new(gpu: &Gpu) -> Enhancer {
+        Enhancer::with_tuning(gpu, &Tuning::default())
+    }
+
+    /// Builds the pipelines with `t` as the pipeline constants.
+    pub fn with_tuning(gpu: &Gpu, t: &Tuning) -> Enhancer {
         let device = &gpu.device;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("srr-picture enhance"),
@@ -90,11 +95,11 @@ impl Enhancer {
         let layout_2 = layout("srr-picture pass 2", &[Some(&group0), Some(&group1)]);
         let layout_down = layout("srr-picture down", &[Some(&down_layout)]);
         let constants = [
-            ("T_LO", f64::from(tuning::T_LO)),
-            ("T_HI", f64::from(tuning::T_HI)),
-            ("SIGMA_C", f64::from(tuning::SIGMA_C)),
-            ("SIGMA_S", f64::from(tuning::SIGMA_S)),
-            ("LV2_COEFFICIENT", f64::from(tuning::LV2_COEFFICIENT)),
+            ("T_LO", f64::from(t.t_lo)),
+            ("T_HI", f64::from(t.t_hi)),
+            ("SIGMA_C", f64::from(t.sigma_c)),
+            ("SIGMA_S", f64::from(t.sigma_s)),
+            ("LV2_COEFFICIENT", f64::from(t.lv2_coefficient)),
         ];
         let pipeline = |label: &str,
                         layout: &wgpu::PipelineLayout,
