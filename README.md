@@ -57,6 +57,12 @@ Exports run without a window and need `ffmpeg` (and `ffprobe` for the tests) on 
 
 - On WSL the window runs through X11 by default. Unset `DISPLAY` to use Wayland. WSLg does not
   throttle vsync, so the frame rate there is not meaningful.
+- Pictures: in smooth, the hand-drawn pictures (logos, credits, the troll, the landscape, the
+  scrolling mountains, the PAM frames) go through the picture enhancer (`crates/srr-picture`): an
+  edge-tracing upscale where there is a real contour, de-banding where there is a band step or a
+  checker dither, and textures kept as drawn. `--style classic` is untouched. Replacement art can
+  be dropped into `assets/art/` (see its README) and is compiled into the executable.
+  `cargo run -p picture-review --release -- DIR` dumps before/after pictures into `DIR`.
 
 ## Licence
 
