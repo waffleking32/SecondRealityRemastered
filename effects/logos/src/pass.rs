@@ -119,6 +119,8 @@ struct Look<'a> {
     background: u8,
     palette: &'a [[u8; 3]; 256],
     is_art: bool,
+    /// The enhanced picture's scale (4 without art).
+    scale: u32,
 }
 
 /// A 6-bit palette entry in linear light.
@@ -131,7 +133,7 @@ fn uniforms(kind: Kind, state: &LogoState<'_>, frame: &Framing, look: &Look<'_>)
     let mut u: Uniforms = [[0.0; 4]; SLOTS];
     u[VIEW] = transform(kind, frame);
     // Picture rows per output pixel, times the enhanced scale.
-    let lod = (f64::from(SCALE) * f64::from(u[VIEW][1]) / ROW_UNITS)
+    let lod = (f64::from(look.scale) * f64::from(u[VIEW][1]) / ROW_UNITS)
         .log2()
         .max(0.0) as f32;
     let bg = look.palette[usize::from(look.background)].map(f32::from);
@@ -595,6 +597,7 @@ impl LogoPass {
             background: self.background,
             palette: &self.whole.palette,
             is_art: self.is_art,
+            scale: self.picture.scale(),
         };
         let u = uniforms(self.kind, state, frame, &look);
         gpu.queue

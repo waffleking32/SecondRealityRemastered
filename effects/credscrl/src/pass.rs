@@ -940,9 +940,10 @@ impl CredPass {
             (h_units / (PICTURE_HEIGHT as f64 * ROW_UNITS)) as f32,
         ];
         let rise = ROW_UNITS * state.rise * k_y;
-        // The enhanced picture's level of detail: four texels (its scale) per source texel
+        // The enhanced picture's level of detail: (its scale) texels per source texel
         // across the larger of an output pixel's two footprints.
-        let lod = (4.0 * f64::from(view[0]).max(f64::from(view[1]) / ROW_UNITS))
+        let scale = f64::from(self.pictures[state.screen].scale());
+        let lod = (scale * f64::from(view[0]).max(f64::from(view[1]) / ROW_UNITS))
             .log2()
             .max(0.0);
         p.glyph = [0.0, rise as f32, lod as f32, 0.0];

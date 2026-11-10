@@ -66,12 +66,13 @@ impl Effect<Gpu> for Lnszoom {
             }
             Style::Smooth => {
                 let s = t.ticks().min(LAST_TICK);
+                let face_scale = pass.face_scale();
                 pass.draw(
                     gpu,
                     &mut enc,
                     target,
                     frame,
-                    Draw::Smooth(smooth_uniforms(s, frame)),
+                    Draw::Smooth(smooth_uniforms(s, frame, face_scale)),
                 );
             }
         }

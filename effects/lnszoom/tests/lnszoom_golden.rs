@@ -37,7 +37,7 @@ fn render(gpu: &Gpu, pass: &mut LnszoomPass, tick: i64, style: Style, w: u32, h:
             })
         }
         Style::Smooth => {
-            let u = smooth_uniforms(tick as f64, &frame);
+            let u = smooth_uniforms(tick as f64, &frame, pass.face_scale());
             render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
                 pass.draw(gpu, enc, target, &frame, Draw::Smooth(u))
             })

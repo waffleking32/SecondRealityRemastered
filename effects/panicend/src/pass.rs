@@ -81,7 +81,14 @@ pub fn faded_palette(palette: &[[u8; 3]; 256], f: f32, w: f32) -> [[f32; 3]; 256
 
 /// The uniform block at time `t` (ticks). `is_art`: the troll is replacement
 /// art, faded toward white in the shader instead of through a palette.
-fn uniforms(t: f64, frame: &Framing, style: Style, mean: [f32; 3], is_art: bool) -> Uniforms {
+fn uniforms(
+    t: f64,
+    frame: &Framing,
+    style: Style,
+    mean: [f32; 3],
+    is_art: bool,
+    scale: u32,
+) -> Uniforms {
     let mut u: Uniforms = [[0.0; 4]; SLOTS];
     let view = if style == Style::Classic {
         classic_transform(frame)
@@ -117,7 +124,7 @@ fn uniforms(t: f64, frame: &Framing, style: Style, mean: [f32; 3], is_art: bool)
     let base_lod = if style == Style::Classic {
         0.0
     } else {
-        (SCALE as f32 * view[1] / 0.6).log2()
+        (scale as f32 * view[1] / 0.6).log2()
     };
     u[PHASE] = [phase, b as f32, base_lod, if is_art { 1.0 } else { 0.0 }];
     u[MEAN] = [mean[0], mean[1], mean[2], 0.0];
@@ -421,7 +428,7 @@ impl PanicendPass {
                 self.last_key = Some(key);
             }
         }
-        let u = uniforms(t, frame, style, self.mean, self.is_art);
+        let u = uniforms(t, frame, style, self.mean, self.is_art, self.troll.scale());
         gpu.queue
             .write_buffer(&self.params, 0, bytemuck::cast_slice(&u));
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -513,7 +520,7 @@ mod tests {
     #[test]
     fn the_uniforms_carry_the_phases() {
         for f in [frame(320, 180), frame(180, 320)] {
-            let u = uniforms(0.0, &f, Style::Smooth, [0.0; 3], false);
+            let u = uniforms(0.0, &f, Style::Smooth, [0.0; 3], false, SCALE);
             let r = timeline::half_rows(&f) as f32;
             assert_eq!(u[MISC][..3], [0.0, r, r]);
             assert_eq!(u[CURVES], [0.0, 0.0, 1.0, 0.0]);
@@ -521,26 +528,26 @@ mod tests {
         }
         let f = frame(320, 180);
         assert_eq!(
-            uniforms(12.9, &f, Style::Smooth, [0.0; 3], false)[CURVES][2],
+            uniforms(12.9, &f, Style::Smooth, [0.0; 3], false, SCALE)[CURVES][2],
             1.0
         );
         assert_eq!(
-            uniforms(59.49, &f, Style::Smooth, [0.0; 3], false)[PHASE][0],
+            uniforms(59.49, &f, Style::Smooth, [0.0; 3], false, SCALE)[PHASE][0],
             BAND
         );
         assert_eq!(
-            uniforms(59.5, &f, Style::Smooth, [0.0; 3], false)[PHASE][0],
+            uniforms(59.5, &f, Style::Smooth, [0.0; 3], false, SCALE)[PHASE][0],
             BLACK
         );
         assert_eq!(
-            uniforms(60.99, &f, Style::Smooth, [0.0; 3], false)[PHASE][0],
+            uniforms(60.99, &f, Style::Smooth, [0.0; 3], false, SCALE)[PHASE][0],
             BLACK
         );
-        let u = uniforms(61.0, &f, Style::Smooth, [0.0; 3], false);
+        let u = uniforms(61.0, &f, Style::Smooth, [0.0; 3], false, SCALE);
         assert_eq!(u[PHASE][..2], [DOT, 63.0]);
         // The base level is TECHNO's, 4 · view.y / 0.6 in log2: 0 at 16:9 here.
         assert_eq!(u[PHASE][2], (4.0 * u[VIEW][1] / 0.6).log2());
-        let u = uniforms(0.0, &f, Style::Classic, [0.0; 3], false);
+        let u = uniforms(0.0, &f, Style::Classic, [0.0; 3], false, SCALE);
         assert_eq!(u[MISC][0], 1.0);
         // 16:9 is 240·16/9 units wide, centred on 160.
         let half = 240.0 * 16.0 / 9.0 / 2.0;

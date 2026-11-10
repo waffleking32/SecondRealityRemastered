@@ -90,10 +90,10 @@ pub struct SmoothUniforms {
 }
 
 /// Smooth's uniforms at continuous tick `s` (spec §4.2–§4.6).
-pub fn smooth_uniforms(s: f64, frame: &Framing) -> SmoothUniforms {
+pub fn smooth_uniforms(s: f64, frame: &Framing, face_scale: u32) -> SmoothUniforms {
     let upp = f64::from(view_transform(frame).units_per_px);
     let mut u = SmoothUniforms {
-        lod_picture: (f64::from(FACE_SCALE) * upp).log2().max(0.0) as f32,
+        lod_picture: (f64::from(face_scale) * upp).log2().max(0.0) as f32,
         ..Default::default()
     };
     let (rot_from, black_from) = (ROT_START as f64, (ROT_START - 1) as f64);
@@ -290,6 +290,11 @@ impl LnszoomPass {
 
     /// How many times classic's grid texture has been (re)built since
     /// `new`: once per change of the grid's size.
+    /// The enhanced face's scale: 4 without art, else the art's.
+    pub fn face_scale(&self) -> u32 {
+        self.face.scale()
+    }
+
     pub fn grid_builds(&self) -> u32 {
         self.grid_builds
     }
@@ -601,28 +606,31 @@ mod tests {
     #[test]
     fn the_smooth_uniforms_follow_the_timeline() {
         let f = frame(320, 180);
-        assert_eq!(smooth_uniforms(0.0, &f).phase, BLACK);
-        assert_eq!(smooth_uniforms(1195.0, &f).phase, BLACK);
-        assert_eq!(smooth_uniforms(1195.9, &f).phase, BLACK);
-        assert_eq!(smooth_uniforms(3195.0, &f).phase, WHITE);
-        assert_eq!(smooth_uniforms(4000.0, &f).phase, WHITE);
-        let wipe = smooth_uniforms(20.0, &f);
+        assert_eq!(smooth_uniforms(0.0, &f, FACE_SCALE).phase, BLACK);
+        assert_eq!(smooth_uniforms(1195.0, &f, FACE_SCALE).phase, BLACK);
+        assert_eq!(smooth_uniforms(1195.9, &f, FACE_SCALE).phase, BLACK);
+        assert_eq!(smooth_uniforms(3195.0, &f, FACE_SCALE).phase, WHITE);
+        assert_eq!(smooth_uniforms(4000.0, &f, FACE_SCALE).phase, WHITE);
+        let wipe = smooth_uniforms(20.0, &f, FACE_SCALE);
         assert_eq!(
             (wipe.phase, wipe.wipe_n, wipe.fade_in),
             (PICTURE, 20.0, 0.0)
         );
-        let lens = smooth_uniforms(530.0, &f);
+        let lens = smooth_uniforms(530.0, &f, FACE_SCALE);
         assert!((lens.phi - 24.0 / 62.0).abs() < 1e-6 && lens.fade_in == 1.0);
         let [x, y] = smooth_centre(56.0);
         assert_eq!(lens.centre, [x as f32, (1.2 * y) as f32]);
-        assert!((smooth_uniforms(482.0, &f).fade_in - 0.5).abs() < 1e-6);
-        assert_eq!(smooth_uniforms(1189.0, &f).fade_in, 0.0);
-        let rot = smooth_uniforms(1196.0, &f);
+        assert!((smooth_uniforms(482.0, &f, FACE_SCALE).fade_in - 0.5).abs() < 1e-6);
+        assert_eq!(smooth_uniforms(1189.0, &f, FACE_SCALE).fade_in, 0.0);
+        let rot = smooth_uniforms(1196.0, &f, FACE_SCALE);
         assert_eq!((rot.phase, rot.flash), (ROT, 70.0));
-        let late = smooth_uniforms(3100.0, &f);
+        let late = smooth_uniforms(3100.0, &f, FACE_SCALE);
         assert_eq!((late.whiten, late.flash), (16.5, 0.0));
         assert!(late.lod_rot > 0.0);
         assert!((wipe.lod_picture - (4.0f32 * 240.0 / 180.0).log2()).abs() < 1e-6);
-        assert_eq!(smooth_uniforms(300.0, &frame(1600, 1200)).lod_picture, 0.0);
+        assert_eq!(
+            smooth_uniforms(300.0, &frame(1600, 1200), FACE_SCALE).lod_picture,
+            0.0
+        );
     }
 }

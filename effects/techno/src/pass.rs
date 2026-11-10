@@ -92,7 +92,7 @@ fn rgb(c: [f32; 3]) -> [f32; 4] {
 }
 
 /// The uniform block for `scene`.
-fn uniforms(scene: &Scene, frame: &Framing, style: Style, is_art: bool) -> Uniforms {
+fn uniforms(scene: &Scene, frame: &Framing, style: Style, is_art: bool, scale: u32) -> Uniforms {
     let mut u: Uniforms = [[0.0; 4]; SLOTS];
     let view = view_transform(frame);
     let tview = troll_transform(frame);
@@ -129,7 +129,7 @@ fn uniforms(scene: &Scene, frame: &Framing, style: Style, is_art: bool) -> Unifo
             let lod = if style == Style::Classic {
                 0.0
             } else {
-                (SCALE as f32 * tview[1] / 0.6).log2().max(0.0)
+                (scale as f32 * tview[1] / 0.6).log2().max(0.0)
             };
             u[TROLL] = [*slide as f32 * out_right, *fade as f32, *rest as f32, lod];
             TROLL_SCENE
@@ -414,7 +414,7 @@ impl TechnoPass {
             }
             self.last_flash = Some(key);
         }
-        let u = uniforms(scene, frame, style, self.is_art);
+        let u = uniforms(scene, frame, style, self.is_art, self.troll.scale());
         gpu.queue
             .write_buffer(&self.params, 0, bytemuck::cast_slice(&u));
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -536,14 +536,32 @@ mod tests {
     fn the_uniforms_carry_the_scene() {
         let t = crate::timeline::Timeline::new().unwrap();
         let f = frame(320, 240);
-        let u = uniforms(&t.at(3395.0, Style::Classic), &f, Style::Classic, false);
+        let u = uniforms(
+            &t.at(3395.0, Style::Classic),
+            &f,
+            Style::Classic,
+            false,
+            SCALE,
+        );
         assert_eq!(u[MISC][0], BARS);
         assert_eq!(u[BARS_MISC][..2], [280.0, 280.0]);
         assert_eq!(u[BAR_COLOURS + 4][..3], bars::colour(t_block(&t), 4));
-        let u = uniforms(&t.at(1000.0, Style::Classic), &f, Style::Classic, false);
+        let u = uniforms(
+            &t.at(1000.0, Style::Classic),
+            &f,
+            Style::Classic,
+            false,
+            SCALE,
+        );
         assert_eq!((u[MISC][0], u[MISC][2]), (RINGS, 1.0));
         assert_eq!(u[RINGS_A], [116.0, 53.0, 223.0, 91.0]);
-        let u = uniforms(&t.at(3505.0, Style::Classic), &f, Style::Classic, false);
+        let u = uniforms(
+            &t.at(3505.0, Style::Classic),
+            &f,
+            Style::Classic,
+            false,
+            SCALE,
+        );
         assert_eq!(u[TROLL], [5.0, 24.0, 1.0, 0.0]);
     }
 
