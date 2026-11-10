@@ -1781,6 +1781,7 @@ dependencies = [
  "sha2",
  "srr-core",
  "srr-gpu",
+ "srr-picture",
  "techno",
  "wgpu",
 ]

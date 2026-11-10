@@ -8,6 +8,7 @@ license.workspace = true
 bytemuck.workspace = true
 srr-core.workspace = true
 srr-gpu.workspace = true
+srr-picture.workspace = true
 techno.workspace = true
 wgpu.workspace = true
 

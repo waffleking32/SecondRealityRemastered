@@ -1,14 +1,16 @@
 //! PANICEND's GPU side (spec §4.4): one full-screen pass, drawn
 //! single-sample into the target's resolved `view`.
 //!
-//! Its resources: a uniform block written per draw; storage buffers with the
-//! troll's 6-bit palette (smooth) and classic's DAC for the current tick;
-//! `TROLL.UP`'s 320×400 `R8Uint` indices and the 233×401 `Rgba32Float`
-//! prefix sums (smooth); classic's current frame, `R8Uint` 320×400, rewritten
-//! only when the whole tick changes.
+//! Its resources: a uniform block written per draw; a storage buffer with
+//! classic's DAC for the current tick; the troll as `srr-picture`'s
+//! `Enhanced` (smooth; re-run when the fade or flash changes, as TECHNO's
+//! hand-off frame needs) and the 233×401 `Rgba32Float` prefix sums (the
+//! squeeze); classic's current frame, `R8Uint` 320×400, rewritten only when
+//! the whole tick changes.
 
 use srr_core::{Framing, Style};
 use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
+use srr_picture::{Enhanced, Enhancer, Input, MaskRule, Palette, art};
 use techno::pass::troll_transform;
 use techno::troll::{HEIGHT, Picture, WIDTH};
 
@@ -24,6 +26,10 @@ const PHASE: usize = 3;
 const MEAN: usize = 4;
 const SIZE: usize = 5;
 const SLOTS: usize = 6;
+
+/// The troll picture's size, and the enhancer's scale over it.
+const PICTURE: (u32, u32) = (WIDTH as u32, HEIGHT as u32);
+const SCALE: u32 = 4;
 
 /// The line appears at 13, is gone at 59.5, and the dot appears at 61.
 const LINE_FROM: f64 = 13.0;
@@ -64,8 +70,18 @@ pub fn classic_transform(frame: &Framing) -> [f32; 4] {
     ]
 }
 
-/// The uniform block at time `t` (ticks).
-fn uniforms(t: f64, frame: &Framing, style: Style, mean: [f32; 3]) -> Uniforms {
+/// The troll's 6-bit palette at fade `f` (0–60) and flash `w`: entry 0 is
+/// `w·63` grey, the rest `(f·63 + v·(64 − f))/64` — the shader's former
+/// `faded`, now the enhancer's palette.
+pub fn faded_palette(palette: &[[u8; 3]; 256], f: f32, w: f32) -> [[f32; 3]; 256] {
+    let mut out = palette.map(|c| c.map(|v| (f * 63.0 + f32::from(v) * (64.0 - f)) / 64.0));
+    out[0] = [w * 63.0; 3];
+    out
+}
+
+/// The uniform block at time `t` (ticks). `is_art`: the troll is replacement
+/// art, faded toward white in the shader instead of through a palette.
+fn uniforms(t: f64, frame: &Framing, style: Style, mean: [f32; 3], is_art: bool) -> Uniforms {
     let mut u: Uniforms = [[0.0; 4]; SLOTS];
     let view = if style == Style::Classic {
         classic_transform(frame)
@@ -96,7 +112,14 @@ fn uniforms(t: f64, frame: &Framing, style: Style, mean: [f32; 3]) -> Uniforms {
     } else {
         (BAND, 0.0)
     };
-    u[PHASE] = [phase, b as f32, 0.0, 0.0];
+    // z: the enhanced picture's base level, unclamped so the squeeze's
+    // factor can lift it from below zero; w: 1 = replacement art.
+    let base_lod = if style == Style::Classic {
+        0.0
+    } else {
+        (SCALE as f32 * view[1] / 0.6).log2()
+    };
+    u[PHASE] = [phase, b as f32, base_lod, if is_art { 1.0 } else { 0.0 }];
     u[MEAN] = [mean[0], mean[1], mean[2], 0.0];
     let (w, hgt) = (frame.width as f32, frame.height as f32);
     u[SIZE] = [w, hgt, view[2], w * view[0] + view[2]];
@@ -139,6 +162,15 @@ pub struct PanicendPass {
     mean: [f32; 3],
     /// Classic's tick whose frame and DAC are uploaded.
     uploaded: Option<i64>,
+    enhancer: Enhancer,
+    troll: Enhanced,
+    /// The troll's indices (the enhancer's input).
+    troll_index: wgpu::TextureView,
+    palette: [[u8; 3]; 256],
+    /// The (fade, flash) the enhanced troll shows; `None` for art.
+    last_key: Option<(f32, f32)>,
+    is_art: bool,
+    runs: u32,
 }
 
 impl PanicendPass {
@@ -148,7 +180,9 @@ impl PanicendPass {
         let device = &gpu.device;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("panicend"),
-            source: wgpu::ShaderSource::Wgsl(srgb::with_wgsl(include_str!("panicend.wgsl")).into()),
+            source: wgpu::ShaderSource::Wgsl(
+                srgb::with_wgsl(&srr_picture::with_wgsl(include_str!("panicend.wgsl"))).into(),
+            ),
         });
         let params = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("panicend params"),
@@ -156,21 +190,56 @@ impl PanicendPass {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let palette: Vec<i32> = picture
-            .palette
-            .iter()
-            .flat_map(|c| [i32::from(c[0]), i32::from(c[1]), i32::from(c[2]), 0])
-            .collect();
-        let palette_buffer = storage(gpu, "panicend palette", &palette);
         let dac = storage(gpu, "panicend dac", &[0i32; 256 * 4]);
-        let troll = texture(
+        let index_texture = texture(
             gpu,
             "panicend TROLL.UP",
             wgpu::TextureFormat::R8Uint,
             WIDTH as u32,
             HEIGHT as u32,
         );
-        write(gpu, &troll, 1, &picture.pixels);
+        write(gpu, &index_texture, 1, &picture.pixels);
+        let troll_index = index_texture.create_view(&Default::default());
+        let enhancer = Enhancer::new(gpu);
+        let mut runs = 0;
+        let (troll, is_art) = match art::lookup("troll") {
+            Some(png) => (
+                Enhanced::from_art(gpu, png, PICTURE, false).unwrap_or_else(|e| {
+                    panic!("assets/art/troll.png (bundled replacement art) is unusable: {e:#}")
+                }),
+                true,
+            ),
+            None => {
+                let enhanced = Enhanced::new(gpu, PICTURE, SCALE);
+                let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("panicend enhance"),
+                });
+                enhancer.run(
+                    gpu,
+                    &mut enc,
+                    &Input {
+                        index: &troll_index,
+                        size: PICTURE,
+                        mask: MaskRule::None,
+                        cutout: false,
+                    },
+                    &Palette::from_6bit_f32(&faded_palette(&picture.palette, 0.0, 0.0)),
+                    &enhanced,
+                );
+                gpu.queue.submit([enc.finish()]);
+                runs += 1;
+                (enhanced, false)
+            }
+        };
+        let troll_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("panicend troll"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            ..Default::default()
+        });
         let sums_texture = texture(
             gpu,
             "panicend prefix sums",
@@ -207,18 +276,22 @@ impl PanicendPass {
         };
         let uint = tex(wgpu::TextureSampleType::Uint);
         let float = tex(wgpu::TextureSampleType::Float { filterable: false });
+        let filterable = tex(wgpu::TextureSampleType::Float { filterable: true });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("panicend"),
             entries: &[
                 entry(0, buffer(wgpu::BufferBindingType::Uniform)),
-                entry(1, buffer(read_only)),
                 entry(2, buffer(read_only)),
-                entry(3, uint),
                 entry(4, float),
                 entry(5, uint),
+                entry(6, filterable),
+                entry(
+                    7,
+                    wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                ),
             ],
         });
-        let views = [&troll, &sums_texture, &frame].map(|t| t.create_view(&Default::default()));
+        let views = [&sums_texture, &frame].map(|t| t.create_view(&Default::default()));
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("panicend"),
             layout: &layout,
@@ -228,24 +301,24 @@ impl PanicendPass {
                     resource: params.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: palette_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
                     binding: 2,
                     resource: dac.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
-                    binding: 3,
+                    binding: 4,
                     resource: wgpu::BindingResource::TextureView(&views[0]),
                 },
                 wgpu::BindGroupEntry {
-                    binding: 4,
+                    binding: 5,
                     resource: wgpu::BindingResource::TextureView(&views[1]),
                 },
                 wgpu::BindGroupEntry {
-                    binding: 5,
-                    resource: wgpu::BindingResource::TextureView(&views[2]),
+                    binding: 6,
+                    resource: wgpu::BindingResource::TextureView(troll.view()),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 7,
+                    resource: wgpu::BindingResource::Sampler(&troll_sampler),
                 },
             ],
         });
@@ -289,7 +362,19 @@ impl PanicendPass {
                 .collect(),
             mean: sums::mean_colour(picture),
             uploaded: None,
+            enhancer,
+            troll,
+            troll_index,
+            palette: picture.palette,
+            last_key: (!is_art).then_some((0.0, 0.0)),
+            is_art,
+            runs,
         }
+    }
+
+    /// How many times the enhancer has run on the troll.
+    pub fn runs(&self) -> u32 {
+        self.runs
     }
 
     /// Draws time `t` (ticks) over the whole of `target.view`
@@ -317,7 +402,26 @@ impl PanicendPass {
                 self.uploaded = Some(tick);
             }
         }
-        let u = uniforms(t, frame, style, self.mean);
+        if style == Style::Smooth && !self.is_art {
+            let key = (timeline::fade(t) as f32, timeline::flash(t) as f32);
+            if Some(key) != self.last_key {
+                self.enhancer.run(
+                    gpu,
+                    enc,
+                    &Input {
+                        index: &self.troll_index,
+                        size: PICTURE,
+                        mask: MaskRule::None,
+                        cutout: false,
+                    },
+                    &Palette::from_6bit_f32(&faded_palette(&self.palette, key.0, key.1)),
+                    &self.troll,
+                );
+                self.runs += 1;
+                self.last_key = Some(key);
+            }
+        }
+        let u = uniforms(t, frame, style, self.mean, self.is_art);
         gpu.queue
             .write_buffer(&self.params, 0, bytemuck::cast_slice(&u));
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -409,23 +513,34 @@ mod tests {
     #[test]
     fn the_uniforms_carry_the_phases() {
         for f in [frame(320, 180), frame(180, 320)] {
-            let u = uniforms(0.0, &f, Style::Smooth, [0.0; 3]);
+            let u = uniforms(0.0, &f, Style::Smooth, [0.0; 3], false);
             let r = timeline::half_rows(&f) as f32;
             assert_eq!(u[MISC][..3], [0.0, r, r]);
             assert_eq!(u[CURVES], [0.0, 0.0, 1.0, 0.0]);
             assert_eq!(u[PHASE][0], BAND);
         }
         let f = frame(320, 180);
-        assert_eq!(uniforms(12.9, &f, Style::Smooth, [0.0; 3])[CURVES][2], 1.0);
-        assert_eq!(uniforms(59.49, &f, Style::Smooth, [0.0; 3])[PHASE][0], BAND);
-        assert_eq!(uniforms(59.5, &f, Style::Smooth, [0.0; 3])[PHASE][0], BLACK);
         assert_eq!(
-            uniforms(60.99, &f, Style::Smooth, [0.0; 3])[PHASE][0],
+            uniforms(12.9, &f, Style::Smooth, [0.0; 3], false)[CURVES][2],
+            1.0
+        );
+        assert_eq!(
+            uniforms(59.49, &f, Style::Smooth, [0.0; 3], false)[PHASE][0],
+            BAND
+        );
+        assert_eq!(
+            uniforms(59.5, &f, Style::Smooth, [0.0; 3], false)[PHASE][0],
             BLACK
         );
-        let u = uniforms(61.0, &f, Style::Smooth, [0.0; 3]);
-        assert_eq!(u[PHASE], [DOT, 63.0, 0.0, 0.0]);
-        let u = uniforms(0.0, &f, Style::Classic, [0.0; 3]);
+        assert_eq!(
+            uniforms(60.99, &f, Style::Smooth, [0.0; 3], false)[PHASE][0],
+            BLACK
+        );
+        let u = uniforms(61.0, &f, Style::Smooth, [0.0; 3], false);
+        assert_eq!(u[PHASE][..2], [DOT, 63.0]);
+        // The base level is TECHNO's, 4 · view.y / 0.6 in log2: 0 at 16:9 here.
+        assert_eq!(u[PHASE][2], (4.0 * u[VIEW][1] / 0.6).log2());
+        let u = uniforms(0.0, &f, Style::Classic, [0.0; 3], false);
         assert_eq!(u[MISC][0], 1.0);
         // 16:9 is 240·16/9 units wide, centred on 160.
         let half = 240.0 * 16.0 / 9.0 / 2.0;
@@ -466,6 +581,29 @@ mod tests {
         let k = classic_transform(&frame(180, 320));
         assert!((f64::from(k[0]) - 237.0 / 180.0).abs() < 1e-5);
         assert!((f64::from(k[2]) - 40.0).abs() < 1e-4);
+    }
+
+    /// The CPU twin of the shader's old `faded`.
+    #[test]
+    fn faded_palette_is_the_shaders_faded() {
+        let mut pal = [[0u8; 3]; 256];
+        pal[0] = [9, 9, 9];
+        pal[5] = [10, 20, 40];
+        let p = faded_palette(&pal, 0.0, 0.5);
+        assert_eq!(p[0], [31.5; 3]);
+        assert_eq!(p[5], [10.0, 20.0, 40.0]);
+        let p = faded_palette(&pal, 64.0, 1.0);
+        assert_eq!(p[0], [63.0; 3]);
+        assert_eq!(p[5], [63.0; 3]);
+        let p = faded_palette(&pal, 32.0, 0.0);
+        assert_eq!(
+            p[5],
+            [
+                (32.0 * 63.0 + 10.0 * 32.0) / 64.0,
+                (32.0 * 63.0 + 20.0 * 32.0) / 64.0,
+                (32.0 * 63.0 + 40.0 * 32.0) / 64.0
+            ]
+        );
     }
 
     #[test]

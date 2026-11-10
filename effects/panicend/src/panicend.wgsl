@@ -34,7 +34,8 @@ struct U {
     // x: f (fade, 0–60); y: w (flash); z: ℓ (line fraction); w: m (box mix).
     curves: vec4<f32>,
     // x: the phase (0 band or line, 1 black, 2 dot); y: the dot's 6-bit
-    // brightness.
+    // brightness; z: the enhanced troll's base level (log2, unclamped);
+    // w: 1 = the troll is replacement art.
     phase: vec4<f32>,
     // rgb: the troll's mean 6-bit colour (the band's glow colour, unfaded).
     mean: vec4<f32>,
@@ -44,11 +45,13 @@ struct U {
 };
 
 @group(0) @binding(0) var<uniform> u: U;
-@group(0) @binding(1) var<storage, read> palette: array<vec4<i32>, 256>;
 @group(0) @binding(2) var<storage, read> dac: array<vec4<i32>, 256>;
-@group(0) @binding(3) var troll_pic: texture_2d<u32>;
 @group(0) @binding(4) var sums: texture_2d<f32>;
 @group(0) @binding(5) var frame_pic: texture_2d<u32>;
+// The troll through `srr-picture`, already faded and flashed by the palette
+// it was run with (`pass.rs`); the hand-off frame equals TECHNO's.
+@group(0) @binding(6) var troll_tex: texture_2d<f32>;
+@group(0) @binding(7) var troll_sampler: sampler;
 
 @vertex
 fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
@@ -76,26 +79,8 @@ fn classic(p: vec2<f32>) -> vec3<f32> {
 
 // ---- Smooth (spec §4.3) ----
 
-// The faded, flashed 6-bit colour of a texel: index 0 shows the flash.
-fn faded(index: u32) -> vec3<f32> {
-    let f = u.curves.x;
-    if (index == 0u) {
-        return vec3<f32>(u.curves.y * 63.0);
-    }
-    let v = vec3<f32>(palette[index].rgb);
-    return (f * 63.0 + v * (64.0 - f)) / 64.0;
-}
-
-// TECHNO's rest frame: rows clamp to the picture (TC4), columns to the
-// painted 44–276 (TC6 at full weight).
-fn texel(t: vec2<i32>) -> vec3<f32> {
-    let c = vec2<i32>(clamp(t.x, 44, 276), clamp(t.y, 0, 399));
-    return decode6(faded(textureLoad(troll_pic, c, 0).r));
-}
-
-// Catmull-Rom weights for taps −1, 0, 1, 2 at fraction t. Copied from
-// `effects/techno/src/techno.wgsl`'s `catmull_rom` (TECHNO's shader exposes
-// no module to share).
+// Catmull-Rom weights for taps −1, 0, 1, 2 at fraction t. Only the squeeze's
+// `boxed` uses it now; the un-squeezed picture goes through `picture_sample`.
 fn catmull_rom(t: f32) -> vec4<f32> {
     let t2 = t * t;
     let t3 = t2 * t;
@@ -107,22 +92,17 @@ fn catmull_rom(t: f32) -> vec4<f32> {
     );
 }
 
-// TECHNO's smooth troll at source (x, row), as `techno.wgsl`'s `troll`.
-fn bicubic(s: vec2<f32>) -> vec3<f32> {
-    let q = s - 0.5;
-    let base = floor(q);
-    let wx = catmull_rom(q.x - base.x);
-    let wy = catmull_rom(q.y - base.y);
-    let b = vec2<i32>(base);
-    var sum = vec3<f32>(0.0);
-    for (var j = 0; j < 4; j++) {
-        var row = vec3<f32>(0.0);
-        for (var i = 0; i < 4; i++) {
-            row += wx[i] * texel(b + vec2<i32>(i - 1, j - 1));
-        }
-        sum += wy[j] * row;
+// TECHNO's smooth troll at source (x, row) and level `lod`, as `techno.wgsl`'s
+// `troll`: columns clamp to the painted 44.5–276.5 (TC6 at full weight), rows
+// to the picture (the sampler). Replacement art has no palette to fade, so it
+// is mixed toward white in linear light (and has no index 0 to flash).
+fn bicubic(s: vec2<f32>, lod: f32) -> vec3<f32> {
+    let e = vec2<f32>(clamp(s.x, 44.5, 276.5), s.y) / vec2<f32>(320.0, 400.0);
+    var c = picture_sample(troll_tex, troll_sampler, e, lod).rgb;
+    if (u.phase.w > 0.5) {
+        c = mix(vec3<f32>(1.0), c, (64.0 - u.curves.x) / 64.0);
     }
-    return clamp(sum, vec3<f32>(0.0), vec3<f32>(1.0));
+    return clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
 // The running sums (S.rgb, N) of painted column `col` (0–232) at row
@@ -210,7 +190,9 @@ fn band(p: vec2<f32>) -> vec3<f32> {
         var bx = vec3<f32>(0.0);
         if (m < 1.0) {
             let s = MIDDLE + (clamp(y, c - h, c + h) - c) * scale;
-            cr = bicubic(vec2<f32>(r.x, s));
+            // Level: the base plus the squeeze's source rows per pixel.
+            let lod = max(u.phase.z + log2(max(scale, 1.0)), 0.0);
+            cr = bicubic(vec2<f32>(r.x, s), lod);
         }
         if (m > 0.0) {
             var a = MIDDLE + (top - c) * scale;
