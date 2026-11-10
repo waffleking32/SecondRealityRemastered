@@ -77,58 +77,6 @@ fn classic(r: vec2<f32>) -> vec3<f32> {
     return decode6(pal[index].rgb);
 }
 
-// Catmull-Rom weights for taps −1, 0, 1, 2 at fraction t.
-fn catmull_rom(t: f32) -> vec4<f32> {
-    let t2 = t * t;
-    let t3 = t2 * t;
-    return 0.5 * vec4<f32>(
-        -t3 + 2.0 * t2 - t,
-        3.0 * t3 - 5.0 * t2 + 2.0,
-        -3.0 * t3 + 4.0 * t2 + t,
-        t3 - t2,
-    );
-}
-
-// Catmull-Rom at level `level`, as nine bilinear taps: `pos` in level-0
-// texels (a texel's centre at i + 0.5).
-fn catmull9(t: texture_2d<f32>, s: sampler, pos: vec2<f32>, level: i32) -> vec3<f32> {
-    let dims = vec2<f32>(textureDimensions(t, level));
-    let full = vec2<f32>(textureDimensions(t, 0));
-    let q = pos * dims / full - 0.5;
-    let b = floor(q);
-    let f = q - b;
-    let wx = catmull_rom(f.x);
-    let wy = catmull_rom(f.y);
-    let mx = wx.y + wx.z;
-    let my = wy.y + wy.z;
-    let tx = vec3<f32>(b.x - 0.5, b.x + 0.5 + wx.z / mx, b.x + 2.5) / dims.x;
-    let ty = vec3<f32>(b.y - 0.5, b.y + 0.5 + wy.z / my, b.y + 2.5) / dims.y;
-    let kx = vec3<f32>(wx.x, mx, wx.w);
-    let ky = vec3<f32>(wy.x, my, wy.w);
-    var sum = vec3<f32>(0.0);
-    for (var j = 0; j < 3; j++) {
-        var row = vec3<f32>(0.0);
-        for (var i = 0; i < 3; i++) {
-            row += kx[i] * textureSampleLevel(t, s, vec2<f32>(tx[i], ty[j]), f32(level)).rgb;
-        }
-        sum += ky[j] * row;
-    }
-    return sum;
-}
-
-// Catmull-Rom at a fractional LOD: the two nearest levels, blended.
-fn filtered(t: texture_2d<f32>, s: sampler, pos: vec2<f32>, lod: f32) -> vec3<f32> {
-    let top = f32(textureNumLevels(t) - 1u);
-    let l = clamp(lod, 0.0, top);
-    let l0 = floor(l);
-    var c = catmull9(t, s, pos, i32(l0));
-    if (l > l0) {
-        c = mix(c, catmull9(t, s, pos, i32(l0) + 1), l - l0);
-    }
-    // Catmull-Rom overshoots; keep it displayable.
-    return clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
-}
-
 // The wipe's coverage at picture position `q` (already clamped): the row's
 // span after n frames (spec §4.2), box-filtered over one output pixel.
 fn wipe(q: vec2<f32>) -> f32 {
@@ -151,7 +99,7 @@ fn face(q: vec2<f32>) -> vec3<f32> {
     if (mask <= 0.0) {
         return vec3<f32>(0.0);
     }
-    return mask * filtered(picture, picture_sampler, c, u.s.b.w);
+    return mask * picture_sample(picture, picture_sampler, c / vec2<f32>(320.0, 200.0), u.s.b.w).rgb;
 }
 
 // The glass ball over the face (spec §4.3), `r` in units. The face under
@@ -203,7 +151,7 @@ fn rotozoom(px: f32, py: f32) -> vec3<f32> {
     let vv = k.y + row * k.w * ASPECT / 1024.0 - col * k.z / 1024.0;
     let t = vec2<f32>(uu, vv);
     let wrapped = t - 256.0 * floor(t / 256.0);
-    let c = encode6(filtered(rotpic, rotpic_sampler, wrapped, u.s.c.z));
+    let c = encode6(picture_sample(rotpic, rotpic_sampler, wrapped / 256.0, u.s.c.z).rgb);
     let flashed = min(vec3<f32>(63.0), c + u.s.c.x);
     let a = u.s.c.y;
     return decode6(flashed * (63.0 - a) / 63.0 + a);
