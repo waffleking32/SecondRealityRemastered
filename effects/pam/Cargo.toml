@@ -12,7 +12,7 @@ sr-assets.workspace = true
 sr-engine.workspace = true
 srr-core.workspace = true
 srr-gpu.workspace = true
-srr-text.workspace = true
+srr-picture.workspace = true
 wgpu.workspace = true
 
 [dev-dependencies]

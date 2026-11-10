@@ -58,18 +58,6 @@ fn landscape_palette(v: u32) -> vec3<u32> {
     return landscape_pal[min(v, 63u)].rgb;
 }
 
-// Catmull-Rom weights for taps -1, 0, 1, 2 at fraction t. PAM's `pam_delta` still uses it.
-fn landscape_catmull_rom(t: f32) -> vec4<f32> {
-    let t2 = t * t;
-    let t3 = t2 * t;
-    return 0.5 * vec4<f32>(
-        -t3 + 2.0 * t2 - t,
-        3.0 * t3 - 5.0 * t2 + 2.0,
-        -3.0 * t3 + 4.0 * t2 + t,
-        t3 - t2,
-    );
-}
-
 // The canvas at canvas position `pos` (1× texels: the band is rows 400-549), `lod` in the
 // 2× canvas's levels (`landscape::canvas_lod`): `picture_sample`'s de-ringed Catmull-Rom,
 // blending the two nearest levels. The sampler mirrors past the panorama's ends and
