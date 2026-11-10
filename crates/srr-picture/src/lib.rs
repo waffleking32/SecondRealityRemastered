@@ -1,6 +1,7 @@
 //! The picture enhancer's shared pieces: palettes, the enhanced-picture texture, CPU mips and the
 //! `picture_sample` WGSL.
 
+pub mod art;
 mod enhanced;
 mod enhancer;
 pub mod mips;
