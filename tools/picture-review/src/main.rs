@@ -248,9 +248,16 @@ fn dump(gpu: &Gpu, enhancer: &Enhancer, s: &Source, out: &Path, crops: &[Crop]) 
     }
     for c in crops.iter().filter(|c| c.name == s.name) {
         let [x, y, cw, ch] = c.rect;
+        anyhow::ensure!(
+            cw > 0 && ch > 0 && x < before.w && y < before.h,
+            "crop {x},{y},{cw},{ch} of {} is outside the {}x{} 4x picture",
+            s.name,
+            before.w,
+            before.h
+        );
         let path = out
             .join("crops")
-            .join(format!("{}-{x}x{y}-z{}.png", s.name, c.zoom));
+            .join(format!("{}-{x}x{y}-{cw}x{ch}-z{}.png", s.name, c.zoom));
         let (b, a) = (before.crop(x, y, cw, ch), after.crop(x, y, cw, ch));
         b.zoom(c.zoom).beside(&a.zoom(c.zoom)).write(&path)?;
     }

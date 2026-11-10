@@ -375,11 +375,12 @@ amendments take precedence over the sections above; every later task follows the
   `edge_texture`, `deband_texture` and `lod_bias` exist for consumers, tests and the review tool;
   `Enhancer::mips` is public. Every `new` that can run the enhancer runs it once at
   construction with the plain palette, so a consumer never samples an empty texture.
-- **A10 — de-banding gated on the 3×3 distinct-colour count.** On the real pictures the bilateral
-  mean smears fine low-contrast textures (the ice in HOI and PAM, HILLBACK's ground) into a blur,
-  and no σ_C in 0.02–0.05 avoids it: a one-step texture jump and a one-step band jump have the
-  same distance. They differ in pattern: a band boundary or a 2×2 dither checker has at most two
-  distinct palette entries in its 3×3, texture has several. Pass 1 counts the distinct entries
-  `n` (index, and the mask flag for `Rg8Uint`) among the nine taps and outputs
-  `S = mix(own colour, bilateral mean, 1 − smoothstep(N_BAND, N_TEXTURE, n))`, with
-  `N_BAND = 2` and `N_TEXTURE = 4` in `tuning`. E is unchanged.
+- **A10 — de-banding gated on the distinct-colour count of a (2·N_RADIUS+1)² window.** On the
+  real pictures the bilateral mean smears fine low-contrast textures (the ice in HOI and PAM,
+  HILLBACK's ground) into a blur, and no σ_C in 0.02–0.05 avoids it: a one-step texture jump and
+  a one-step band jump have the same distance. They differ in pattern: a band boundary or a 2×2
+  dither checker has at most two distinct palette entries in its neighbourhood, texture has
+  several. Pass 1 counts the distinct entries `n` (index, and the mask flag for `Rg8Uint`) among
+  the taps of the window (5×5 with the frozen `N_RADIUS = 2`) and outputs
+  `S = mix(own colour, bilateral mean, 1 − smoothstep(N_BAND, N_TEXTURE, n))`, with `N_BAND = 2`
+  and `N_TEXTURE = 3` in `tuning`. E is unchanged.
