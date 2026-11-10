@@ -3,6 +3,7 @@
 //! pass draws into the resolved 1-sample `view`).
 
 use landscape::Panorama;
+use pam::pass::{PamPass, Params};
 use pam::{DURATION_TICKS, Pam, anim, reference, timeline};
 use srr_core::{Effect, Framing, Style, Time};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
@@ -29,6 +30,18 @@ fn render_at(gpu: &Gpu, effect: &mut dyn Effect<Gpu>, t: Time, w: u32, h: u32) -
 
 fn render(gpu: &Gpu, effect: &mut dyn Effect<Gpu>, ticks: f64, w: u32, h: u32) -> Vec<u8> {
     render_at(gpu, effect, Time::from_ticks(ticks), w, h)
+}
+
+/// Tick `t` in `style` drawn by `pass` directly into a 4-sample `w` × `h`
+/// target, through the band's view.
+fn draw(gpu: &Gpu, pass: &mut PamPass, t: f64, style: Style, w: u32, h: u32) -> Vec<u8> {
+    let xform = landscape::band_transform(&Framing {
+        width: w,
+        height: h,
+    });
+    render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
+        pass.draw(gpu, enc, target, t, style, xform)
+    })
 }
 
 fn pixel(rgba: &[u8], w: u32, x: u32, y: u32) -> [u8; 3] {
@@ -120,8 +133,8 @@ fn classic_cells_equal_the_reference() {
 
 /// Smooth at t = 261 (frame 15 exactly, α = 0, no wash), 320 × 180: where the
 /// frame's 3 × 3 neighbourhood of the pixel's cell is one index (inside the
-/// band, so the canvas is the background page there), smooth's Catmull-Rom
-/// of base + D is the frame's colour, as classic shows it, within 2/255.
+/// band, so the canvas is the background page there), base + the enhanced
+/// frame − the enhanced background is the frame's colour, as classic shows it, within 2/255.
 #[test]
 fn smooth_at_a_whole_frame_is_the_frame() {
     let Some(gpu) = require_adapter() else { return };
@@ -207,7 +220,9 @@ fn smooth_is_continuous_and_classic_steps() {
 }
 
 /// Tick 300 rendered cold equals tick 300 rendered after 360 and 120: no
-/// history carries between frames (the landscape bound, the uniforms).
+/// history carries between frames (the landscape bound, the uniforms). At the
+/// pass, smooth 300 also survives a classic draw and other frames in the
+/// enhancer's slots between two smooth draws.
 #[test]
 fn rendering_is_a_pure_function_of_time() {
     let Some(gpu) = require_adapter() else { return };
@@ -225,6 +240,44 @@ fn rendering_is_a_pure_function_of_time() {
             );
             assert!(direct == after, "{name} {w}x{h}: frames differ");
         }
+    }
+    for (w, h) in SHAPES {
+        let mut pass = PamPass::new(&gpu).unwrap();
+        let first = draw(&gpu, &mut pass, 300.0, Style::Smooth, w, h);
+        draw(&gpu, &mut pass, 300.0, Style::Classic, w, h);
+        draw(&gpu, &mut pass, 230.5, Style::Smooth, w, h);
+        draw(&gpu, &mut pass, 351.0, Style::Classic, w, h);
+        let again = draw(&gpu, &mut pass, 300.0, Style::Smooth, w, h);
+        assert!(
+            first == again,
+            "pass {w}x{h}: smooth 300 differs after classic"
+        );
+    }
+}
+
+/// The enhancer runs once at construction (the background page), then once
+/// per frame a smooth draw wants that no slot holds: 262 wants frames 15 and
+/// 16 (two runs), 263 the same (none), 266 frames 16 and 17 (one).
+#[test]
+fn slots_follow_the_frames() {
+    let Some(gpu) = require_adapter() else { return };
+    let (w, h) = SHAPES[0];
+    let xform = landscape::band_transform(&Framing {
+        width: w,
+        height: h,
+    });
+    let layers = |t: f64| {
+        let (p, _) = Params::at(t, Style::Smooth, xform, (w, h));
+        (p.state[2], p.state[3])
+    };
+    assert_eq!(layers(262.0), (15, 16));
+    assert_eq!(layers(263.0), (15, 16));
+    assert_eq!(layers(266.0), (16, 17));
+    let mut pass = PamPass::new(&gpu).unwrap();
+    assert_eq!(pass.runs(), 1, "the background");
+    for (t, runs) in [(262.0, 3), (263.0, 3), (266.0, 4)] {
+        draw(&gpu, &mut pass, t, Style::Smooth, w, h);
+        assert_eq!(pass.runs(), runs, "after {t}");
     }
 }
 

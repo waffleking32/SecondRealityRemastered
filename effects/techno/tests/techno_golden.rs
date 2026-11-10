@@ -192,7 +192,9 @@ fn classic_9_16_troll_has_no_black_side_columns() {
 /// Ruling TC4: in 9:16 the rows above the picture repeat its top row (no
 /// flat band). Ruling TC6: at rest, smooth extends the painted columns 44 and
 /// 276 over the asset's index-0 margins in every shape, 4:3 included;
-/// classic keeps the original's black margins.
+/// classic keeps the original's black margins. Smooth no longer shows the
+/// palette at texel centres (the picture enhancer de-bands by design), so
+/// its margins are checked against the painted edge columns instead.
 #[test]
 fn the_troll_extends_its_edges_at_rest() {
     let Some(mut rig) = Rig::new() else { return };
@@ -228,31 +230,29 @@ fn the_troll_extends_its_edges_at_rest() {
         "classic 16:9 right column"
     );
 
-    // Smooth at 4:3: a texel centre is a pixel centre, so the bicubic is the
-    // texel itself; the margins carry columns 44 and 276 on every row.
+    // Smooth at 4:3: the margins carry columns 44 and 276 on every row
+    // (the shading itself is the enhancer's de-banded one, so the margin is
+    // compared with the pixel at the painted edge, not with the palette).
     let (w, h) = (1600, 1200);
     let rgba = rig.render(3600.0, Style::Smooth, w, h);
-    for y in 0..400usize {
+    let close = |got: [u8; 3], want: [u8; 3], what: &str| {
+        for c in 0..3 {
+            assert!(got[c].abs_diff(want[c]) <= 1, "{what}: {got:?} vs {want:?}");
+        }
+    };
+    for y in 20..380usize {
         let py = 3 * y + 1;
-        let yi = y as i64;
-        for x in [0usize, 10, 43] {
-            assert_colour(
-                pixel(&rgba, w, 5 * x + 2, py),
-                colour(44, yi),
-                &format!("smooth ({x}, {y})"),
-            );
-        }
-        for x in [277usize, 300, 319] {
-            assert_colour(
-                pixel(&rgba, w, 5 * x + 2, py),
-                colour(276, yi),
-                &format!("smooth ({x}, {y})"),
-            );
-        }
-        assert_colour(
-            pixel(&rgba, w, 5 * 160 + 2, py),
-            colour(160, yi),
-            &format!("smooth (160, {y})"),
+        let left = pixel(&rgba, w, 5 * 44 + 2, py);
+        let right = pixel(&rgba, w, 5 * 276 + 2, py);
+        close(
+            pixel(&rgba, w, 5 * 20 + 2, py),
+            left,
+            &format!("left ({y})"),
+        );
+        close(
+            pixel(&rgba, w, 5 * 300 + 2, py),
+            right,
+            &format!("right ({y})"),
         );
     }
 
@@ -275,4 +275,25 @@ fn the_troll_extends_its_edges_at_rest() {
         let rgba = rig.render(3480.0, style, w, h);
         assert_eq!(pixel(&rgba, w, 0, 90), [0; 3], "{style:?} 16:9 mid-pan");
     }
+}
+
+/// The enhancer runs at construction, then only when the flash offset
+/// changes: 3000 and 3000 (0, no run), 3500 (39), 3500.5 (37.5), 3600 (0).
+#[test]
+fn the_flash_reruns_the_enhancer_only_while_it_changes() {
+    let Some(mut rig) = Rig::new() else { return };
+    assert_eq!(rig.pass.runs(), 1, "new runs once");
+    for tick in [3000.0, 3000.0, 3500.0, 3500.5, 3600.0] {
+        rig.render(tick, Style::Smooth, 320, 180);
+    }
+    assert_eq!(rig.pass.runs(), 4);
+}
+
+/// A classic draw between two smooth draws of one tick changes nothing.
+#[test]
+fn a_classic_draw_between_smooth_draws_is_harmless() {
+    let Some(mut rig) = Rig::new() else { return };
+    let first = rig.render(3500.0, Style::Smooth, 320, 180);
+    rig.render(3500.0, Style::Classic, 320, 180);
+    assert!(rig.render(3500.0, Style::Smooth, 320, 180) == first);
 }

@@ -9,15 +9,19 @@
 
 use bytemuck::{Pod, Zeroable};
 use srr_core::Framing;
-use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
+use srr_gpu::{COLOR_FORMAT, Gpu, Target, f16::f32_to_f16, srgb};
+use srr_picture::{Enhanced, Enhancer, Input, MaskRule, Palette, art, mips};
 
 use crate::classic::Grid;
-use crate::data::{HEIGHT, WIDTH};
+use crate::data::{HEIGHT, WIDTH, data};
 use crate::lens::smooth_centre;
 use crate::palette::{flash_add, lens_fade, whiten};
 use crate::rotozoom::smooth_params;
-use crate::textures::{ROT_SIDE, half_bytes, mip_chain, picture_linear, rotpic_linear};
+use crate::textures::{ROT_SIDE, face_indices, rotpic_linear};
 use crate::timeline::{LENS_START, ROT_START};
+
+/// The enhancer's scale over the face.
+const FACE_SCALE: u32 = 4;
 
 /// The reference frame, 320 × 240 square units (a row is 1.2 units).
 const REF_W: f64 = 320.0;
@@ -86,10 +90,10 @@ pub struct SmoothUniforms {
 }
 
 /// Smooth's uniforms at continuous tick `s` (spec §4.2–§4.6).
-pub fn smooth_uniforms(s: f64, frame: &Framing) -> SmoothUniforms {
+pub fn smooth_uniforms(s: f64, frame: &Framing, face_scale: u32) -> SmoothUniforms {
     let upp = f64::from(view_transform(frame).units_per_px);
     let mut u = SmoothUniforms {
-        lod_picture: upp.log2().max(0.0) as f32,
+        lod_picture: (f64::from(face_scale) * upp).log2().max(0.0) as f32,
         ..Default::default()
     };
     let (rot_from, black_from) = (ROT_START as f64, (ROT_START - 1) as f64);
@@ -158,7 +162,7 @@ pub struct LnszoomPass {
     layout: wgpu::BindGroupLayout,
     params: wgpu::Buffer,
     palette: wgpu::Buffer,
-    picture: wgpu::TextureView,
+    face: Enhanced,
     rotpic: wgpu::TextureView,
     clamp: wgpu::Sampler,
     repeat: wgpu::Sampler,
@@ -174,7 +178,9 @@ impl LnszoomPass {
         let device = &gpu.device;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("lnszoom"),
-            source: wgpu::ShaderSource::Wgsl(srgb::with_wgsl(include_str!("lnszoom.wgsl")).into()),
+            source: wgpu::ShaderSource::Wgsl(
+                srgb::with_wgsl(&srr_picture::with_wgsl(include_str!("lnszoom.wgsl"))).into(),
+            ),
         });
         let uniform = |label, size: usize| {
             device.create_buffer(&wgpu::BufferDescriptor {
@@ -186,7 +192,7 @@ impl LnszoomPass {
         };
         let params = uniform("lnszoom params", std::mem::size_of::<Params>());
         let palette = uniform("lnszoom palette", 256 * 16);
-        let picture = upload_mips(gpu, "lnszoom picture", &picture_linear(), WIDTH, HEIGHT);
+        let face = enhance_face(gpu);
         let side = ROT_SIDE as usize;
         let rotpic = upload_mips(gpu, "lnszoom rotpic", &rotpic_linear(), side, side);
         let sampler = |label, mode| {
@@ -265,7 +271,7 @@ impl LnszoomPass {
             layout,
             params,
             palette,
-            picture,
+            face,
             rotpic,
             clamp,
             repeat,
@@ -284,6 +290,11 @@ impl LnszoomPass {
 
     /// How many times classic's grid texture has been (re)built since
     /// `new`: once per change of the grid's size.
+    /// The enhanced face's scale: 4 without art, else the art's.
+    pub fn face_scale(&self) -> u32 {
+        self.face.scale()
+    }
+
     pub fn grid_builds(&self) -> u32 {
         self.grid_builds
     }
@@ -312,7 +323,7 @@ impl LnszoomPass {
                 },
                 wgpu::BindGroupEntry {
                     binding: 3,
-                    resource: wgpu::BindingResource::TextureView(&self.picture),
+                    resource: wgpu::BindingResource::TextureView(self.face.view()),
                 },
                 wgpu::BindGroupEntry {
                     binding: 4,
@@ -471,7 +482,7 @@ fn upload_mips(
     w: usize,
     h: usize,
 ) -> wgpu::TextureView {
-    let chain = mip_chain(image, w as u32, h as u32);
+    let chain = mips::mip_chain(image, w as u32, h as u32);
     let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some(label),
         size: extent(w as u32, h as u32),
@@ -502,6 +513,58 @@ fn upload_mips(
         (lw, lh) = ((lw / 2).max(1), (lh / 2).max(1));
     }
     texture.create_view(&Default::default())
+}
+
+/// A level's texels as `Rgba16Float` bytes.
+fn half_bytes(level: &[[f32; 4]]) -> Vec<u8> {
+    level
+        .iter()
+        .flat_map(|t| t.iter().flat_map(|&v| f32_to_f16(v).to_le_bytes()))
+        .collect()
+}
+
+/// The face, enhanced once: bundled art if any, else the enhancer's run
+/// over the picture's indices.
+fn enhance_face(gpu: &Gpu) -> Enhanced {
+    let size = (WIDTH as u32, HEIGHT as u32);
+    if let Some(png) = art::lookup("lens") {
+        return Enhanced::from_art(gpu, png, size, false).unwrap_or_else(|e| {
+            panic!("assets/art/lens.png (bundled replacement art) is unusable: {e:#}")
+        });
+    }
+    let index = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("lnszoom face indices"),
+        size: extent(size.0, size.1),
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::R8Uint,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    write_grid(gpu, &index, size.0, size.1, &face_indices());
+    let view = index.create_view(&Default::default());
+    let enhancer = Enhancer::new(gpu);
+    let face = Enhanced::new(gpu, size, FACE_SCALE);
+    let mut enc = gpu
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("lnszoom enhance"),
+        });
+    enhancer.run(
+        gpu,
+        &mut enc,
+        &Input {
+            index: &view,
+            size,
+            mask: MaskRule::None,
+            cutout: false,
+        },
+        &Palette::from_6bit(&data().palette),
+        &face,
+    );
+    gpu.queue.submit([enc.finish()]);
+    face
 }
 
 #[cfg(test)]
@@ -543,28 +606,31 @@ mod tests {
     #[test]
     fn the_smooth_uniforms_follow_the_timeline() {
         let f = frame(320, 180);
-        assert_eq!(smooth_uniforms(0.0, &f).phase, BLACK);
-        assert_eq!(smooth_uniforms(1195.0, &f).phase, BLACK);
-        assert_eq!(smooth_uniforms(1195.9, &f).phase, BLACK);
-        assert_eq!(smooth_uniforms(3195.0, &f).phase, WHITE);
-        assert_eq!(smooth_uniforms(4000.0, &f).phase, WHITE);
-        let wipe = smooth_uniforms(20.0, &f);
+        assert_eq!(smooth_uniforms(0.0, &f, FACE_SCALE).phase, BLACK);
+        assert_eq!(smooth_uniforms(1195.0, &f, FACE_SCALE).phase, BLACK);
+        assert_eq!(smooth_uniforms(1195.9, &f, FACE_SCALE).phase, BLACK);
+        assert_eq!(smooth_uniforms(3195.0, &f, FACE_SCALE).phase, WHITE);
+        assert_eq!(smooth_uniforms(4000.0, &f, FACE_SCALE).phase, WHITE);
+        let wipe = smooth_uniforms(20.0, &f, FACE_SCALE);
         assert_eq!(
             (wipe.phase, wipe.wipe_n, wipe.fade_in),
             (PICTURE, 20.0, 0.0)
         );
-        let lens = smooth_uniforms(530.0, &f);
+        let lens = smooth_uniforms(530.0, &f, FACE_SCALE);
         assert!((lens.phi - 24.0 / 62.0).abs() < 1e-6 && lens.fade_in == 1.0);
         let [x, y] = smooth_centre(56.0);
         assert_eq!(lens.centre, [x as f32, (1.2 * y) as f32]);
-        assert!((smooth_uniforms(482.0, &f).fade_in - 0.5).abs() < 1e-6);
-        assert_eq!(smooth_uniforms(1189.0, &f).fade_in, 0.0);
-        let rot = smooth_uniforms(1196.0, &f);
+        assert!((smooth_uniforms(482.0, &f, FACE_SCALE).fade_in - 0.5).abs() < 1e-6);
+        assert_eq!(smooth_uniforms(1189.0, &f, FACE_SCALE).fade_in, 0.0);
+        let rot = smooth_uniforms(1196.0, &f, FACE_SCALE);
         assert_eq!((rot.phase, rot.flash), (ROT, 70.0));
-        let late = smooth_uniforms(3100.0, &f);
+        let late = smooth_uniforms(3100.0, &f, FACE_SCALE);
         assert_eq!((late.whiten, late.flash), (16.5, 0.0));
         assert!(late.lod_rot > 0.0);
-        assert!((wipe.lod_picture - (240.0f32 / 180.0).log2()).abs() < 1e-6);
-        assert_eq!(smooth_uniforms(300.0, &frame(1600, 1200)).lod_picture, 0.0);
+        assert!((wipe.lod_picture - (4.0f32 * 240.0 / 180.0).log2()).abs() < 1e-6);
+        assert_eq!(
+            smooth_uniforms(300.0, &frame(1600, 1200), FACE_SCALE).lod_picture,
+            0.0
+        );
     }
 }

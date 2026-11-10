@@ -120,6 +120,42 @@ fn logos_frames_match_their_goldens() {
     }
 }
 
+/// The enhancer runs once at construction (Held) and again only when the
+/// smooth fade's (kind, c) changes.
+#[test]
+fn smooth_reruns_the_enhancer_only_when_the_fade_changes() {
+    let Some(mut rig) = Rig::new() else { return };
+    let (w, h) = (160, 90);
+    assert_eq!(rig.part(Kind::Beg).pass.runs(), 1);
+    rig.render(Kind::Beg, 300.0, Style::Smooth, w, h);
+    rig.render(Kind::Beg, 300.0, Style::Smooth, w, h);
+    assert_eq!(rig.part(Kind::Beg).pass.runs(), 1, "Held does not re-run");
+    rig.render(Kind::Beg, 100.0, Style::Smooth, w, h);
+    assert_eq!(rig.part(Kind::Beg).pass.runs(), 2, "In (c = 58) runs");
+    rig.render(Kind::Beg, 100.0, Style::Classic, w, h);
+    rig.render(Kind::Beg, 100.0, Style::Smooth, w, h);
+    assert_eq!(rig.part(Kind::Beg).pass.runs(), 2, "same fade, no run");
+}
+
+/// On whole ticks the smooth fade's palette is the classic DAC, to rounding.
+#[test]
+fn the_smooth_fade_is_the_classic_dac_on_whole_ticks() {
+    let pic = picture::beglogo().unwrap();
+    for tick in [10, 42, 60, 100, 169, 170, 300] {
+        let f = fade::smooth_c(Part::Beg, tick as f64);
+        let smooth = fade::smooth_palette(Part::Beg, &pic, f);
+        let dac = fade::classic(Part::Beg, &pic, tick);
+        for (s, d) in smooth.iter().zip(&dac) {
+            for c in 0..3 {
+                assert!(
+                    (s[c] - f32::from(d[c])).abs() <= 1.0,
+                    "tick {tick}: {s:?} vs {d:?}"
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn whites_and_blacks() {
     let Some(mut rig) = Rig::new() else { return };

@@ -19,15 +19,21 @@ struct U {
     weights: vec4<f32>,
     // Smooth: layer k is sampled at c + (p − c) / xy, layer k + 1 at c + (p − c) / zw.
     scales: vec4<f32>,
+    // Smooth: the slots holding layers k (x) and k + 1 (y), -, -.
+    slots: vec4<i32>,
+    // The enhanced pictures' LOD (ruling A8: in the 4× pictures' levels).
+    lod: f32,
 };
 
 @group(0) @binding(0) var<uniform> u: U;
 // Classic: the tick's copy of PAL.PAL, 6-bit per channel.
 @group(0) @binding(1) var<uniform> pam_copy: array<vec4<u32>, 256>;
-// The 40 drawn frames' indices, 320 × 200.
+// The 40 drawn frames, 320 × 200: r the index, g the mask F_k ≠ B (the enhancer's).
 @group(0) @binding(2) var pam_frames: texture_2d_array<u32>;
-// Smooth: the 40 deltas D_k, linear RGB, signed.
-@group(0) @binding(3) var pam_deltas: texture_2d_array<f32>;
+// Smooth: two frames through `srr-picture` (linear, α the mask), and the background page B.
+@group(0) @binding(4) var pam_slot0: texture_2d<f32>;
+@group(0) @binding(5) var pam_slot1: texture_2d<f32>;
+@group(0) @binding(6) var pam_bg: texture_2d<f32>;
 
 // U2A's page starts at panorama column 320.
 const PAM_COLUMN: i32 = 320;
@@ -73,47 +79,20 @@ fn pam_classic(r: vec2<f32>) -> vec3<f32> {
     return srgb_decode(vec3<f32>(c) / 63.0);
 }
 
-// D_layer at continuous frame position `p` (texel i centred at i + 0.5): Catmull-Rom over
-// 4 × 4 texels as nine bilinear taps through `landscape_linear_clamp` (clamp-to-edge),
-// de-ringed by clamping per channel to the 2 × 2 nearest texels (LOGOS ruling SR1, PAM
-// PM8). Written here: the landscape's `landscape_catmull9` reads its own canvas only.
-fn pam_delta(layer: i32, p: vec2<f32>) -> vec3<f32> {
-    let dims = vec2<f32>(f32(PAM_WIDTH), f32(PAM_HEIGHT));
-    let q = p - 0.5;
-    let b = floor(q);
-    let f = q - b;
-    let wx = landscape_catmull_rom(f.x);
-    let wy = landscape_catmull_rom(f.y);
-    let mx = wx.y + wx.z;
-    let my = wy.y + wy.z;
-    let tx = vec3<f32>(b.x - 0.5, b.x + 0.5 + wx.z / mx, b.x + 2.5) / dims.x;
-    let ty = vec3<f32>(b.y - 0.5, b.y + 0.5 + wy.z / my, b.y + 2.5) / dims.y;
-    let kx = vec3<f32>(wx.x, mx, wx.w);
-    let ky = vec3<f32>(wy.x, my, wy.w);
-    var sum = vec3<f32>(0.0);
-    for (var j = 0; j < 3; j++) {
-        var line = vec3<f32>(0.0);
-        for (var i = 0; i < 3; i++) {
-            line += kx[i] * textureSampleLevel(
-                pam_deltas,
-                landscape_linear_clamp,
-                vec2<f32>(tx[i], ty[j]),
-                layer,
-                0.0,
-            ).rgb;
-        }
-        sum += ky[j] * line;
+// D at continuous frame position `p` from the frame in `slot`: the enhanced frame minus
+// the enhanced background, weighted by the frame's mask coverage (B where the frame is B,
+// so D is zero there), both through `picture_sample` (de-ringed Catmull-Rom, clamp-to-edge
+// through `landscape_linear_clamp`) at `u.lod` (spec §4.7 as amended, ruling A3).
+fn pam_delta(slot: i32, p: vec2<f32>) -> vec3<f32> {
+    let uv = p / vec2<f32>(f32(PAM_WIDTH), f32(PAM_HEIGHT));
+    var s: vec4<f32>;
+    if (slot == 0) {
+        s = picture_sample(pam_slot0, landscape_linear_clamp, uv, u.lod);
+    } else {
+        s = picture_sample(pam_slot1, landscape_linear_clamp, uv, u.lod);
     }
-    let hi_texel = vec2<i32>(PAM_WIDTH - 1, PAM_HEIGHT - 1);
-    let t0 = clamp(vec2<i32>(b), vec2<i32>(0), hi_texel);
-    let t1 = clamp(vec2<i32>(b) + 1, vec2<i32>(0), hi_texel);
-    let n00 = textureLoad(pam_deltas, t0, layer, 0).rgb;
-    let n10 = textureLoad(pam_deltas, vec2<i32>(t1.x, t0.y), layer, 0).rgb;
-    let n01 = textureLoad(pam_deltas, vec2<i32>(t0.x, t1.y), layer, 0).rgb;
-    let n11 = textureLoad(pam_deltas, t1, layer, 0).rgb;
-    let lo = min(min(n00, n10), min(n01, n11));
-    let hi = max(max(n00, n10), max(n01, n11));
-    return clamp(sum, lo, hi);
+    let b = picture_sample(pam_bg, landscape_linear_clamp, uv, u.lod);
+    return s.a * (s.rgb - b.rgb);
 }
 
 // Smooth (spec §4.5). The hold: U2A's smooth Done call, `landscape_view(u, v, 320, lod)`
@@ -127,9 +106,9 @@ fn pam_smooth(r: vec2<f32>) -> vec3<f32> {
     }
     let p = vec2<f32>(r.x, f32(PAM_BAND_TOP) + r.y / 1.2);
     let a = u.weights.x;
-    var d = (1.0 - a) * pam_delta(u.state.z, PAM_CENTRE + (p - PAM_CENTRE) / u.scales.xy);
+    var d = (1.0 - a) * pam_delta(u.slots.x, PAM_CENTRE + (p - PAM_CENTRE) / u.scales.xy);
     if (a > 0.0) {
-        d += a * pam_delta(u.state.w, PAM_CENTRE + (p - PAM_CENTRE) / u.scales.zw);
+        d += a * pam_delta(u.slots.y, PAM_CENTRE + (p - PAM_CENTRE) / u.scales.zw);
     }
     let lin = clamp(base + d, vec3<f32>(0.0), vec3<f32>(1.0));
     let w = u.weights.y;

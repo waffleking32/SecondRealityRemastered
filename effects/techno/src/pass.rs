@@ -9,6 +9,7 @@
 
 use srr_core::{Framing, Style};
 use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
+use srr_picture::{Enhanced, Enhancer, Input, MaskRule, Palette, art};
 
 use crate::rings::{self, LUT_SIDE, Pass};
 use crate::sin1024::SIN1024;
@@ -43,6 +44,10 @@ const CORNERS: usize = 39;
 const TROLL: usize = 127;
 const SIZE: usize = 128;
 const SLOTS: usize = 129;
+
+/// The troll picture's size, and the enhancer's scale over it.
+const PICTURE: (u32, u32) = (troll::WIDTH as u32, troll::HEIGHT as u32);
+const SCALE: u32 = 4;
 
 /// The scene codes of `misc.x`.
 const BLACK: f32 = 0.0;
@@ -87,7 +92,7 @@ fn rgb(c: [f32; 3]) -> [f32; 4] {
 }
 
 /// The uniform block for `scene`.
-fn uniforms(scene: &Scene, frame: &Framing, style: Style) -> Uniforms {
+fn uniforms(scene: &Scene, frame: &Framing, style: Style, is_art: bool, scale: u32) -> Uniforms {
     let mut u: Uniforms = [[0.0; 4]; SLOTS];
     let view = view_transform(frame);
     let tview = troll_transform(frame);
@@ -120,12 +125,23 @@ fn uniforms(scene: &Scene, frame: &Framing, style: Style) -> Uniforms {
         Scene::Troll { slide, fade, rest } => {
             let out_right = w * tview[0] + tview[2];
             // The picture's x 0 at rest is unit 0.
-            u[TROLL] = [*slide as f32 * out_right, *fade as f32, *rest as f32, 0.0];
+            // `w`: the texture level for picture rows per output pixel.
+            let lod = if style == Style::Classic {
+                0.0
+            } else {
+                (scale as f32 * tview[1] / 0.6).log2().max(0.0)
+            };
+            u[TROLL] = [*slide as f32 * out_right, *fade as f32, *rest as f32, lod];
             TROLL_SCENE
         }
     };
     let second = matches!(scene, Scene::Rings(p) if p.pass == Pass::Second);
-    u[MISC] = [code, classic, if second { 1.0 } else { 0.0 }, 0.0];
+    u[MISC] = [
+        code,
+        classic,
+        if second { 1.0 } else { 0.0 },
+        if is_art { 1.0 } else { 0.0 },
+    ];
     u[SIZE] = [w, h, 0.0, 0.0];
     u
 }
@@ -156,6 +172,16 @@ pub struct TechnoPass {
     pipeline: wgpu::RenderPipeline,
     bind_group: wgpu::BindGroup,
     params: wgpu::Buffer,
+    enhancer: Enhancer,
+    /// The smooth troll: 320×400 enhanced 4×.
+    troll: Enhanced,
+    /// The troll's indices (the enhancer's input, and the classic texture).
+    troll_index: wgpu::TextureView,
+    palette: [[u8; 3]; 256],
+    /// The flash offset `troll` was last built under.
+    last_flash: Option<f32>,
+    is_art: bool,
+    runs: u32,
 }
 
 impl TechnoPass {
@@ -165,7 +191,9 @@ impl TechnoPass {
         let device = &gpu.device;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("techno"),
-            source: wgpu::ShaderSource::Wgsl(srgb::with_wgsl(include_str!("techno.wgsl")).into()),
+            source: wgpu::ShaderSource::Wgsl(
+                srgb::with_wgsl(&srr_picture::with_wgsl(include_str!("techno.wgsl"))).into(),
+            ),
         });
         let params = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("techno params"),
@@ -186,13 +214,54 @@ impl TechnoPass {
         gpu.queue
             .write_buffer(&tables_buffer, 0, bytemuck::cast_slice(&tables));
         let lut = upload_u8(gpu, "techno d² lookup", LUT_SIDE, LUT_SIDE, &rings::lut());
-        let troll = upload_u8(
+        let troll_index = upload_u8(
             gpu,
             "techno TROLL.UP",
             troll::WIDTH as u32,
             troll::HEIGHT as u32,
             &picture.pixels,
         );
+
+        let enhancer = Enhancer::new(gpu);
+        let mut runs = 0;
+        let (troll, is_art) = match art::lookup("troll") {
+            Some(png) => (
+                Enhanced::from_art(gpu, png, PICTURE, false).unwrap_or_else(|e| {
+                    panic!("assets/art/troll.png (bundled replacement art) is unusable: {e:#}")
+                }),
+                true,
+            ),
+            None => {
+                let enhanced = Enhanced::new(gpu, PICTURE, SCALE);
+                let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("techno enhance"),
+                });
+                enhancer.run(
+                    gpu,
+                    &mut enc,
+                    &Input {
+                        index: &troll_index,
+                        size: PICTURE,
+                        mask: MaskRule::None,
+                        cutout: false,
+                    },
+                    &Palette::from_6bit(&picture.palette),
+                    &enhanced,
+                );
+                gpu.queue.submit([enc.finish()]);
+                runs += 1;
+                (enhanced, false)
+            }
+        };
+        let troll_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("techno troll"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            ..Default::default()
+        });
 
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
             binding,
@@ -220,6 +289,18 @@ impl TechnoPass {
                 ),
                 entry(2, texture),
                 entry(3, texture),
+                entry(
+                    4,
+                    wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                ),
+                entry(
+                    5,
+                    wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                ),
             ],
         });
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -240,7 +321,15 @@ impl TechnoPass {
                 },
                 wgpu::BindGroupEntry {
                     binding: 3,
-                    resource: wgpu::BindingResource::TextureView(&troll),
+                    resource: wgpu::BindingResource::TextureView(&troll_index),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(troll.view()),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::Sampler(&troll_sampler),
                 },
             ],
         });
@@ -274,7 +363,19 @@ impl TechnoPass {
             pipeline,
             bind_group,
             params,
+            enhancer,
+            troll,
+            troll_index,
+            palette: picture.palette,
+            last_flash: Some(0.0),
+            is_art,
+            runs,
         }
+    }
+
+    /// How many times the enhancer has run on the troll.
+    pub fn runs(&self) -> u32 {
+        self.runs
     }
 
     /// Draws `scene` over the whole of `target.view` (single-sample).
@@ -290,7 +391,30 @@ impl TechnoPass {
         frame: &Framing,
         style: Style,
     ) {
-        let u = uniforms(scene, frame, style);
+        if let (Style::Smooth, Scene::Troll { fade, .. }) = (style, scene) {
+            let key = *fade as f32;
+            if !self.is_art && Some(key) != self.last_flash {
+                // The flash is a 6-bit offset on every palette entry.
+                let flashed = self
+                    .palette
+                    .map(|c| c.map(|v| (f32::from(v) + key).min(63.0)));
+                self.enhancer.run(
+                    gpu,
+                    enc,
+                    &Input {
+                        index: &self.troll_index,
+                        size: PICTURE,
+                        mask: MaskRule::None,
+                        cutout: false,
+                    },
+                    &Palette::from_6bit_f32(&flashed),
+                    &self.troll,
+                );
+                self.runs += 1;
+            }
+            self.last_flash = Some(key);
+        }
+        let u = uniforms(scene, frame, style, self.is_art, self.troll.scale());
         gpu.queue
             .write_buffer(&self.params, 0, bytemuck::cast_slice(&u));
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -412,14 +536,32 @@ mod tests {
     fn the_uniforms_carry_the_scene() {
         let t = crate::timeline::Timeline::new().unwrap();
         let f = frame(320, 240);
-        let u = uniforms(&t.at(3395.0, Style::Classic), &f, Style::Classic);
+        let u = uniforms(
+            &t.at(3395.0, Style::Classic),
+            &f,
+            Style::Classic,
+            false,
+            SCALE,
+        );
         assert_eq!(u[MISC][0], BARS);
         assert_eq!(u[BARS_MISC][..2], [280.0, 280.0]);
         assert_eq!(u[BAR_COLOURS + 4][..3], bars::colour(t_block(&t), 4));
-        let u = uniforms(&t.at(1000.0, Style::Classic), &f, Style::Classic);
+        let u = uniforms(
+            &t.at(1000.0, Style::Classic),
+            &f,
+            Style::Classic,
+            false,
+            SCALE,
+        );
         assert_eq!((u[MISC][0], u[MISC][2]), (RINGS, 1.0));
         assert_eq!(u[RINGS_A], [116.0, 53.0, 223.0, 91.0]);
-        let u = uniforms(&t.at(3505.0, Style::Classic), &f, Style::Classic);
+        let u = uniforms(
+            &t.at(3505.0, Style::Classic),
+            &f,
+            Style::Classic,
+            false,
+            SCALE,
+        );
         assert_eq!(u[TROLL], [5.0, 24.0, 1.0, 0.0]);
     }
 

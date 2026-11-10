@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "effects/*", "bins/*"]
+members = ["crates/*", "effects/*", "bins/*", "tools/*"]
 
 [workspace.package]
 edition = "2024"
@@ -21,6 +21,7 @@ pollster = "=1.0.1"
 srr-core = { path = "crates/srr-core" }
 srr-gpu = { path = "crates/srr-gpu" }
 srr-music = { path = "crates/srr-music" }
+srr-picture = { path = "crates/srr-picture" }
 srr-text = { path = "crates/srr-text" }
 alku = { path = "effects/alku" }
 credscrl = { path = "effects/credscrl" }

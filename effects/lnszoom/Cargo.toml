@@ -8,6 +8,7 @@ license.workspace = true
 bytemuck = { workspace = true, features = ["derive"] }
 srr-core.workspace = true
 srr-gpu.workspace = true
+srr-picture.workspace = true
 wgpu.workspace = true
 
 [dev-dependencies]

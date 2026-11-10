@@ -3,12 +3,16 @@
 //!
 //! [`PamPass::new`] uploads, once: two [`LandscapeGpu`]s, HOI's (the hold,
 //! exactly U2A's) and the PAM grade's ([`grade_panorama`], smooth's base from
-//! the gate); the 40 drawn frames as an `R8Uint` 320 × 200 × 40 array
-//! (classic); and the deltas D_k as an `Rgba16Float` 320 × 200 × 40 array
-//! (smooth). Per draw it writes the uniforms ([`Params`]) and the classic
-//! copy with the queue, and binds exactly one landscape at
-//! [`LANDSCAPE_GROUP`]: HOI's before the gate, the grade's from it (the two
-//! layouts are the same, so one pipeline layout serves both).
+//! the gate); the 40 drawn frames as an `Rg8Uint` 320 × 200 × 40 array
+//! ([`frame_texels`]: r the index, classic's; g the mask F_k ≠ B, smooth's);
+//! and the background page B through `srr-picture` (spec §4.7 as amended,
+//! ruling A3). Smooth's delta D_k is the enhanced frame k minus the enhanced
+//! B, masked: two [`Slot`]s hold the two frames a draw blends, each run
+//! through the enhancer when a draw first wants it. Per draw it writes the
+//! uniforms ([`Params`]) and the classic copy with the queue, and binds
+//! exactly one landscape at [`LANDSCAPE_GROUP`]: HOI's before the gate, the
+//! grade's from it (the two layouts are the same, so one pipeline layout
+//! serves both).
 //!
 //! Classic reads whole ticks (⌊t⌋): the frame [`classic_frame`] and the copy
 //! [`classic_copy`]. Smooth reads the continuous tick: φ, the pinned
@@ -18,10 +22,11 @@ use bytemuck::{Pod, Zeroable};
 use landscape::gpu::LANDSCAPE_GROUP;
 use landscape::{LandscapeGpu, Panorama};
 use srr_core::Style;
-use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
+use srr_gpu::{COLOR_FORMAT, Gpu, Target};
+use srr_picture::{Enhanced, Enhancer, Input, MaskRule, Palette};
 
 use crate::anim::{self, HEIGHT, WIDTH};
-use crate::grade::grade_panorama;
+use crate::grade::{background, grade_panorama};
 use crate::timeline::{FRAMES, GATE, classic_frame, phi};
 use crate::warp::SCALES;
 use crate::wash::{WHITE, classic_copy, copy, smooth_wash};
@@ -46,7 +51,17 @@ pub struct Params {
     /// Smooth: layer k is sampled at c + (p − c)/(x, y), layer k + 1 at
     /// c + (p − c)/(z, w).
     pub scales: [f32; 4],
+    /// Smooth: the [`Slot`]s holding layers k (x) and k + 1 (y), unused ×2;
+    /// [`PamPass::draw`] fills them.
+    pub slots: [i32; 4],
+    /// The enhanced pictures' level of detail ([`landscape::lod_for`] at
+    /// [`ENHANCE_SCALE`], ruling A8).
+    pub lod: f32,
+    pub pad: [f32; 3],
 }
+
+/// The enhancer's scale for the frames and the background page.
+pub const ENHANCE_SCALE: u32 = 4;
 
 impl Params {
     /// The uniforms at tick `t` in `style` through `xform` on a `size` target,
@@ -60,6 +75,7 @@ impl Params {
                 landscape::canvas_lod(xform, size.0),
                 0.0,
             ],
+            lod: landscape::lod_for(xform, size.0, ENHANCE_SCALE),
             ..Default::default()
         };
         let t = t.max(0.0);
@@ -98,7 +114,14 @@ impl Params {
     }
 }
 
-/// The pass: its pipelines, uniforms, frames, deltas and both landscapes.
+/// One enhanced frame: the enhancer's output and the frame it holds.
+pub struct Slot {
+    enhanced: Enhanced,
+    frame: Option<usize>,
+}
+
+/// The pass: its pipelines, uniforms, frames, the enhanced background and
+/// frame slots, and both landscapes.
 pub struct PamPass {
     classic: wgpu::RenderPipeline,
     smooth: wgpu::RenderPipeline,
@@ -107,25 +130,77 @@ pub struct PamPass {
     bind: wgpu::BindGroup,
     hoi: LandscapeGpu,
     grade: LandscapeGpu,
+    enhancer: Enhancer,
+    /// The 40 frames, `Rg8Uint` ([`frame_texels`]).
+    frames_index: wgpu::Texture,
+    /// B through the enhancer, unmasked; kept alive for the bind group.
+    #[allow(dead_code)]
+    background: Enhanced,
+    slots: [Slot; 2],
+    runs: u32,
 }
 
-fn array_extent() -> wgpu::Extent3d {
-    wgpu::Extent3d {
-        width: WIDTH as u32,
-        height: HEIGHT as u32,
-        depth_or_array_layers: FRAMES as u32,
+/// The 40 frames as `Rg8Uint` texels, row-major, frame after frame: r is
+/// F_k's index, g is 1 where F_k differs from the background page B (the
+/// enhancer's [`MaskRule::Green`]), else 0.
+pub fn frame_texels() -> Vec<u8> {
+    let frames = anim::drawn();
+    let b = background_page();
+    frames
+        .iter()
+        .flat_map(|f| {
+            f.iter()
+                .zip(b.iter())
+                .flat_map(|(&p, &q)| [p, u8::from(p != q)])
+                .collect::<Vec<u8>>()
+        })
+        .collect()
+}
+
+/// [`background`] on the heap: the page arrays stay out of the callers'
+/// frames (a debug build's 2 MB test-thread stack).
+fn background_page() -> Vec<u8> {
+    background().to_vec()
+}
+
+/// Which slot each wanted frame `want` = [k, k + 1] is in, and the slots to
+/// run (slot, frame) first: a frame no slot holds goes into the slot that does
+/// not hold the other wanted frame (slot 0 for k, 1 for k + 1 when neither
+/// holds it). Deterministic in `held` and `want`.
+pub fn assign(held: [Option<usize>; 2], want: [usize; 2]) -> ([usize; 2], Vec<(usize, usize)>) {
+    let mut held = held;
+    let mut slots = [0; 2];
+    let mut runs = Vec::new();
+    for (j, &frame) in want.iter().enumerate() {
+        slots[j] = match held.iter().position(|&h| h == Some(frame)) {
+            Some(s) => s,
+            None => {
+                let other = Some(want[1 - j]);
+                let s = if held[j] != other { j } else { 1 - j };
+                held[s] = Some(frame);
+                runs.push((s, frame));
+                s
+            }
+        };
     }
+    (slots, runs)
 }
 
-/// An array texture of the 40 layers, `texel` bytes a texel, from `bytes`.
-fn upload_array(
+/// A 320 × 200 texture of `layers` layers, `texel` bytes a texel, from
+/// `bytes`.
+fn upload(
     gpu: &Gpu,
     label: &str,
     format: wgpu::TextureFormat,
     texel: u32,
+    layers: u32,
     bytes: &[u8],
-) -> wgpu::TextureView {
-    let size = array_extent();
+) -> wgpu::Texture {
+    let size = wgpu::Extent3d {
+        width: WIDTH as u32,
+        height: HEIGHT as u32,
+        depth_or_array_layers: layers,
+    };
     assert_eq!(
         bytes.len(),
         (texel * size.width * size.height * size.depth_or_array_layers) as usize,
@@ -156,15 +231,21 @@ fn upload_array(
         },
         size,
     );
-    texture.create_view(&wgpu::TextureViewDescriptor {
-        dimension: Some(wgpu::TextureViewDimension::D2Array),
-        ..Default::default()
-    })
+    texture
 }
 
+/// `PAL.PAL` for the enhancer.
+fn palette() -> Palette {
+    Palette::from_6bit(&anim::palette())
+}
+
+/// The picture's size in the enhancer's terms.
+const PICTURE: (u32, u32) = (WIDTH as u32, HEIGHT as u32);
+
 impl PamPass {
-    /// Decodes the landscape and the animation, builds both canvases and the
-    /// deltas, and uploads them. The CPU data is dropped afterwards.
+    /// Decodes the landscape and the animation, builds both canvases, uploads
+    /// them and the frames, and runs the background page through the
+    /// enhancer. The CPU data is dropped afterwards.
     pub fn new(gpu: &Gpu) -> anyhow::Result<PamPass> {
         let device = &gpu.device;
         let hoi_panorama = Panorama::decode()?;
@@ -176,23 +257,49 @@ impl PamPass {
             &landscape::canvas::build(&grade_panorama),
         );
 
-        let frames: Vec<u8> = anim::drawn().iter().flatten().copied().collect();
-        let frames = upload_array(gpu, "pam frames", wgpu::TextureFormat::R8Uint, 1, &frames);
-        let deltas: Vec<u8> = crate::delta::deltas()
-            .iter()
-            .flatten()
-            .flat_map(|t| {
-                t.iter()
-                    .flat_map(|&v| srr_text::f32_to_f16(v).to_le_bytes())
-            })
-            .collect();
-        let deltas = upload_array(
+        let frames_index = upload(
             gpu,
-            "pam deltas",
-            wgpu::TextureFormat::Rgba16Float,
-            8,
-            &deltas,
+            "pam frames",
+            wgpu::TextureFormat::Rg8Uint,
+            2,
+            FRAMES as u32,
+            &frame_texels(),
         );
+        let frames = frames_index.create_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            ..Default::default()
+        });
+
+        let enhancer = Enhancer::new(gpu);
+        let page = upload(
+            gpu,
+            "pam background",
+            wgpu::TextureFormat::R8Uint,
+            1,
+            1,
+            &background_page(),
+        );
+        let background = Enhanced::new(gpu, PICTURE, ENHANCE_SCALE);
+        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("pam enhance"),
+        });
+        enhancer.run(
+            gpu,
+            &mut enc,
+            &Input {
+                index: &page.create_view(&Default::default()),
+                size: PICTURE,
+                mask: MaskRule::None,
+                cutout: false,
+            },
+            &palette(),
+            &background,
+        );
+        gpu.queue.submit([enc.finish()]);
+        let slots = [0, 1].map(|_| Slot {
+            enhanced: Enhanced::new(gpu, PICTURE, ENHANCE_SCALE),
+            frame: None,
+        });
 
         let uniform = |label, size: usize| {
             device.create_buffer(&wgpu::BufferDescriptor {
@@ -221,16 +328,20 @@ impl PamPass {
             view_dimension: wgpu::TextureViewDimension::D2Array,
             multisampled: false,
         };
+        let picture = wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        };
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("pam"),
             entries: &[
                 entry(0, buffer),
                 entry(1, buffer),
                 entry(2, array(wgpu::TextureSampleType::Uint)),
-                entry(
-                    3,
-                    array(wgpu::TextureSampleType::Float { filterable: true }),
-                ),
+                entry(4, picture),
+                entry(5, picture),
+                entry(6, picture),
             ],
         });
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -250,17 +361,21 @@ impl PamPass {
                     resource: wgpu::BindingResource::TextureView(&frames),
                 },
                 wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: wgpu::BindingResource::TextureView(&deltas),
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(slots[0].enhanced.view()),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::TextureView(slots[1].enhanced.view()),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: wgpu::BindingResource::TextureView(background.view()),
                 },
             ],
         });
 
-        let source = srgb::with_wgsl(&format!(
-            "{}\n{}",
-            landscape::WGSL,
-            include_str!("pam.wgsl")
-        ));
+        let source = landscape::shader(include_str!("pam.wgsl"));
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("pam"),
             source: wgpu::ShaderSource::Wgsl(source.into()),
@@ -302,7 +417,47 @@ impl PamPass {
             bind,
             hoi,
             grade,
+            enhancer,
+            frames_index,
+            background,
+            slots,
+            runs: 1,
         })
+    }
+
+    /// The enhancer's runs so far, the background page's at construction
+    /// included.
+    pub fn runs(&self) -> u32 {
+        self.runs
+    }
+
+    /// Runs the frames `want` = [k, k + 1] that no slot holds through the
+    /// enhancer into `enc` ([`assign`]); returns the slots holding them.
+    fn hold(&mut self, gpu: &Gpu, enc: &mut wgpu::CommandEncoder, want: [usize; 2]) -> [usize; 2] {
+        let (slots, runs) = assign(self.slots.each_ref().map(|s| s.frame), want);
+        for (s, frame) in runs {
+            let layer = self.frames_index.create_view(&wgpu::TextureViewDescriptor {
+                dimension: Some(wgpu::TextureViewDimension::D2),
+                base_array_layer: frame as u32,
+                array_layer_count: Some(1),
+                ..Default::default()
+            });
+            self.enhancer.run(
+                gpu,
+                enc,
+                &Input {
+                    index: &layer,
+                    size: PICTURE,
+                    mask: MaskRule::Green,
+                    cutout: false,
+                },
+                &palette(),
+                &self.slots[s].enhanced,
+            );
+            self.slots[s].frame = Some(frame);
+            self.runs += 1;
+        }
+        slots
     }
 
     /// Draws tick `t` in `style` over the whole of `target.view`
@@ -310,10 +465,10 @@ impl PamPass {
     /// ([`landscape::band_transform`]). A target with no pixels records
     /// nothing.
     ///
-    /// The uniforms are written with the queue, so draw at most once per
-    /// submitted encoder.
+    /// The uniforms (and a run's enhancer buffers) are written with the
+    /// queue, so draw at most once per submitted encoder.
     pub fn draw(
-        &self,
+        &mut self,
         gpu: &Gpu,
         enc: &mut wgpu::CommandEncoder,
         target: &Target,
@@ -325,7 +480,12 @@ impl PamPass {
         if size.0 == 0 || size.1 == 0 {
             return;
         }
-        let (p, a) = Params::at(t, style, xform, size);
+        let (mut p, a) = Params::at(t, style, xform, size);
+        if style == Style::Smooth && p.state[0] != HOLD {
+            let want = [p.state[2], p.state[3]].map(|k| k as usize);
+            let [z, w] = self.hold(gpu, enc, want);
+            p.slots = [z as i32, w as i32, 0, 0];
+        }
         gpu.queue
             .write_buffer(&self.params, 0, bytemuck::bytes_of(&p));
         let entries: Vec<[u32; 4]> = copy(a)
@@ -362,5 +522,59 @@ impl PamPass {
         pass.set_bind_group(0, &self.bind, &[]);
         pass.set_bind_group(LANDSCAPE_GROUP, landscape.bind_group(), &[]);
         pass.draw(0..3, 0..1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::anim::PIXELS;
+    use crate::grade::{background, is_spark};
+
+    /// The frames' `Rg8Uint` texels: r is F_k, g is 1 exactly where F_k
+    /// differs from the background page B (the enhancer's mask, so the
+    /// enhanced frame minus the enhanced B is D_k's picture); frame 0's mask
+    /// is the spark's 20 pixels.
+    #[test]
+    fn frame_masks_are_the_difference_from_the_background() {
+        let texels = frame_texels();
+        let b = background();
+        assert_eq!(texels.len(), 2 * PIXELS * FRAMES);
+        for (k, f) in anim::drawn().iter().enumerate() {
+            for i in 0..PIXELS {
+                let t = &texels[2 * (k * PIXELS + i)..][..2];
+                assert_eq!(t[0], f[i], "frame {k} pixel {i}");
+                assert_eq!(t[1], u8::from(f[i] != b[i]), "frame {k} pixel {i}");
+            }
+        }
+        let mut spark = 0;
+        for i in 0..PIXELS {
+            let masked = texels[2 * i + 1] == 1;
+            assert_eq!(masked, is_spark(i % WIDTH, i / WIDTH), "pixel {i}");
+            spark += usize::from(masked);
+        }
+        assert_eq!(spark, 20);
+    }
+
+    /// A wanted frame no slot holds goes into the slot not holding the other
+    /// wanted frame; a held one stays put; k = k + 1 needs one slot.
+    #[test]
+    fn frames_go_to_the_free_slot() {
+        assert_eq!(
+            assign([None, None], [15, 16]),
+            ([0, 1], vec![(0, 15), (1, 16)])
+        );
+        assert_eq!(assign([Some(15), Some(16)], [15, 16]), ([0, 1], vec![]));
+        assert_eq!(
+            assign([Some(15), Some(16)], [16, 17]),
+            ([1, 0], vec![(0, 17)])
+        );
+        assert_eq!(
+            assign([Some(17), Some(16)], [17, 18]),
+            ([0, 1], vec![(1, 18)])
+        );
+        assert_eq!(assign([Some(3), Some(4)], [4, 3]), ([1, 0], vec![]));
+        assert_eq!(assign([None, None], [39, 39]), ([0, 0], vec![(0, 39)]));
+        assert_eq!(assign([Some(39), Some(2)], [39, 39]), ([0, 0], vec![]));
     }
 }

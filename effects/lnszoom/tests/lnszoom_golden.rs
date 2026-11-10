@@ -37,7 +37,7 @@ fn render(gpu: &Gpu, pass: &mut LnszoomPass, tick: i64, style: Style, w: u32, h:
             })
         }
         Style::Smooth => {
-            let u = smooth_uniforms(tick as f64, &frame);
+            let u = smooth_uniforms(tick as f64, &frame, pass.face_scale());
             render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
                 pass.draw(gpu, enc, target, &frame, Draw::Smooth(u))
             })
@@ -138,7 +138,22 @@ fn smooth_face_is_the_picture() {
     let classic = render(&gpu, &mut pass, 300, Style::Classic, w, h);
     let (x, y) = (5 * 160 + 2, 6 * 40 + 3);
     let (a, b) = (pixel(&smooth, w, x, y), pixel(&classic, w, x, y));
-    assert!(within(a, b, 6), "{a:?} against {b:?}");
+    // 12/255: one de-banding step of the picture enhancer over the flat index.
+    assert!(within(a, b, 12), "{a:?} against {b:?}");
+}
+
+/// A classic draw between two smooth draws of the same tick leaves the
+/// smooth frames byte-identical: no state leaks between styles.
+#[test]
+fn smooth_frames_are_pure_around_a_classic_draw() {
+    let Some(gpu) = require_adapter() else { return };
+    let mut pass = LnszoomPass::new(&gpu);
+    for tick in [1000, 2448] {
+        let first = render(&gpu, &mut pass, tick, Style::Smooth, 320, 180);
+        render(&gpu, &mut pass, tick, Style::Classic, 320, 180);
+        let second = render(&gpu, &mut pass, tick, Style::Smooth, 320, 180);
+        assert!(first == second, "tick {tick}: smooth frames differ");
+    }
 }
 
 /// The painted edge reaches above the picture in 9:16, constant up each

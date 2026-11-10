@@ -1,11 +1,16 @@
-//! The landscape's GPU side (spec §4.2, §4.9), shared by ALKU and U2A: the
-//! textures, the palette and the samplers behind [`crate::WGSL`].
+//! The landscape's GPU side (spec §4.2, §4.5, §4.9, ruling A4), shared by
+//! ALKU and U2A: the textures, the palette and the samplers behind
+//! [`crate::WGSL`].
 //!
-//! [`LandscapeGpu::new`] uploads, once:
+//! [`LandscapeGpu::new`] uploads and builds, once:
 //!
 //! - the index panorama, `R8Uint` 640 × 150 (classic, `textureLoad`);
 //! - the 64-entry palette, a uniform `array<vec4<u32>, 64>` of 6-bit values;
-//! - the canvas, `Rgba16Float` 640 × 950 with its full mip chain (smooth).
+//! - the band through the picture enhancer at 2× (1280 × 300), or the
+//!   replacement art `hoi` when it is bundled;
+//! - the canvas (smooth), `Rgba16Float` 1280 × 1900 with its full mip chain:
+//!   `canvas.wgsl`'s `fs_canvas` composes level 0 from the 1× star indices,
+//!   the enhanced band and the ground gains, and the enhancer boxes it down.
 //!
 //! and makes two samplers: the canvas's (mirror-repeat in u, clamp in v,
 //! linear with linear mips) and a linear clamp-to-edge one, which a part may
@@ -15,10 +20,14 @@
 //! pipeline layout with [`LandscapeGpu::layout`] at that index and binds
 //! [`LandscapeGpu::bind_group`] there.
 
-use srr_gpu::Gpu;
+use srr_gpu::{Gpu, srgb};
+use srr_picture::{Enhanced, Enhancer, Input, MaskRule, Palette, art};
 
-use crate::canvas::Canvas;
+use crate::canvas::{Canvas, EXTEND, SCALE};
 use crate::panorama::{BAND_ROWS, PALETTE_ENTRIES, Panorama, WIDTH};
+
+/// `canvas.wgsl`: `fs_canvas`, which composes the 2× canvas.
+const CANVAS_WGSL: &str = include_str!("canvas.wgsl");
 
 /// The bind group index [`crate::WGSL`] declares its bindings in.
 pub const LANDSCAPE_GROUP: u32 = 1;
@@ -29,6 +38,9 @@ pub struct LandscapeGpu {
     bind_group: wgpu::BindGroup,
     canvas_sampler: wgpu::Sampler,
     linear_clamp: wgpu::Sampler,
+    band: Enhanced,
+    canvas: Enhanced,
+    enhancer: Enhancer,
 }
 
 impl std::fmt::Debug for LandscapeGpu {
@@ -46,7 +58,9 @@ fn extent(w: u32, h: u32) -> wgpu::Extent3d {
 }
 
 impl LandscapeGpu {
-    /// Uploads `panorama`'s indices and palette and `canvas` with its mips.
+    /// Uploads `panorama`'s indices and palette, enhances the band (or loads
+    /// the `hoi` art) and composes the 2× canvas from it and `canvas`, in one
+    /// submitted encoder.
     pub fn new(gpu: &Gpu, panorama: &Panorama, canvas: &Canvas) -> LandscapeGpu {
         let device = &gpu.device;
         let (pw, ph) = (WIDTH as u32, BAND_ROWS as u32);
@@ -92,44 +106,106 @@ impl LandscapeGpu {
         gpu.queue
             .write_buffer(&palette, 0, bytemuck::cast_slice(&entries));
 
-        let chain = canvas.mips();
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("landscape canvas"),
-            size: extent(canvas.width, canvas.height),
-            mip_level_count: chain.len() as u32,
+        let enhancer = Enhancer::new(gpu);
+        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("landscape enhance"),
+        });
+        let band = match art::lookup("hoi") {
+            Some(png) => Enhanced::from_art(gpu, png, (pw, ph), false).unwrap_or_else(|e| {
+                panic!("assets/art/hoi.png (bundled replacement art) is unusable: {e:#}")
+            }),
+            None => {
+                let band = Enhanced::new(gpu, (pw, ph), SCALE);
+                let index = indices.create_view(&Default::default());
+                enhancer.run(
+                    gpu,
+                    &mut enc,
+                    &Input {
+                        index: &index,
+                        size: (pw, ph),
+                        mask: MaskRule::None,
+                        cutout: false,
+                    },
+                    &Palette::from_entries(&panorama.palette),
+                    &band,
+                );
+                band
+            }
+        };
+        assert!(
+            art::allowed_scales("hoi").contains(&band.scale()),
+            "assets/art/hoi.png is {}x the picture: hoi art must be {:?}x (the canvas reads the band's 2x mip level)",
+            band.scale(),
+            art::allowed_scales("hoi")
+        );
+        // The band level whose texels are the canvas's: 0 at 2×; art at 4× or 8× is read
+        // from its level 1 or 2.
+        let band_level = (0..band.mip_levels())
+            .find(|&l| (band.size().0 >> l) == SCALE * pw && (band.size().1 >> l) == SCALE * ph)
+            .unwrap_or_else(|| {
+                panic!(
+                    "assets/art/hoi.png is {}x{}: the landscape needs 2, 4 or 8 times 640x150",
+                    band.size().0,
+                    band.size().1
+                )
+            });
+
+        assert_eq!(canvas.sky.len(), WIDTH * EXTEND, "the sky's size");
+        assert_eq!(canvas.gains.len(), EXTEND, "the ground gains");
+        let (sw, sh) = (WIDTH as u32, EXTEND as u32);
+        let sky = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("landscape sky"),
+            size: extent(sw, sh),
+            mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba16Float,
+            format: wgpu::TextureFormat::R8Uint,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
-        let (mut lw, mut lh) = (canvas.width, canvas.height);
-        for (level, texels) in chain.iter().enumerate() {
-            assert_eq!(texels.len(), (lw * lh) as usize, "mip {level}'s size");
-            let bytes: Vec<u8> = texels
-                .iter()
-                .flat_map(|t| {
-                    t.iter()
-                        .flat_map(|&v| srr_text::f32_to_f16(v).to_le_bytes())
-                })
-                .collect();
-            gpu.queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture: &texture,
-                    mip_level: level as u32,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect: wgpu::TextureAspect::All,
-                },
-                &bytes,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(lw * 8),
-                    rows_per_image: Some(lh),
-                },
-                extent(lw, lh),
-            );
-            (lw, lh) = ((lw / 2).max(1), (lh / 2).max(1));
-        }
+        gpu.queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &sky,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &canvas.sky,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(sw),
+                rows_per_image: Some(sh),
+            },
+            extent(sw, sh),
+        );
+        let gains: Vec<[f32; 4]> = canvas
+            .gains
+            .iter()
+            .map(|g| [g[0], g[1], g[2], 1.0])
+            .collect();
+        let gains_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("landscape ground gains"),
+            size: (EXTEND * 16) as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        gpu.queue
+            .write_buffer(&gains_buffer, 0, bytemuck::cast_slice(&gains));
+
+        let canvas_tex = Enhanced::target(gpu, (SCALE * pw, SCALE * (ph + 2 * EXTEND as u32)));
+        compose_canvas(
+            gpu,
+            &mut enc,
+            &[
+                wgpu::BindingResource::TextureView(&sky.create_view(&Default::default())),
+                palette.as_entire_binding(),
+                wgpu::BindingResource::TextureView(band.level_view(band_level)),
+                gains_buffer.as_entire_binding(),
+            ],
+            canvas_tex.level_view(0),
+        );
+        enhancer.mips(&mut enc, &canvas_tex);
+        gpu.queue.submit([enc.finish()]);
 
         let sampler = |label, u| {
             device.create_sampler(&wgpu::SamplerDescriptor {
@@ -185,7 +261,6 @@ impl LandscapeGpu {
             ],
         });
         let indices_view = indices.create_view(&Default::default());
-        let canvas_view = texture.create_view(&Default::default());
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("landscape"),
             layout: &layout,
@@ -200,7 +275,7 @@ impl LandscapeGpu {
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: wgpu::BindingResource::TextureView(&canvas_view),
+                    resource: wgpu::BindingResource::TextureView(canvas_tex.view()),
                 },
                 wgpu::BindGroupEntry {
                     binding: 3,
@@ -217,6 +292,9 @@ impl LandscapeGpu {
             bind_group,
             canvas_sampler,
             linear_clamp,
+            band,
+            canvas: canvas_tex,
+            enhancer,
         }
     }
 
@@ -239,4 +317,115 @@ impl LandscapeGpu {
     pub fn linear_clamp(&self) -> &wgpu::Sampler {
         &self.linear_clamp
     }
+
+    /// The 2× canvas (1280 × 1900, `Rgba16Float`, full mips): binding 2.
+    pub fn canvas_texture(&self) -> &wgpu::Texture {
+        self.canvas.texture()
+    }
+
+    /// The enhanced band (1280 × 300 at 2×, `Rgba16Float`, full mips).
+    pub fn band_texture(&self) -> &wgpu::Texture {
+        self.band.texture()
+    }
+
+    /// The enhancer that built the band and the canvas's mips.
+    pub fn enhancer(&self) -> &Enhancer {
+        &self.enhancer
+    }
+}
+
+/// `fs_canvas` into `target` (the 2× canvas's level 0), over group 0's
+/// `resources`: the sky indices, the palette, the band level and the gains.
+fn compose_canvas(
+    gpu: &Gpu,
+    enc: &mut wgpu::CommandEncoder,
+    resources: &[wgpu::BindingResource; 4],
+    target: &wgpu::TextureView,
+) {
+    let device = &gpu.device;
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("landscape canvas"),
+        source: wgpu::ShaderSource::Wgsl(srgb::with_wgsl(CANVAS_WGSL).into()),
+    });
+    let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty,
+        count: None,
+    };
+    let texture = |sample_type| wgpu::BindingType::Texture {
+        sample_type,
+        view_dimension: wgpu::TextureViewDimension::D2,
+        multisampled: false,
+    };
+    let uniform = wgpu::BindingType::Buffer {
+        ty: wgpu::BufferBindingType::Uniform,
+        has_dynamic_offset: false,
+        min_binding_size: None,
+    };
+    let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("landscape canvas"),
+        entries: &[
+            entry(0, texture(wgpu::TextureSampleType::Uint)),
+            entry(1, uniform),
+            entry(
+                2,
+                texture(wgpu::TextureSampleType::Float { filterable: false }),
+            ),
+            entry(3, uniform),
+        ],
+    });
+    let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("landscape canvas"),
+        layout: &layout,
+        entries: &std::array::from_fn::<_, 4, _>(|i| wgpu::BindGroupEntry {
+            binding: i as u32,
+            resource: resources[i].clone(),
+        }),
+    });
+    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("landscape canvas"),
+        bind_group_layouts: &[Some(&layout)],
+        immediate_size: 0,
+    });
+    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("landscape canvas"),
+        layout: Some(&pipeline_layout),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs_canvas"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fs_canvas"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::TextureFormat::Rgba16Float.into())],
+        }),
+        primitive: Default::default(),
+        depth_stencil: None,
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    });
+    let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("landscape canvas"),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: target,
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                store: wgpu::StoreOp::Store,
+            },
+        })],
+        depth_stencil_attachment: None,
+        timestamp_writes: None,
+        occlusion_query_set: None,
+        multiview_mask: None,
+    });
+    pass.set_pipeline(&pipeline);
+    pass.set_bind_group(0, &bind_group, &[]);
+    pass.draw(0..3, 0..1);
 }

@@ -6,7 +6,7 @@
 use landscape::gpu::LANDSCAPE_GROUP;
 use landscape::panorama::{BAND_ROWS, WIDTH, to_8bit};
 use landscape::{LandscapeGpu, Panorama, canvas};
-use srr_gpu::{COLOR_FORMAT, Gpu, render_to_rgba, require_adapter, srgb};
+use srr_gpu::{COLOR_FORMAT, Gpu, read_f16, render_to_rgba, require_adapter, srgb};
 
 /// The probe's columns: 32 points across column 0, 32 across column 640 and
 /// 32 across the middle, as panorama positions X.
@@ -81,7 +81,7 @@ const TIE_PAN: i32 = 615;
 
 fn pipeline(gpu: &Gpu, land: &LandscapeGpu, entry: &str) -> wgpu::RenderPipeline {
     let device = &gpu.device;
-    let source = srgb::with_wgsl(&format!("{}\n{PROBE}", landscape::WGSL));
+    let source = landscape::shader(PROBE);
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("landscape probe"),
         source: wgpu::ShaderSource::Wgsl(source.into()),
@@ -180,6 +180,60 @@ fn the_smooth_canvas_mirrors_past_the_ends() {
             "pair {pair} is black"
         );
     }
+}
+
+/// Ruling A4: the 2× canvas is the 1× star indices doubled, the enhanced band
+/// at rows 800–1099, and below it the band's rows mirrored at the 1× gains,
+/// continuing the band's last row without a seam; the enhancer's mip pass
+/// builds the full chain.
+#[test]
+fn the_canvas_is_sky_band_and_ground() {
+    let Some(gpu) = require_adapter() else { return };
+    let panorama = Panorama::decode().unwrap();
+    let c = canvas::build(&panorama);
+    let land = LandscapeGpu::new(&gpu, &panorama, &c);
+    let tex = land.canvas_texture();
+    assert_eq!(tex.mip_level_count(), 11);
+    let (w, h, texels) = read_f16(&gpu, tex, 0);
+    assert_eq!((w, h), (1280, 1900));
+    let at = |x: u32, y: u32| -> [f32; 4] {
+        let i = ((y * w + x) * 4) as usize;
+        [texels[i], texels[i + 1], texels[i + 2], texels[i + 3]]
+    };
+    let close = |a: [f32; 4], b: [f32; 4], what: &str| {
+        for k in 0..4 {
+            assert!((a[k] - b[k]).abs() <= 2e-3, "{what}: {a:?} against {b:?}");
+        }
+    };
+
+    // The sky: texel (100, 10) is star cell (50, 5).
+    let e = panorama.palette[usize::from(c.sky[5 * WIDTH + 50])];
+    let [r, g, b] = e.map(|v| srgb::decode(f32::from(v) / 63.0));
+    close(at(100, 10), [r, g, b, 1.0], "sky (100, 10)");
+
+    // The band: the enhanced band's texel, unchanged.
+    let (bw, bh, band) = read_f16(&gpu, land.band_texture(), 0);
+    assert_eq!((bw, bh), (1280, 300));
+    let i = ((200 * bw + 640) * 4) as usize;
+    close(
+        at(640, 1000),
+        [band[i], band[i + 1], band[i + 2], band[i + 3]],
+        "band (640, 1000)",
+    );
+
+    // The seam: ground row 0 continues the band's last row at gain 1.
+    let gain = c.gains[0];
+    let last = at(640, 1099);
+    close(
+        at(640, 1100),
+        [
+            last[0] * gain[0],
+            last[1] * gain[1],
+            last[2] * gain[2],
+            last[3],
+        ],
+        "seam (640, 1100)",
+    );
 }
 
 /// Classic at a view position breaks cell ties the same way on every GPU

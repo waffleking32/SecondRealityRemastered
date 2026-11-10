@@ -42,7 +42,7 @@
 use landscape::gpu::LANDSCAPE_GROUP;
 use landscape::{LandscapeGpu, Panorama};
 use srr_core::Style;
-use srr_gpu::{COLOR_FORMAT, DEPTH_FORMAT, Gpu, SAMPLES, Target, srgb};
+use srr_gpu::{COLOR_FORMAT, DEPTH_FORMAT, Gpu, SAMPLES, Target};
 use visu::coplanar::Layers;
 use visu::fixed::{DrawConfig, OrderHacks};
 use visu::objects::{DELTA, ObjectPass, ObjectUniforms};
@@ -89,11 +89,7 @@ impl U2aPass {
         let device = &gpu.device;
         let p = Panorama::decode().expect("HOI.U decodes");
         let landscape = LandscapeGpu::new(gpu, &p, &landscape::canvas::build(&p));
-        let source = srgb::with_wgsl(&format!(
-            "{}\n{}",
-            landscape::WGSL,
-            include_str!("u2a.wgsl")
-        ));
+        let source = landscape::shader(include_str!("u2a.wgsl"));
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("u2a"),
             source: wgpu::ShaderSource::Wgsl(source.into()),

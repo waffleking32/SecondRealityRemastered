@@ -26,8 +26,8 @@ impl Pam {
     }
 
     /// Builds and uploads the pass (both landscapes, the frames and the
-    /// deltas), once.
-    fn ensure(&mut self, gpu: &Gpu) -> &PamPass {
+    /// enhanced background), once.
+    fn ensure(&mut self, gpu: &Gpu) -> &mut PamPass {
         self.pass
             .get_or_insert_with(|| PamPass::new(gpu).expect("PAM's embedded assets decode"))
     }

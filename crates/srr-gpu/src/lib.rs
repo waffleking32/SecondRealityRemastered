@@ -4,6 +4,7 @@
 //! sRGB 8-bit image, and [`Readback`] brings frames back to the CPU for export and golden tests.
 
 mod device;
+pub mod f16;
 pub mod golden;
 mod readback;
 pub mod srgb;
@@ -11,6 +12,6 @@ mod target;
 mod tonemap;
 
 pub use device::{Gpu, instance, require_adapter};
-pub use readback::{Readback, RgbaOut, render_to_rgba, render_to_rgba_samples};
+pub use readback::{Readback, RgbaOut, read_f16, render_to_rgba, render_to_rgba_samples};
 pub use target::{COLOR_FORMAT, DEPTH_FORMAT, SAMPLES, Target};
 pub use tonemap::{Tonemap, shader_encode_format};

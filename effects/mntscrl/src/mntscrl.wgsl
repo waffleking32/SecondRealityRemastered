@@ -193,6 +193,7 @@ fn catmull_rom(t: f32) -> vec4<f32> {
     );
 }
 
+// classic only; smooth samples the enhanced picture through picture_sample (ruling: classic is byte-identical)
 // The two bilinear taps' positions and weights of one axis of Catmull-Rom
 // as nine bilinear taps (LNS&ZOOM's form): at fraction f from base texel b.
 struct Axis {
@@ -255,20 +256,26 @@ struct Picture {
     sky: f32,
 };
 
-// B, L and b̃ at reference pixel `pos` and blur level `lod`, Catmull-Rom,
-// blending the two nearest mip levels. Inside the frame lod is 0; the
+// B, L and b̃ at reference pixel `pos` and blur level `lod`: the shared
+// de-ringed Catmull-Rom of `picture_sample`. Inside the frame lod is 0; the
 // mirror sampler reflects about each edge, so the extension starts as the
-// inside ends.
+// inside ends. Smooth's `picture` is the enhancer's 4× texture, whose level
+// `lod + 2` is the picture's `lod`; classic keeps the old 1× chain code.
 fn picture_at(pos: vec2<f32>, lod: f32) -> Picture {
-    let top = f32(textureNumLevels(picture) - 1u);
-    let l = clamp(lod, 0.0, top);
-    let l0 = floor(l);
     var out: Picture;
-    out.bl = picture_cr(pos, i32(l0));
-    out.sky = sky_cr(pos, i32(l0));
-    if (l > l0) {
-        out.bl = mix(out.bl, picture_cr(pos, i32(l0) + 1), l - l0);
-        out.sky = mix(out.sky, sky_cr(pos, i32(l0) + 1), l - l0);
+    if (u.misc.y > 0.5) {
+        let top = f32(textureNumLevels(picture) - 1u);
+        let l = clamp(lod, 0.0, top);
+        let l0 = floor(l);
+        out.bl = picture_cr(pos, i32(l0));
+        out.sky = sky_cr(pos, i32(l0));
+        if (l > l0) {
+            out.bl = mix(out.bl, picture_cr(pos, i32(l0) + 1), l - l0);
+            out.sky = mix(out.sky, sky_cr(pos, i32(l0) + 1), l - l0);
+        }
+    } else {
+        out.bl = picture_sample(picture, mirror, pos / PIC, lod + 2.0);
+        out.sky = picture_sample(sky_tex, mirror, pos / PIC, lod).r;
     }
     return out;
 }

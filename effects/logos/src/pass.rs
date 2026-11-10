@@ -15,11 +15,12 @@
 
 use srr_core::{Framing, Style};
 use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
+use srr_picture::{Enhanced, Enhancer, Input, MaskRule, Palette as PicPalette, art};
 
 use crate::backdrop;
-use crate::fade::Kind as FadeKind;
+use crate::fade::{self, Kind as FadeKind, Part};
 use crate::jelly::{ROW_MIN, ROWS};
-use crate::picture::{HEIGHT, Picture};
+use crate::picture::{self, HEIGHT, Picture, STRIP_BORDER, WIDTH};
 use crate::timeline::{JellyState, Kind, LogoState, PictureFade};
 
 /// The reference screen, 320 × 240 units (a 320×400 row is 0.6 units).
@@ -38,7 +39,11 @@ const MISC: usize = 1;
 const FADE: usize = 2;
 const JELLY: usize = 3;
 const SIZE: usize = 4;
-const SLOTS: usize = 5;
+const BORDER: usize = 5;
+const SLOTS: usize = 6;
+
+/// The enhanced picture's scale over the 320×400 source (A8's LOD base).
+const SCALE: u32 = 4;
 
 /// `misc.x`: the mode.
 const PICTURE: f32 = 0.0;
@@ -46,6 +51,9 @@ const JELLY_MODE: f32 = 1.0;
 /// `misc.w` in jelly classic: the entry (analytic rows) or the row table.
 const ENTRY: f32 = 0.0;
 const TABLE: f32 = 1.0;
+
+/// The fade key of the Held picture the constructor enhanced: (Held, 128).
+const HELD_KEY: (u32, f32) = (2, 128.0);
 
 type Uniforms = [[f32; 4]; SLOTS];
 
@@ -105,24 +113,45 @@ fn fade_code(kind: FadeKind) -> f32 {
     }
 }
 
+/// What `uniforms` needs beyond the state: the picture's own palette and
+/// background, and whether the smooth picture is hand-made art.
+struct Look<'a> {
+    background: u8,
+    palette: &'a [[u8; 3]; 256],
+    is_art: bool,
+    /// The enhanced picture's scale (4 without art).
+    scale: u32,
+}
+
+/// A 6-bit palette entry in linear light.
+fn linear(e: [f32; 3]) -> [f32; 3] {
+    e.map(|v| srgb::decode((v / 63.0).clamp(0.0, 1.0)))
+}
+
 /// The uniform block for `state`.
-fn uniforms(kind: Kind, state: &LogoState<'_>, frame: &Framing, background: u8) -> Uniforms {
+fn uniforms(kind: Kind, state: &LogoState<'_>, frame: &Framing, look: &Look<'_>) -> Uniforms {
     let mut u: Uniforms = [[0.0; 4]; SLOTS];
     u[VIEW] = transform(kind, frame);
-    let held = [fade_code(FadeKind::Held), 128.0, 0.0, 0.0];
+    // Picture rows per output pixel, times the enhanced scale.
+    let lod = (f64::from(look.scale) * f64::from(u[VIEW][1]) / ROW_UNITS)
+        .log2()
+        .max(0.0) as f32;
+    let bg = look.palette[usize::from(look.background)].map(f32::from);
+    let mut art_fade = (0.0, 1.0);
     let (mode, classic, phase) = match state {
         LogoState::Picture { fade } => match fade {
-            PictureFade::Classic(_) => {
-                u[FADE] = held;
-                (PICTURE, 1.0, 0.0)
-            }
+            PictureFade::Classic(_) => (PICTURE, 1.0, 0.0),
             PictureFade::Smooth(f) => {
-                u[FADE] = [fade_code(f.kind), f.c as f32, 0.0, 0.0];
+                let faded = bg.map(|v| fade::apply(f.kind, f.c, f64::from(v)) as f32);
+                let [r, g, b] = linear(faded);
+                u[FADE] = [r, g, b, 0.0];
+                if look.is_art {
+                    art_fade = fade::art_fade(f.kind, f.c);
+                }
                 (PICTURE, 0.0, 0.0)
             }
         },
         LogoState::Jelly { jelly } => {
-            u[FADE] = held;
             let k = entry_scale(frame);
             match jelly {
                 JellyState::Entry { s } => {
@@ -147,8 +176,18 @@ fn uniforms(kind: Kind, state: &LogoState<'_>, frame: &Framing, background: u8) 
             }
         }
     };
-    u[MISC] = [mode, classic, f32::from(background), phase];
-    u[SIZE] = [frame.width as f32, frame.height as f32, 0.0, 0.0];
+    u[FADE][3] = lod;
+    u[MISC] = [mode, classic, f32::from(look.background), phase];
+    u[SIZE] = [
+        frame.width as f32,
+        frame.height as f32,
+        art_fade.0 as f32,
+        art_fade.1 as f32,
+    ];
+    if kind == Kind::Jp {
+        let [r, g, b] = linear(look.palette[usize::from(STRIP_BORDER)].map(f32::from));
+        u[BORDER] = [r, g, b, 0.0];
+    }
     u
 }
 
@@ -178,16 +217,33 @@ pub struct LogoPass {
     dac: Palette,
     row_entries: Vec<[i32; 2]>,
     background: u8,
+    /// The whole 320×400 picture the enhancer was fed (its palette is the
+    /// strip's for JPLOGO).
+    whole: Picture,
+    enhancer: Enhancer,
+    /// The smooth picture: 320×400 whole, enhanced 4×.
+    picture: Enhanced,
+    /// The whole picture's indices (the classic texture; JPLOGO's own).
+    index_view: wgpu::TextureView,
+    /// The fade `picture` was last built under: (kind code, c).
+    last_fade: Option<(u32, f32)>,
+    is_art: bool,
+    runs: u32,
 }
 
 impl LogoPass {
     /// Builds the pipeline and uploads `picture` (the part's 320×400
-    /// picture, or JPLOGO's 185×400 strip) as an `R8Uint` texture.
+    /// picture, or JPLOGO's 185×400 strip) as an `R8Uint` texture. For
+    /// JPLOGO the smooth picture is the whole painting
+    /// ([`picture::jplogo`], decoded here), enhanced once; BEGLOGO's and
+    /// ENDLOGO's is `picture` itself.
     pub fn new(gpu: &Gpu, kind: Kind, picture: &Picture) -> LogoPass {
         let device = &gpu.device;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("logos"),
-            source: wgpu::ShaderSource::Wgsl(srgb::with_wgsl(include_str!("logos.wgsl")).into()),
+            source: wgpu::ShaderSource::Wgsl(
+                srgb::with_wgsl(&srr_picture::with_wgsl(include_str!("logos.wgsl"))).into(),
+            ),
         });
         let params = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("logos params"),
@@ -203,37 +259,7 @@ impl LogoPass {
             "logos rows",
             bytemuck::cast_slice(&vec![[-1i32, 0]; ROWS]),
         );
-        let size = wgpu::Extent3d {
-            width: picture.width as u32,
-            height: picture.height as u32,
-            depth_or_array_layers: 1,
-        };
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("logos picture"),
-            size,
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::R8Uint,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        gpu.queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: &texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            &picture.pixels,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(size.width),
-                rows_per_image: Some(size.height),
-            },
-            size,
-        );
-        let view = texture.create_view(&Default::default());
+        let view = index_texture(gpu, "logos picture", picture);
         // JPLOGO's backdrop; the pictures bind a 1×1 stand-in they never read.
         let (bw, bh, brgba) = match kind {
             Kind::Jp => {
@@ -282,6 +308,67 @@ impl LogoPass {
             ..Default::default()
         });
 
+        let picture_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("logos picture"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            ..Default::default()
+        });
+
+        // The smooth picture: the whole 320×400 painting through the
+        // enhancer (hand-made art instead, when there is some).
+        let name = match kind {
+            Kind::Beg => "beglogo",
+            Kind::Jp => "jplogo",
+            Kind::End => "endlogo",
+        };
+        let (whole, whole_view) = match kind {
+            Kind::Jp => {
+                let whole = picture::jplogo().expect("JPLOGO's painting is embedded and decodes");
+                let view = index_texture(gpu, "logos jplogo whole", &whole);
+                (whole, view)
+            }
+            _ => (
+                picture.clone(),
+                index_texture(gpu, "logos picture whole", picture),
+            ),
+        };
+        let size = (WIDTH as u32, HEIGHT as u32);
+        let enhancer = Enhancer::new(gpu);
+        let mut runs = 0;
+        let (enhanced, is_art) = match art::lookup(name) {
+            Some(png) => (
+                Enhanced::from_art(gpu, png, size, false).unwrap_or_else(|e| {
+                    panic!("assets/art/{name}.png (bundled replacement art) is unusable: {e:#}")
+                }),
+                true,
+            ),
+            None => {
+                let enhanced = Enhanced::new(gpu, size, SCALE);
+                let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("logos enhance"),
+                });
+                enhancer.run(
+                    gpu,
+                    &mut enc,
+                    &Input {
+                        index: &whole_view,
+                        size,
+                        mask: MaskRule::None,
+                        cutout: false,
+                    },
+                    &PicPalette::from_6bit(&whole.palette),
+                    &enhanced,
+                );
+                gpu.queue.submit([enc.finish()]);
+                runs += 1;
+                (enhanced, false)
+            }
+        };
+
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,
@@ -320,6 +407,18 @@ impl LogoPass {
                     5,
                     wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                 ),
+                entry(
+                    6,
+                    wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                ),
+                entry(
+                    7,
+                    wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                ),
             ],
         });
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -349,6 +448,14 @@ impl LogoPass {
                 wgpu::BindGroupEntry {
                     binding: 5,
                     resource: wgpu::BindingResource::Sampler(&sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: wgpu::BindingResource::TextureView(enhanced.view()),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 7,
+                    resource: wgpu::BindingResource::Sampler(&picture_sampler),
                 },
             ],
         });
@@ -390,7 +497,19 @@ impl LogoPass {
             dac: [[0; 4]; 256],
             row_entries: Vec::with_capacity(ROWS),
             background: picture.background,
+            whole,
+            enhancer,
+            picture: enhanced,
+            index_view: whole_view,
+            last_fade: Some(HELD_KEY),
+            is_art,
+            runs,
         }
+    }
+
+    /// How many times the picture enhancer has run (construction included).
+    pub fn runs(&self) -> u32 {
+        self.runs
     }
 
     /// Draws `state` over the whole of `target.view` (single-sample).
@@ -442,7 +561,45 @@ impl LogoPass {
             gpu.queue
                 .write_buffer(&self.rows, 0, bytemuck::cast_slice(&self.row_entries));
         }
-        let u = uniforms(self.kind, state, frame, self.background);
+        if let (
+            Style::Smooth,
+            LogoState::Picture {
+                fade: PictureFade::Smooth(f),
+            },
+        ) = (style, state)
+        {
+            let key = (fade_code(f.kind) as u32, f.c as f32);
+            if !self.is_art && Some(key) != self.last_fade {
+                // JPLOGO has no picture fade, so its part never matters.
+                let part = if self.kind == Kind::End {
+                    Part::End
+                } else {
+                    Part::Beg
+                };
+                let pal = fade::smooth_palette(part, &self.whole, *f);
+                self.enhancer.run(
+                    gpu,
+                    enc,
+                    &Input {
+                        index: &self.index_view,
+                        size: (WIDTH as u32, HEIGHT as u32),
+                        mask: MaskRule::None,
+                        cutout: false,
+                    },
+                    &PicPalette::from_6bit_f32(&pal),
+                    &self.picture,
+                );
+                self.runs += 1;
+            }
+            self.last_fade = Some(key);
+        }
+        let look = Look {
+            background: self.background,
+            palette: &self.whole.palette,
+            is_art: self.is_art,
+            scale: self.picture.scale(),
+        };
+        let u = uniforms(self.kind, state, frame, &look);
         gpu.queue
             .write_buffer(&self.params, 0, bytemuck::cast_slice(&u));
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -465,6 +622,41 @@ impl LogoPass {
         pass.set_bind_group(0, &self.bind_group, &[]);
         pass.draw(0..3, 0..1);
     }
+}
+
+/// `picture`'s indices as an `R8Uint` texture view.
+fn index_texture(gpu: &Gpu, label: &str, picture: &Picture) -> wgpu::TextureView {
+    let size = wgpu::Extent3d {
+        width: picture.width as u32,
+        height: picture.height as u32,
+        depth_or_array_layers: 1,
+    };
+    let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::R8Uint,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    gpu.queue.write_texture(
+        wgpu::TexelCopyTextureInfo {
+            texture: &texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        &picture.pixels,
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(size.width),
+            rows_per_image: Some(size.height),
+        },
+        size,
+    );
+    texture.create_view(&Default::default())
 }
 
 fn storage(gpu: &Gpu, label: &str, data: &[u8]) -> wgpu::Buffer {

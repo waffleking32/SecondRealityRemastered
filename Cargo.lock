@@ -542,6 +542,7 @@ dependencies = [
  "sr-assets",
  "srr-core",
  "srr-gpu",
+ "srr-picture",
  "srr-text",
  "wgpu",
 ]
@@ -1093,7 +1094,7 @@ dependencies = [
  "sr-assets",
  "srr-core",
  "srr-gpu",
- "srr-text",
+ "srr-picture",
  "wgpu",
 ]
 
@@ -1157,6 +1158,7 @@ dependencies = [
  "sha2",
  "srr-core",
  "srr-gpu",
+ "srr-picture",
  "wgpu",
 ]
 
@@ -1185,6 +1187,7 @@ dependencies = [
  "sr-assets",
  "srr-core",
  "srr-gpu",
+ "srr-picture",
  "wgpu",
 ]
 
@@ -1262,6 +1265,7 @@ dependencies = [
  "sr-assets",
  "srr-core",
  "srr-gpu",
+ "srr-picture",
  "srr-text",
  "wgpu",
 ]
@@ -1765,7 +1769,7 @@ dependencies = [
  "sr-engine",
  "srr-core",
  "srr-gpu",
- "srr-text",
+ "srr-picture",
  "u2a",
  "wgpu",
 ]
@@ -1778,6 +1782,7 @@ dependencies = [
  "sha2",
  "srr-core",
  "srr-gpu",
+ "srr-picture",
  "techno",
  "wgpu",
 ]
@@ -1810,6 +1815,24 @@ name = "percent-encoding"
 version = "2.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
+
+[[package]]
+name = "picture-review"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "credscrl",
+ "landscape",
+ "lnszoom",
+ "logos",
+ "mntscrl",
+ "pam",
+ "png",
+ "srr-gpu",
+ "srr-picture",
+ "techno",
+ "wgpu",
+]
 
 [[package]]
 name = "pin-project"
@@ -2365,8 +2388,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "srr-picture"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "png",
+ "srr-gpu",
+ "wgpu",
+]
+
+[[package]]
 name = "srr-text"
 version = "0.1.0"
+dependencies = [
+ "srr-gpu",
+]
 
 [[package]]
 name = "static_assertions"
@@ -2418,6 +2455,7 @@ dependencies = [
  "sr-assets",
  "srr-core",
  "srr-gpu",
+ "srr-picture",
  "wgpu",
 ]
 

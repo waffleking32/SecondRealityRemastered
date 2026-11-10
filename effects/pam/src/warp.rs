@@ -145,7 +145,31 @@ pub fn pair_error(src: &[[f32; 4]], dst: &[[f32; 4]], s: (f32, f32)) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::delta::cached;
+    use crate::anim;
+    use crate::grade::background;
+    use srr_gpu::srgb;
+
+    /// The 40 deltas D_k = lin(PAL[F_k]) − lin(PAL[B]) per pixel (ruling
+    /// PM4), linear RGB, alpha 0: the CPU picture the scales were fitted on.
+    fn cached() -> &'static [Vec<[f32; 4]>] {
+        static D: std::sync::OnceLock<Vec<Vec<[f32; 4]>>> = std::sync::OnceLock::new();
+        D.get_or_init(|| {
+            let lin = anim::palette().map(|rgb| rgb.map(|v| srgb::decode(f32::from(v) / 63.0)));
+            let b = background();
+            anim::drawn()
+                .iter()
+                .map(|f| {
+                    f.iter()
+                        .zip(b.iter())
+                        .map(|(&p, &q)| {
+                            let (p, q) = (lin[usize::from(p)], lin[usize::from(q)]);
+                            [p[0] - q[0], p[1] - q[1], p[2] - q[2], 0.0]
+                        })
+                        .collect()
+                })
+                .collect()
+        })
+    }
 
     /// Spec §5: for every pair the pinned scale's error is at most a plain
     /// crossfade's (S = 1), and no pinned scale sits on an upper grid bound.

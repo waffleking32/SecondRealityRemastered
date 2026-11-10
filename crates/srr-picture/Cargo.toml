@@ -1,0 +1,12 @@
+[package]
+name = "srr-picture"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bytemuck.workspace = true
+png.workspace = true
+srr-gpu.workspace = true
+wgpu.workspace = true

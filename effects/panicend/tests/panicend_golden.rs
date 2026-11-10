@@ -8,6 +8,7 @@
 
 use panicend::pass::{PanicendPass, classic_transform};
 use panicend::replay::Replay;
+use panicend::timeline;
 use srr_core::{Framing, Style};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
 use techno::pass::TechnoPass;
@@ -241,4 +242,42 @@ fn smooth_starts_where_techno_ends() {
             "{w}x{h}: {differing} of {total} pixels differ"
         );
     }
+}
+
+/// The enhancer runs once at construction and again only when the smooth
+/// draw's (fade, flash) key changes; the count follows the keys themselves.
+#[test]
+fn the_fade_reruns_the_enhancer_once_per_change() {
+    let Some(mut rig) = Rig::new() else { return };
+    let key = |t: f64| (timeline::fade(t) as f32, timeline::flash(t) as f32);
+    assert_eq!(rig.pass.runs(), 1);
+    let mut last = (0.0f32, 0.0f32);
+    let mut expected = 1;
+    for t in [0.0, 0.0, 10.0, 10.0, 10.5, 61.0] {
+        rig.render(t, Style::Smooth, 320, 180);
+        if key(t) != last {
+            expected += 1;
+            last = key(t);
+        }
+        assert_eq!(rig.pass.runs(), expected, "t {t}");
+    }
+    // The fade really moves between 10 and 10.5, and the first draws repeat.
+    assert_ne!(key(10.0), key(10.5));
+    assert_eq!(key(0.0), (0.0, 0.0));
+    assert_eq!(expected, 4);
+}
+
+/// A classic draw between two smooth draws neither runs the enhancer nor
+/// disturbs the key: the second smooth draw at the same time is a no-op.
+#[test]
+fn classic_draws_leave_the_enhancer_alone() {
+    let Some(mut rig) = Rig::new() else { return };
+    rig.render(10.0, Style::Smooth, 320, 180);
+    let runs = rig.pass.runs();
+    let before = rig.render(10.0, Style::Smooth, 320, 180);
+    rig.render(30.0, Style::Classic, 320, 180);
+    assert_eq!(rig.pass.runs(), runs);
+    let after = rig.render(10.0, Style::Smooth, 320, 180);
+    assert_eq!(rig.pass.runs(), runs);
+    assert_eq!(before, after);
 }
