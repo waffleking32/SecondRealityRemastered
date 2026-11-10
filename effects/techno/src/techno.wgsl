@@ -15,7 +15,7 @@ struct U {
     view: vec4<f32>,
     troll_view: vec4<f32>,
     // x: scene (0 black, 1 rings, 2 wipe, 3 bars, 4 troll); y: 1 = classic;
-    // z: 1 = the rings' second pass.
+    // z: 1 = the rings' second pass; w: 1 = the troll is replacement art.
     misc: vec4<f32>,
     // scrn.xy, over.xy
     rings_a: vec4<f32>,
@@ -36,7 +36,8 @@ struct U {
     axes: array<vec4<f32>, 8>,
     // Per layer, 11 quads.
     corners: array<Quad, 44>,
-    // x: the slide in troll units; y: the fade; z: 1 = at rest (TC6).
+    // x: the slide in troll units; y: the fade; z: 1 = at rest (TC6);
+    // w: the troll texture's level of detail.
     troll: vec4<f32>,
     // The output's width and height in pixels.
     size: vec4<f32>,
@@ -51,6 +52,8 @@ struct Tables {
 @group(0) @binding(1) var<storage, read> tables: Tables;
 @group(0) @binding(2) var lut: texture_2d<u32>;
 @group(0) @binding(3) var troll_pic: texture_2d<u32>;
+@group(0) @binding(4) var troll_tex: texture_2d<f32>;
+@group(0) @binding(5) var troll_sampler: sampler;
 
 const TAU: f32 = 6.283185307179586;
 const LUT_SIDE: i32 = 512;
@@ -279,39 +282,27 @@ fn troll_colour(c: vec2<i32>) -> vec3<f32> {
     return decode6(min(v, vec3<f32>(63.0)));
 }
 
-// Catmull-Rom weights for taps −1, 0, 1, 2 at fraction t.
-fn catmull_rom(t: f32) -> vec4<f32> {
-    let t2 = t * t;
-    let t3 = t2 * t;
-    return 0.5 * vec4<f32>(
-        -t3 + 2.0 * t2 - t,
-        3.0 * t3 - 5.0 * t2 + 2.0,
-        -3.0 * t3 + 4.0 * t2 + t,
-        t3 - t2,
-    );
-}
-
 fn troll(p: vec2<f32>, classic: bool) -> vec3<f32> {
     let r = p * u.troll_view.xy + u.troll_view.zw;
     let t = vec2<f32>(r.x - u.troll.x, r.y / 0.6);
     if (classic) {
         return troll_texel(vec2<i32>(floor(t + TIE_BIAS)));
     }
-    let q = t - 0.5;
-    let base = floor(q);
-    let wx = catmull_rom(q.x - base.x);
-    let wy = catmull_rom(q.y - base.y);
-    let b = vec2<i32>(base);
-    var sum = vec3<f32>(0.0);
-    for (var j = 0; j < 4; j++) {
-        var row = vec3<f32>(0.0);
-        for (var i = 0; i < 4; i++) {
-            row += wx[i] * troll_texel(b + vec2<i32>(i - 1, j - 1));
-        }
-        sum += wy[j] * row;
+    // The enhanced picture (clamp addressing is ruling TC4), with ruling
+    // TC6's extension of the painted columns 44 and 276 over the margins.
+    let size = vec2<f32>(320.0, 400.0);
+    let lod = u.troll.w;
+    var own = picture_sample(troll_tex, troll_sampler, t / size, lod).rgb;
+    if (u.troll.z > 0.0 && (t.x < 44.5 || t.x > 276.5)) {
+        let e = vec2<f32>(clamp(t.x, 44.5, 276.5), t.y);
+        own = mix(own, picture_sample(troll_tex, troll_sampler, e / size, lod).rgb, u.troll.z);
     }
-    // Catmull-Rom overshoots; keep it within the displayable range.
-    return clamp(sum, vec3<f32>(0.0), vec3<f32>(1.0));
+    // Replacement art has no palette to flash: the 6-bit offset is added in
+    // linear light instead.
+    if (u.misc.w > 0.5) {
+        own += srgb_decode(vec3<f32>(u.troll.y / 63.0));
+    }
+    return clamp(own, vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
 @fragment
