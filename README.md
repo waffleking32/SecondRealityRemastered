@@ -29,7 +29,7 @@ adapter.
 
     cargo run --release -p remastered -- --part plzpart
 
-- `--part NAME`: the effect to play (`alku`, `plzpart`, `glenz`, `tunneli`, `techno`, `panicend`, `minvball`, `3dsinfld`, `ddstars`, `lnszoom`, `u2e`, `u2a`, `pam`, `mntscrl`, `rayscrl`, `beglogo`, `jplogo`, `endlogo`, `cred`, `endscrl`; `ddstars` is the hidden part, to MUSIC0, and `alku`, `u2e`, `u2a`, `pam`, `beglogo`, `endlogo`, `cred` and `endscrl` also play to MUSIC0). With none, a menu of the effects (arrows and Enter).
+- `--part NAME`: the effect to play (`alku`, `plzpart`, `glenz`, `tunneli`, `techno`, `panicend`, `minvball`, `3dsinfld`, `ddstars`, `lnszoom`, `u2e`, `u2a`, `pam`, `mntscrl`, `rayscrl`, `beglogo`, `jplogo`, `endlogo`, `cred`, `endscrl`; `ddstars` is the hidden part, to MUSIC0, and `alku`, `u2e`, `u2a`, `pam`, `beglogo`, `endlogo`, `cred` and `endscrl` also play to MUSIC0). With none, a menu of the effects, sized to show every entry in any window shape (arrows to move, Left and Right between columns, Enter to play).
 - `--aspect W:H`: window shape: `16:9` (default), `9:16`, `4:3` or any W:H.
 - `--style smooth|classic`: smooth (default) or the original look.
 - `--fullscreen`: borderless fullscreen on the current monitor.

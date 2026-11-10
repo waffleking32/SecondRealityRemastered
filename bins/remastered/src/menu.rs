@@ -27,10 +27,21 @@ impl MenuState {
             self.selected = (self.selected + self.len - 1) % self.len;
         }
     }
-}
 
-/// Width of the menu image in pixels: 40 columns of 8.
-pub const IMAGE_WIDTH: u32 = 320;
+    /// One column right (`rows` items on), if that item exists.
+    pub fn right(&mut self, rows: usize) {
+        if self.selected + rows < self.len {
+            self.selected += rows;
+        }
+    }
+
+    /// One column left (`rows` items back), if there is one.
+    pub fn left(&mut self, rows: usize) {
+        if self.selected >= rows {
+            self.selected -= rows;
+        }
+    }
+}
 
 const BACKGROUND: [u8; 4] = [0, 0, 0, 255];
 const HEADING: [u8; 4] = [255, 255, 255, 255];
@@ -38,33 +49,109 @@ const ITEM: [u8; 4] = [150, 150, 170, 255];
 const SELECTED: [u8; 4] = [255, 210, 80, 255];
 const HINT: [u8; 4] = [90, 90, 100, 255];
 
-/// The image size for a window: [`IMAGE_WIDTH`] wide, with the window's aspect, so pixels stay
-/// square when scaled.
-pub fn image_size(window: (u32, u32)) -> (u32, u32) {
-    let h = (IMAGE_WIDTH as u64 * window.1 as u64 + window.0 as u64 / 2) / window.0.max(1) as u64;
-    (IMAGE_WIDTH, h.clamp(8, 4096) as u32)
+const HEADING_TEXT: &str = "SECOND REALITY REMASTERED";
+const HINT_TEXT: &str = "ARROWS MOVE  ENTER PLAY  ESC QUIT";
+/// Text cells around the block on every side.
+const MARGIN: u32 = 2;
+/// Text cells between columns.
+const GAP: u32 = 3;
+/// The largest image side; a tiny window still gets the whole menu, just smaller.
+const MAX_SIDE: u32 = 4096;
+
+/// Where the menu goes for one window: the image size (the window's aspect, square pixels,
+/// usually an exact divisor of the window so the 8×8 font scales by a whole number), and the
+/// item grid. Items run down each column, then on to the next.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Layout {
+    pub size: (u32, u32),
+    pub columns: u32,
+    pub rows: u32,
+    /// Text cells from one column's start to the next.
+    pitch: u32,
+    /// The block's top-left text cell.
+    left: u32,
+    top: u32,
+    /// Text rows from the heading to the hint, inclusive of the margins.
+    height: u32,
 }
 
-/// Draws the menu as tightly packed RGBA8 (sRGB-encoded) of `size`.
-pub fn render_image(titles: &[&str], state: &MenuState, size: (u32, u32)) -> Vec<u8> {
-    let mut img = Image::new(size);
-    img.text(2, 2, "SECOND REALITY REMASTERED", HEADING);
-    for (i, title) in titles.iter().enumerate() {
-        let row = 5 + 2 * i as u32;
-        if i == state.selected {
-            img.text(2, row, ">", SELECTED);
-            img.text(4, row, title, SELECTED);
-        } else {
-            img.text(4, row, title, ITEM);
+/// The layout that shows every title at the largest scale: it tries 1, 2, … columns and keeps
+/// the one whose block scales up most in `window`; fewer columns win ties.
+pub fn layout(titles: &[&str], window: (u32, u32)) -> Layout {
+    let (ww, wh) = (window.0.max(1), window.1.max(1));
+    let n = (titles.len() as u32).max(1);
+    let longest = titles
+        .iter()
+        .map(|t| t.chars().count() as u32)
+        .max()
+        .unwrap_or(0);
+    let item = 2 + longest; // "> " and the title
+    let banner = HEADING_TEXT.len().max(HINT_TEXT.len()) as u32;
+    let mut best: Option<(f64, u32, u32, u32, u32)> = None;
+    for columns in 1..=n {
+        let rows = n.div_ceil(columns);
+        // A whole number of rows per column; more columns only help if they shorten them.
+        if columns > 1 && n.div_ceil(columns - 1) == rows {
+            continue;
+        }
+        let block_w = (columns * item + (columns - 1) * GAP).max(banner);
+        // Heading, a blank row, the items on every other row, a blank row, the hint.
+        let block_h = 2 + 2 * rows + 1;
+        let (cells_w, cells_h) = (block_w + 2 * MARGIN, block_h + 2 * MARGIN);
+        let scale = (ww as f64 / (cells_w * 8) as f64).min(wh as f64 / (cells_h * 8) as f64);
+        if best.is_none_or(|(s, ..)| scale > s) {
+            best = Some((scale, columns, rows, block_w, block_h));
         }
     }
-    let bottom = size.1 / 8;
-    img.text(
-        2,
-        bottom.saturating_sub(2),
-        "UP/DOWN  ENTER PLAY  ESC QUIT",
-        HINT,
-    );
+    let (scale, columns, rows, block_w, block_h) = best.expect("at least one column");
+    // Two or more window pixels per image pixel: round down to a whole number so every font
+    // pixel is the same size. Below that, rounding down would halve the text, so the image just
+    // fits the block and the scale stays fractional.
+    let size = if scale >= 2.0 {
+        let k = scale.floor() as u32;
+        (ww / k, wh / k)
+    } else {
+        // The image keeps the window's aspect and is just big enough for the block.
+        let need_w = (block_w + 2 * MARGIN) * 8;
+        let need_h = (block_h + 2 * MARGIN) * 8;
+        let h = (need_h as u64).max((need_w as u64 * wh as u64).div_ceil(ww as u64));
+        let w = (h * ww as u64).div_ceil(wh as u64);
+        (w.min(MAX_SIDE as u64) as u32, h.min(MAX_SIDE as u64) as u32)
+    };
+    let (cols_avail, rows_avail) = (size.0 / 8, size.1 / 8);
+    Layout {
+        size,
+        columns,
+        rows,
+        pitch: item + GAP,
+        left: cols_avail.saturating_sub(block_w) / 2,
+        top: rows_avail.saturating_sub(block_h) / 2,
+        height: block_h,
+    }
+}
+
+impl Layout {
+    /// The text cell of item `i`'s marker.
+    fn cell(&self, i: u32) -> (u32, u32) {
+        let (c, r) = (i / self.rows, i % self.rows);
+        (self.left + c * self.pitch, self.top + 2 + 2 * r)
+    }
+}
+
+/// Draws the menu as tightly packed RGBA8 (sRGB-encoded) of `layout.size`.
+pub fn render_image(titles: &[&str], state: &MenuState, layout: &Layout) -> Vec<u8> {
+    let mut img = Image::new(layout.size);
+    img.text(layout.left, layout.top, HEADING_TEXT, HEADING);
+    for (i, title) in titles.iter().enumerate() {
+        let (col, row) = layout.cell(i as u32);
+        if i == state.selected {
+            img.text(col, row, ">", SELECTED);
+            img.text(col + 2, row, title, SELECTED);
+        } else {
+            img.text(col + 2, row, title, ITEM);
+        }
+    }
+    img.text(layout.left, layout.top + layout.height - 1, HINT_TEXT, HINT);
     img.pixels
 }
 
@@ -301,26 +388,133 @@ mod tests {
         assert_eq!(texture_format(Bgra8UnormSrgb), Rgba8UnormSrgb);
     }
 
+    const TITLES: [&str; 20] = [
+        "ALKU - opening credits and landscape",
+        "PLZPART - plasma and cube",
+        "GLENZ - glass polyhedra",
+        "TUNNELI - dot tunnel",
+        "TECHNO - interference, bars and troll",
+        "PANICEND - the fake ending",
+        "MINVBALL - mini vector balls",
+        "3DSINFLD - sinus field flight",
+        "DDSTARS - hidden starfield",
+        "LNS&ZOOM - lens and rotozoomer",
+        "U2E - city flight",
+        "U2A - ships over the landscape",
+        "PAM - the explosion",
+        "MNTSCRL - tree and sky scroller",
+        "RAYSCRL - mirror-ball scroller",
+        "BEGLOGO - title picture",
+        "JPLOGO - jelly picture",
+        "ENDLOGO - Future Crew logo",
+        "CRED - credits",
+        "ENDSCRL - end scroller",
+    ];
+
+    /// Every glyph of every title lies inside the image, and none overlap.
+    fn assert_all_fit(window: (u32, u32)) -> Layout {
+        let l = layout(&TITLES, window);
+        let (cols, rows) = (l.size.0 / 8, l.size.1 / 8);
+        let mut seen = std::collections::HashSet::new();
+        for (i, t) in TITLES.iter().enumerate() {
+            let (c, r) = l.cell(i as u32);
+            assert!(
+                c + 2 + t.len() as u32 <= cols && r < rows,
+                "{window:?}: item {i} at ({c},{r}) outside {cols}x{rows} cells"
+            );
+            assert!(seen.insert((c, r)), "{window:?}: item {i} overlaps another");
+        }
+        assert!(
+            l.top + l.height <= rows,
+            "{window:?}: the hint is off the bottom"
+        );
+        assert!(l.left + HINT_TEXT.len() as u32 <= cols);
+        // The image keeps the window's aspect within a pixel.
+        let aspect = window.0 as f64 / window.1 as f64;
+        let got = l.size.0 as f64 / l.size.1 as f64;
+        assert!(
+            (got - aspect).abs() * l.size.1 as f64 <= 1.0,
+            "{window:?}: {got} vs {aspect}"
+        );
+        l
+    }
+
     #[test]
-    fn the_image_keeps_the_window_aspect_and_marks_the_selection() {
-        assert_eq!(image_size((1920, 1080)), (320, 180));
-        assert_eq!(image_size((1080, 1920)), (320, 569));
-        let size = (320, 180);
+    fn every_item_fits_in_every_shape() {
+        for window in [
+            (1920, 1080),
+            (3840, 2160),
+            (1280, 720),
+            (2560, 1080),
+            (1080, 1920),
+            (2160, 3840),
+            (1024, 768),
+            (800, 600),
+            (640, 360),
+            (320, 180),
+            (200, 100),
+            (100, 400),
+            (1, 1),
+        ] {
+            assert_all_fit(window);
+        }
+    }
+
+    #[test]
+    fn wide_windows_use_columns_and_scale_by_whole_pixels() {
+        let hd = assert_all_fit((1920, 1080));
+        assert_eq!(1920 % hd.size.0, 0, "1080p scales by a whole number");
+        assert_eq!(1080 / hd.size.1, 1920 / hd.size.0);
+        assert!(1920 / hd.size.0 >= 2, "at least twice the font size");
+        let ultrawide = assert_all_fit((2560, 1080));
+        assert_eq!(ultrawide.columns, 2, "21:9 splits the list in two");
+        let tall = assert_all_fit((1080, 1920));
+        assert_eq!(tall.columns, 1, "9:16 keeps one column");
+        assert!(1080 / tall.size.0 >= 3);
+        let small = assert_all_fit((1280, 720));
+        assert!(small.size.1 < 720, "720p still scales up, fractionally");
+    }
+
+    #[test]
+    fn left_and_right_move_by_a_column() {
+        let mut m = MenuState::new(20);
+        m.right(10);
+        assert_eq!(m.selected, 10);
+        m.right(10);
+        assert_eq!(m.selected, 10, "no third column");
+        m.left(10);
+        assert_eq!(m.selected, 0);
+        m.left(10);
+        assert_eq!(m.selected, 0);
+        let mut odd = MenuState {
+            selected: 9,
+            len: 19,
+        };
+        odd.right(10);
+        assert_eq!(odd.selected, 9, "the second column is one short");
+    }
+
+    #[test]
+    fn the_image_marks_the_selection() {
         let state = MenuState {
             selected: 1,
             len: 2,
         };
-        let img = render_image(&["ONE", "TWO"], &state, size);
-        assert_eq!(img.len(), 320 * 180 * 4);
+        let l = layout(&["ONE", "TWO"], (1920, 1080));
+        let img = render_image(&["ONE", "TWO"], &state, &l);
+        let (w, h) = l.size;
+        assert_eq!(img.len(), (w * h * 4) as usize);
         let row_has = |row: u32, color: [u8; 4]| {
             (row * 8..row * 8 + 8).any(|y| {
-                (0..320).any(|x| {
-                    let i = ((y * 320 + x) * 4) as usize;
+                (0..w).any(|x| {
+                    let i = ((y * w + x) * 4) as usize;
                     img[i..i + 4] == color
                 })
             })
         };
-        assert!(row_has(5, ITEM) && !row_has(5, SELECTED));
-        assert!(row_has(7, SELECTED));
+        let (_, r0) = l.cell(0);
+        let (_, r1) = l.cell(1);
+        assert!(row_has(r0, ITEM) && !row_has(r0, SELECTED));
+        assert!(row_has(r1, SELECTED));
     }
 }
