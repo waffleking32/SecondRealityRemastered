@@ -42,8 +42,8 @@ struct U {
     // Jelly. Classic entry: z = ⌊s·k⌋. Smooth: x, y = the jelly's top and
     // bottom rows on screen (y1 − s·k, y2 − s·k); w = xsc.
     jelly: vec4<f32>,
-    // xy: the output's width and height in pixels; z: the art fade factor
-    // (encoded; 1 for everything but a hand-made picture).
+    // xy: the output's width and height in pixels; zw: the replacement-art fade
+    // (k, t), out = mix(k, picture, t); (0, 1) for everything else.
     size: vec4<f32>,
     // The linear colour of JPLOGO's strip border (palette entry 65).
     border: vec4<f32>,
@@ -103,7 +103,7 @@ fn picture_mode(p: vec2<f32>) -> vec3<f32> {
         return u.fade.rgb;
     }
     let c = picture_sample(picture_tex, picture_sampler, s / PICTURE_SIZE, u.fade.w).rgb;
-    return c * srgb_decode(vec3<f32>(u.size.z));
+    return mix(vec3<f32>(u.size.z), c, u.size.w);
 }
 
 // ---- Jelly mode (JPLOGO) ----

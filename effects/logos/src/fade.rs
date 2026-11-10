@@ -62,6 +62,21 @@ pub fn apply(kind: Kind, c: f64, v: f64) -> f64 {
     }
 }
 
+/// The fade as an affine map of a display value in linear light: `(k, t)`
+/// with `out = mix(k, v, t)`, `k` the colour faded toward (0 black, 1 white)
+/// and `t` how much of the picture shows. For a palette entry `v` (6-bit)
+/// this is [`apply`]: `mix(k, v/63, t) = apply(kind, c, v)/63`. Replacement
+/// art, which has no palette, fades by this map.
+pub fn art_fade(kind: Kind, c: f64) -> (f64, f64) {
+    match kind {
+        Kind::White => (1.0, 0.0),
+        Kind::In => (1.0, c / 128.0),
+        Kind::Held => (0.0, 1.0),
+        Kind::Out => (0.0, c / 64.0),
+        Kind::Black => (0.0, 0.0),
+    }
+}
+
 /// The picture's palette under the smooth fade `f`, real 6-bit values: the
 /// input of the picture enhancer's palette-dependent pass. `part` is kept for
 /// symmetry with [`classic`] (both parts fade the same way).
@@ -137,6 +152,21 @@ mod tests {
     use super::*;
     use crate::picture::{self, HEIGHT, Picture, WIDTH};
     use sha2::{Digest, Sha256};
+
+    #[test]
+    fn art_fade_is_the_dac_fade_on_white_and_black() {
+        let kinds = [Kind::White, Kind::In, Kind::Held, Kind::Out, Kind::Black];
+        for kind in kinds {
+            for c in [0.0, 1.0, 17.5, 42.0, 63.0, 64.0, 100.0, 128.0] {
+                let (k, t) = art_fade(kind, c);
+                for v in [0.0, 20.0, 63.0] {
+                    let mixed = k + (v / 63.0 - k) * t;
+                    let want = apply(kind, c, v) / 63.0;
+                    assert!((mixed - want).abs() < 1e-6, "{kind:?} c {c} v {v}");
+                }
+            }
+        }
+    }
 
     /// The picture through `widen(dac[index])`, as the port's `.rgb` dump.
     fn rgb_sha(pic: &Picture, dac: &[[u8; 3]; 256]) -> String {

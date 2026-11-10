@@ -135,7 +135,7 @@ fn uniforms(kind: Kind, state: &LogoState<'_>, frame: &Framing, look: &Look<'_>)
         .log2()
         .max(0.0) as f32;
     let bg = look.palette[usize::from(look.background)].map(f32::from);
-    let mut art_factor = 1.0;
+    let mut art_fade = (0.0, 1.0);
     let (mode, classic, phase) = match state {
         LogoState::Picture { fade } => match fade {
             PictureFade::Classic(_) => (PICTURE, 1.0, 0.0),
@@ -144,7 +144,7 @@ fn uniforms(kind: Kind, state: &LogoState<'_>, frame: &Framing, look: &Look<'_>)
                 let [r, g, b] = linear(faded);
                 u[FADE] = [r, g, b, 0.0];
                 if look.is_art {
-                    art_factor = (fade::apply(f.kind, f.c, 63.0) / 63.0) as f32;
+                    art_fade = fade::art_fade(f.kind, f.c);
                 }
                 (PICTURE, 0.0, 0.0)
             }
@@ -176,7 +176,12 @@ fn uniforms(kind: Kind, state: &LogoState<'_>, frame: &Framing, look: &Look<'_>)
     };
     u[FADE][3] = lod;
     u[MISC] = [mode, classic, f32::from(look.background), phase];
-    u[SIZE] = [frame.width as f32, frame.height as f32, art_factor, 0.0];
+    u[SIZE] = [
+        frame.width as f32,
+        frame.height as f32,
+        art_fade.0 as f32,
+        art_fade.1 as f32,
+    ];
     if kind == Kind::Jp {
         let [r, g, b] = linear(look.palette[usize::from(STRIP_BORDER)].map(f32::from));
         u[BORDER] = [r, g, b, 0.0];
@@ -334,7 +339,9 @@ impl LogoPass {
         let mut runs = 0;
         let (enhanced, is_art) = match art::lookup(name) {
             Some(png) => (
-                Enhanced::from_art(gpu, png, size, false).expect("the bundled art decodes"),
+                Enhanced::from_art(gpu, png, size, false).unwrap_or_else(|e| {
+                    panic!("assets/art/{name}.png (bundled replacement art) is unusable: {e:#}")
+                }),
                 true,
             ),
             None => {
