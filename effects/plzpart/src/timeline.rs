@@ -13,10 +13,16 @@
 //!
 //! | tick        | top line              | parameters             | palette                    |
 //! |-------------|-----------------------|------------------------|----------------------------|
-//! | T           | 60                    | `INITTABLE[s]`, walked from T | the previous fade's end |
-//! | T+1..=T+63  | `dtau[t − T + 1]`, 60 → 404 | walked from T    | the previous fade's end    |
+//! | T           | 60                    | the previous load, still walking | the previous fade's end |
+//! | T+1..=T+63  | `dtau[t − T + 1]`, 60 → 404 | the previous load, still walking | the previous fade's end |
 //! | T+64        | 400 (step 65: hidden) | `INITTABLE[s]`, walked from T+64 | the previous fade's end |
 //! | T+65..=T+96 | 60                    | walked from T+64       | fade step `t − T − 65`, 0–31 |
+//!
+//! The switch only stores `INITTABLE[s]` in `il`/`ik` (`PLZ.C:79-93`); step
+//! 65's `initpparas` (`COPPER.ASM`, `cop_drop == 65`) copies it into the live
+//! `l`/`k` while the plasma is hidden, so the old plasma keeps animating as it
+//! falls. The port's `plasma.rs:155-156` also loads `l`/`k` at the switch;
+//! the shipped binary does not, and the original overrules the port here.
 //!
 //! Segment 0 starts at tick 0 with its parameters walked from tick −68 (the
 //! music wait's walks) and the white `init_plz` sets; its fade steps run at
@@ -44,8 +50,8 @@ pub const REST_LINE: f64 = 60.0;
 /// Step 65's line compare: below the 400-line screen, so no plasma shows.
 pub const RESET_LINE: f64 = 400.0;
 
-/// `PLZ.C:46`'s `inittable`: l in entries 0–3, k in 4–7, loaded at each
-/// switch and again at its drop's step 65.
+/// `PLZ.C:46`'s `inittable`: l in entries 0–3, k in 4–7, stored at each
+/// switch and loaded at its drop's step 65.
 pub const INITTABLE: [[i32; 8]; 6] = [
     [1000, 2000, 3000, 4000, 3500, 2300, 3900, 3670],
     [1000, 2000, 4000, 4000, 1500, 2300, 3900, 1670],
@@ -77,8 +83,8 @@ pub struct PlasmaState {
 /// outside `0 <= ticks < PLASMA_END`.
 ///
 /// Between whole ticks the parameters, the top line and the palette move
-/// linearly, except across a discontinuity: a parameter reload (a switch, or
-/// step 65) and step 65's jump from line 400 back to 60 hold the earlier
+/// linearly, except across a discontinuity: a parameter reload (step 65) and
+/// step 65's jump from line 400 back to 60 hold the earlier
 /// tick's value until the later tick arrives. The swap phase is the earlier
 /// tick's.
 pub fn plasma_at(ticks: f64, style: Style) -> Option<PlasmaState> {
@@ -130,7 +136,8 @@ struct Tick {
     segment: usize,
     /// Ticks since the segment's switch (meaningless in segment 0).
     since_switch: i64,
-    /// The tick the parameters were last loaded at, and the row loaded.
+    /// The tick the parameters were last loaded at, and the row loaded: in a
+    /// drop's first 64 ticks, still the previous load.
     load: i64,
     row: [i32; 8],
 }
@@ -149,18 +156,22 @@ impl Tick {
         }
         let switch = SWITCHES[segment - 1];
         let since_switch = tick - switch;
-        // Step 65 (shown at T+64) loads the row again.
-        let load = if since_switch >= 64 {
-            switch + 64
+        // The switch only stores the new row (`il`/`ik`, `PLZ.C:79-93`); step
+        // 65 (shown at T+64) loads it, hidden. Until then the previous load
+        // walks on.
+        let (load, row) = if since_switch >= 64 {
+            (switch + 64, INITTABLE[segment])
+        } else if segment == 1 {
+            (SEGMENT0_ORIGIN, INITTABLE[0])
         } else {
-            switch
+            (SWITCHES[segment - 2] + 64, INITTABLE[segment - 1])
         };
         Tick {
             tick,
             segment,
             since_switch,
             load,
-            row: INITTABLE[segment],
+            row,
         }
     }
 
@@ -262,11 +273,58 @@ mod tests {
         assert_eq!(reset.l, [1000.0, 2000.0, 4000.0, 4000.0]); // INITTABLE[1]
         assert_eq!(reset.k, [1500.0, 2300.0, 3900.0, 1670.0]);
         assert_eq!(plasma_at(t + 65.0, Style::Classic).unwrap().top_line, 60.0);
-        // The switch tick itself draws INITTABLE[1] unwalked.
+        // The switch tick itself still draws segment 0's walk (1043 walks
+        // from tick -68): the switch only stores INITTABLE[1] for step 65.
         assert_eq!(
             plasma_at(t, Style::Classic).unwrap().l,
-            [1000.0, 2000.0, 4000.0, 4000.0]
+            [
+                (1000 - 1043) & 4095,
+                (2000 - 1043 * 2) & 4095,
+                (3000 + 1043 * 2) & 4095,
+                (4000 + 1043 * 3) & 4095
+            ]
+            .map(|v| v as f64)
         );
+    }
+
+    /// The original (`PLZ.C:79-93`, `COPPER.ASM`'s `initpparas` at
+    /// `cop_drop == 65`) stores `il`/`ik` at a switch and copies them into the
+    /// live `l`/`k` only at step 65, while the plasma is hidden: the old
+    /// plasma keeps walking as it falls.
+    #[test]
+    fn the_parameters_walk_on_through_a_switch_and_reload_at_step_65() {
+        // One tick's walk, modulo 4096.
+        let walked = |from: &[f64; 4], rate: &[i32; 4]| -> [f64; 4] {
+            std::array::from_fn(|i| (from[i] + f64::from(rate[i])).rem_euclid(4096.0))
+        };
+        for (n, &switch) in SWITCHES.iter().enumerate() {
+            for style in [Style::Smooth, Style::Classic] {
+                // T-1 -> T and on to T+63: one walk per tick, no reload.
+                for tick in switch..switch + 64 {
+                    let a = plasma_at((tick - 1) as f64, style).unwrap();
+                    let b = plasma_at(tick as f64, style).unwrap();
+                    assert_eq!(b.l, walked(&a.l, &L_RATE), "switch {n}, tick {tick}: l");
+                    assert_eq!(b.k, walked(&a.k, &K_RATE), "switch {n}, tick {tick}: k");
+                }
+                // Fractional time crosses the switch smoothly too.
+                let a = plasma_at((switch - 1) as f64, style).unwrap();
+                let m = plasma_at(switch as f64 - 0.5, style).unwrap();
+                let want: [f64; 4] = std::array::from_fn(|i| {
+                    (a.l[i] + f64::from(L_RATE[i]) * 0.5).rem_euclid(4096.0)
+                });
+                assert_eq!(m.l, want, "switch {n}: l at T-0.5");
+                // T+64 (step 65, hidden) is the new row, unwalked. The third
+                // drop's step 65 is the plasma's end.
+                let row = INITTABLE[n + 1].map(f64::from);
+                match plasma_at((switch + 64) as f64, style) {
+                    Some(reset) => {
+                        assert_eq!(reset.l, row[..4], "switch {n}: l at T+64");
+                        assert_eq!(reset.k, row[4..], "switch {n}: k at T+64");
+                    }
+                    None => assert_eq!(switch + 64, PLASMA_END),
+                }
+            }
+        }
     }
 
     #[test]
@@ -365,13 +423,9 @@ mod tests {
     #[test]
     fn reloads_and_the_reset_do_not_interpolate() {
         let t = SWITCHES[0] as f64;
-        // Just before a switch: the last tick's walk continues, it does not
-        // sweep towards INITTABLE[1].
-        let before = plasma_at(t - 1.0, Style::Smooth).unwrap();
-        let m = plasma_at(t - 0.5, Style::Smooth).unwrap();
-        assert_eq!(m.l, before.l);
-        // Just before the reset's frame the parameters hold too, and the top
-        // line does not sweep up from 400 to 60.
+        // Just before the reset's frame the parameters hold, they do not
+        // sweep towards INITTABLE[1], and the top line does not sweep up from
+        // 400 to 60. (A switch itself reloads nothing.)
         let pre = plasma_at(t + 63.0, Style::Smooth).unwrap();
         assert_eq!(plasma_at(t + 63.5, Style::Smooth).unwrap().l, pre.l);
         assert_eq!(plasma_at(t + 64.5, Style::Smooth).unwrap().top_line, 400.0);
@@ -380,7 +434,10 @@ mod tests {
     /// The port's copper and `plz()` loop, replayed tick by tick: `plasma_tick`
     /// (`plasma.rs`), then copper slot 2's upload, `pompota`, `moveplz` and
     /// `do_drop` (`copper.rs`). The classic timeline must show what the port's
-    /// frames show at every whole tick.
+    /// frames show at every whole tick, with one correction from the original:
+    /// a switch only stores `il`/`ik` (`PLZ.C:79-93`); the port's
+    /// `plasma.rs:155-156` also loads the live `l`/`k` there, which the
+    /// shipped binary does not.
     #[test]
     fn the_classic_timeline_is_the_ports_frames() {
         let pals = Palettes::build();
@@ -430,8 +487,6 @@ mod tests {
                 let row = INITTABLE[ttptr];
                 il = [row[0], row[1], row[2], row[3]];
                 ik = [row[4], row[5], row[6], row[7]];
-                l = il;
-                k = ik;
             }
             if curpal == 4 && cop_drop > 64 {
                 assert_eq!(tick, PLASMA_END);
