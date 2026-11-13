@@ -33,6 +33,7 @@ adapter.
 - `--aspect W:H`: window shape: `16:9` (default), `9:16`, `4:3` or any W:H.
 - `--style smooth|classic`: smooth (default) or the original look.
 - `--fullscreen`: borderless fullscreen on the current monitor.
+- `--dither off|static|temporal`: noise of one display step against 8-bit banding in the window (default: `temporal` in smooth, `off` in classic). Exports are never dithered; the option is ignored with `--export` and `--frames`.
 - `--no-audio`: play without sound, timed by the system clock.
 - ENDSCRL ends the way the demo does: the music fades from tick 22,968 and is audible through tick 23,030 (0.899 s), then is silent from 23,031 to the end at 23,052 (0.300 s).
 

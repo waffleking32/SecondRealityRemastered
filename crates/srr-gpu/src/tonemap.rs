@@ -1,4 +1,4 @@
-//! Float target to display format: clamp, linear to sRGB, optional ordered dither.
+//! Float target to display format: clamp, linear to sRGB, optional noise dither.
 
 use crate::{Gpu, Target};
 
@@ -12,11 +12,54 @@ pub fn shader_encode_format(format: wgpu::TextureFormat) -> wgpu::TextureFormat 
     format.remove_srgb_suffix()
 }
 
+/// Whether the tonemap adds noise before the destination quantises.
+///
+/// An 8-bit destination shows a slow gradient as bands (the grey plasma spans codes 0..125 over
+/// a whole 4K screen). `On` adds triangular noise of ±1 destination step in sRGB-encoded space,
+/// the same on r, g and b, from two interleaved-gradient-noise samples: the mean over any small
+/// area is then the true value and the bands are gone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Dither {
+    /// No noise: the plain pipeline, bit for bit what goldens and exports have always got.
+    #[default]
+    Off,
+    /// Noise whose pattern is moved by `phase % 64`: pass the frame number for a pattern that
+    /// changes every frame (the eye averages it), or 0 for one that stays put.
+    On { phase: u32 },
+}
+
+/// The noise pattern repeats after this many phases.
+pub const DITHER_PHASES: u32 = 64;
+
+/// How far (in pixels, on both axes) one phase moves the noise pattern.
+const PHASE_STEP: f32 = 5.588_238;
+
+impl Dither {
+    /// The offset added to the pixel position in the shader.
+    fn offset(self) -> f32 {
+        match self {
+            Dither::Off => 0.0,
+            Dither::On { phase } => PHASE_STEP * (phase % DITHER_PHASES) as f32,
+        }
+    }
+}
+
+/// One quantisation step of a destination of `format`, in 0–1: 1/1023 for the 10-bit format,
+/// 1/255 for everything else (the 8-bit formats the player and the exporter use).
+pub fn output_step(format: wgpu::TextureFormat) -> f32 {
+    match format {
+        wgpu::TextureFormat::Rgb10a2Unorm => 1.0 / 1023.0,
+        _ => 1.0 / 255.0,
+    }
+}
+
 /// Draws a [`Target`] onto a same-sized 8-bit (or any colour) destination.
 pub struct Tonemap {
     layout: wgpu::BindGroupLayout,
+    dither_layout: wgpu::BindGroupLayout,
     plain: wgpu::RenderPipeline,
     dithered: wgpu::RenderPipeline,
+    step: f32,
 }
 
 impl Tonemap {
@@ -46,21 +89,41 @@ impl Tonemap {
                 count: None,
             }],
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        // The noise parameters are a group of their own, bound by the dithered pipeline only:
+        // the plain pipeline's layout and shader path know nothing of them.
+        let dither_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("tonemap dither"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: wgpu::BufferSize::new(PARAMS_SIZE),
+                },
+                count: None,
+            }],
+        });
+        let plain_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("tonemap"),
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
+        let dithered_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("tonemap dithered"),
+            bind_group_layouts: &[Some(&layout), Some(&dither_layout)],
+            immediate_size: 0,
+        });
         let out_srgb = if out_format.is_srgb() { 1.0 } else { 0.0 };
-        let pipeline = |dither: f64| {
-            let constants = [("DITHER", dither), ("OUT_SRGB", out_srgb)];
+        let pipeline = |pipeline_layout: &wgpu::PipelineLayout, fragment: &str| {
+            let constants = [("OUT_SRGB", out_srgb)];
             let options = wgpu::PipelineCompilationOptions {
                 constants: &constants,
                 ..Default::default()
             };
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("tonemap"),
-                layout: Some(&pipeline_layout),
+                layout: Some(pipeline_layout),
                 vertex: wgpu::VertexState {
                     module: &module,
                     entry_point: Some("vs"),
@@ -72,7 +135,7 @@ impl Tonemap {
                 multisample: wgpu::MultisampleState::default(),
                 fragment: Some(wgpu::FragmentState {
                     module: &module,
-                    entry_point: Some("fs"),
+                    entry_point: Some(fragment),
                     compilation_options: options,
                     targets: &[Some(wgpu::ColorTargetState {
                         format: out_format,
@@ -85,20 +148,23 @@ impl Tonemap {
             })
         };
         Tonemap {
-            plain: pipeline(0.0),
-            dithered: pipeline(1.0),
+            plain: pipeline(&plain_layout, "fs"),
+            dithered: pipeline(&dithered_layout, "fs_dither"),
+            step: output_step(out_format),
             layout,
+            dither_layout,
         }
     }
 
-    /// Records the tonemap of `src` onto `dst`, which should have `src`'s size.
+    /// Records the tonemap of `src` onto `dst`, which should have `src`'s size. With
+    /// [`Dither::Off`] the output is the plain encode; see [`Dither`] for `On`.
     pub fn run(
         &self,
         gpu: &Gpu,
         enc: &mut wgpu::CommandEncoder,
         src: &Target,
         dst: &wgpu::TextureView,
-        dither: bool,
+        dither: Dither,
     ) {
         let bind = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("tonemap"),
@@ -107,6 +173,25 @@ impl Tonemap {
                 binding: 0,
                 resource: wgpu::BindingResource::TextureView(&src.view),
             }],
+        });
+        let noise = (dither != Dither::Off).then(|| {
+            let params = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("tonemap dither"),
+                size: PARAMS_SIZE,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            // A buffer per call, so two calls before one submit each keep their own phase.
+            gpu.queue
+                .write_buffer(&params, 0, &params_bytes(dither.offset(), self.step));
+            gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("tonemap dither"),
+                layout: &self.dither_layout,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: params.as_entire_binding(),
+                }],
+            })
         });
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("tonemap"),
@@ -124,8 +209,74 @@ impl Tonemap {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        pass.set_pipeline(if dither { &self.dithered } else { &self.plain });
         pass.set_bind_group(0, &bind, &[]);
+        match &noise {
+            Some(noise) => {
+                pass.set_pipeline(&self.dithered);
+                pass.set_bind_group(1, noise, &[]);
+            }
+            None => pass.set_pipeline(&self.plain),
+        }
         pass.draw(0..3, 0..1);
+    }
+}
+
+/// The size of the shader's `DitherParams`: two `f32`.
+const PARAMS_SIZE: u64 = 8;
+
+/// `DitherParams { offset, lsb }` as the shader reads it.
+fn params_bytes(offset: f32, lsb: f32) -> [u8; PARAMS_SIZE as usize] {
+    let mut bytes = [0; PARAMS_SIZE as usize];
+    bytes[..4].copy_from_slice(&offset.to_le_bytes());
+    bytes[4..].copy_from_slice(&lsb.to_le_bytes());
+    bytes
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_phase_wraps_and_zero_is_the_static_pattern() {
+        assert_eq!(Dither::default(), Dither::Off);
+        assert_eq!(Dither::On { phase: 0 }.offset(), 0.0);
+        assert_eq!(Dither::On { phase: 1 }.offset(), PHASE_STEP);
+        assert_eq!(
+            Dither::On { phase: 64 + 3 }.offset(),
+            Dither::On { phase: 3 }.offset()
+        );
+        assert_eq!(
+            Dither::On { phase: u32::MAX }.offset(),
+            Dither::On { phase: 63 }.offset()
+        );
+    }
+
+    #[test]
+    fn the_output_step_follows_the_destination_depth() {
+        use wgpu::TextureFormat as F;
+        for f in [
+            F::Bgra8Unorm,
+            F::Rgba8Unorm,
+            F::Bgra8UnormSrgb,
+            F::Rgba8UnormSrgb,
+        ] {
+            assert_eq!(output_step(f), 1.0 / 255.0);
+        }
+        assert_eq!(output_step(F::Rgb10a2Unorm), 1.0 / 1023.0);
+    }
+
+    #[test]
+    fn the_params_are_two_little_endian_floats() {
+        let b = params_bytes(5.5, 1.0 / 255.0);
+        assert_eq!(b[..4], 5.5f32.to_le_bytes());
+        assert_eq!(b[4..], (1.0f32 / 255.0).to_le_bytes());
+    }
+
+    #[test]
+    fn the_plain_shader_path_reads_no_dither_state() {
+        let wgsl = include_str!("tonemap.wgsl");
+        let plain = &wgsl[wgsl.find("fn fs(").unwrap()..wgsl.find("// Only `fs_dither`").unwrap()];
+        assert!(!plain.contains("dither") && !plain.contains("ign("));
+        assert!(!wgsl.contains("BAYER"));
     }
 }

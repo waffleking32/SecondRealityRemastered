@@ -1,7 +1,9 @@
 //! Headless GPU tests: clears go through the float target, tonemap and readback.
 
 use srr_gpu::f16::f32_to_f16;
-use srr_gpu::{Gpu, Readback, Target, Tonemap, read_f16, render_to_rgba, require_adapter};
+use srr_gpu::{
+    Dither, Gpu, Readback, Target, Tonemap, read_f16, render_to_rgba, require_adapter, srgb,
+};
 
 fn clear(enc: &mut wgpu::CommandEncoder, t: &Target, rgba: [f64; 4]) {
     let (view, resolve) = match &t.msaa_view {
@@ -65,35 +67,235 @@ fn an_msaa_target_resolves_into_its_view() {
     assert_eq!((t.width(), t.height()), (16, 8));
     let t1 = Target::new(&gpu, 16, 8, 1);
     assert!(t1.msaa_view.is_none());
-    let px = rgba_of(&gpu, &t, false, |enc, t| {
+    let px = rgba_of(&gpu, &t, Dither::Off, |enc, t| {
         clear(enc, t, [0.0, 1.0, 0.0, 1.0])
     });
     assert!(px.chunks(4).all(|p| p == [0, 255, 0, 255]));
 }
 
-#[test]
-fn dither_moves_values_by_at_most_one_step() {
-    let Some(gpu) = require_adapter() else { return };
-    // Linear 0.2140 encodes to sRGB ~127.5/255, the worst case for rounding.
-    let t = Target::new(&gpu, 8, 8, 1);
-    let plain = rgba_of(&gpu, &t, false, |enc, t| {
-        clear(enc, t, [0.2140, 0.2140, 0.2140, 1.0])
+/// The display code (0-255, fractional) of the target's first texel, from the half float the
+/// target really holds (a clear value is not always rounded to the nearest one).
+fn stored_code(gpu: &Gpu, t: &Target) -> f64 {
+    let (_, _, texels) = read_f16(gpu, &t.texture, 0);
+    f64::from(srgb::encode(texels[0])) * 255.0
+}
+
+/// A linear grey whose stored display code lies well between two 8-bit codes (`code` + ~0.3).
+fn grey_between_codes(code: f64) -> f64 {
+    f64::from(srgb::decode(((code + 0.3) / 255.0) as f32))
+}
+
+/// Draws a horizontal ramp, linear in display code: `from` at the left edge, `from + span` at
+/// the right, the same on every row.
+fn ramp(gpu: &Gpu, enc: &mut wgpu::CommandEncoder, t: &Target, from: f32, span: f32) {
+    let source = srgb::with_wgsl(&format!(
+        "@vertex
+fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {{
+    let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
+    return vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
+}}
+@fragment
+fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {{
+    let code = {from:?} + {span:?} * pos.x / {width:?};
+    return vec4<f32>(srgb_decode(vec3<f32>(code / 255.0)), 1.0);
+}}",
+        width = t.width() as f32,
+    ));
+    let module = gpu
+        .device
+        .create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("test ramp"),
+            source: wgpu::ShaderSource::Wgsl(source.into()),
+        });
+    let pipeline = gpu
+        .device
+        .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("test ramp"),
+            layout: None,
+            vertex: wgpu::VertexState {
+                module: &module,
+                entry_point: Some("vs"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &module,
+                entry_point: Some("fs"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: srr_gpu::COLOR_FORMAT,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+    let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("test ramp"),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: &t.view,
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                store: wgpu::StoreOp::Store,
+            },
+        })],
+        depth_stencil_attachment: None,
+        timestamp_writes: None,
+        occlusion_query_set: None,
+        multiview_mask: None,
     });
-    let dith = rgba_of(&gpu, &t, true, |enc, t| {
-        clear(enc, t, [0.2140, 0.2140, 0.2140, 1.0])
-    });
-    assert!(
-        plain
-            .chunks(4)
-            .all(|p| p[..3].iter().all(|&c| c == plain[0]))
-    );
-    let mut seen = std::collections::BTreeSet::new();
-    for (a, b) in plain.iter().zip(&dith) {
-        assert!((*a as i32 - *b as i32).abs() <= 1);
-        seen.insert(*b);
+    pass.set_pipeline(&pipeline);
+    pass.draw(0..3, 0..1);
+}
+
+/// The longest horizontal run of one red value in any row.
+fn longest_run(px: &[u8], w: usize) -> usize {
+    let mut longest = 0;
+    for row in px.chunks(w * 4) {
+        let mut run = 0;
+        let mut last = None;
+        for p in row.chunks(4) {
+            run = if last == Some(p[0]) { run + 1 } else { 1 };
+            last = Some(p[0]);
+            longest = longest.max(run);
+        }
     }
-    // The 4x4 pattern must actually split values on either side of the midpoint.
-    assert!(seen.len() >= 2, "dither had no effect: {seen:?}");
+    longest
+}
+
+const PHASES: [Dither; 3] = [
+    Dither::On { phase: 0 },
+    Dither::On { phase: 1 },
+    Dither::On { phase: 37 },
+];
+
+#[test]
+fn dither_moves_values_by_at_most_two_steps_and_keeps_greys_neutral() {
+    let Some(gpu) = require_adapter() else { return };
+    let t = Target::new(&gpu, 256, 64, 1);
+    let draw = |enc: &mut wgpu::CommandEncoder, t: &Target| ramp(&gpu, enc, t, 0.0, 255.0);
+    let plain = rgba_of(&gpu, &t, Dither::Off, draw);
+    for dither in PHASES {
+        let dith = rgba_of(&gpu, &t, dither, draw);
+        let mut moved = 0;
+        for (a, b) in plain.chunks(4).zip(dith.chunks(4)) {
+            for c in 0..3 {
+                assert!((a[c] as i32 - b[c] as i32).abs() <= 2, "{a:?} -> {b:?}");
+            }
+            assert_eq!(a[3], b[3], "alpha is not dithered");
+            assert!(b[0] == b[1] && b[1] == b[2], "grey went {b:?}");
+            moved += usize::from(a != b);
+        }
+        assert!(
+            moved > plain.len() / 4 / 10,
+            "dither had no effect: {moved}"
+        );
+    }
+}
+
+#[test]
+fn the_mean_of_a_dithered_flat_field_is_its_true_value() {
+    let Some(gpu) = require_adapter() else { return };
+    let t = Target::new(&gpu, 256, 256, 1);
+    for code in [3.0, 60.0, 100.0, 124.0, 200.0] {
+        let linear = grey_between_codes(code);
+        let draw = |enc: &mut wgpu::CommandEncoder, t: &Target| {
+            clear(enc, t, [linear, linear, linear, 1.0])
+        };
+        let plain = rgba_of(&gpu, &t, Dither::Off, draw);
+        let truth = stored_code(&gpu, &t);
+        let frac = truth - truth.floor();
+        assert!(
+            (0.15..=0.45).contains(&frac),
+            "{truth} is not between codes"
+        );
+        assert!(plain.chunks(4).all(|p| f64::from(p[0]) == truth.round()));
+        for dither in PHASES {
+            // Both kinds of destination: the shader's encode and the hardware's.
+            for fmt in [
+                wgpu::TextureFormat::Rgba8Unorm,
+                wgpu::TextureFormat::Rgba8UnormSrgb,
+            ] {
+                let px = rgba_as(&gpu, &t, fmt, dither, draw);
+                let mean = px.chunks(4).map(|p| f64::from(p[0])).sum::<f64>() / (256.0 * 256.0);
+                println!(
+                    "flat field: true {truth:.4}, plain {}, {dither:?} into {fmt:?} mean {mean:.4}",
+                    plain[0]
+                );
+                assert!(
+                    (mean - truth).abs() <= 0.1,
+                    "{dither:?} into {fmt:?}: mean {mean} for {truth}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_dithered_slow_ramp_has_no_flat_runs() {
+    let Some(gpu) = require_adapter() else { return };
+    // Four display codes over 1024 px: the grey plasma's kind of gradient.
+    let (w, h) = (1024, 64);
+    let t = Target::new(&gpu, w, h, 1);
+    for from in [40.0, 100.0] {
+        let draw = |enc: &mut wgpu::CommandEncoder, t: &Target| ramp(&gpu, enc, t, from, 4.0);
+        let plain = longest_run(&rgba_of(&gpu, &t, Dither::Off, draw), w as usize);
+        assert!((200..=300).contains(&plain), "plain bands are {plain} px");
+        for dither in PHASES {
+            let run = longest_run(&rgba_of(&gpu, &t, dither, draw), w as usize);
+            println!("ramp from {from}: plain run {plain} px, {dither:?} run {run} px");
+            assert!(run <= 40, "{dither:?}: a run of {run} px");
+        }
+    }
+}
+
+#[test]
+fn a_phase_is_deterministic_and_phases_differ() {
+    let Some(gpu) = require_adapter() else { return };
+    let t = Target::new(&gpu, 128, 128, 1);
+    let linear = grey_between_codes(100.0);
+    let draw =
+        |enc: &mut wgpu::CommandEncoder, t: &Target| clear(enc, t, [linear, linear, linear, 1.0]);
+    let of = |phase| rgba_of(&gpu, &t, Dither::On { phase }, draw);
+    let zero = of(0);
+    assert_eq!(zero, of(0), "the static phase must repeat exactly");
+    assert_eq!(of(5), of(5));
+    let differing =
+        |a: &[u8], b: &[u8]| a.chunks(4).zip(b.chunks(4)).filter(|(a, b)| a != b).count();
+    for phase in [1, 2, 63] {
+        let n = differing(&zero, &of(phase));
+        assert!(
+            n > 128 * 128 / 10,
+            "phase {phase} differs in only {n} pixels"
+        );
+    }
+    // The phase wraps at 64 frames.
+    assert_eq!(zero, of(64));
+}
+
+#[test]
+fn off_is_the_plain_tonemap() {
+    let Some(gpu) = require_adapter() else { return };
+    let (w, h) = (256, 8);
+    let golden_path = render_to_rgba(&gpu, w, h, |enc, t| ramp(&gpu, enc, t, 0.0, 255.0));
+    // Exact rounding of the true code, away from ties.
+    for (x, p) in golden_path.chunks(4).take(w as usize).enumerate() {
+        let code = 255.0 * (x as f64 + 0.5) / f64::from(w);
+        if (code - code.floor() - 0.5).abs() > 0.1 {
+            assert_eq!(f64::from(p[0]), code.round(), "x {x}");
+        }
+    }
+    let t = Target::new(&gpu, w, h, 1);
+    let off = rgba_of(&gpu, &t, Dither::Off, |enc, t| {
+        ramp(&gpu, enc, t, 0.0, 255.0)
+    });
+    assert_eq!(off, golden_path);
 }
 
 #[test]
@@ -111,7 +313,7 @@ fn the_ring_returns_frames_in_submit_order() {
         // Red channel carries the frame index (sRGB 1.0 -> 255, so use pure 0/1 per bit).
         let v = frame as f64 / 9.0;
         clear(&mut enc, &target, [1.0, v, 0.0, 1.0]);
-        tonemap.run(&gpu, &mut enc, &target, &out_view, false);
+        tonemap.run(&gpu, &mut enc, &target, &out_view, Dither::Off);
         ring.submit(&gpu, enc, &out, frame);
         if frame % 3 == 0 {
             while let Some(f) = ring.next_ready(&gpu, false) {
@@ -161,13 +363,24 @@ fn rgba8_texture(gpu: &Gpu, w: u32, h: u32, format: wgpu::TextureFormat) -> wgpu
     })
 }
 
+/// Tonemapped into `Rgba8Unorm`, where the shader encodes: what the player and the exporter do.
 fn rgba_of(
     gpu: &Gpu,
     t: &Target,
-    dither: bool,
+    dither: Dither,
     f: impl FnOnce(&mut wgpu::CommandEncoder, &Target),
 ) -> Vec<u8> {
-    let fmt = wgpu::TextureFormat::Rgba8UnormSrgb;
+    rgba_as(gpu, t, wgpu::TextureFormat::Rgba8Unorm, dither, f)
+}
+
+/// Tonemapped into a texture of `fmt` (an sRGB one encodes in hardware) and read back.
+fn rgba_as(
+    gpu: &Gpu,
+    t: &Target,
+    fmt: wgpu::TextureFormat,
+    dither: Dither,
+    f: impl FnOnce(&mut wgpu::CommandEncoder, &Target),
+) -> Vec<u8> {
     let out = rgba8_texture(gpu, t.width(), t.height(), fmt);
     let view = out.create_view(&Default::default());
     let tonemap = Tonemap::new(gpu, fmt);

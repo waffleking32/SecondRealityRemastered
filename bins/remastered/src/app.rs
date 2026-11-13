@@ -26,6 +26,7 @@ use winit::keyboard::{Key, NamedKey};
 use winit::window::{Fullscreen, Window, WindowId};
 
 use crate::assets;
+use crate::cli::DitherMode;
 use crate::menu::{self, MenuBlit, MenuState};
 use crate::registry::{EFFECTS, EffectEntry};
 
@@ -36,6 +37,8 @@ pub struct Options {
     pub aspect: (u32, u32),
     pub fullscreen: bool,
     pub style: Style,
+    /// The noise the tonemap adds before the surface quantises (never in exports).
+    pub dither: DitherMode,
     pub no_audio: bool,
 }
 
@@ -440,7 +443,10 @@ impl App {
                     seconds: p.live.time(),
                 };
                 p.effect.render(gpu, &p.target, &t, &framing);
-                gfx.tonemap.run(gpu, &mut enc, &p.target, &view, false);
+                // The presented-frame count moves the noise; the menu is an 8-bit image blitted
+                // as it is, so it has nothing to dither.
+                let dither = self.options.dither.at(p.frames);
+                gfx.tonemap.run(gpu, &mut enc, &p.target, &view, dither);
                 p.frames += 1;
                 if t.seconds >= p.effect.duration().seconds {
                     // The clock holds at the end: this frame stays on screen, redrawn only when

@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 use std::sync::mpsc;
 
 use crate::f16::f16_to_f32;
-use crate::{Gpu, Target, Tonemap, shader_encode_format};
+use crate::{Dither, Gpu, Target, Tonemap, shader_encode_format};
 
 const RING: usize = 4;
 const BYTES_PER_PIXEL: u32 = 4;
@@ -254,7 +254,7 @@ impl RgbaOut {
 
     /// Records the tonemap of `src` (this output's size) into the texture.
     pub fn tonemap(&self, gpu: &Gpu, enc: &mut wgpu::CommandEncoder, src: &Target) {
-        self.tonemap.run(gpu, enc, src, &self.view, false);
+        self.tonemap.run(gpu, enc, src, &self.view, Dither::Off);
     }
 
     /// The texture to hand to [`Readback::submit`].

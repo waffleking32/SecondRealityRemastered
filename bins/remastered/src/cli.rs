@@ -5,6 +5,40 @@ use std::path::PathBuf;
 use clap::Parser;
 use remastered::export::{Job, Output};
 use srr_core::Style;
+use srr_gpu::Dither;
+
+/// `--dither`: the noise the live player adds before the display's 8 bits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum DitherMode {
+    /// None: slow gradients show as bands.
+    Off,
+    /// A fixed noise pattern.
+    Static,
+    /// A pattern that changes every frame, so the eye averages it away.
+    Temporal,
+}
+
+impl DitherMode {
+    /// What `--style` gets when `--dither` is not given: smooth hides the bands, classic keeps
+    /// its pixels as they are.
+    pub fn default_for(style: Style) -> DitherMode {
+        match style {
+            Style::Smooth => DitherMode::Temporal,
+            Style::Classic => DitherMode::Off,
+        }
+    }
+
+    /// The tonemap's dither for presented frame number `frame`.
+    pub fn at(self, frame: u64) -> Dither {
+        match self {
+            DitherMode::Off => Dither::Off,
+            DitherMode::Static => Dither::On { phase: 0 },
+            DitherMode::Temporal => Dither::On {
+                phase: (frame % u64::from(srr_gpu::DITHER_PHASES)) as u32,
+            },
+        }
+    }
+}
 
 /// Second Reality Remastered: the demo's effects on the GPU, at any size and refresh rate.
 #[derive(Debug, Parser)]
@@ -25,6 +59,12 @@ pub struct Cli {
     /// Rendering style: smooth or classic.
     #[arg(long, default_value = "smooth")]
     pub style: Style,
+
+    /// Dither against 8-bit banding in the window: off, static or temporal (default: temporal
+    /// with --style smooth, off with --style classic). Ignored by --export and --frames, whose
+    /// output is never dithered.
+    #[arg(long, value_enum)]
+    pub dither: Option<DitherMode>,
 
     /// Play without sound (time from the system clock).
     #[arg(long)]
@@ -63,6 +103,12 @@ impl Cli {
     /// Whether any export option asks for headless output.
     pub fn wants_export(&self) -> bool {
         self.export.is_some() || self.frames.is_some()
+    }
+
+    /// The live player's dither: `--dither` when given, else the style's default.
+    pub fn dither_mode(&self) -> DitherMode {
+        self.dither
+            .unwrap_or_else(|| DitherMode::default_for(self.style))
     }
 
     /// The export these options ask for. `env_limit` is `SRR_EXPORT_LIMIT`; `--limit` wins
@@ -191,5 +237,64 @@ mod tests {
         let job = cli.export_job(Some("5")).unwrap();
         assert_eq!(job.out, Output::Frames("f".into()));
         assert_eq!(job.limit_seconds, Some(2.5));
+    }
+
+    #[test]
+    fn dither_defaults_follow_the_style_and_the_flag_wins() {
+        let mode = |args: &[&str]| {
+            let mut all = vec!["remastered"];
+            all.extend(args);
+            Cli::try_parse_from(all).map(|cli| cli.dither_mode())
+        };
+        assert_eq!(mode(&[]).unwrap(), DitherMode::Temporal);
+        assert_eq!(mode(&["--style", "smooth"]).unwrap(), DitherMode::Temporal);
+        assert_eq!(mode(&["--style", "classic"]).unwrap(), DitherMode::Off);
+        for (name, want) in [
+            ("off", DitherMode::Off),
+            ("static", DitherMode::Static),
+            ("temporal", DitherMode::Temporal),
+        ] {
+            assert_eq!(mode(&["--dither", name]).unwrap(), want);
+            assert_eq!(
+                mode(&["--style", "classic", "--dither", name]).unwrap(),
+                want
+            );
+            assert_eq!(
+                mode(&["--dither", name, "--style", "smooth"]).unwrap(),
+                want
+            );
+        }
+        assert!(mode(&["--dither", "bayer"]).is_err());
+        assert!(mode(&["--dither"]).is_err());
+    }
+
+    #[test]
+    fn the_dither_phase_follows_the_frame_only_when_temporal() {
+        for frame in [0, 1, 63, 64, 1000, u64::MAX] {
+            assert_eq!(DitherMode::Off.at(frame), Dither::Off);
+            assert_eq!(DitherMode::Static.at(frame), Dither::On { phase: 0 });
+        }
+        assert_eq!(DitherMode::Temporal.at(0), Dither::On { phase: 0 });
+        assert_eq!(DitherMode::Temporal.at(1), Dither::On { phase: 1 });
+        assert_eq!(DitherMode::Temporal.at(63), Dither::On { phase: 63 });
+        assert_eq!(DitherMode::Temporal.at(64), Dither::On { phase: 0 });
+        assert_eq!(
+            DitherMode::Temporal.at((1 << 32) + 5),
+            Dither::On { phase: 5 }
+        );
+    }
+
+    #[test]
+    fn export_takes_the_dither_flag_and_ignores_it() {
+        // The job has no dither at all: exports go through the plain tonemap whatever is asked.
+        let with = Cli::try_parse_from(["remastered", "--frames", "f", "--dither", "temporal"])
+            .unwrap()
+            .export_job(None)
+            .unwrap();
+        let without = Cli::try_parse_from(["remastered", "--frames", "f"])
+            .unwrap()
+            .export_job(None)
+            .unwrap();
+        assert_eq!(with, without);
     }
 }
