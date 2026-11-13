@@ -153,8 +153,8 @@ pub trait Effect {
 - Each frame renders into an `Rgba16Float` target at the output size:
   - live, the window's physical pixel size;
   - on export, `--size W×H`.
-- A final pass tonemaps to the sRGB swapchain or readback format. The `classic` styles may add
-  ordered dithering there.
+- A final pass tonemaps to the sRGB swapchain or readback format. In the live window the `smooth`
+  style adds temporal noise dither there (`--dither`); `classic`, export and goldens are undithered.
 - **Export:**
   - It runs headless: no window, `request_adapter` without a surface.
   - Frames copy into a ring of 3–4 `MAP_READ` buffers, mapped asynchronously.
