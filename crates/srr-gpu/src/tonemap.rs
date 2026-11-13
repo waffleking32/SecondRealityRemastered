@@ -17,7 +17,9 @@ pub fn shader_encode_format(format: wgpu::TextureFormat) -> wgpu::TextureFormat 
 /// An 8-bit destination shows a slow gradient as bands (the grey plasma spans codes 0..125 over
 /// a whole 4K screen). `On` adds triangular noise of ±1 destination step in sRGB-encoded space,
 /// the same on r, g and b, from two interleaved-gradient-noise samples: the mean over any small
-/// area is then the true value and the bands are gone.
+/// area is then the true value and the bands are gone. Within 0.75 of a step of black or white
+/// the noise shrinks (to a quarter step at the end itself), so pure black stays code 0 and pure
+/// white the top code in every pixel; the mean there is off by up to about a tenth of a step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Dither {
     /// No noise: the plain pipeline, bit for bit what goldens and exports have always got.

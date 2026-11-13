@@ -1,7 +1,8 @@
 // Linear float target -> display: clamp and sRGB encode. `fs` is the plain path (goldens, export,
 // classic); `fs_dither` adds triangular noise of +-1 output step in encoded space before the
-// destination quantises. The output is decoded back to linear when the destination format is
-// sRGB (the hardware re-encodes it), so both kinds of destination match.
+// destination quantises (less within a step of black and white, which stay exact). The output is
+// decoded back to linear when the destination format is sRGB (the hardware re-encodes it), so
+// both kinds of destination match.
 
 override OUT_SRGB: bool = true;
 
@@ -39,6 +40,11 @@ struct DitherParams {
 }
 @group(1) @binding(0) var<uniform> dither: DitherParams;
 
+// The noise amplitude, in output steps, at exact black and white. It is a quarter and not just
+// under a half because an sRGB destination re-encodes in hardware, which may be off by more than
+// half a step's worth of rounding (Direct3D allows 0.6): 0.25 stays at the end code even then.
+const END_AMPLITUDE: f32 = 0.25;
+
 // Interleaved gradient noise (Jimenez, "Next Generation Post Processing in Call of Duty: Advanced
 // Warfare", 2014): uniform in [0, 1), well spread over any small neighbourhood.
 fn ign(p: vec2<f32>) -> f32 {
@@ -59,7 +65,14 @@ fn fs_dither(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let q = vec2<f32>(p) + 0.5 + dither.offset;
     let n = ign(q) + ign(q.yx + vec2<f32>(19.19, 73.31)) - 1.0;
     // The same noise on r, g and b: greys stay neutral.
-    let s = clamp(srgb_encode(lin) + n * dither.lsb, vec3<f32>(0.0), vec3<f32>(1.0));
+    let e = srgb_encode(lin);
+    // The clamp below would cut off the half of the noise that leaves the range and keep the
+    // other half: one pixel in eight of a pure black field would come out as code 1, and of a
+    // white one as 254. So the amplitude falls from a full step, 0.75 of a step from either end,
+    // to END_AMPLITUDE at the end itself, where the noise can no longer reach the next code.
+    let room = min(e, vec3<f32>(1.0) - e) / dither.lsb;
+    let amp = clamp(room + END_AMPLITUDE, vec3<f32>(END_AMPLITUDE), vec3<f32>(1.0));
+    let s = clamp(e + n * amp * dither.lsb, vec3<f32>(0.0), vec3<f32>(1.0));
     if OUT_SRGB {
         return vec4<f32>(srgb_decode(s), a);
     }

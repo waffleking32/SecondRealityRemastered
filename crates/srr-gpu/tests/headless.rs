@@ -203,7 +203,8 @@ fn dither_moves_values_by_at_most_two_steps_and_keeps_greys_neutral() {
 fn the_mean_of_a_dithered_flat_field_is_its_true_value() {
     let Some(gpu) = require_adapter() else { return };
     let t = Target::new(&gpu, 256, 256, 1);
-    for code in [3.0, 60.0, 100.0, 124.0, 200.0] {
+    // 253 is within two steps of white, where the noise is still at its full size.
+    for code in [3.0, 60.0, 100.0, 124.0, 200.0, 253.0] {
         let linear = grey_between_codes(code);
         let draw = |enc: &mut wgpu::CommandEncoder, t: &Target| {
             clear(enc, t, [linear, linear, linear, 1.0])
@@ -231,6 +232,34 @@ fn the_mean_of_a_dithered_flat_field_is_its_true_value() {
                 assert!(
                     (mean - truth).abs() <= 0.1,
                     "{dither:?} into {fmt:?}: mean {mean} for {truth}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn dither_leaves_pure_black_and_pure_white_alone() {
+    let Some(gpu) = require_adapter() else { return };
+    let t = Target::new(&gpu, 256, 256, 1);
+    // 4.0 is clamped to white before the noise.
+    for (level, code) in [(0.0, 0u8), (1.0, 255), (4.0, 255)] {
+        let draw =
+            |enc: &mut wgpu::CommandEncoder, t: &Target| clear(enc, t, [level, level, level, 1.0]);
+        for phase in [0, 1, 2, 17, 37, 63] {
+            let dither = Dither::On { phase };
+            for fmt in [
+                wgpu::TextureFormat::Rgba8Unorm,
+                wgpu::TextureFormat::Rgba8UnormSrgb,
+            ] {
+                let px = rgba_as(&gpu, &t, fmt, dither, draw);
+                let off = px
+                    .chunks(4)
+                    .filter(|p| p[..3] != [code, code, code])
+                    .count();
+                assert_eq!(
+                    off, 0,
+                    "{level} with {dither:?} into {fmt:?}: {off} of 65536 pixels are not {code}"
                 );
             }
         }
