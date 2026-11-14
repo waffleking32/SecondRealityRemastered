@@ -12,6 +12,7 @@
 //! black. A palette switch zeroes only the high bytes, so each fade starts
 //! from the previous one's leftover fractions.
 
+use std::f64::consts::{PI, TAU};
 use std::sync::OnceLock;
 
 use srr_core::Style;
@@ -38,6 +39,8 @@ pub type Rgb256 = [[f32; 3]; 256];
 pub struct Palettes {
     /// The 6-bit target colours, pals[0..5], entry order.
     targets: [[[u8; 3]; 256]; TABLES],
+    /// The same tables in real arithmetic, in 0–1: the smooth style's.
+    smooth: [Rgb256; TABLES],
     /// The per-step accumulator increments, as `PLZ.C:215-217` scales them.
     steps: [[u16; 768]; TABLES],
     /// The accumulators each table's fade starts from: zero for pals[0], then
@@ -45,75 +48,145 @@ pub struct Palettes {
     starts: [[u16; 768]; TABLES],
 }
 
+/// One table's 768 bytes in the arithmetic `A` (the classic's integers or
+/// the smooth style's reals).
+struct Arithmetic<'a, T> {
+    /// `ptau[x]`.
+    p: &'a dyn Fn(f64) -> T,
+    /// `v * num / den`.
+    scale: &'a dyn Fn(T, i32, i32) -> T,
+    /// pals[4]'s index `a * 64 / 75`.
+    index75: &'a dyn Fn(usize) -> f64,
+}
+
+/// A run of entries: its loop's range of `a` and the colour at each.
+type Run<'a, T> = (std::ops::Range<usize>, &'a dyn Fn(usize) -> [T; 3]);
+
+/// `init_plz`'s five tables (`PLZ.C:181-213`), in the arithmetic given.
+fn construct<T: Copy + Default>(ar: &Arithmetic<T>) -> [[T; 768]; TABLES] {
+    let p = |a: usize| (ar.p)(a as f64);
+    let half = |a: usize| (ar.scale)(p(a), 1, 2);
+    let mut raw = [[T::default(); 768]; TABLES];
+    let fill = |pal: &mut [T; 768], runs: &[Run<T>]| {
+        let mut at = 3usize;
+        for (range, rgb) in runs {
+            for a in range.clone() {
+                pal[at..at + 3].copy_from_slice(&rgb(a));
+                at += 3;
+            }
+        }
+    };
+    // "RGB".
+    fill(
+        &mut raw[0],
+        &[
+            (1..64, &|a| [p(a), p(0), p(0)]),
+            (0..64, &|a| [p(63 - a), p(0), p(0)]),
+            (0..64, &|a| [p(0), p(0), p(a)]),
+            (0..64, &|a| [p(a), p(0), p(63 - a)]),
+        ],
+    );
+    // "RB-black".
+    fill(
+        &mut raw[1],
+        &[
+            (1..64, &|a| [p(a), p(0), p(0)]),
+            (0..64, &|a| [p(63 - a), p(0), p(a)]),
+            (0..64, &|a| [p(0), p(a), p(63 - a)]),
+            (0..64, &|a| [p(a), p(63), p(a)]),
+        ],
+    );
+    // "RB-white".
+    fill(
+        &mut raw[3],
+        &[
+            (1..64, &|a| [p(a), p(0), p(0)]),
+            (0..64, &|a| [p(63), p(a), p(a)]),
+            (0..64, &|a| [p(63 - a), p(63 - a), p(63)]),
+            (0..64, &|_| [p(0), p(0), p(63)]),
+        ],
+    );
+    // "white".
+    fill(
+        &mut raw[2],
+        &[
+            (1..64, &|_| [half(0); 3]),
+            (0..64, &|a| [half(a); 3]),
+            (0..64, &|a| [half(63 - a); 3]),
+            (0..64, &|_| [half(0); 3]),
+        ],
+    );
+    // "white II".
+    fill(
+        &mut raw[4],
+        &[
+            (1..75, &|a| [(ar.p)((63.0 - (ar.index75)(a)).max(0.0)); 3]),
+            (0..106, &|_| [T::default(); 3]),
+            (0..75, &|a| {
+                let v = (ar.p)((ar.index75)(a));
+                [(ar.scale)(v, 8, 10), (ar.scale)(v, 9, 10), v]
+            }),
+        ],
+    );
+    raw
+}
+
+/// `PLZ.C:164-167`, the line that wrote `PTAU.INC`: `cos(a*DPII/128 +
+/// 3.1415926535)*31 + 32`, with `DPII` = `3.1415926535*2.0` (`PLZ.C:8`). The
+/// original stores it in a `char`, truncating; entry 0 it sets to 0. With
+/// the full-precision π here it truncates to the same 128 values.
+fn ptau_formula(a: f64) -> f64 {
+    (a * TAU / 128.0 + PI).cos() * 31.0 + 32.0
+}
+
+/// The formula over a real `a` in 0–64, with the original's 0 at entry 0:
+/// linear from it to entry 1.
+fn ptau_real(a: f64) -> f64 {
+    if a < 1.0 {
+        a.max(0.0) * ptau_formula(1.0)
+    } else {
+        ptau_formula(a)
+    }
+}
+
+/// What a truncated value `v` stands for: truncation lowers a value by half
+/// a step on average, so `v − ½` is within half a step of `⌊v⌋`. Zero stays
+/// zero.
+fn centred(v: f64) -> f64 {
+    (v - 0.5).max(0.0)
+}
+
+/// The smooth style's `ptau`: the ease `PTAU.INC` truncates, for a real `a`
+/// in 0–64, in 6-bit steps. Within half a step of every table entry, and 0
+/// at entry 0 as the original's is.
+pub fn ease(a: f64) -> f64 {
+    centred(ptau_real(a))
+}
+
 impl Palettes {
-    /// Build `pals[0..5]` exactly as `init_plz` does.
+    /// Build `pals[0..5]` exactly as `init_plz` does, and their real-valued
+    /// forms.
     pub fn build() -> Palettes {
         let ptau = parse_inc(PTAU_INC).expect("PTAU.INC parses");
         assert_eq!(ptau.len(), 129, "PTAU.INC holds 129 values");
-        let p = |a: usize| ptau[a];
-        let mut raw = [[0i32; 768]; TABLES];
-        type Run<'a> = (std::ops::Range<usize>, &'a dyn Fn(usize) -> [i32; 3]);
-        let fill = |pal: &mut [i32; 768], runs: &[Run]| {
-            let mut at = 3usize;
-            for (range, rgb) in runs {
-                for a in range.clone() {
-                    pal[at..at + 3].copy_from_slice(&rgb(a));
-                    at += 3;
-                }
-            }
-        };
-        // "RGB".
-        fill(
-            &mut raw[0],
-            &[
-                (1..64, &|a| [p(a), p(0), p(0)]),
-                (0..64, &|a| [p(63 - a), p(0), p(0)]),
-                (0..64, &|a| [p(0), p(0), p(a)]),
-                (0..64, &|a| [p(a), p(0), p(63 - a)]),
-            ],
-        );
-        // "RB-black".
-        fill(
-            &mut raw[1],
-            &[
-                (1..64, &|a| [p(a), p(0), p(0)]),
-                (0..64, &|a| [p(63 - a), p(0), p(a)]),
-                (0..64, &|a| [p(0), p(a), p(63 - a)]),
-                (0..64, &|a| [p(a), p(63), p(a)]),
-            ],
-        );
-        // "RB-white".
-        fill(
-            &mut raw[3],
-            &[
-                (1..64, &|a| [p(a), p(0), p(0)]),
-                (0..64, &|a| [p(63), p(a), p(a)]),
-                (0..64, &|a| [p(63 - a), p(63 - a), p(63)]),
-                (0..64, &|_| [p(0), p(0), p(63)]),
-            ],
-        );
-        // "white".
-        fill(
-            &mut raw[2],
-            &[
-                (1..64, &|_| [p(0) / 2; 3]),
-                (0..64, &|a| [p(a) / 2; 3]),
-                (0..64, &|a| [p(63 - a) / 2; 3]),
-                (0..64, &|_| [p(0) / 2; 3]),
-            ],
-        );
-        // "white II".
-        fill(
-            &mut raw[4],
-            &[
-                (1..75, &|a| [p(63 - a * 64 / 75); 3]),
-                (0..106, &|_| [0; 3]),
-                (0..75, &|a| {
-                    let v = p(a * 64 / 75);
-                    [v * 8 / 10, v * 9 / 10, v]
-                }),
-            ],
-        );
+        let raw = construct(&Arithmetic::<i32> {
+            p: &|a| ptau[a as usize],
+            scale: &|v, num, den| v * num / den,
+            index75: &|a| (a * 64 / 75) as f64,
+        });
+        // The whole construction in reals, truncated nowhere: the classic's
+        // `ptau[a] / 2` is `⌊formula(a) / 2⌋`, so one centring at the end
+        // keeps every entry within half a step of it.
+        let real = construct(&Arithmetic::<f64> {
+            p: &ptau_real,
+            scale: &|v, num, den| v * f64::from(num) / f64::from(den),
+            index75: &|a| a as f64 * 64.0 / 75.0,
+        });
+        let smooth: [Rgb256; TABLES] = std::array::from_fn(|n| {
+            std::array::from_fn(|e| {
+                std::array::from_fn(|c| (centred(real[n][3 * e + c]) / 63.0) as f32)
+            })
+        });
 
         let mut targets = [[[0u8; 3]; 256]; TABLES];
         let mut steps = [[0u16; 768]; TABLES];
@@ -138,6 +211,7 @@ impl Palettes {
         }
         Palettes {
             targets,
+            smooth,
             steps,
             starts,
         }
@@ -146,6 +220,13 @@ impl Palettes {
     /// pals[n]'s 6-bit target colours divided by 63.
     pub fn target(&self, n: usize) -> Rgb256 {
         self.targets[n].map(|rgb| rgb.map(six_bit))
+    }
+
+    /// pals[n] built from the real-valued formula behind `PTAU.INC`, with
+    /// real halving, scaling and (pals[4]) indexing, and centred on the
+    /// truncated original ([`ease`]): no ramp entry repeats its neighbour.
+    pub fn smooth_target(&self, n: usize) -> Rgb256 {
+        self.smooth[n]
     }
 
     /// The original's accumulators for pals[n] after `step` fade steps.
@@ -178,7 +259,8 @@ pub fn palettes() -> &'static Palettes {
 ///   including the leftover fractions carried across each switch. Its step 0
 ///   of pals[0] is the white `init_plz` sets (`PLZ.C:179`) before the first
 ///   upload.
-/// - `Smooth` interpolates linearly from white or black to the target.
+/// - `Smooth` interpolates linearly from white or black to the real-valued
+///   target ([`Palettes::smooth_target`]); nothing rounds to six bits.
 pub fn fade(n: usize, step: u32, style: Style) -> Rgb256 {
     let pals = palettes();
     let total = fade_steps(n);
@@ -194,7 +276,7 @@ pub fn fade(n: usize, step: u32, style: Style) -> Rgb256 {
         Style::Smooth => {
             let from = if n == 0 { 1.0 } else { 0.0 };
             let f = step as f32 / total as f32;
-            pals.target(n)
+            pals.smooth_target(n)
                 .map(|rgb| rgb.map(|to| from * (1.0 - f) + to * f))
         }
     }
@@ -204,6 +286,11 @@ pub fn fade(n: usize, step: u32, style: Style) -> Rgb256 {
 mod tests {
     use super::*;
 
+    /// The classic tables' equal neighbouring entries, pals[0..5].
+    const CLASSIC_FLATS: [usize; TABLES] = [45, 39, 193, 102, 152];
+    /// pals[4]'s largest distance from the classic, in 6-bit steps.
+    const PALS4_WORST: f32 = 2.2;
+
     #[test]
     fn the_first_fade_runs_from_white_over_127_steps() {
         assert!(
@@ -211,14 +298,20 @@ mod tests {
                 .iter()
                 .all(|c| c.iter().all(|&v| v == 1.0))
         );
-        assert_eq!(fade(0, 127, Style::Smooth), Palettes::build().target(0));
+        assert_eq!(
+            fade(0, 127, Style::Smooth),
+            Palettes::build().smooth_target(0)
+        );
     }
 
     #[test]
     fn the_later_fades_run_from_black_over_31_steps() {
         for n in 1..TABLES {
             assert_eq!(fade(n, 0, Style::Smooth), [[0.0; 3]; 256]);
-            assert_eq!(fade(n, 31, Style::Smooth), Palettes::build().target(n));
+            assert_eq!(
+                fade(n, 31, Style::Smooth),
+                Palettes::build().smooth_target(n)
+            );
             assert_eq!(fade(n, 99, Style::Smooth), fade(n, 31, Style::Smooth));
         }
     }
@@ -294,5 +387,147 @@ mod tests {
         // At the end entry 0 (target 0) shows −62.5·… → 0xC1 & 0x3F = 1.
         let end = fade(0, 127, Style::Classic);
         assert_eq!(end[0], [1.0 / 63.0; 3]);
+    }
+
+    /// `PLZ.C:164-167` writes `PTAU.INC`: entry 0 is 0, and entry `a` is
+    /// `cos(a·DPII/128 + π)·31 + 32` stored in a `char`, which truncates.
+    #[test]
+    fn the_generating_formula_truncated_is_every_ptau_entry() {
+        let ptau = parse_inc(PTAU_INC).unwrap();
+        assert_eq!(ptau[0], 0);
+        for (a, &v) in ptau.iter().enumerate().skip(1) {
+            assert_eq!(ptau_formula(a as f64) as i32, v, "PTAU[{a}]");
+        }
+    }
+
+    #[test]
+    fn the_ease_is_continuous_and_within_half_a_step_of_ptau() {
+        let ptau = parse_inc(PTAU_INC).unwrap();
+        assert_eq!(ease(0.0), 0.0);
+        for (a, &v) in ptau.iter().enumerate().take(64) {
+            let d = (ease(a as f64) - f64::from(v)).abs();
+            assert!(d <= 0.5 + 1e-9, "ease({a}) is {d} from PTAU");
+        }
+        // Strictly rising over the 64 knots the palettes use, and continuous
+        // where the original's zero meets the formula.
+        for a in 0..63 {
+            assert!(ease(f64::from(a) + 1.0) > ease(f64::from(a)));
+        }
+        assert!((ease(1.0) - ease(1.0 - 1e-9)).abs() < 1e-6);
+        assert!((ease(1.0) - (ptau_formula(1.0) - 0.5)).abs() < 1e-12);
+    }
+
+    fn flat_intervals(pal: &Rgb256, range: std::ops::Range<usize>) -> usize {
+        range.filter(|&e| pal[e] == pal[e + 1]).count()
+    }
+
+    /// pals[2]'s rising ramp is entries 64–127 and its falling ramp 128–191,
+    /// meeting in one flat interval at the top (both ends are `p(63)/2`).
+    #[test]
+    fn the_smooth_grey_ramps_have_no_flat_interval() {
+        let pals = Palettes::build();
+        let (classic, smooth) = (pals.target(2), pals.smooth_target(2));
+        // The integer halving leaves 65 of the 127 intervals flat.
+        assert_eq!(flat_intervals(&classic, 64..191), 65);
+        // Real-valued, only the top's own interval is.
+        assert_eq!(flat_intervals(&smooth, 64..191), 1);
+        assert_eq!(smooth[127], smooth[128]);
+        for e in 64..127 {
+            assert!(smooth[e + 1][0] > smooth[e][0], "entry {e} rises");
+            assert!(
+                smooth[e + 65][0] < smooth[e + 64][0],
+                "entry {} falls",
+                e + 64
+            );
+        }
+    }
+
+    /// Neighbouring smooth entries are equal only where the construction is
+    /// constant: a ramp's turn (two runs meeting on the same colour) and the
+    /// constant runs.
+    #[test]
+    fn smooth_entries_repeat_only_where_the_construction_is_constant() {
+        let pals = Palettes::build();
+        let flats = |n: usize| flat_intervals(&pals.smooth_target(n), 0..255);
+        // The three joins between the four runs.
+        assert_eq!(flats(0), 3);
+        assert_eq!(flats(1), 3);
+        // The black runs 0–64 and 191–255, and the top.
+        assert_eq!(flats(2), 64 + 1 + 64);
+        // The three joins and the constant blue run 192–255.
+        assert_eq!(flats(3), 3 + 63);
+        // The black run 74–181.
+        assert_eq!(flats(4), 107);
+        // The classic tables repeat far more often.
+        let classic: Vec<usize> = (0..TABLES)
+            .map(|n| flat_intervals(&pals.target(n), 0..255))
+            .collect();
+        assert_eq!(classic, CLASSIC_FLATS);
+    }
+
+    #[test]
+    fn the_smooth_palettes_stay_within_half_a_step_of_the_classic() {
+        let pals = Palettes::build();
+        let worst = |n: usize| {
+            let (classic, smooth) = (pals.target(n), pals.smooth_target(n));
+            let mut worst = 0.0f32;
+            for e in 0..256 {
+                for c in 0..3 {
+                    assert!((0.0..=1.0).contains(&smooth[e][c]));
+                    worst = worst.max((smooth[e][c] - classic[e][c]).abs() * 63.0);
+                }
+            }
+            worst
+        };
+        for n in 0..4 {
+            assert!(
+                worst(n) <= 0.5 + 1e-4,
+                "pals[{n}] is {} steps off",
+                worst(n)
+            );
+        }
+        // pals[4] is never shown (the plasma exits before its fade). Its
+        // integer index `a·64/75` and `·8/10`, `·9/10` are real-valued in
+        // smooth, which moves an entry by up to two steps.
+        assert!(worst(4) <= PALS4_WORST, "pals[4] is {} steps off", worst(4));
+    }
+
+    #[test]
+    fn a_smooth_fade_stays_fractional() {
+        // Mid-fade and at its end, the grey ramp holds values that are no
+        // multiple of a 6-bit step.
+        for step in [7, 16, 31] {
+            let pal = fade(2, step, Style::Smooth);
+            let off_grid = (64..192)
+                .filter(|&e| {
+                    let v = pal[e][0] * 63.0;
+                    (v - v.round()).abs() > 0.01
+                })
+                .count();
+            assert!(
+                off_grid > 100,
+                "step {step}: {off_grid} entries off the grid"
+            );
+            assert_eq!(flat_intervals(&pal, 64..191), 1, "step {step}");
+        }
+    }
+
+    #[test]
+    fn the_classic_palettes_are_untouched_six_bit_integers() {
+        let pals = Palettes::build();
+        for n in 0..TABLES {
+            for step in [0, 1, 15, fade_steps(n)] {
+                for rgb in fade(n, step, Style::Classic) {
+                    for v in rgb {
+                        assert_eq!(v, (v * 63.0).round() / 63.0);
+                    }
+                }
+            }
+        }
+        // pals[2] is `PTAU/2` in integers.
+        let ptau = parse_inc(PTAU_INC).unwrap();
+        for (a, &v) in ptau.iter().enumerate().take(64) {
+            assert_eq!(pals.targets[2][64 + a], [(v / 2) as u8; 3]);
+        }
     }
 }

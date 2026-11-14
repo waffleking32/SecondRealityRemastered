@@ -357,12 +357,12 @@ mod tests {
         );
         assert_eq!(
             plasma_at(128.0, Style::Smooth).unwrap().palette,
-            pals.target(0)
+            pals.smooth_target(0)
         );
         let t = SWITCHES[0] as f64;
         assert_eq!(
             plasma_at(t + 64.0, Style::Smooth).unwrap().palette,
-            pals.target(0)
+            pals.smooth_target(0)
         );
         assert_eq!(
             plasma_at(t + 65.0, Style::Smooth).unwrap().palette,
@@ -370,11 +370,11 @@ mod tests {
         );
         assert_eq!(
             plasma_at(t + 96.0, Style::Smooth).unwrap().palette,
-            pals.target(1)
+            pals.smooth_target(1)
         );
         assert_eq!(
             plasma_at(2526.0, Style::Smooth).unwrap().palette,
-            pals.target(2)
+            pals.smooth_target(2)
         );
     }
 
