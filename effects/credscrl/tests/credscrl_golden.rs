@@ -274,6 +274,75 @@ fn smooth_cred_has_no_bars() {
     }
 }
 
+/// Sharp pixels (sharp-pixels spec §4.5): screen 5's hold at 1500×1125 (not an integer
+/// number of output pixels a picture pixel). Every output pixel whose footprint lies inside
+/// one picture pixel shows that pixel's palette colour, where the pixel and its four
+/// neighbours are artwork (so the backdrop cannot show through a cut-out edge).
+#[test]
+fn the_smooth_picture_is_its_pixels() {
+    let Some(mut rig) = Rig::new() else { return };
+    let (w, h) = (1500u32, 1125u32);
+    let tick = 5 * cred::SCREEN_TICKS + 200;
+    let state = cred::smooth_state(tick as f64);
+    assert!(state.dx == 0.0 && !state.parked, "a hold tick");
+    let rgba = rig.cred(tick as f64, Style::Smooth, w, h);
+    let screen = &rig.credits.screens[state.screen];
+    let background = credscrl::backdrop::background(screen);
+    let (pw, ph) = (cred::PICTURE_WIDTH as i64, cred::PICTURE_HEIGHT as i64);
+    let artwork = |x: i64, y: i64| {
+        (0..pw).contains(&x) && (0..ph).contains(&y) && !background[(y * pw + x) as usize]
+    };
+    let k = credscrl::pass::cred_transform(&Framing {
+        width: w,
+        height: h,
+    })
+    .map(f64::from);
+    // The picture's left edge at the hold is unit 80; a row is 1.2 units.
+    let (fx, fy) = (k[0], k[1] / cred::ROW_UNITS);
+    let interior = |s: f64, f: f64| {
+        let fr = s - s.floor();
+        fr >= f / 2.0 + 0.02 && fr <= 1.0 - f / 2.0 - 0.02
+    };
+    let (mut area, mut checked) = (0usize, 0usize);
+    for py in 0..h as usize {
+        for px in 0..w as usize {
+            let sx = (px as f64 + 0.5) * k[0] + k[2] - 80.0;
+            let sy = ((py as f64 + 0.5) * k[1] + k[3]) / cred::ROW_UNITS;
+            let (x, y) = (sx.floor() as i64, sy.floor() as i64);
+            let whole = artwork(x, y)
+                && artwork(x - 1, y)
+                && artwork(x + 1, y)
+                && artwork(x, y - 1)
+                && artwork(x, y + 1);
+            if !whole {
+                continue;
+            }
+            area += 1;
+            if !interior(sx, fx) || !interior(sy, fy) {
+                continue;
+            }
+            checked += 1;
+            let index =
+                screen.picture[(y * pw + x) as usize].wrapping_add(cred::PICTURE_COLOUR_OFFSET);
+            let want = screen.palette[usize::from(index)];
+            let got = pixel(&rgba, w, px, py);
+            for c in 0..3 {
+                let b = byte(want[c]);
+                assert!(
+                    (f32::from(got[c]) - b).abs() <= 2.0,
+                    "({px}, {py}) picture ({sx:.3}, {sy:.3}): {got:?}, want {b} in {c}"
+                );
+            }
+        }
+    }
+    let art = background.iter().filter(|&&b| !b).count();
+    assert!(
+        area > 40_000,
+        "the artwork ({art} picture pixels) covers {area} output pixels"
+    );
+    assert!(checked * 10 >= area, "{checked} interior of {area}");
+}
+
 /// Not a check: prints the longest dark bands of held frames (CRED, every screen's hold;
 /// ENDSCRL, every 500th tick of the scroll), both styles, 16:9, 9:16 and the original's 4:3.
 /// Run with

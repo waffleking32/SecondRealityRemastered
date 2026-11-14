@@ -50,7 +50,7 @@ const ROW_WORDS: usize = endscrl::FRAME_WIDTH / 16;
 const COVERAGE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
 /// The composites' group for the coverage target.
 const COVERAGE_GROUP: u32 = 1;
-/// The enhanced picture's texture binding in group 0 (its sampler follows).
+/// The decoded picture's texture binding in group 0 (its sampler follows).
 const PICTURE_BINDING: u32 = 9;
 
 /// `[kx, ky, cx, cy]` from an output pixel position (pixels, y down) to units,
@@ -682,8 +682,8 @@ fn cred_instances(
     (all, ranges)
 }
 
-/// Each screen's picture through the enhancer at 4× (bundled replacement art, `cred-NN`, when
-/// there is some), all in one construction encoder. The enhancer's index `i` reads the
+/// Each screen's picture decoded at its own size (sharp-pixels spec §4.5; bundled replacement
+/// art, `cred-NN`, when there is some), all in one construction encoder. The enhancer's index `i` reads the
 /// screen's palette entry `i + 16`, the drawn colour's offset.
 fn enhance_pictures(gpu: &Gpu, credits: &Credits, array: &wgpu::Texture) -> Vec<Enhanced> {
     let size = (PICTURE_WIDTH as u32, PICTURE_HEIGHT as u32);
@@ -710,7 +710,7 @@ fn enhance_pictures(gpu: &Gpu, credits: &Credits, array: &wgpu::Texture) -> Vec<
                 array_layer_count: Some(1),
                 ..Default::default()
             });
-            let out = Enhanced::new(gpu, size, 4);
+            let out = Enhanced::new(gpu, size, 1);
             enhancer.run(
                 gpu,
                 &mut enc,
@@ -735,7 +735,7 @@ pub struct CredPass {
     core: Core,
     ranges: Vec<Range<u32>>,
     gains: Vec<f32>,
-    /// The 21 pictures through the enhancer, kept alive for the bind groups.
+    /// The 21 decoded pictures, kept alive for the bind groups.
     pictures: Vec<Enhanced>,
 }
 
@@ -940,7 +940,7 @@ impl CredPass {
             (h_units / (PICTURE_HEIGHT as f64 * ROW_UNITS)) as f32,
         ];
         let rise = ROW_UNITS * state.rise * k_y;
-        // The enhanced picture's level of detail: (its scale) texels per source texel
+        // The decoded picture's level of detail: (its scale, 1 unless art) texels per source texel
         // across the larger of an output pixel's two footprints.
         let scale = f64::from(self.pictures[state.screen].scale());
         let lod = (scale * f64::from(view[0]).max(f64::from(view[1]) / ROW_UNITS))
