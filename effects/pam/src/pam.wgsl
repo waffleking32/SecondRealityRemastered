@@ -21,14 +21,14 @@ struct U {
     scales: vec4<f32>,
     // Smooth: the slots holding layers k (x) and k + 1 (y), -, -.
     slots: vec4<i32>,
-    // The enhanced pictures' LOD (ruling A8: in the 4× pictures' levels).
+    // The frames' and the background page's LOD (ruling A8: in the pictures' own levels).
     lod: f32,
 };
 
 @group(0) @binding(0) var<uniform> u: U;
 // Classic: the tick's copy of PAL.PAL, 6-bit per channel.
 @group(0) @binding(1) var<uniform> pam_copy: array<vec4<u32>, 256>;
-// The 40 drawn frames, 320 × 200: r the index, g the mask F_k ≠ B (the enhancer's).
+// The 40 drawn frames, 320 × 200: r the index, g the mask F_k ≠ B (`srr-picture`'s).
 @group(0) @binding(2) var pam_frames: texture_2d_array<u32>;
 // Smooth: two frames through `srr-picture` (linear, α the mask), and the background page B.
 @group(0) @binding(4) var pam_slot0: texture_2d<f32>;
@@ -79,19 +79,22 @@ fn pam_classic(r: vec2<f32>) -> vec3<f32> {
     return srgb_decode(vec3<f32>(c) / 63.0);
 }
 
-// D at continuous frame position `p` from the frame in `slot`: the enhanced frame minus
-// the enhanced background, weighted by the frame's mask coverage (B where the frame is B,
-// so D is zero there), both through `picture_sample` (de-ringed Catmull-Rom, clamp-to-edge
-// through `landscape_linear_clamp`) at `u.lod` (spec §4.7 as amended, ruling A3).
-fn pam_delta(slot: i32, p: vec2<f32>) -> vec3<f32> {
-    let uv = p / vec2<f32>(f32(PAM_WIDTH), f32(PAM_HEIGHT));
+// D at continuous frame position `p` from the frame in `slot`: the frame minus the
+// background page, weighted by the frame's mask coverage (B where the frame is B, so D is
+// zero there). Both are their own pixels, sharp (`picture_pixels`, clamp-to-edge through
+// `landscape_linear_clamp`), at the same position with the same footprint `fw` (frame
+// pixels per output pixel, per axis) and at `u.lod`, handing over to the mip-mapped
+// filtered picture when minified (spec §4.7 as amended, ruling A3).
+fn pam_delta(slot: i32, p: vec2<f32>, fw: vec2<f32>) -> vec3<f32> {
+    let size = vec2<f32>(f32(PAM_WIDTH), f32(PAM_HEIGHT));
+    let uv = p / size;
     var s: vec4<f32>;
     if (slot == 0) {
-        s = picture_sample(pam_slot0, landscape_linear_clamp, uv, u.lod);
+        s = picture_pixels(pam_slot0, landscape_linear_clamp, uv, fw, u.lod, size);
     } else {
-        s = picture_sample(pam_slot1, landscape_linear_clamp, uv, u.lod);
+        s = picture_pixels(pam_slot1, landscape_linear_clamp, uv, fw, u.lod, size);
     }
-    let b = picture_sample(pam_bg, landscape_linear_clamp, uv, u.lod);
+    let b = picture_pixels(pam_bg, landscape_linear_clamp, uv, fw, u.lod, size);
     return s.a * (s.rgb - b.rgb);
 }
 
@@ -105,10 +108,15 @@ fn pam_smooth(r: vec2<f32>) -> vec3<f32> {
         return base;
     }
     let p = vec2<f32>(r.x, f32(PAM_BAND_TOP) + r.y / 1.2);
+    // An output pixel's footprint in frame pixels (a row is 1.2 units); a layer scaled up
+    // by s covers 1/s of it.
+    let px = 2.0 / (abs(u.xform.x) * u.misc.x);
+    let fw = vec2<f32>(px, px / 1.2);
     let a = u.weights.x;
-    var d = (1.0 - a) * pam_delta(u.slots.x, PAM_CENTRE + (p - PAM_CENTRE) / u.scales.xy);
+    var d = (1.0 - a)
+        * pam_delta(u.slots.x, PAM_CENTRE + (p - PAM_CENTRE) / u.scales.xy, fw / u.scales.xy);
     if (a > 0.0) {
-        d += a * pam_delta(u.slots.y, PAM_CENTRE + (p - PAM_CENTRE) / u.scales.zw);
+        d += a * pam_delta(u.slots.y, PAM_CENTRE + (p - PAM_CENTRE) / u.scales.zw, fw / u.scales.zw);
     }
     let lin = clamp(base + d, vec3<f32>(0.0), vec3<f32>(1.0));
     let w = u.weights.y;

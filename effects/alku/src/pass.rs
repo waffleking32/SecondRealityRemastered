@@ -820,8 +820,8 @@ mod tests {
         assert_eq!(land.state, [LANDSCAPE, 3, 0, 0]);
         assert_eq!(land.land, [(3426 - 2669) / 9, 128, 28, 0]);
         // misc.z is smooth's canvas lod (classic does not read it): a unit a
-        // pixel is level 1 of the 2× canvas.
-        assert_eq!(land.misc, [320.0, 400.0, 1.0, 0.0]);
+        // pixel is level 0 of the 1× canvas.
+        assert_eq!(land.misc, [320.0, 400.0, 0.0, 0.0]);
         let black = Params::new(&AlkuState::Black, ORIGINAL_GRID, (320, 400), Style::Smooth);
         assert_eq!((black.state[0], black.misc[3]), (BLACK, 1.0));
     }

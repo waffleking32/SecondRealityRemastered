@@ -6,8 +6,9 @@
 // Coordinates: X is a panorama column position and Y a band row position, so column c
 // spans [c, c + 1) with its centre at c + 0.5, and band row r spans [r, r + 1). The band
 // is rows 0-149; the canvas holds it at rows EXTEND..EXTEND + 150 (in 1× rows: the
-// texture is the 2× canvas, sampled in normalised coordinates). Needs `srr_picture::WGSL`
-// prepended (`picture_sample`): build a part's shader with `landscape::shader`.
+// texture is the 1× canvas, or the 2× one with replacement art, sampled in normalised
+// coordinates). Needs `srr_picture::WGSL` prepended (`picture_pixels`): build a part's
+// shader with `landscape::shader`.
 
 @group(1) @binding(0) var landscape_panorama: texture_2d<u32>;
 @group(1) @binding(1) var<uniform> landscape_pal: array<vec4<u32>, 64>;
@@ -58,13 +59,21 @@ fn landscape_palette(v: u32) -> vec3<u32> {
     return landscape_pal[min(v, 63u)].rgb;
 }
 
-// The canvas at canvas position `pos` (1× texels: the band is rows 400-549), `lod` in the
-// 2× canvas's levels (`landscape::canvas_lod`): `picture_sample`'s de-ringed Catmull-Rom,
-// blending the two nearest levels. The sampler mirrors past the panorama's ends and
-// clamps above the sky and below the ground.
-fn landscape_canvas_at(pos: vec2<f32>, lod: f32) -> vec3<f32> {
-    let uv = pos / vec2<f32>(f32(LANDSCAPE_WIDTH), LANDSCAPE_CANVAS_ROWS);
-    return picture_sample(landscape_canvas, landscape_canvas_sampler, uv, lod).rgb;
+// log2 of the canvas's scale over the panorama's 640 columns: 0 (the original pixels) or 1
+// (replacement art, 2×).
+fn landscape_canvas_bias() -> f32 {
+    return log2(f32(textureDimensions(landscape_canvas, 0).x) / f32(LANDSCAPE_WIDTH));
+}
+
+// The canvas at canvas position `pos` (1× pixels: the band is rows 400-549) for an output
+// pixel's footprint `fw` (1× pixels per axis) at `lod` (the canvas's own levels). The 1×
+// canvas is its pixels, sharp (`picture_pixels`), handing over to `picture_sample`'s
+// de-ringed Catmull-Rom of the two nearest levels as `lod` goes from 0 to 1; the 2× canvas
+// of replacement art is `picture_sample` alone. The sampler mirrors past the panorama's
+// ends and clamps above the sky and below the ground.
+fn landscape_canvas_at(pos: vec2<f32>, fw: vec2<f32>, lod: f32) -> vec3<f32> {
+    let size = vec2<f32>(f32(LANDSCAPE_WIDTH), LANDSCAPE_CANVAS_ROWS);
+    return picture_pixels(landscape_canvas, landscape_canvas_sampler, pos / size, fw, lod, size).rgb;
 }
 
 // The ground below the band (ruling AK-M2). The canvas holds the painted ice rows below
@@ -75,29 +84,46 @@ fn landscape_canvas_at(pos: vec2<f32>, lod: f32) -> vec3<f32> {
 // rho is 1 at the edge, so the band runs on into the ground with no line.
 const LANDSCAPE_GROUND_DEPTH: f32 = 60.0;
 // As the ground is magnified it is drawn from coarser mips, log2(1/rho) levels at most
-// (when the view's own footprint asks for less), so near ground softens, not blocks.
+// (when the view's own footprint asks for less), so near ground softens, not blocks. The
+// floor counts the canvas's own levels.
 const LANDSCAPE_GROUND_BLUR: f32 = 1.0;
 
 // Smooth: the canvas at panorama position (X, Y), band row Y (negative above the band,
-// 150 and more below), Catmull-Rom in linear light at level of detail `lod` (log2 of
-// 2× canvas texels per output pixel), blending the two nearest levels. Linear RGB, 0-1.
-// `centre` is the panorama column at the view's centre (u = 160, so 160 + the pan):
-// below the band the ground is magnified about it.
+// 150 and more below). `lod` is `landscape::canvas_lod`'s: log2 of the reference units
+// (1× canvas columns) an output pixel covers, not clamped. The view is isotropic, so the
+// output pixel's footprint is exp2(lod) columns by exp2(lod)/1.2 rows. The sky, the stars
+// and the band are the canvas's pixels, sharp while magnified; the ground goes through
+// the same call at its own, rising level, so it runs on from the band and hands over to
+// its blur (ruling AK-M2). Linear RGB, 0-1. `centre` is the panorama column at the view's
+// centre (u = 160, so 160 + the pan): below the band the ground is magnified about it.
 fn landscape_smooth(X: f32, Y: f32, lod: f32, centre: f32) -> vec3<f32> {
     let edge = f32(LANDSCAPE_ROWS);
+    // 1× columns per output pixel, and rows (a row is 1.2 units).
+    let px = exp2(lod);
+    let fw = vec2<f32>(px, px / 1.2);
+    // The level in the canvas's own levels.
+    let own = max(lod + landscape_canvas_bias(), 0.0);
     var c: vec3<f32>;
     if (Y <= edge) {
-        c = landscape_canvas_at(vec2<f32>(X, Y + LANDSCAPE_EXTEND), lod);
+        c = landscape_canvas_at(vec2<f32>(X, Y + LANDSCAPE_EXTEND), fw, own);
     } else {
         let s = Y - edge;
         let rho = 1.0 / (1.0 + s / LANDSCAPE_GROUND_DEPTH);
         let g = LANDSCAPE_GROUND_DEPTH * log(1.0 + s / LANDSCAPE_GROUND_DEPTH);
         let xs = centre + (X - centre) * rho;
         let magnified = -log2(rho);
-        let l = max(lod - magnified, LANDSCAPE_GROUND_BLUR * magnified);
-        c = landscape_canvas_at(vec2<f32>(xs, edge + g + LANDSCAPE_EXTEND), l);
+        let l = max(own - magnified, LANDSCAPE_GROUND_BLUR * magnified);
+        // The ground's own footprint (ruling SP14). Its columns fan out from `centre`, so xs
+        // moves with Y too: d(xs)/dY = -(X - centre)·rho²/D, and per output pixel
+        // (px across, px/1.2 rows down) the x gradient is px·rho·(1, -shear). Its length is
+        // the footprint across a fanned column edge; fw·rho alone would leave those edges a
+        // fraction of a pixel wide, stair-stepped. g depends on Y only (dg/ds = rho). The
+        // footprint is not folded into `l`: that would step the level along the band's edge.
+        let shear = (X - centre) * rho / (1.2 * LANDSCAPE_GROUND_DEPTH);
+        let fwg = vec2<f32>(fw.x * rho * length(vec2<f32>(1.0, shear)), fw.y * rho);
+        c = landscape_canvas_at(vec2<f32>(xs, edge + g + LANDSCAPE_EXTEND), fwg, l);
     }
-    // De-ringed per level, so already within the texels' range; kept as a guard.
+    // Sharp or de-ringed per level, so already within the texels' range; kept as a guard.
     return clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
 }
 

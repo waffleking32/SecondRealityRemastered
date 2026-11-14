@@ -1,7 +1,7 @@
 //! The motion-compensated in-betweens (spec §4.5, ruling PM5): each pair of
 //! neighbouring deltas cross-blended, each scaled about the screen centre by
 //! the pair's pinned factor. This is the CPU form of the shader's sampler
-//! (bilinear here; the pass uses Catmull–Rom), for tests.
+//! (bilinear here; the pass draws sharp pixels), for tests.
 //!
 //! [`SCALES`] were fitted by `effects/pam/tools/fit_scales.py` on the port's
 //! frames (`SecondRealityRust/crates/sr-assets/src/anim.rs`), linear light.

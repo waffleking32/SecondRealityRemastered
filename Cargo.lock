@@ -1090,6 +1090,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "bytemuck",
+ "png",
  "sha2",
  "sr-assets",
  "srr-core",

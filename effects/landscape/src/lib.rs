@@ -5,8 +5,8 @@
 //! U2A's 320 × 200 page cut from it. [`canvas`]: smooth's canvas, the band
 //! with a star-field sky above and the painted ice below, which
 //! `landscape_smooth` continues toward the viewer (ruling AK-M2). [`gpu`]:
-//! both on the GPU, the band through the picture enhancer at 2× and the
-//! canvas composed from it, sampled through [`WGSL`] (built with [`shader`]).
+//! both on the GPU, the band decoded at its own size and the canvas composed
+//! from it, sampled through [`WGSL`] (built with [`shader`]).
 //! [`band_transform`] and [`canvas_lod`]: the view both parts share.
 
 pub mod canvas;
@@ -24,7 +24,7 @@ use srr_core::Framing;
 /// nudged off cell ties by `LANDSCAPE_TIE_BIAS`) and `landscape_classic_index`,
 /// `landscape_palette`, and smooth's `landscape_view` and `landscape_smooth`.
 /// ALKU and U2A both look up through these, so the hand-over between them
-/// matches pixel for pixel. It calls `srr_picture`'s `picture_sample`: build a
+/// matches pixel for pixel. It calls `srr_picture`'s `picture_pixels`: build a
 /// part's shader with [`shader`].
 pub const WGSL: &str = include_str!("landscape.wgsl");
 
@@ -53,7 +53,7 @@ pub fn band_transform(frame: &Framing) -> [f32; 4] {
     ]
 }
 
-/// The level of detail, in the levels of a picture enhanced `scale` times
+/// The level of detail, in the levels of a texture `scale` times its picture
 /// (ruling A8), for a view `xform` (as [`band_transform`]'s) on a target
 /// `width` pixels wide whose source texels are one unit wide: log2 of
 /// `scale` × source texels per output pixel, at least 0. The view is
@@ -63,11 +63,15 @@ pub fn lod_for(xform: [f32; 4], width: u32, scale: u32) -> f32 {
     (scale as f32 * units_per_px).log2().max(0.0)
 }
 
-/// `landscape_smooth`'s level of detail: [`lod_for`] the canvas, whose 1×
-/// texels are 1 × 1.2 units, at its [`canvas::SCALE`]. It is in the 2×
-/// canvas's levels, so a unit a pixel is level 1.
+/// `landscape_smooth`'s level of detail for a view `xform` (as
+/// [`band_transform`]'s) on a target `width` pixels wide: log2 of the
+/// reference units an output pixel covers, which is the 1× canvas's columns a
+/// pixel (the view is isotropic, so the horizontal scale decides). It is in
+/// 1× levels and **not clamped**: negative when the canvas is magnified, and
+/// `landscape_smooth` takes the output pixel's footprint from it. The shader
+/// adds the canvas's own bias (1 with replacement art) and clamps at 0.
 pub fn canvas_lod(xform: [f32; 4], width: u32) -> f32 {
-    lod_for(xform, width, canvas::SCALE)
+    (2.0 / (xform[0].abs() * width.max(1) as f32)).log2()
 }
 
 #[cfg(test)]
@@ -105,7 +109,7 @@ mod tests {
     }
 
     #[test]
-    fn the_canvas_lod_counts_texels_per_pixel() {
+    fn the_canvas_lod_counts_units_per_pixel() {
         let at = |w, h| {
             canvas_lod(
                 band_transform(&Framing {
@@ -115,25 +119,26 @@ mod tests {
                 w,
             )
         };
-        // Half a unit a pixel or less: magnified, level 0 of the 2× canvas.
-        assert_eq!(at(3840, 2160), 0.0);
-        assert_eq!(at(640, 360), 0.0);
-        // A unit a pixel: two 2× texels, level 1.
-        assert!((at(320, 180) - 1.0).abs() < 1e-6);
-        // 320 units across 80 pixels: 8 texels a pixel.
-        assert!((at(80, 45) - 3.0).abs() < 1e-6);
-        // lod_for at scale 1 is the 1× count; at 4, two levels more.
+        // Magnified: negative, not clamped (the footprint comes from it).
+        assert!((at(3840, 2160) - (1.0f32 / 12.0).log2()).abs() < 1e-6);
+        assert!((at(640, 360) + 1.0).abs() < 1e-6);
+        // A unit a pixel: level 0 of the 1× canvas.
+        assert!(at(320, 180).abs() < 1e-6);
+        // 320 units across 80 pixels: 4 columns a pixel.
+        assert!((at(80, 45) - 2.0).abs() < 1e-6);
+        // lod_for at scale 1 is the 1× count, clamped; at 4, two levels more.
         let x = band_transform(&Framing {
             width: 80,
             height: 45,
         });
         assert!((lod_for(x, 80, 1) - 2.0).abs() < 1e-6);
         assert!((lod_for(x, 80, 4) - 4.0).abs() < 1e-6);
-        // A mirrored view counts the same.
-        let x = band_transform(&Framing {
-            width: 80,
-            height: 45,
+        let big = band_transform(&Framing {
+            width: 3840,
+            height: 2160,
         });
+        assert_eq!(lod_for(big, 3840, 1), 0.0);
+        // A mirrored view counts the same.
         assert_eq!(canvas_lod([-x[0], x[1], x[2], x[3]], 80), at(80, 45));
     }
 }

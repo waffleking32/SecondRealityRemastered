@@ -6,11 +6,12 @@
 //!
 //! - the index panorama, `R8Uint` 640 × 150 (classic, `textureLoad`);
 //! - the 64-entry palette, a uniform `array<vec4<u32>, 64>` of 6-bit values;
-//! - the band through the picture enhancer at 2× (1280 × 300), or the
-//!   replacement art `hoi` when it is bundled;
-//! - the canvas (smooth), `Rgba16Float` 1280 × 1900 with its full mip chain:
-//!   `canvas.wgsl`'s `fs_canvas` composes level 0 from the 1× star indices,
-//!   the enhanced band and the ground gains, and the enhancer boxes it down.
+//! - the band: the panorama decoded through its palette at its own size
+//!   (640 × 150), or the replacement art `hoi` when it is bundled;
+//! - the canvas (smooth), `Rgba16Float` with its full mip chain, 640 × 950
+//!   (1280 × 1900 with art): `canvas.wgsl`'s `fs_canvas` composes level 0
+//!   from the 1× star indices, the band and the ground gains, and
+//!   `srr-picture`'s mip pass boxes it down.
 //!
 //! and makes two samplers: the canvas's (mirror-repeat in u, clamp in v,
 //! linear with linear mips) and a linear clamp-to-edge one, which a part may
@@ -23,10 +24,10 @@
 use srr_gpu::{Gpu, srgb};
 use srr_picture::{Enhanced, Enhancer, Input, MaskRule, Palette, art};
 
-use crate::canvas::{Canvas, EXTEND, SCALE};
+use crate::canvas::{ART_SCALE, Canvas, EXTEND};
 use crate::panorama::{BAND_ROWS, PALETTE_ENTRIES, Panorama, WIDTH};
 
-/// `canvas.wgsl`: `fs_canvas`, which composes the 2× canvas.
+/// `canvas.wgsl`: `fs_canvas`, which composes the canvas.
 const CANVAS_WGSL: &str = include_str!("canvas.wgsl");
 
 /// The bind group index [`crate::WGSL`] declares its bindings in.
@@ -58,10 +59,40 @@ fn extent(w: u32, h: u32) -> wgpu::Extent3d {
 }
 
 impl LandscapeGpu {
-    /// Uploads `panorama`'s indices and palette, enhances the band (or loads
-    /// the `hoi` art) and composes the 2× canvas from it and `canvas`, in one
+    /// Uploads `panorama`'s indices and palette, decodes the band (or loads
+    /// the `hoi` art) and composes the canvas from it and `canvas`, in one
     /// submitted encoder.
     pub fn new(gpu: &Gpu, panorama: &Panorama, canvas: &Canvas) -> LandscapeGpu {
+        let (pw, ph) = (WIDTH as u32, BAND_ROWS as u32);
+        let art = art::lookup("hoi").map(|png| {
+            Enhanced::from_art(gpu, png, (pw, ph), false).unwrap_or_else(|e| {
+                panic!("assets/art/hoi.png (bundled replacement art) is unusable: {e:#}")
+            })
+        });
+        LandscapeGpu::build(gpu, panorama, canvas, art)
+    }
+
+    /// [`LandscapeGpu::new`] over a given `band`: a scale-1 picture is read at
+    /// its level 0 and makes the 1× canvas; a larger one is replacement art,
+    /// read at the level that is [`ART_SCALE`]× the panorama, and makes the
+    /// 2× canvas. For tests of the art path.
+    #[doc(hidden)]
+    pub fn with_band(
+        gpu: &Gpu,
+        panorama: &Panorama,
+        canvas: &Canvas,
+        band: Enhanced,
+    ) -> LandscapeGpu {
+        LandscapeGpu::build(gpu, panorama, canvas, Some(band))
+    }
+
+    /// `band`: replacement art, or `None` to decode the panorama.
+    fn build(
+        gpu: &Gpu,
+        panorama: &Panorama,
+        canvas: &Canvas,
+        band: Option<Enhanced>,
+    ) -> LandscapeGpu {
         let device = &gpu.device;
         let (pw, ph) = (WIDTH as u32, BAND_ROWS as u32);
         assert_eq!(panorama.pixels.len(), WIDTH * BAND_ROWS, "panorama size");
@@ -108,14 +139,12 @@ impl LandscapeGpu {
 
         let enhancer = Enhancer::new(gpu);
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("landscape enhance"),
+            label: Some("landscape canvas"),
         });
-        let band = match art::lookup("hoi") {
-            Some(png) => Enhanced::from_art(gpu, png, (pw, ph), false).unwrap_or_else(|e| {
-                panic!("assets/art/hoi.png (bundled replacement art) is unusable: {e:#}")
-            }),
+        let band = match band {
+            Some(band) => band,
             None => {
-                let band = Enhanced::new(gpu, (pw, ph), SCALE);
+                let band = Enhanced::new(gpu, (pw, ph), 1);
                 let index = indices.create_view(&Default::default());
                 enhancer.run(
                     gpu,
@@ -132,23 +161,31 @@ impl LandscapeGpu {
                 band
             }
         };
-        assert!(
-            art::allowed_scales("hoi").contains(&band.scale()),
-            "assets/art/hoi.png is {}x the picture: hoi art must be {:?}x (the canvas reads the band's 2x mip level)",
-            band.scale(),
-            art::allowed_scales("hoi")
-        );
-        // The band level whose texels are the canvas's: 0 at 2×; art at 4× or 8× is read
-        // from its level 1 or 2.
-        let band_level = (0..band.mip_levels())
-            .find(|&l| (band.size().0 >> l) == SCALE * pw && (band.size().1 >> l) == SCALE * ph)
-            .unwrap_or_else(|| {
-                panic!(
-                    "assets/art/hoi.png is {}x{}: the landscape needs 2, 4 or 8 times 640x150",
-                    band.size().0,
-                    band.size().1
-                )
-            });
+        // The canvas's scale and the band level whose texels are the canvas's. The decoded
+        // panorama: 1×, its level 0. Replacement art: ART_SCALE×, its level 0 at 2×; art at
+        // 4× or 8× is read from its level 1 or 2.
+        let (scale, band_level) = if band.scale() == 1 {
+            (1, 0)
+        } else {
+            assert!(
+                art::allowed_scales("hoi").contains(&band.scale()),
+                "assets/art/hoi.png is {}x the picture: hoi art must be {:?}x (the canvas reads the band's 2x mip level)",
+                band.scale(),
+                art::allowed_scales("hoi")
+            );
+            let level = (0..band.mip_levels())
+                .find(|&l| {
+                    (band.size().0 >> l) == ART_SCALE * pw && (band.size().1 >> l) == ART_SCALE * ph
+                })
+                .unwrap_or_else(|| {
+                    panic!(
+                        "assets/art/hoi.png is {}x{}: the landscape needs 2, 4 or 8 times 640x150",
+                        band.size().0,
+                        band.size().1
+                    )
+                });
+            (ART_SCALE, level)
+        };
 
         assert_eq!(canvas.sky.len(), WIDTH * EXTEND, "the sky's size");
         assert_eq!(canvas.gains.len(), EXTEND, "the ground gains");
@@ -192,7 +229,7 @@ impl LandscapeGpu {
         gpu.queue
             .write_buffer(&gains_buffer, 0, bytemuck::cast_slice(&gains));
 
-        let canvas_tex = Enhanced::target(gpu, (SCALE * pw, SCALE * (ph + 2 * EXTEND as u32)));
+        let canvas_tex = Enhanced::target(gpu, (scale * pw, scale * (ph + 2 * EXTEND as u32)));
         compose_canvas(
             gpu,
             &mut enc,
@@ -318,23 +355,25 @@ impl LandscapeGpu {
         &self.linear_clamp
     }
 
-    /// The 2× canvas (1280 × 1900, `Rgba16Float`, full mips): binding 2.
+    /// The canvas (640 × 950, or 1280 × 1900 with replacement art;
+    /// `Rgba16Float`, full mips): binding 2.
     pub fn canvas_texture(&self) -> &wgpu::Texture {
         self.canvas.texture()
     }
 
-    /// The enhanced band (1280 × 300 at 2×, `Rgba16Float`, full mips).
+    /// The band: the decoded panorama (640 × 150) or the replacement art
+    /// (`Rgba16Float`, full mips).
     pub fn band_texture(&self) -> &wgpu::Texture {
         self.band.texture()
     }
 
-    /// The enhancer that built the band and the canvas's mips.
+    /// The `srr-picture` passes that decoded the band and built the canvas's mips.
     pub fn enhancer(&self) -> &Enhancer {
         &self.enhancer
     }
 }
 
-/// `fs_canvas` into `target` (the 2× canvas's level 0), over group 0's
+/// `fs_canvas` into `target` (the canvas's level 0), over group 0's
 /// `resources`: the sky indices, the palette, the band level and the gains.
 fn compose_canvas(
     gpu: &Gpu,

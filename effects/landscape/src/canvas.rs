@@ -9,9 +9,12 @@
 //! in panorama columns, so it pans with the band.
 //!
 //! The CPU keeps only what the GPU composes it from: the 1× star indices and
-//! the ground rows' gains ([`Canvas`]). `LandscapeGpu` enhances the band 2×
-//! through `srr-picture` and draws the [`SCALE`]× canvas (1280 × 1900) in one
-//! pass, `canvas.wgsl`'s `fs_canvas`; the enhancer's mip pass builds its chain.
+//! the ground rows' gains ([`Canvas`]). `LandscapeGpu` decodes the band
+//! through `srr-picture` and draws the canvas in one pass, `canvas.wgsl`'s
+//! `fs_canvas`; `srr-picture`'s mip pass builds its chain. The canvas is 1×
+//! (640 × 950: every texel an original, star-field or gained ground pixel,
+//! drawn as sharp pixels) unless the band is replacement art, when it is
+//! [`ART_SCALE`]× (1280 × 1900) and filtered.
 
 use srr_gpu::srgb;
 
@@ -21,9 +24,10 @@ use crate::panorama::{BAND_ROWS, PALETTE_ENTRIES, Panorama, WIDTH};
 pub const EXTEND: usize = 400;
 /// The canvas's rows at 1×: sky, band, ground.
 pub const HEIGHT: usize = BAND_ROWS + 2 * EXTEND;
-/// The canvas's scale on the GPU: the band is enhanced 2× and the canvas
-/// composed at 1280 × 1900.
-pub const SCALE: u32 = 2;
+/// The canvas's scale on the GPU when the band is replacement art (`hoi`):
+/// it is composed at 1280 × 1900 from the art's 2× level. Without art the
+/// canvas's scale is 1.
+pub const ART_SCALE: u32 = 2;
 /// The sky's index, (0, 0, 3).
 pub const SKY: u8 = 47;
 /// The band rows the sky histogram counts: 0–64, above every rock in the
@@ -67,15 +71,16 @@ pub fn ground_source_row(g: usize) -> usize {
     }
 }
 
-/// The 2× twin of [`ground_source_row`]: the band row, in the 2× band's
-/// rows, that 2× ground row `g2` holds: rows 299 (= 2·150 − 1) down to 244
-/// (= 2·[`GROUND_TOP`]), then back up, mirror-repeating. `fs_canvas`'s
-/// `landscape_ground_row_2x` is the same function.
-pub fn ground_source_row_2x(g2: usize) -> usize {
-    let s = SCALE as usize;
+/// [`ground_source_row`] on a canvas `scale` times the panorama: the band
+/// row, in the scaled band's rows, that scaled ground row `g` holds. At 1 it
+/// is [`ground_source_row`]; at 2 (replacement art) rows 299 (= 2·150 − 1)
+/// down to 244 (= 2·[`GROUND_TOP`]), then back up, mirror-repeating.
+/// `fs_canvas`'s `landscape_ground_row` is the same function.
+pub fn ground_source_row_at(g: usize, scale: u32) -> usize {
+    let s = scale as usize;
     let (last, top) = (s * BAND_ROWS - 1, s * GROUND_TOP);
     let period = last + 1 - top;
-    let t = g2 % (2 * period);
+    let t = g % (2 * period);
     if t < period {
         last - t
     } else {
@@ -124,8 +129,8 @@ pub fn ground_gains(p: &Panorama) -> Vec<[f32; 3]> {
 }
 
 /// Smooth's canvas, as the CPU keeps it (ruling A4): the 1× star indices of
-/// the sky and the ground rows' gains. `LandscapeGpu` composes the 2× canvas
-/// from them and the enhanced band.
+/// the sky and the ground rows' gains. `LandscapeGpu` composes the canvas
+/// from them and the band.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Canvas {
     /// [`EXTEND`] rows of [`WIDTH`] star indices, row-major, from [`sky_index`].
@@ -231,7 +236,7 @@ mod tests {
     }
 
     #[test]
-    fn ground_source_row_2x_halves_to_the_1x_row() {
+    fn the_scaled_ground_row_is_the_1x_row() {
         assert_eq!(
             (0..60).map(ground_source_row).collect::<Vec<_>>(),
             (122..150)
@@ -240,19 +245,35 @@ mod tests {
                 .chain((146..150).rev())
                 .collect::<Vec<_>>()
         );
-        assert_eq!(SCALE, 2);
+        // At scale 1 it is the 1× function.
         for g in 0..EXTEND {
-            assert_eq!(ground_source_row_2x(2 * g) / 2, ground_source_row(g), "{g}");
+            assert_eq!(ground_source_row_at(g, 1), ground_source_row(g), "{g}");
+        }
+        // At the art's scale each 2× row halves to the 1× row.
+        assert_eq!(ART_SCALE, 2);
+        for g in 0..EXTEND {
+            assert_eq!(
+                ground_source_row_at(2 * g, 2) / 2,
+                ground_source_row(g),
+                "{g}"
+            );
         }
         // Mirror-periodic: 299 down to 244 and back, period 112.
-        assert_eq!(ground_source_row_2x(0), 299);
-        assert_eq!(ground_source_row_2x(55), 244);
-        assert_eq!(ground_source_row_2x(56), 244);
-        assert_eq!(ground_source_row_2x(111), 299);
+        assert_eq!(ground_source_row_at(0, 2), 299);
+        assert_eq!(ground_source_row_at(55, 2), 244);
+        assert_eq!(ground_source_row_at(56, 2), 244);
+        assert_eq!(ground_source_row_at(111, 2), 299);
+        assert_eq!(ground_source_row_at(112, 2), 299);
         for g2 in 0..2 * EXTEND {
-            assert_eq!(ground_source_row_2x(g2), ground_source_row_2x(g2 + 112));
+            assert_eq!(
+                ground_source_row_at(g2, 2),
+                ground_source_row_at(g2 + 112, 2)
+            );
             if g2 < 56 {
-                assert_eq!(ground_source_row_2x(55 - g2), ground_source_row_2x(56 + g2));
+                assert_eq!(
+                    ground_source_row_at(55 - g2, 2),
+                    ground_source_row_at(56 + g2, 2)
+                );
             }
         }
     }
