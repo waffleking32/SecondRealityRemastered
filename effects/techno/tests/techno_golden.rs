@@ -192,9 +192,8 @@ fn classic_9_16_troll_has_no_black_side_columns() {
 /// Ruling TC4: in 9:16 the rows above the picture repeat its top row (no
 /// flat band). Ruling TC6: at rest, smooth extends the painted columns 44 and
 /// 276 over the asset's index-0 margins in every shape, 4:3 included;
-/// classic keeps the original's black margins. Smooth no longer shows the
-/// palette at texel centres (the picture enhancer de-bands by design), so
-/// its margins are checked against the painted edge columns instead.
+/// classic keeps the original's black margins. Smooth's margins are checked
+/// against the pixel at the painted edge columns.
 #[test]
 fn the_troll_extends_its_edges_at_rest() {
     let Some(mut rig) = Rig::new() else { return };
@@ -231,8 +230,7 @@ fn the_troll_extends_its_edges_at_rest() {
     );
 
     // Smooth at 4:3: the margins carry columns 44 and 276 on every row
-    // (the shading itself is the enhancer's de-banded one, so the margin is
-    // compared with the pixel at the painted edge, not with the palette).
+    // (the margin is compared with the pixel at the painted edge).
     let (w, h) = (1600, 1200);
     let rgba = rig.render(3600.0, Style::Smooth, w, h);
     let close = |got: [u8; 3], want: [u8; 3], what: &str| {

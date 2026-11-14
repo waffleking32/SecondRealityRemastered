@@ -78,7 +78,7 @@ pub fn art_fade(kind: Kind, c: f64) -> (f64, f64) {
 }
 
 /// The picture's palette under the smooth fade `f`, real 6-bit values: the
-/// input of the picture enhancer's palette-dependent pass. `part` is kept for
+/// palette the picture is decoded through. `part` is kept for
 /// symmetry with [`classic`] (both parts fade the same way).
 pub fn smooth_palette(_part: Part, pic: &Picture, f: FadeC) -> [[f32; 3]; 256] {
     pic.palette

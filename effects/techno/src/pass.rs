@@ -45,10 +45,9 @@ const TROLL: usize = 127;
 const SIZE: usize = 128;
 const SLOTS: usize = 129;
 
-/// The troll picture's size, and the smooth texture's scale over it: the
-/// picture is decoded at its own size (sharp-pixels spec §4.3).
+/// The troll picture's size; smooth decodes it at that size (sharp-pixels
+/// spec §4.3).
 const PICTURE: (u32, u32) = (troll::WIDTH as u32, troll::HEIGHT as u32);
-const SCALE: u32 = 1;
 
 /// The scene codes of `misc.x`.
 const BLACK: f32 = 0.0;
@@ -237,9 +236,9 @@ impl TechnoPass {
                 true,
             ),
             None => {
-                let enhanced = Enhanced::new(gpu, PICTURE, SCALE);
+                let enhanced = Enhanced::new(gpu, PICTURE);
                 let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("techno enhance"),
+                    label: Some("techno decode"),
                 });
                 enhancer.run(
                     gpu,
@@ -541,32 +540,14 @@ mod tests {
     fn the_uniforms_carry_the_scene() {
         let t = crate::timeline::Timeline::new().unwrap();
         let f = frame(320, 240);
-        let u = uniforms(
-            &t.at(3395.0, Style::Classic),
-            &f,
-            Style::Classic,
-            false,
-            SCALE,
-        );
+        let u = uniforms(&t.at(3395.0, Style::Classic), &f, Style::Classic, false, 1);
         assert_eq!(u[MISC][0], BARS);
         assert_eq!(u[BARS_MISC][..2], [280.0, 280.0]);
         assert_eq!(u[BAR_COLOURS + 4][..3], bars::colour(t_block(&t), 4));
-        let u = uniforms(
-            &t.at(1000.0, Style::Classic),
-            &f,
-            Style::Classic,
-            false,
-            SCALE,
-        );
+        let u = uniforms(&t.at(1000.0, Style::Classic), &f, Style::Classic, false, 1);
         assert_eq!((u[MISC][0], u[MISC][2]), (RINGS, 1.0));
         assert_eq!(u[RINGS_A], [116.0, 53.0, 223.0, 91.0]);
-        let u = uniforms(
-            &t.at(3505.0, Style::Classic),
-            &f,
-            Style::Classic,
-            false,
-            SCALE,
-        );
+        let u = uniforms(&t.at(3505.0, Style::Classic), &f, Style::Classic, false, 1);
         assert_eq!(u[TROLL], [5.0, 24.0, 1.0, 0.0]);
     }
 

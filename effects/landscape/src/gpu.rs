@@ -144,7 +144,7 @@ impl LandscapeGpu {
         let band = match band {
             Some(band) => band,
             None => {
-                let band = Enhanced::new(gpu, (pw, ph), 1);
+                let band = Enhanced::new(gpu, (pw, ph));
                 let index = indices.create_view(&Default::default());
                 enhancer.run(
                     gpu,

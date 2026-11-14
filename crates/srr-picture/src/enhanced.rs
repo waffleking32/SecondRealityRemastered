@@ -1,5 +1,6 @@
-//! [`Enhanced`]: the `Rgba16Float` mip-chained texture an enhanced picture lives in, with the
-//! scratch targets and uniform buffers the enhancer passes use.
+//! [`Enhanced`]: the `Rgba16Float` mip-chained texture a picture lives in, with the uniform
+//! buffers the decode uses. The name is historical (ruling SP9): it holds the decoded picture at
+//! its own size, a canvas, or replacement art at a whole multiple of its picture.
 
 use srr_gpu::f16::f32_to_f16;
 use srr_gpu::{Gpu, srgb};
@@ -92,7 +93,7 @@ pub fn validate_art(
     })
 }
 
-/// An index picture to enhance.
+/// An index picture to decode.
 pub struct Input<'a> {
     /// The index texture (`R8Uint` or similar).
     pub index: &'a wgpu::TextureView,
@@ -104,22 +105,15 @@ pub struct Input<'a> {
     pub cutout: bool,
 }
 
-/// Scratch targets of the enhancer, at picture size.
-pub(crate) struct Scratch {
-    /// `S`: the de-banded picture (`Rgba16Float`).
-    pub s: wgpu::Texture,
-    /// `E`: the edge map (`R16Float`).
-    pub e: wgpu::Texture,
-}
-
-/// An enhanced picture: `picture × scale` texels, `Rgba16Float`, premultiplied, full mip chain.
+/// A picture in linear light: `picture × scale` texels, `Rgba16Float`, premultiplied, full mip
+/// chain. `scale` is 1 for a decoded picture and for a canvas, and the art's multiple for
+/// replacement art.
 pub struct Enhanced {
     texture: wgpu::Texture,
     view: wgpu::TextureView,
     level_views: Vec<wgpu::TextureView>,
     picture: (u32, u32),
     scale: u32,
-    pub(crate) scratch: Option<Scratch>,
     pub(crate) params: wgpu::Buffer,
     pub(crate) palette: wgpu::Buffer,
 }
@@ -127,10 +121,6 @@ pub struct Enhanced {
 const COLOR_USAGE: wgpu::TextureUsages = wgpu::TextureUsages::RENDER_ATTACHMENT
     .union(wgpu::TextureUsages::TEXTURE_BINDING)
     .union(wgpu::TextureUsages::COPY_DST)
-    .union(wgpu::TextureUsages::COPY_SRC);
-
-const SCRATCH_USAGE: wgpu::TextureUsages = wgpu::TextureUsages::RENDER_ATTACHMENT
-    .union(wgpu::TextureUsages::TEXTURE_BINDING)
     .union(wgpu::TextureUsages::COPY_SRC);
 
 fn texture_2d(
@@ -167,12 +157,12 @@ fn uniform(gpu: &Gpu, label: &str, size: u64) -> wgpu::Buffer {
 }
 
 impl Enhanced {
-    fn build(gpu: &Gpu, picture: (u32, u32), scale: u32, scratch: bool) -> Enhanced {
+    fn build(gpu: &Gpu, picture: (u32, u32), scale: u32) -> Enhanced {
         let size = (picture.0 * scale, picture.1 * scale);
         let levels = mips::level_count(size.0, size.1);
         let texture = texture_2d(
             gpu,
-            "srr-picture enhanced",
+            "srr-picture picture",
             size,
             levels,
             wgpu::TextureFormat::Rgba16Float,
@@ -182,58 +172,37 @@ impl Enhanced {
         let level_views = (0..levels)
             .map(|level| {
                 texture.create_view(&wgpu::TextureViewDescriptor {
-                    label: Some("srr-picture enhanced level"),
+                    label: Some("srr-picture picture level"),
                     base_mip_level: level,
                     mip_level_count: Some(1),
                     ..Default::default()
                 })
             })
             .collect();
-        let scratch = scratch.then(|| Scratch {
-            s: texture_2d(
-                gpu,
-                "srr-picture S",
-                picture,
-                1,
-                wgpu::TextureFormat::Rgba16Float,
-                SCRATCH_USAGE,
-            ),
-            e: texture_2d(
-                gpu,
-                "srr-picture E",
-                picture,
-                1,
-                wgpu::TextureFormat::R16Float,
-                SCRATCH_USAGE,
-            ),
-        });
         Enhanced {
             texture,
             view,
             level_views,
             picture,
             scale,
-            scratch,
             params: uniform(gpu, "srr-picture params", 32),
             palette: uniform(gpu, "srr-picture palette", 256 * 16),
         }
     }
 
-    /// A picture of `picture × scale` texels for [`crate::Enhancer::run`] to fill. At scale 1 it
-    /// is the decoded picture, its original pixels in linear light, and has no scratch
-    /// (sharp-pixels spec §3.1); at a larger scale it is the enhanced picture, with scratch `S`
-    /// and `E` at picture size.
-    pub fn new(gpu: &Gpu, picture: (u32, u32), scale: u32) -> Enhanced {
-        Enhanced::build(gpu, picture, scale, scale > 1)
+    /// A picture of `picture` texels for [`crate::Enhancer::run`] to fill: the decoded picture, its
+    /// original pixels in linear light (sharp-pixels spec §3.1).
+    pub fn new(gpu: &Gpu, picture: (u32, u32)) -> Enhanced {
+        Enhanced::build(gpu, picture, 1)
     }
 
-    /// A scale-1 canvas of `size` the consumer composes into; no scratch. Its mips are made by
-    /// the enhancer.
+    /// A scale-1 canvas of `size` the consumer composes into. Its mips are made by
+    /// [`crate::Enhancer::mips`].
     pub fn target(gpu: &Gpu, size: (u32, u32)) -> Enhanced {
-        Enhanced::build(gpu, size, 1, false)
+        Enhanced::build(gpu, size, 1)
     }
 
-    /// An enhanced picture from a pre-made PNG (8-bit, `k × picture` for one `k` in 2..=8).
+    /// Replacement art from a pre-made PNG (8-bit, `k × picture` for one `k` in 2..=8).
     /// Colour is sRGB-decoded; alpha is read only when `alpha`, else 1. Premultiplied, mips on the
     /// CPU.
     pub fn from_art(
@@ -248,7 +217,7 @@ impl Enhanced {
             scale: k,
             texels,
         } = validate_art(png, picture, alpha, &[2, 3, 4, 5, 6, 7, 8])?;
-        let out = Enhanced::build(gpu, picture, k, false);
+        let out = Enhanced::build(gpu, picture, k);
         for (level, data) in mips::mip_chain(&texels, w, h).iter().enumerate() {
             let (lw, lh) = ((w >> level).max(1), (h >> level).max(1));
             let bytes: Vec<u8> = data
@@ -303,7 +272,7 @@ impl Enhanced {
         (self.picture.0 * self.scale, self.picture.1 * self.scale)
     }
 
-    /// The upscale factor.
+    /// Texels per source pixel: 1, or the replacement art's multiple.
     pub fn scale(&self) -> u32 {
         self.scale
     }
@@ -316,15 +285,5 @@ impl Enhanced {
     /// `log2(scale)`: the lod at which one source texel is one texel.
     pub fn lod_bias(&self) -> f32 {
         (self.scale as f32).log2()
-    }
-
-    /// The edge map `E`, for tests and the review tool; `None` without scratch.
-    pub fn edge_texture(&self) -> Option<&wgpu::Texture> {
-        self.scratch.as_ref().map(|s| &s.e)
-    }
-
-    /// The de-banded scratch `S`; `None` without scratch.
-    pub fn deband_texture(&self) -> Option<&wgpu::Texture> {
-        self.scratch.as_ref().map(|s| &s.s)
     }
 }

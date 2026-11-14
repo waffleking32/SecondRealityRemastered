@@ -1,4 +1,4 @@
-//! The CPU reference upscaler and the PNG and montage helpers.
+//! The CPU reference resampler and the PNG and montage helpers.
 
 use std::{fs::File, io::BufWriter, path::Path};
 
@@ -62,11 +62,6 @@ impl Rgb {
     }
 }
 
-/// A grey 8-bit PNG.
-pub fn write_grey(path: &Path, w: usize, h: usize, grey: &[u8]) -> anyhow::Result<()> {
-    write_png(path, w, h, png::ColorType::Grayscale, grey)
-}
-
 fn write_png(
     path: &Path,
     w: usize,
@@ -96,19 +91,20 @@ fn weights(t: f32) -> [f32; 4] {
     ]
 }
 
-/// `src` (w x h, linear premultiplied RGBA) upscaled by `scale` with a 16-tap Catmull-Rom whose
+/// `src` (w x h, linear premultiplied RGBA) resized to `ow` x `oh` with a 16-tap Catmull-Rom whose
 /// taps are clamped to the picture and whose result is clamped per channel to the range of the
-/// 2x2 nearest taps (no ringing). Returns linear RGBA.
-pub fn catmull_rom(src: &[[f32; 4]], w: usize, h: usize, scale: usize) -> Vec<[f32; 4]> {
+/// 2x2 nearest taps (no ringing): the filtered picture, `picture_sample` at level 0. Meant for
+/// enlarging (there is no pre-filter). Returns linear RGBA.
+pub fn catmull_rom(src: &[[f32; 4]], w: usize, h: usize, ow: usize, oh: usize) -> Vec<[f32; 4]> {
     let tap = |x: isize, y: isize| {
         src[y.clamp(0, h as isize - 1) as usize * w + x.clamp(0, w as isize - 1) as usize]
     };
-    let mut out = Vec::with_capacity(w * h * scale * scale);
-    for oy in 0..h * scale {
-        let v = (oy as f32 + 0.5) / scale as f32 - 0.5;
+    let mut out = Vec::with_capacity(ow * oh);
+    for oy in 0..oh {
+        let v = (oy as f32 + 0.5) * h as f32 / oh as f32 - 0.5;
         let (iy, wy) = (v.floor(), weights(v - v.floor()));
-        for ox in 0..w * scale {
-            let u = (ox as f32 + 0.5) / scale as f32 - 0.5;
+        for ox in 0..ow {
+            let u = (ox as f32 + 0.5) * w as f32 / ow as f32 - 0.5;
             let (ix, wx) = (u.floor(), weights(u - u.floor()));
             let mut acc = [0.0f32; 4];
             for (j, wj) in wy.iter().enumerate() {
@@ -134,4 +130,41 @@ pub fn catmull_rom(src: &[[f32; 4]], w: usize, h: usize, scale: usize) -> Vec<[f
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn picture() -> Vec<[f32; 4]> {
+        (0..12).map(|i| [i as f32 / 11.0, 0.5, 0.0, 1.0]).collect()
+    }
+
+    #[test]
+    fn the_same_size_is_the_picture() {
+        let src = picture();
+        let out = catmull_rom(&src, 4, 3, 4, 3);
+        for (o, s) in out.iter().zip(&src) {
+            for c in 0..4 {
+                assert!((o[c] - s[c]).abs() < 1e-6, "{o:?} vs {s:?}");
+            }
+        }
+    }
+
+    /// A fractional size: the output has that size, stays inside the picture's range (no
+    /// ringing), and an output pixel centred on a source pixel's centre is that pixel.
+    #[test]
+    fn a_fractional_size_stays_in_range_and_keeps_centres() {
+        let src = picture();
+        // 4 x 3 to 10 x 9: 2.5 output pixels a column, 3 a row.
+        let out = catmull_rom(&src, 4, 3, 10, 9);
+        assert_eq!(out.len(), 90);
+        for o in &out {
+            assert!((0.0..=1.0).contains(&o[0]) && (o[1] - 0.5).abs() < 1e-6 && o[3] == 1.0);
+        }
+        // 4 x 3 to 12 x 9: output (1, 1) is source (0, 0)'s centre, (4, 4) is (1, 1)'s.
+        let out = catmull_rom(&src, 4, 3, 12, 9);
+        assert!((out[12 + 1][0] - src[0][0]).abs() < 1e-6);
+        assert!((out[4 * 12 + 4][0] - src[4 + 1][0]).abs() < 1e-6);
+    }
 }

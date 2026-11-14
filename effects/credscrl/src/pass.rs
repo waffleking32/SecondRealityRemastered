@@ -685,13 +685,13 @@ fn cred_instances(
 /// Each screen's picture decoded at its own size (sharp-pixels spec §4.5; bundled replacement
 /// art, `cred-NN`, when there is some), all in one construction encoder. The enhancer's index `i` reads the
 /// screen's palette entry `i + 16`, the drawn colour's offset.
-fn enhance_pictures(gpu: &Gpu, credits: &Credits, array: &wgpu::Texture) -> Vec<Enhanced> {
+fn decode_pictures(gpu: &Gpu, credits: &Credits, array: &wgpu::Texture) -> Vec<Enhanced> {
     let size = (PICTURE_WIDTH as u32, PICTURE_HEIGHT as u32);
     let enhancer = Enhancer::new(gpu);
     let mut enc = gpu
         .device
         .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("cred enhance"),
+            label: Some("cred decode"),
         });
     let enhanced = credits
         .screens
@@ -710,7 +710,7 @@ fn enhance_pictures(gpu: &Gpu, credits: &Credits, array: &wgpu::Texture) -> Vec<
                 array_layer_count: Some(1),
                 ..Default::default()
             });
-            let out = Enhanced::new(gpu, size, 1);
+            let out = Enhanced::new(gpu, size);
             enhancer.run(
                 gpu,
                 &mut enc,
@@ -818,7 +818,7 @@ impl CredPass {
         .1;
         let sampler = linear_clamp(gpu, "cred backdrops");
 
-        let enhanced = enhance_pictures(gpu, credits, &picture_texture);
+        let enhanced = decode_pictures(gpu, credits, &picture_texture);
         let enhanced_views: Vec<&wgpu::TextureView> = enhanced.iter().map(|e| e.view()).collect();
 
         let atlas = glyphs::cred_atlas(credits);

@@ -8,25 +8,25 @@ use srr_picture::Enhanced;
 use srr_picture::mips::mip_chain;
 
 #[test]
-fn new_has_the_scale_size_and_a_full_chain() {
+fn new_is_the_pictures_size_with_a_full_chain() {
     let Some(gpu) = require_adapter() else { return };
-    let e = Enhanced::new(&gpu, (320, 400), 4);
-    assert_eq!(e.size(), (1280, 1600));
+    let e = Enhanced::new(&gpu, (320, 400));
+    assert_eq!(e.size(), (320, 400));
     assert_eq!(e.picture(), (320, 400));
-    assert_eq!(e.scale(), 4);
-    assert_eq!(e.mip_levels(), 11);
-    assert_eq!(e.lod_bias(), 2.0);
-    assert!(e.edge_texture().is_some());
-    assert!(e.deband_texture().is_some());
+    assert_eq!(e.scale(), 1);
+    assert_eq!(e.mip_levels(), 9);
+    assert_eq!(e.lod_bias(), 0.0);
+    assert_eq!(Enhanced::new(&gpu, (1, 1)).mip_levels(), 1);
 }
 
 #[test]
-fn target_has_no_scratch() {
+fn target_is_a_plain_canvas() {
     let Some(gpu) = require_adapter() else { return };
     let e = Enhanced::target(&gpu, (1280, 1900));
+    assert_eq!(e.size(), (1280, 1900));
+    assert_eq!(e.picture(), (1280, 1900));
     assert_eq!(e.scale(), 1);
     assert_eq!(e.mip_levels(), 11);
-    assert!(e.edge_texture().is_none());
 }
 
 /// The art: 4 columns x 2 rows of 2x2 blocks, R=G=B = 0, 85, 170, 255 across the columns; both

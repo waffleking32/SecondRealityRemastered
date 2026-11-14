@@ -582,7 +582,7 @@ impl MntscrlPass {
 
         // Smooth's picture, decoded once in the tick-0 palette.
         let enhancer = Enhancer::new(gpu);
-        let enhanced = Enhanced::new(gpu, pic, 1);
+        let enhanced = Enhanced::new(gpu, pic);
         let mut pass = MntscrlPass {
             params,
             statics,
@@ -606,9 +606,9 @@ impl MntscrlPass {
             target: None,
         };
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("mntscrl enhance"),
+            label: Some("mntscrl decode"),
         });
-        pass.enhance(gpu, &mut enc, &smooth::palette(data, 0.0));
+        pass.decode(gpu, &mut enc, &smooth::palette(data, 0.0));
         gpu.queue.submit([enc.finish()]);
         pass
     }
@@ -718,7 +718,7 @@ impl MntscrlPass {
 
     /// Decodes HILLBACK's indices through `palette` (6-bit) into smooth's
     /// picture and rebuilds its mips.
-    fn enhance(&mut self, gpu: &Gpu, enc: &mut wgpu::CommandEncoder, palette: &[[f32; 3]; 256]) {
+    fn decode(&mut self, gpu: &Gpu, enc: &mut wgpu::CommandEncoder, palette: &[[f32; 3]; 256]) {
         self.enhancer.run(
             gpu,
             enc,
@@ -814,7 +814,7 @@ impl MntscrlPass {
             }
             Style::Smooth => {
                 if self.last_palette.as_ref() != Some(&state.palette) {
-                    self.enhance(gpu, enc, &state.palette);
+                    self.decode(gpu, enc, &state.palette);
                 }
                 self.record_smooth_inputs(gpu, enc, (frame.width, frame.height));
                 let bind = &self.target.as_ref().expect("made").bind;

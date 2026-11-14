@@ -1,104 +1,13 @@
-//! Shared helpers of the picture tests: upload an index picture, run the enhancer or the scale-1
-//! decode, read back; PNG encoding for the art tests.
+//! Shared helpers of the picture tests: upload an index picture, decode it, read it back; PNG
+//! encoding for the art tests.
 
 #![allow(dead_code, reason = "each test file uses a subset")]
 
 use srr_gpu::{Gpu, read_f16};
-use srr_picture::{Enhanced, Enhancer, Input, MaskRule, Palette, Tuning};
-
-/// What one enhancer run produced.
-pub struct Run {
-    /// Level 0 of the output.
-    pub out: Vec<[f32; 4]>,
-    /// The output's size.
-    pub size: (u32, u32),
-    /// The edge map `E` (picture size).
-    pub e: Vec<f32>,
-    /// The de-banded `S` (picture size).
-    pub s: Vec<[f32; 4]>,
-}
+use srr_picture::{Enhanced, Enhancer, Input, MaskRule, Palette};
 
 fn quads(v: &[f32]) -> Vec<[f32; 4]> {
     v.as_chunks::<4>().0.to_vec()
-}
-
-/// Uploads `indices` (w x h, `R8Uint`, or `Rg8Uint` when `green` is Some(w x h flags)), runs the
-/// enhancer at `scale`, reads back level 0, E and S.
-#[allow(clippy::too_many_arguments)]
-pub fn enhance(
-    gpu: &Gpu,
-    w: u32,
-    h: u32,
-    indices: &[u8],
-    green: Option<&[u8]>,
-    palette: &Palette,
-    mask: MaskRule,
-    cutout: bool,
-    scale: u32,
-) -> Run {
-    enhance_tuned(
-        gpu,
-        w,
-        h,
-        indices,
-        green,
-        palette,
-        mask,
-        cutout,
-        scale,
-        &Tuning::default(),
-    )
-}
-
-/// [`enhance`] with an explicit tuning.
-#[allow(clippy::too_many_arguments)]
-pub fn enhance_tuned(
-    gpu: &Gpu,
-    w: u32,
-    h: u32,
-    indices: &[u8],
-    green: Option<&[u8]>,
-    palette: &Palette,
-    mask: MaskRule,
-    cutout: bool,
-    scale: u32,
-    tuning: &Tuning,
-) -> Run {
-    assert_eq!(indices.len(), (w * h) as usize);
-    let (format, data): (_, Vec<u8>) = match green {
-        Some(g) => (
-            wgpu::TextureFormat::Rg8Uint,
-            indices.iter().zip(g).flat_map(|(&i, &g)| [i, g]).collect(),
-        ),
-        None => (wgpu::TextureFormat::R8Uint, indices.to_vec()),
-    };
-    let tex = upload(gpu, w, h, format, &data);
-    let view = tex.create_view(&Default::default());
-    let enhanced = Enhanced::new(gpu, (w, h), scale);
-    let enhancer = Enhancer::with_tuning(gpu, tuning);
-    let mut enc = gpu.device.create_command_encoder(&Default::default());
-    enhancer.run(
-        gpu,
-        &mut enc,
-        &Input {
-            index: &view,
-            size: (w, h),
-            mask,
-            cutout,
-        },
-        palette,
-        &enhanced,
-    );
-    gpu.queue.submit([enc.finish()]);
-    let (ow, oh, out) = read_f16(gpu, enhanced.texture(), 0);
-    let (_, _, e) = read_f16(gpu, enhanced.edge_texture().unwrap(), 0);
-    let (_, _, s) = read_f16(gpu, enhanced.deband_texture().unwrap(), 0);
-    Run {
-        out: quads(&out),
-        size: (ow, oh),
-        e,
-        s: quads(&s),
-    }
 }
 
 /// A `w` x `h` texture of `format` holding `data` (tightly packed).
@@ -156,7 +65,7 @@ pub fn grey_palette(greys: &[f32]) -> Palette {
 }
 
 /// Uploads `indices` (w x h, `R8Uint`, or `Rg8Uint` when `green` is Some(w x h flags)), decodes
-/// them at scale 1 (sharp-pixels spec §3.1) and returns the `Enhanced` with its level 0 read back.
+/// them (sharp-pixels spec §3.1) and returns the `Enhanced` with its level 0 read back.
 #[allow(clippy::too_many_arguments)]
 pub fn decode(
     gpu: &Gpu,
@@ -178,7 +87,7 @@ pub fn decode(
     };
     let tex = upload(gpu, w, h, format, &data);
     let view = tex.create_view(&Default::default());
-    let enhanced = Enhanced::new(gpu, (w, h), 1);
+    let enhanced = Enhanced::new(gpu, (w, h));
     let mut enc = gpu.device.create_command_encoder(&Default::default());
     Enhancer::new(gpu).run(
         gpu,

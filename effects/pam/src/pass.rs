@@ -55,14 +55,11 @@ pub struct Params {
     /// [`PamPass::draw`] fills them.
     pub slots: [i32; 4],
     /// The frames' and the background page's level of detail, in their own
-    /// levels ([`landscape::lod_for`] at [`ENHANCE_SCALE`], ruling A8).
+    /// levels ([`landscape::lod_for`] at scale 1: they are decoded at their own
+    /// size).
     pub lod: f32,
     pub pad: [f32; 3],
 }
-
-/// The scale of the frames' and the background page's textures: they are
-/// decoded at their own size.
-pub const ENHANCE_SCALE: u32 = 1;
 
 impl Params {
     /// The uniforms at tick `t` in `style` through `xform` on a `size` target,
@@ -76,7 +73,7 @@ impl Params {
                 landscape::canvas_lod(xform, size.0),
                 0.0,
             ],
-            lod: landscape::lod_for(xform, size.0, ENHANCE_SCALE),
+            lod: landscape::lod_for(xform, size.0, 1),
             ..Default::default()
         };
         let t = t.max(0.0);
@@ -280,9 +277,9 @@ impl PamPass {
             1,
             &background_page(),
         );
-        let background = Enhanced::new(gpu, PICTURE, ENHANCE_SCALE);
+        let background = Enhanced::new(gpu, PICTURE);
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("pam enhance"),
+            label: Some("pam decode"),
         });
         enhancer.run(
             gpu,
@@ -298,7 +295,7 @@ impl PamPass {
         );
         gpu.queue.submit([enc.finish()]);
         let slots = [0, 1].map(|_| Slot {
-            enhanced: Enhanced::new(gpu, PICTURE, ENHANCE_SCALE),
+            enhanced: Enhanced::new(gpu, PICTURE),
             frame: None,
         });
 

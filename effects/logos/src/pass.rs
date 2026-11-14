@@ -42,10 +42,6 @@ const SIZE: usize = 4;
 const BORDER: usize = 5;
 const SLOTS: usize = 6;
 
-/// The smooth picture's scale over the 320×400 source: it is decoded at its
-/// own size (sharp-pixels spec §4.1). Replacement art brings its own scale.
-const SCALE: u32 = 1;
-
 /// `misc.x`: the mode.
 const PICTURE: f32 = 0.0;
 const JELLY_MODE: f32 = 1.0;
@@ -53,7 +49,7 @@ const JELLY_MODE: f32 = 1.0;
 const ENTRY: f32 = 0.0;
 const TABLE: f32 = 1.0;
 
-/// The fade key of the Held picture the constructor enhanced: (Held, 128).
+/// The fade key of the Held picture the constructor decoded: (Held, 128).
 const HELD_KEY: (u32, f32) = (2, 128.0);
 
 type Uniforms = [[f32; 4]; SLOTS];
@@ -239,7 +235,7 @@ impl LogoPass {
     /// Builds the pipeline and uploads `picture` (the part's 320×400
     /// picture, or JPLOGO's 185×400 strip) as an `R8Uint` texture. For
     /// JPLOGO the smooth picture is the whole painting
-    /// ([`picture::jplogo`], decoded here), enhanced once; BEGLOGO's and
+    /// ([`picture::jplogo`], loaded here), decoded once; BEGLOGO's and
     /// ENDLOGO's is `picture` itself.
     pub fn new(gpu: &Gpu, kind: Kind, picture: &Picture) -> LogoPass {
         let device = &gpu.device;
@@ -351,9 +347,9 @@ impl LogoPass {
                 true,
             ),
             None => {
-                let enhanced = Enhanced::new(gpu, size, SCALE);
+                let enhanced = Enhanced::new(gpu, size);
                 let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("logos enhance"),
+                    label: Some("logos decode"),
                 });
                 enhancer.run(
                     gpu,
