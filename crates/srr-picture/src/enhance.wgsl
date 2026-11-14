@@ -1,5 +1,6 @@
 // The picture enhancer's passes (spec §3). Pass 1 classifies and de-bands at the picture's size,
-// pass 2 upscales, the down pass builds the mip chain. Needs srgb_decode prepended.
+// pass 2 upscales, the down pass builds the mip chain. At scale 1 the one pass is fs_decode, the
+// picture as it is (sharp-pixels spec §3.1). Needs srgb_decode prepended.
 //
 // The edge rule is a translation of the algorithm of Hyllian's xBR-lv2 shader, whose licence is:
 //
@@ -89,6 +90,13 @@ fn linear_at(t: vec2<i32>) -> vec4<f32> {
     let e = encoded_at(t);
     let k = select(1.0, e.a, p.cutout != 0u);
     return vec4<f32>(srgb_decode(e.rgb) * k, e.a);
+}
+
+// Scale 1 (sharp-pixels spec §3.1): the picture as it is. Each texel is its palette colour in
+// linear light (times the mask when cutting out); alpha is the mask.
+@fragment
+fn fs_decode(@builtin(position) f: vec4<f32>) -> @location(0) vec4<f32> {
+    return linear_at(vec2<i32>(f.xy));
 }
 
 fn dist(a: vec4<f32>, b: vec4<f32>) -> f32 {

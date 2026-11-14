@@ -1,5 +1,8 @@
 //! `Enhanced` allocation, `from_art`, and `picture_sample` on the GPU.
 
+mod common;
+
+use common::{checker_png, encode_png};
 use srr_gpu::{COLOR_FORMAT, Gpu, read_f16, render_to_rgba, require_adapter, srgb};
 use srr_picture::Enhanced;
 use srr_picture::mips::mip_chain;
@@ -28,30 +31,6 @@ fn target_has_no_scratch() {
 
 /// The art: 4 columns x 2 rows of 2x2 blocks, R=G=B = 0, 85, 170, 255 across the columns; both
 /// rows repeat the colours and are fully opaque (alpha 255).
-fn encode_png(w: u32, h: u32, rgba: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    let mut enc = png::Encoder::new(&mut out, w, h);
-    enc.set_color(png::ColorType::Rgba);
-    enc.set_depth(png::BitDepth::Eight);
-    enc.write_header().unwrap().write_image_data(rgba).unwrap();
-    out
-}
-
-/// The art for the lod checks: the same 4x2 blocks, but each 2x2 block is a checker of two greys,
-/// `60c` and `255 - 60c` for block column `c`, so level 1 (their mean) differs from every level-0
-/// texel.
-fn checker_png() -> Vec<u8> {
-    let mut data = Vec::new();
-    for y in 0..4 {
-        for x in 0..8 {
-            let c = (x / 2) as u8 * 60;
-            let v = if (x + y) % 2 == 0 { c } else { 255 - c };
-            data.extend_from_slice(&[v, v, v, 255]);
-        }
-    }
-    encode_png(8, 4, &data)
-}
-
 fn art_png() -> Vec<u8> {
     let mut data = Vec::new();
     for _ in 0..4 {

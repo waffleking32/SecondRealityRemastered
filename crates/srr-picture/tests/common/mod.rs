@@ -1,4 +1,5 @@
-//! Shared helpers of the enhancer tests: upload an index picture, run the enhancer, read back.
+//! Shared helpers of the picture tests: upload an index picture, run the enhancer or the scale-1
+//! decode, read back; PNG encoding for the art tests.
 
 #![allow(dead_code, reason = "each test file uses a subset")]
 
@@ -152,4 +153,71 @@ pub fn grey_palette(greys: &[f32]) -> Palette {
         *e = grey6(g);
     }
     Palette::from_6bit_f32(&p)
+}
+
+/// Uploads `indices` (w x h, `R8Uint`, or `Rg8Uint` when `green` is Some(w x h flags)), decodes
+/// them at scale 1 (sharp-pixels spec §3.1) and returns the `Enhanced` with its level 0 read back.
+#[allow(clippy::too_many_arguments)]
+pub fn decode(
+    gpu: &Gpu,
+    w: u32,
+    h: u32,
+    indices: &[u8],
+    green: Option<&[u8]>,
+    palette: &Palette,
+    mask: MaskRule,
+    cutout: bool,
+) -> (Enhanced, Vec<[f32; 4]>) {
+    assert_eq!(indices.len(), (w * h) as usize);
+    let (format, data): (_, Vec<u8>) = match green {
+        Some(g) => (
+            wgpu::TextureFormat::Rg8Uint,
+            indices.iter().zip(g).flat_map(|(&i, &g)| [i, g]).collect(),
+        ),
+        None => (wgpu::TextureFormat::R8Uint, indices.to_vec()),
+    };
+    let tex = upload(gpu, w, h, format, &data);
+    let view = tex.create_view(&Default::default());
+    let enhanced = Enhanced::new(gpu, (w, h), 1);
+    let mut enc = gpu.device.create_command_encoder(&Default::default());
+    Enhancer::new(gpu).run(
+        gpu,
+        &mut enc,
+        &Input {
+            index: &view,
+            size: (w, h),
+            mask,
+            cutout,
+        },
+        palette,
+        &enhanced,
+    );
+    gpu.queue.submit([enc.finish()]);
+    let (ow, oh, out) = read_f16(gpu, enhanced.texture(), 0);
+    assert_eq!((ow, oh), (w, h));
+    (enhanced, quads(&out))
+}
+
+/// An 8-bit RGBA PNG of `w` x `h`.
+pub fn encode_png(w: u32, h: u32, rgba: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut enc = png::Encoder::new(&mut out, w, h);
+    enc.set_color(png::ColorType::Rgba);
+    enc.set_depth(png::BitDepth::Eight);
+    enc.write_header().unwrap().write_image_data(rgba).unwrap();
+    out
+}
+
+/// Art for a 4x2 picture at 2x: each 2x2 block is a checker of two greys, `60c` and `255 - 60c`
+/// for block column `c`, so level 1 (their mean) differs from every level-0 texel.
+pub fn checker_png() -> Vec<u8> {
+    let mut data = Vec::new();
+    for y in 0..4 {
+        for x in 0..8 {
+            let c = (x / 2) as u8 * 60;
+            let v = if (x + y) % 2 == 0 { c } else { 255 - c };
+            data.extend_from_slice(&[v, v, v, 255]);
+        }
+    }
+    encode_png(8, 4, &data)
 }

@@ -219,9 +219,12 @@ impl Enhanced {
         }
     }
 
-    /// An enhanced picture of `picture × scale` texels, with scratch `S` and `E` at picture size.
+    /// A picture of `picture × scale` texels for [`crate::Enhancer::run`] to fill. At scale 1 it
+    /// is the decoded picture, its original pixels in linear light, and has no scratch
+    /// (sharp-pixels spec §3.1); at a larger scale it is the enhanced picture, with scratch `S`
+    /// and `E` at picture size.
     pub fn new(gpu: &Gpu, picture: (u32, u32), scale: u32) -> Enhanced {
-        Enhanced::build(gpu, picture, scale, true)
+        Enhanced::build(gpu, picture, scale, scale > 1)
     }
 
     /// A scale-1 canvas of `size` the consumer composes into; no scratch. Its mips are made by

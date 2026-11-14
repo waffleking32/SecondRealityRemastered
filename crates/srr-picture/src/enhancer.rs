@@ -8,6 +8,8 @@ use crate::{Palette, Tuning};
 /// The pipelines and layouts of the enhancer; shared by every [`Enhanced`] it fills.
 pub struct Enhancer {
     device: wgpu::Device,
+    /// Scale 1: the palette decode (sharp-pixels spec §3.1).
+    decode: wgpu::RenderPipeline,
     classify: wgpu::RenderPipeline,
     upscale: wgpu::RenderPipeline,
     down: wgpu::RenderPipeline,
@@ -138,6 +140,12 @@ impl Enhancer {
         let r = Some(wgpu::TextureFormat::R16Float.into());
         Enhancer {
             device: device.clone(),
+            decode: pipeline(
+                "srr-picture decode",
+                &layout_1,
+                "fs_decode",
+                std::slice::from_ref(&rgba),
+            ),
             classify: pipeline(
                 "srr-picture classify",
                 &layout_1,
@@ -163,9 +171,12 @@ impl Enhancer {
         }
     }
 
-    /// Pass 1 into `out`'s scratch, pass 2 into `out`'s level 0, then [`Enhancer::mips`]. `out`
-    /// must come from [`Enhanced::new`] with `input.size` as its picture. Writes `out`'s params
-    /// and palette buffers with `queue.write_buffer`, so one `run` per `Enhanced` per submit.
+    /// Fills `out`'s level 0, then [`Enhancer::mips`]. An `out` of scale 1 is decoded: each texel
+    /// is its palette colour in linear light (times the mask when `input.cutout`), alpha the mask
+    /// (sharp-pixels spec §3.1). A larger one is enhanced: pass 1 into `out`'s scratch, pass 2 into
+    /// its level 0. `out` must come from [`Enhanced::new`] with `input.size` as its picture. Writes
+    /// `out`'s params and palette buffers with `queue.write_buffer`, so one `run` per `Enhanced`
+    /// per submit.
     pub fn run(
         &self,
         gpu: &Gpu,
@@ -179,10 +190,6 @@ impl Enhancer {
             input.size,
             "the Enhanced is for another picture size"
         );
-        let scratch = out
-            .scratch
-            .as_ref()
-            .expect("Enhancer::run needs an Enhanced with scratch");
         let (kind, arg) = match input.mask {
             MaskRule::None => (0u32, 0u32),
             MaskRule::Green => (1, 0),
@@ -215,8 +222,6 @@ impl Enhancer {
             .collect();
         gpu.queue.write_buffer(&out.palette, 0, &pal_bytes);
 
-        let s_view = scratch.s.create_view(&Default::default());
-        let e_view = scratch.e.create_view(&Default::default());
         let g0 = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("srr-picture group 0"),
             layout: &self.group0,
@@ -235,6 +240,23 @@ impl Enhancer {
                 },
             ],
         });
+        if out.scale() == 1 {
+            full_screen(
+                enc,
+                "srr-picture decode",
+                &[out.level_view(0)],
+                &self.decode,
+                &[&g0],
+            );
+            self.mips(enc, out);
+            return;
+        }
+        let scratch = out
+            .scratch
+            .as_ref()
+            .expect("Enhancer::run needs an Enhanced with scratch");
+        let s_view = scratch.s.create_view(&Default::default());
+        let e_view = scratch.e.create_view(&Default::default());
         let g1 = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("srr-picture group 1"),
             layout: &self.group1,

@@ -1,5 +1,5 @@
 //! The picture enhancer's shared pieces: palettes, the enhanced-picture texture, CPU mips and the
-//! `picture_sample` WGSL.
+//! `picture_sample` and `picture_pixels` WGSL.
 
 pub mod art;
 mod enhanced;
@@ -11,7 +11,9 @@ pub use enhanced::{ArtImage, Enhanced, Input, MaskRule, validate_art};
 pub use enhancer::Enhancer;
 pub use palette::Palette;
 
-/// `picture.wgsl`: `picture_sample` and `picture_lod`.
+/// `picture.wgsl`: the filtered picture (`picture_sample`, `picture_lod`) and the picture as sharp
+/// pixels (`picture_pixels`, with `picture_edge`, `picture_footprint_of`, `picture_footprint` and
+/// `picture_pixels_lod`; sharp-pixels spec §2).
 pub const WGSL: &str = include_str!("picture.wgsl");
 
 /// `shader` with [`WGSL`] prepended. The sRGB functions are not included; wrap with
