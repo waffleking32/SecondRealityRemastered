@@ -59,5 +59,6 @@ Measured (`crates/srr-gpu/tests/headless.rs`, Dozen on an RTX 3090; an `Rgb10a2U
 
 - A ramp of 4 display codes over 1024 px: 5 distinct levels in 8 bits, 17 in 10, from code 40 and from code 100.
 - Dithered 10-bit pixels differ from plain by at most 1/1023 (the test allows 2), over the whole range and over the slow ramp; about a third of the pixels move; greys stay grey; the two alpha bits are untouched.
-- Pure black and white stay 0 and 1023 in every pixel; a flat field between two codes has a dithered mean within 0.05 of a 10-bit step of the true value (the test allows 0.1).
+- Pure black and white stay 0 and 1023 in every pixel; a flat field between two codes has a dithered mean within 0.05 of a 10-bit step of the true value on Dozen.
+- The conversion to 10 bits is the adapter's and is not exact. On lavapipe (CI) plain values on the slow ramp are up to 0.88 of a step below the true code (Dozen: 0.58) and the dithered mean of a flat field is up to 0.34 of a step off, so the tests hold plain values to within one step and the mean to within half a step; the first form of these tests (exact rounding, mean within 0.1) passed on Dozen and failed on lavapipe.
 - Not measured: a 10-bit swapchain on a real display. The local surface (WSLg through Dozen) offers no 10-bit format, and the player there reports `surface Bgra8Unorm viewed as Bgra8Unorm` with and without `--bit-depth 8`. The half floats of the `Rgba16Float` target are about 0.18 of a 10-bit step apart at display code 100, so the target is finer than the surface, but not by much.
