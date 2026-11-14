@@ -3,7 +3,9 @@
 //! - The surface is configured `Fifo` with a maximum frame latency of 2 and, wherever the
 //!   surface allows it, drawn through a non-sRGB view ([`choose_format`]), so the tonemap shader
 //!   does the sRGB encode exactly as export and the goldens do. (A surface offering only sRGB
-//!   formats without view-format support falls back to the hardware encode.)
+//!   formats without view-format support falls back to the hardware encode.) A 10-bit surface
+//!   format is preferred where there is one (`--bit-depth`): the tonemap's dither then works in
+//!   steps of 1/1023.
 //! - Each redraw takes `t` from [`Live`], renders the effect into a [`SAMPLES`]-sample MSAA [`Target`] at the
 //!   surface's physical size, tonemaps, presents and asks for the next redraw. Presenting blocks
 //!   on vsync, so this never spins.
@@ -26,7 +28,7 @@ use winit::keyboard::{Key, NamedKey};
 use winit::window::{Fullscreen, Window, WindowId};
 
 use crate::assets;
-use crate::cli::DitherMode;
+use crate::cli::{BitDepth, DitherMode};
 use crate::menu::{self, MenuBlit, MenuState};
 use crate::registry::{EFFECTS, EffectEntry};
 
@@ -39,6 +41,8 @@ pub struct Options {
     pub style: Style,
     /// The noise the tonemap adds before the surface quantises (never in exports).
     pub dither: DitherMode,
+    /// The surface's bits per channel (`--bit-depth`).
+    pub bit_depth: BitDepth,
     pub no_audio: bool,
 }
 
@@ -252,7 +256,13 @@ impl App {
             .context("creating the surface")?;
         let gpu = Gpu::for_surface(instance, &surface)?;
         let size = window.inner_size();
-        let (config, view_format) = surface_config(&gpu, &surface, size.width, size.height)?;
+        let (config, view_format) = surface_config(
+            &gpu,
+            &surface,
+            size.width,
+            size.height,
+            self.options.bit_depth,
+        )?;
         if surface_config_for(size.width, size.height).is_some() {
             surface.configure(&gpu.device, &config);
         }
@@ -527,10 +537,38 @@ impl ApplicationHandler for App {
 
 /// The swapchain format and the view format to render through, from the surface's `formats`.
 ///
-/// The view format never has the sRGB suffix, so the tonemap shader always does the encode:
-/// an sRGB format viewed through its non-sRGB twin when `view_formats_ok`
-/// (`DownlevelFlags::SURFACE_VIEW_FORMATS`), otherwise a non-sRGB 8- or 10-bit format directly.
+/// The view format never has the sRGB suffix, so the tonemap shader always does the encode.
+///
+/// - `Auto` and `Ten` take `Rgb10a2Unorm` when the surface offers it. It has no sRGB twin, so it
+///   is its own view; the presentation engine shows its values as sRGB-encoded, as it does an
+///   8-bit non-sRGB format's.
+/// - Otherwise, and with `Eight` (which looks at the 10-bit format only when nothing else is
+///   offered): an sRGB format viewed through its non-sRGB twin when `view_formats_ok`
+///   (`DownlevelFlags::SURFACE_VIEW_FORMATS`), else a non-sRGB 8- or 10-bit format directly.
 pub fn choose_format(
+    formats: &[wgpu::TextureFormat],
+    view_formats_ok: bool,
+    depth: BitDepth,
+) -> Option<(wgpu::TextureFormat, wgpu::TextureFormat)> {
+    use wgpu::TextureFormat as F;
+    let ten = (F::Rgb10a2Unorm, F::Rgb10a2Unorm);
+    let has_ten = formats.contains(&F::Rgb10a2Unorm);
+    if depth == BitDepth::Eight {
+        let rest: Vec<F> = formats
+            .iter()
+            .copied()
+            .filter(|f| *f != F::Rgb10a2Unorm)
+            .collect();
+        return choose_eight_bit(&rest, view_formats_ok).or(has_ten.then_some(ten));
+    }
+    if has_ten {
+        return Some(ten);
+    }
+    choose_eight_bit(formats, view_formats_ok)
+}
+
+/// [`choose_format`] with no preference for 10 bits.
+fn choose_eight_bit(
     formats: &[wgpu::TextureFormat],
     view_formats_ok: bool,
 ) -> Option<(wgpu::TextureFormat, wgpu::TextureFormat)> {
@@ -566,6 +604,7 @@ fn surface_config(
     surface: &wgpu::Surface,
     width: u32,
     height: u32,
+    depth: BitDepth,
 ) -> anyhow::Result<(wgpu::SurfaceConfiguration, wgpu::TextureFormat)> {
     let caps = surface.get_capabilities(&gpu.adapter);
     let view_formats_ok = gpu
@@ -573,8 +612,14 @@ fn surface_config(
         .get_downlevel_capabilities()
         .flags
         .contains(wgpu::DownlevelFlags::SURFACE_VIEW_FORMATS);
-    let (format, view_format) =
-        choose_format(&caps.formats, view_formats_ok).context("the surface offers no formats")?;
+    let (format, view_format) = choose_format(&caps.formats, view_formats_ok, depth)
+        .context("the surface offers no formats")?;
+    if depth == BitDepth::Ten && format != wgpu::TextureFormat::Rgb10a2Unorm {
+        eprintln!(
+            "remastered: --bit-depth 10: the surface offers no 10-bit format ({:?}); using {format:?}",
+            caps.formats
+        );
+    }
     let view_formats = if view_format != format {
         vec![view_format]
     } else {
@@ -607,25 +652,63 @@ mod tests {
 
     #[test]
     fn the_swapchain_is_always_shader_encoded() {
+        use wgpu::TextureFormat::{Bgra8Unorm, Bgra8UnormSrgb, Rgba16Float};
+        // Today's 8-bit choices, which `--bit-depth 8` keeps and `auto` falls back to.
+        for depth in [BitDepth::Auto, BitDepth::Eight, BitDepth::Ten] {
+            // sRGB storage viewed as its non-sRGB twin, where views are allowed.
+            let both = [Bgra8UnormSrgb, Bgra8Unorm];
+            assert_eq!(
+                choose_format(&both, true, depth),
+                Some((Bgra8UnormSrgb, Bgra8Unorm))
+            );
+            // Without SURFACE_VIEW_FORMATS (Dozen): the non-sRGB format itself.
+            assert_eq!(
+                choose_format(&both, false, depth),
+                Some((Bgra8Unorm, Bgra8Unorm))
+            );
+            // A float swapchain is not encoded by the presentation engine; prefer 8-bit.
+            assert_eq!(
+                choose_format(&[Rgba16Float, Bgra8Unorm], false, depth),
+                Some((Bgra8Unorm, Bgra8Unorm))
+            );
+            assert_eq!(choose_format(&[], true, depth), None);
+        }
+    }
+
+    #[test]
+    fn ten_bits_are_preferred_where_the_surface_offers_them() {
         use wgpu::TextureFormat::{Bgra8Unorm, Bgra8UnormSrgb, Rgb10a2Unorm, Rgba16Float};
-        // sRGB storage viewed as its non-sRGB twin, where views are allowed.
-        let both = [Bgra8UnormSrgb, Bgra8Unorm];
+        let ten = Some((Rgb10a2Unorm, Rgb10a2Unorm));
+        // What Vulkan and DX12 surfaces list, 10-bit last.
+        let surface = [Bgra8UnormSrgb, Bgra8Unorm, Rgba16Float, Rgb10a2Unorm];
+        for views in [true, false] {
+            // The 10-bit format has no sRGB twin: it is its own view, and the shader encodes.
+            assert_eq!(choose_format(&surface, views, BitDepth::Auto), ten);
+            assert_eq!(choose_format(&surface, views, BitDepth::Ten), ten);
+        }
+        // `--bit-depth 8`: as before 10-bit was preferred.
         assert_eq!(
-            choose_format(&both, true),
+            choose_format(&surface, true, BitDepth::Eight),
             Some((Bgra8UnormSrgb, Bgra8Unorm))
         );
-        // Without SURFACE_VIEW_FORMATS (Dozen): the non-sRGB format itself.
-        assert_eq!(choose_format(&both, false), Some((Bgra8Unorm, Bgra8Unorm)));
         assert_eq!(
-            choose_format(&[Bgra8UnormSrgb, Rgb10a2Unorm], false),
-            Some((Rgb10a2Unorm, Rgb10a2Unorm))
-        );
-        // A float swapchain is not encoded by the presentation engine; prefer 8-bit.
-        assert_eq!(
-            choose_format(&[Rgba16Float, Bgra8Unorm], false),
+            choose_format(&surface, false, BitDepth::Eight),
             Some((Bgra8Unorm, Bgra8Unorm))
         );
-        assert_eq!(choose_format(&[], true), None);
+        // 8 keeps off the 10-bit format even where only a hardware-encoded 8-bit one is left,
+        // and takes it only when there is nothing else.
+        assert_eq!(
+            choose_format(&[Bgra8UnormSrgb, Rgb10a2Unorm], false, BitDepth::Eight),
+            Some((Bgra8UnormSrgb, Bgra8UnormSrgb))
+        );
+        assert_eq!(
+            choose_format(&[Bgra8UnormSrgb, Rgb10a2Unorm], false, BitDepth::Auto),
+            ten
+        );
+        assert_eq!(choose_format(&[Rgb10a2Unorm], false, BitDepth::Eight), ten);
+        // The 10-bit view is what the tonemap sizes its dither for.
+        assert_eq!(srr_gpu::output_step(Rgb10a2Unorm), 1.0 / 1023.0);
+        assert_eq!(srr_gpu::shader_encode_format(Rgb10a2Unorm), Rgb10a2Unorm);
     }
 
     #[test]

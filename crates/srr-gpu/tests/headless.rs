@@ -499,3 +499,126 @@ fn read_f16_returns_a_levels_values() {
     assert_eq!((rw, rh), (3, 1));
     assert_eq!(got, vec![0.5, 1.0, 2.0]);
 }
+
+/// Tonemapped into `Rgb10a2Unorm` (the player's 10-bit swapchain format) and unpacked: r, g, b
+/// in 0–1023 and the two alpha bits, per pixel.
+fn ten_bit_of(
+    gpu: &Gpu,
+    t: &Target,
+    dither: Dither,
+    f: impl FnOnce(&mut wgpu::CommandEncoder, &Target),
+) -> Vec<[u16; 4]> {
+    rgba_as(gpu, t, wgpu::TextureFormat::Rgb10a2Unorm, dither, f)
+        .chunks(4)
+        .map(|p| {
+            let v = u32::from_le_bytes([p[0], p[1], p[2], p[3]]);
+            [
+                (v & 0x3FF) as u16,
+                (v >> 10 & 0x3FF) as u16,
+                (v >> 20 & 0x3FF) as u16,
+                (v >> 30) as u16,
+            ]
+        })
+        .collect()
+}
+
+fn distinct<T: Ord + Copy>(values: impl Iterator<Item = T>) -> usize {
+    values.collect::<std::collections::BTreeSet<T>>().len()
+}
+
+#[test]
+fn a_ten_bit_destination_holds_four_times_the_levels() {
+    let Some(gpu) = require_adapter() else { return };
+    // Four 8-bit codes over 1024 px, as `a_dithered_slow_ramp_has_no_flat_runs`.
+    let (w, h) = (1024u32, 16u32);
+    let t = Target::new(&gpu, w, h, 1);
+    for from in [40.0f32, 100.0] {
+        let draw = |enc: &mut wgpu::CommandEncoder, t: &Target| ramp(&gpu, enc, t, from, 4.0);
+        let eight = rgba_of(&gpu, &t, Dither::Off, draw);
+        let ten = ten_bit_of(&gpu, &t, Dither::Off, draw);
+        assert_eq!(ten.len(), (w * h) as usize);
+        let levels8 = distinct(eight.chunks(4).map(|p| p[0]));
+        let levels10 = distinct(ten.iter().map(|p| p[0]));
+        println!("ramp from {from}: {levels8} levels in 8 bits, {levels10} in 10");
+        assert!((4..=5).contains(&levels8), "{levels8} 8-bit levels");
+        assert!((16..=17).contains(&levels10), "{levels10} 10-bit levels");
+        // The plain path rounds the true code, away from ties. The half floats the target holds
+        // are 0.18 of a 10-bit step apart at code 100, hence the wide margin.
+        for (x, p) in ten.iter().take(w as usize).enumerate() {
+            let code8 = f64::from(from) + 4.0 * (x as f64 + 0.5) / f64::from(w);
+            let code = code8 / 255.0 * 1023.0;
+            if (code - code.floor() - 0.5).abs() > 0.3 {
+                assert_eq!(f64::from(p[0]), code.round(), "x {x}");
+            }
+            assert!(p[0] == p[1] && p[1] == p[2], "grey went {p:?}");
+            assert_eq!(p[3], 3, "alpha is opaque");
+        }
+    }
+}
+
+#[test]
+fn dither_into_ten_bits_moves_values_by_at_most_two_ten_bit_steps() {
+    let Some(gpu) = require_adapter() else { return };
+    let (w, h) = (1024u32, 64u32);
+    let t = Target::new(&gpu, w, h, 1);
+    // The whole range, and the grey plasma's kind of slow ramp.
+    for (from, span) in [(0.0f32, 255.0f32), (100.0, 4.0)] {
+        let draw = |enc: &mut wgpu::CommandEncoder, t: &Target| ramp(&gpu, enc, t, from, span);
+        let plain = ten_bit_of(&gpu, &t, Dither::Off, draw);
+        for dither in PHASES {
+            let dith = ten_bit_of(&gpu, &t, dither, draw);
+            let mut moved = 0;
+            let mut worst = 0;
+            for (a, b) in plain.iter().zip(&dith) {
+                for c in 0..3 {
+                    worst = worst.max((i32::from(a[c]) - i32::from(b[c])).abs());
+                }
+                assert_eq!(a[3], b[3], "alpha is not dithered");
+                assert!(b[0] == b[1] && b[1] == b[2], "grey went {b:?}");
+                moved += usize::from(a != b);
+            }
+            println!(
+                "10-bit ramp {from}+{span}: {dither:?} moves {moved} of {} pixels, at most {worst}/1023",
+                plain.len()
+            );
+            assert!(worst <= 2, "{dither:?}: a pixel moved {worst}/1023");
+            assert!(moved > plain.len() / 10, "dither had no effect: {moved}");
+        }
+    }
+}
+
+#[test]
+fn ten_bit_dither_keeps_the_mean_and_leaves_black_and_white_alone() {
+    let Some(gpu) = require_adapter() else { return };
+    let t = Target::new(&gpu, 256, 256, 1);
+    for (level, code) in [(0.0, 0u16), (1.0, 1023), (4.0, 1023)] {
+        let draw =
+            |enc: &mut wgpu::CommandEncoder, t: &Target| clear(enc, t, [level, level, level, 1.0]);
+        for dither in PHASES {
+            let px = ten_bit_of(&gpu, &t, dither, draw);
+            assert!(
+                px.iter().all(|p| p[..3] == [code; 3]),
+                "{level} with {dither:?} is not {code} everywhere"
+            );
+        }
+    }
+    // A flat grey between two 10-bit codes: the mean of the dithered field is the true value.
+    for code8 in [40.0, 100.0, 200.0] {
+        let linear = grey_between_codes(code8);
+        let draw = |enc: &mut wgpu::CommandEncoder, t: &Target| {
+            clear(enc, t, [linear, linear, linear, 1.0])
+        };
+        let plain = ten_bit_of(&gpu, &t, Dither::Off, draw);
+        let truth = stored_code(&gpu, &t) / 255.0 * 1023.0;
+        assert!(plain.iter().all(|p| f64::from(p[0]) == truth.round()));
+        for dither in PHASES {
+            let px = ten_bit_of(&gpu, &t, dither, draw);
+            let mean = px.iter().map(|p| f64::from(p[0])).sum::<f64>() / (256.0 * 256.0);
+            println!("10-bit flat field: true {truth:.4}, {dither:?} mean {mean:.4}");
+            assert!(
+                (mean - truth).abs() <= 0.1,
+                "{dither:?}: mean {mean} for {truth}"
+            );
+        }
+    }
+}
