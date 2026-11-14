@@ -20,8 +20,9 @@ use crate::rotozoom::smooth_params;
 use crate::textures::{ROT_SIDE, face_indices, rotpic_linear};
 use crate::timeline::{LENS_START, ROT_START};
 
-/// The enhancer's scale over the face.
-const FACE_SCALE: u32 = 4;
+/// The face's scale: it is decoded at its own size (replacement art brings
+/// its own scale).
+const FACE_SCALE: u32 = 1;
 
 /// The reference frame, 320 × 240 square units (a row is 1.2 units).
 const REF_W: f64 = 320.0;
@@ -290,7 +291,7 @@ impl LnszoomPass {
 
     /// How many times classic's grid texture has been (re)built since
     /// `new`: once per change of the grid's size.
-    /// The enhanced face's scale: 4 without art, else the art's.
+    /// The face texture's scale: 1 without art, else the art's.
     pub fn face_scale(&self) -> u32 {
         self.face.scale()
     }
@@ -523,8 +524,8 @@ fn half_bytes(level: &[[f32; 4]]) -> Vec<u8> {
         .collect()
 }
 
-/// The face, enhanced once: bundled art if any, else the enhancer's run
-/// over the picture's indices.
+/// The face, made once: bundled art if any, else the picture's indices
+/// decoded through the palette at their own size, with mips.
 fn enhance_face(gpu: &Gpu) -> Enhanced {
     let size = (WIDTH as u32, HEIGHT as u32);
     if let Some(png) = art::lookup("lens") {
@@ -627,7 +628,7 @@ mod tests {
         let late = smooth_uniforms(3100.0, &f, FACE_SCALE);
         assert_eq!((late.whiten, late.flash), (16.5, 0.0));
         assert!(late.lod_rot > 0.0);
-        assert!((wipe.lod_picture - (4.0f32 * 240.0 / 180.0).log2()).abs() < 1e-6);
+        assert!((wipe.lod_picture - (240.0f32 / 180.0).log2()).abs() < 1e-6);
         assert_eq!(
             smooth_uniforms(300.0, &frame(1600, 1200), FACE_SCALE).lod_picture,
             0.0

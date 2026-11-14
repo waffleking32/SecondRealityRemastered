@@ -91,31 +91,43 @@ fn wipe(q: vec2<f32>) -> f32 {
     return clamp((min(end, q.x + 0.5 * p) - max(start, q.x - 0.5 * p)) / p, 0.0, 1.0);
 }
 
+const FACE_SIZE: vec2<f32> = vec2<f32>(320.0, 200.0);
+
 // The face at picture position `q`: clamped to the painted bounds, revealed
-// by the wipe, filtered in linear light.
-fn face(q: vec2<f32>) -> vec3<f32> {
+// by the wipe; its own pixels, sharp, for an output pixel's footprint `fw`
+// (picture pixels) at level of detail `lod` (replacement art: filtered). The
+// clamped position keeps the unclamped footprint: it sits on a pixel centre.
+fn face(q: vec2<f32>, fw: vec2<f32>, lod: f32) -> vec3<f32> {
     let c = clamp(q, PAINT_LO, PAINT_HI);
     let mask = wipe(c);
     if (mask <= 0.0) {
         return vec3<f32>(0.0);
     }
-    return mask * picture_sample(picture, picture_sampler, c / vec2<f32>(320.0, 200.0), u.s.b.w).rgb;
+    return mask * picture_pixels(picture, picture_sampler, c / FACE_SIZE, fw, lod, FACE_SIZE).rgb;
 }
 
-// The glass ball over the face (spec §4.3), `r` in units. The face under
-// the ball is sampled only where the ball does not cover it fully.
-fn lens(r: vec2<f32>) -> vec3<f32> {
+// What the ball shows at one reference position.
+struct Through {
+    // The face position seen through the ball (picture pixels).
+    q: vec2<f32>,
+    // The radius used for the optics (clamped inside the rim), the height of
+    // the sphere there, and its normal.
+    rc: f32,
+    h: f32,
+    n: vec3<f32>,
+};
+
+// The optics of the ball (spec §4.3) at reference position `r`. Outside the
+// ball the position is clamped to the rim, so the result is continuous across
+// the screen: `lens` takes its screen derivatives. No early return and no
+// branch on the fragment here.
+fn lens_at(r: vec2<f32>) -> Through {
     let centre = u.s.b.xy;
     let d = r - centre;
     let rho = length(d);
-    let p = u.misc.z;
-    let cover = clamp((RADIUS - rho) / p + 0.5, 0.0, 1.0) * u.s.b.z;
-    if (cover <= 0.0) {
-        return face(vec2<f32>(r.x, r.y / ROW));
-    }
     // Inside the rim for the optics: the AA band uses the rim's values.
     let rc = min(rho, RADIUS - 1e-3);
-    let dir = select(vec2<f32>(1.0, 0.0), d / rho, rho > 1e-6);
+    let dir = select(vec2<f32>(1.0, 0.0), d / max(rho, 1e-6), rho > 1e-6);
     let dd = dir * rc;
     let h = sqrt(RADIUS * RADIUS - rc * rc);
     let entry = vec3<f32>(dd, h);
@@ -125,24 +137,46 @@ fn lens(r: vec2<f32>) -> vec3<f32> {
     let leave = refract(inside, -exit / RADIUS, IOR);
     let hit = exit + leave * ((-RADIUS - exit.z) / leave.z);
     let at = centre + hit.xy;
-    let seen = face(vec2<f32>(at.x, at.y / ROW));
+    return Through(vec2<f32>(at.x, at.y / ROW), rc, h, n);
+}
+
+// The glass ball over the face (spec §4.3), `r` in units. The face under
+// the ball is sampled only where the ball does not cover it fully.
+fn lens(r: vec2<f32>) -> vec3<f32> {
+    let p = u.misc.z;
+    let direct = vec2<f32>(r.x, r.y / ROW);
+    let fw_direct = vec2<f32>(p, p / ROW);
+    // The refracted position and its footprint, for every fragment and before
+    // any branch on the fragment (the derivatives need uniform control flow).
+    // Where the ball's map minifies (its rim) the level rises with the
+    // footprint, so the rim is the mip-mapped picture, not unfiltered texels.
+    let through = lens_at(r);
+    let fw_through = picture_footprint(through.q);
+    let lod_through = picture_pixels_lod(picture, fw_through, u.s.b.w, FACE_SIZE);
+    let rho = length(r - u.s.b.xy);
+    let cover = clamp((RADIUS - rho) / p + 0.5, 0.0, 1.0) * u.s.b.z;
+    if (cover <= 0.0) {
+        return face(direct, fw_direct, u.s.b.w);
+    }
+    let seen = face(through.q, fw_through, lod_through);
     // The original's tint arithmetic, in display units.
     let shown = encode6(seen);
-    let rim = smoothstep(0.65, 0.98, rc / RADIUS);
-    let ndh = max(0.0, dot(n, normalize(SPOT)));
+    let rim = smoothstep(0.65, 0.98, through.rc / RADIUS);
+    let ndh = max(0.0, dot(through.n, normalize(SPOT)));
     let tint = T1 + (T2 - T1) * rim + (T3 - T1) * pow(ndh, 60.0);
     let g = min(vec3<f32>(63.0), shown + tint) - shown * (1.0 - u.s.a.w);
     // The added light: a glint and a Fresnel rim (Schlick).
     let f0 = pow((IOR - 1.0) / (IOR + 1.0), 2.0);
-    let fresnel = f0 + (1.0 - f0) * pow(1.0 - h / RADIUS, 5.0);
+    let fresnel = f0 + (1.0 - f0) * pow(1.0 - through.h / RADIUS, 5.0);
     let glass = decode6(g) + 0.8 * pow(ndh, 400.0) + 0.25 * fresnel * RIM_LIGHT;
     if (cover >= 1.0) {
         return glass;
     }
-    return mix(face(vec2<f32>(r.x, r.y / ROW)), glass, cover);
+    return mix(face(direct, fw_direct, u.s.b.w), glass, cover);
 }
 
-// The rotozoomer (spec §4.5) at reference position (px, py).
+// The rotozoomer (spec §4.5) at reference position (px, py): `rotpic`'s own
+// pixels, sharp while magnified.
 fn rotozoom(px: f32, py: f32) -> vec3<f32> {
     let k = u.s.rot;
     let row = (py + 1.0) / 2.0;
@@ -150,8 +184,16 @@ fn rotozoom(px: f32, py: f32) -> vec3<f32> {
     let uu = k.x + row * k.z * ASPECT / 1024.0 + col * k.w / 1024.0;
     let vv = k.y + row * k.w * ASPECT / 1024.0 - col * k.z / 1024.0;
     let t = vec2<f32>(uu, vv);
+    // Wrapped by hand only to keep the numbers small: the sampler repeats.
     let wrapped = t - 256.0 * floor(t / 256.0);
-    let c = encode6(picture_sample(rotpic, rotpic_sampler, wrapped / 256.0, u.s.c.z).rgb);
+    // The footprint of the affine map, analytic: per output pixel in x the
+    // texel position moves (p/2)·(k.w, -k.z)/1024, in y (p/2)·q·(k.z, k.w)/1024.
+    let p = u.misc.z;
+    let q = ASPECT / ROW;
+    let fw = (p / 2048.0)
+        * vec2<f32>(length(vec2<f32>(k.w, k.z * q)), length(vec2<f32>(k.z, k.w * q)));
+    let size = vec2<f32>(256.0);
+    let c = encode6(picture_pixels(rotpic, rotpic_sampler, wrapped / 256.0, fw, u.s.c.z, size).rgb);
     let flashed = min(vec3<f32>(63.0), c + u.s.c.x);
     let a = u.s.c.y;
     return decode6(flashed * (63.0 - a) / 63.0 + a);
