@@ -26,7 +26,8 @@ const BACKDROP_SATURATION: f32 = 0.7;
 // The backdrop texture's texel in strip texels (2^BACKDROP_LEVEL).
 const BACKDROP_STEP: f32 = 2.0;
 const STRIP_HEIGHT: f32 = 400.0;
-// The enhancer's picture, 320×400; JPLOGO's strip is its columns 70..254.
+// The smooth picture, 320×400 (its own pixels, or replacement art at a
+// multiple); JPLOGO's strip is its columns 70..254.
 const PICTURE_SIZE: vec2<f32> = vec2<f32>(320.0, 400.0);
 const STRIP_LEFT: f32 = 70.0;
 
@@ -37,7 +38,7 @@ struct U {
     // index; w: jelly classic's phase (0 entry, 1 row table).
     misc: vec4<f32>,
     // rgb: the (faded) background index in linear light (BL3's outside);
-    // w: the enhanced picture's level of detail.
+    // w: the smooth picture's level of detail (in its texture's levels).
     fade: vec4<f32>,
     // Jelly. Classic entry: z = ⌊s·k⌋. Smooth: x, y = the jelly's top and
     // bottom rows on screen (y1 − s·k, y2 − s·k); w = xsc.
@@ -102,7 +103,10 @@ fn picture_mode(p: vec2<f32>) -> vec3<f32> {
     if (any(s < vec2<f32>(0.0)) || any(s >= PICTURE_SIZE)) {
         return u.fade.rgb;
     }
-    let c = picture_sample(picture_tex, picture_sampler, s / PICTURE_SIZE, u.fade.w).rgb;
+    // Sharp pixels (sharp-pixels spec §4.1): the view is affine, so an output
+    // pixel's footprint in picture pixels is known.
+    let fw = vec2<f32>(u.view.x, u.view.y / ROW_UNITS);
+    let c = picture_pixels(picture_tex, picture_sampler, s / PICTURE_SIZE, fw, u.fade.w, PICTURE_SIZE).rgb;
     return mix(vec3<f32>(u.size.z), c, u.size.w);
 }
 
@@ -153,9 +157,22 @@ fn jelly_width(v: f32) -> f32 {
     return 184.0 + 256.0 * sin(2.0 * PI * v * 32.0 / 25.0 / 1024.0) * u.jelly.w / 64.0;
 }
 
+// The strip position (column, row) the jelly shows at output position p
+// (sharp-pixels spec §4.2). Defined for every p, so its screen derivative is
+// too; the caller tests the silhouette. The two floors only keep it finite
+// on the rows outside the jelly and in an extreme squash: inside the
+// silhouette y2 > y1 and a + 1 > 0 by far.
+fn jelly_coord(p: vec2<f32>) -> vec2<f32> {
+    let r = units(p);
+    let v = (r.y / ROW_UNITS - u.jelly.x) * 400.0 / max(u.jelly.y - u.jelly.x, 1e-3);
+    let a = jelly_width(v);
+    return vec2<f32>((r.x - CENTRE_X) * STRIP_BYTES / max(a + 1.0, 1e-3) + 0.5 * STRIP_BYTES, v);
+}
+
 // One smooth jelly sample at output position p (spec §4.5, ruling JL5):
-// rgb, and a = 1 where it falls inside the silhouette (0: the stage).
-fn jelly_sample(p: vec2<f32>) -> vec4<f32> {
+// rgb, and a = 1 where it falls inside the silhouette (0: the stage). `fw`
+// is the sample's footprint in strip pixels and `lod` its level of detail.
+fn jelly_sample(p: vec2<f32>, fw: vec2<f32>, lod: f32) -> vec4<f32> {
     let r = units(p);
     let row = r.y / ROW_UNITS;
     let y1 = u.jelly.x;
@@ -163,21 +180,26 @@ fn jelly_sample(p: vec2<f32>) -> vec4<f32> {
     if (row < y1 || row >= y2) {
         return vec4<f32>(0.0);
     }
-    let v = (row - y1) * 400.0 / (y2 - y1);
-    let a = jelly_width(v);
-    let half = (a + 1.0) / 2.0;
+    let at = jelly_coord(p);
+    let col = at.x;
+    let v = at.y;
+    let half = (jelly_width(v) + 1.0) / 2.0;
     if (abs(r.x - CENTRE_X) >= half) {
         return vec4<f32>(0.0);
     }
-    let col = (r.x - (CENTRE_X - half)) * STRIP_BYTES / (a + 1.0);
     if (col >= STRIP_BYTES - 1.0) {
         return vec4<f32>(u.border.rgb, 1.0);
     }
-    let c = picture_sample(
+    // The strip's own pixels, sharp. The position (not the footprint) stays
+    // half a footprint inside the strip's left edge, so the sample's box never
+    // reaches whole-picture column 69, left of the strip.
+    let c = picture_pixels(
         picture_tex,
         picture_sampler,
-        vec2<f32>(STRIP_LEFT + col, v) / PICTURE_SIZE,
-        u.fade.w,
+        vec2<f32>(STRIP_LEFT + max(col, 0.5 * min(fw.x, 1.0)), v) / PICTURE_SIZE,
+        fw,
+        lod,
+        PICTURE_SIZE,
     );
     return vec4<f32>(c.rgb, 1.0);
 }
@@ -216,7 +238,17 @@ fn backdrop(p: vec2<f32>) -> vec3<f32> {
 
 // 4× rotated-grid samples a pixel, averaged in linear light, over the
 // backdrop.
+//
+// The jelly's map is curved, so the pixel's footprint is the hardware
+// derivative of the strip position, taken here before any branch on the
+// fragment (`fs` reaches this through conditions on uniforms only). Each
+// sample takes a quarter of it (ruling SP8: the grid's offsets are 0.25
+// apart on each axis, so the four quarter boxes tile the pixel); the level
+// of detail rises where a squashed jelly minifies the strip (ruling SP13).
 fn jelly_smooth(p: vec2<f32>) -> vec3<f32> {
+    let f = picture_footprint(jelly_coord(p));
+    let fw = 0.25 * f;
+    let lod = picture_pixels_lod(picture_tex, f, u.fade.w, PICTURE_SIZE);
     var rgss = array<vec2<f32>, 4>(
         vec2<f32>(-0.125, -0.375),
         vec2<f32>(0.375, -0.125),
@@ -226,7 +258,7 @@ fn jelly_smooth(p: vec2<f32>) -> vec3<f32> {
     var sum = vec3<f32>(0.0);
     var hits = 0.0;
     for (var i = 0; i < 4; i++) {
-        let s = jelly_sample(p + rgss[i]);
+        let s = jelly_sample(p + rgss[i], fw, lod);
         sum += s.rgb;
         hits += s.a;
     }

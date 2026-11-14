@@ -42,8 +42,9 @@ const SIZE: usize = 4;
 const BORDER: usize = 5;
 const SLOTS: usize = 6;
 
-/// The enhanced picture's scale over the 320×400 source (A8's LOD base).
-const SCALE: u32 = 4;
+/// The smooth picture's scale over the 320×400 source: it is decoded at its
+/// own size (sharp-pixels spec §4.1). Replacement art brings its own scale.
+const SCALE: u32 = 1;
 
 /// `misc.x`: the mode.
 const PICTURE: f32 = 0.0;
@@ -119,7 +120,7 @@ struct Look<'a> {
     background: u8,
     palette: &'a [[u8; 3]; 256],
     is_art: bool,
-    /// The enhanced picture's scale (4 without art).
+    /// The smooth picture's scale (1: its own pixels; more for art).
     scale: u32,
 }
 
@@ -132,7 +133,10 @@ fn linear(e: [f32; 3]) -> [f32; 3] {
 fn uniforms(kind: Kind, state: &LogoState<'_>, frame: &Framing, look: &Look<'_>) -> Uniforms {
     let mut u: Uniforms = [[0.0; 4]; SLOTS];
     u[VIEW] = transform(kind, frame);
-    // Picture rows per output pixel, times the enhanced scale.
+    // Picture rows per output pixel, times the texture's scale. Rows are the
+    // denser axis of a 320×400 picture under the isotropic fit (0.6 units a
+    // row against 1 a column), so this is the hand-over's "denser axis"
+    // (sharp-pixels spec §2.3, §4) without a `max`.
     let lod = (f64::from(look.scale) * f64::from(u[VIEW][1]) / ROW_UNITS)
         .log2()
         .max(0.0) as f32;
@@ -221,7 +225,7 @@ pub struct LogoPass {
     /// strip's for JPLOGO).
     whole: Picture,
     enhancer: Enhancer,
-    /// The smooth picture: 320×400 whole, enhanced 4×.
+    /// The smooth picture: 320×400 whole, decoded at its own size (or art).
     picture: Enhanced,
     /// The whole picture's indices (the classic texture; JPLOGO's own).
     index_view: wgpu::TextureView,
