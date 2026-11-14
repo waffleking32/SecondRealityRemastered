@@ -27,6 +27,7 @@ fn main() -> ExitCode {
         aspect: cli.aspect,
         fullscreen: cli.fullscreen,
         style: cli.style,
+        dither: cli.dither_mode(),
         no_audio: cli.no_audio,
     };
     match app::run(options) {

@@ -153,8 +153,8 @@ pub trait Effect {
 - Each frame renders into an `Rgba16Float` target at the output size:
   - live, the window's physical pixel size;
   - on export, `--size W×H`.
-- A final pass tonemaps to the sRGB swapchain or readback format. The `classic` styles may add
-  ordered dithering there.
+- A final pass tonemaps to the sRGB swapchain or readback format. In the live window the `smooth`
+  style adds temporal noise dither there (`--dither`); `classic`, export and goldens are undithered.
 - **Export:**
   - It runs headless: no window, `request_adapter` without a surface.
   - Frames copy into a ring of 3–4 `MAP_READ` buffers, mapped asynchronously.
@@ -214,8 +214,11 @@ Reference: the port's `bins/secondreality/src/parts/plzpart/`, `wiki/PLZPART.md`
   - **Segment 0:** initial = `INITTABLE[0]` (l = 1000, 2000, 3000, 4000; k = 3500, 2300, 3900,
     3670), with origin tick −68. The −68 stands for the walks the copper made while waiting for
     the music: the port pre-walks them 68 times on a fresh run.
-  - **At switch n:** `INITTABLE[n]` is loaded at the switch tick, and loaded again at drop step
-    65. Each row holds l in entries 0–3 and k in entries 4–7.
+  - **At switch n:** `INITTABLE[n]` is only stored at the switch tick (`il`/`ik`, `PLZ.C:79-93`)
+    and loaded into the live l/k at drop step 65 (tick T+64, `COPPER.ASM`'s `initpparas`), while
+    the plasma is hidden; the previous plasma keeps walking as it falls. The port also loads the
+    row at the switch tick (`plasma.rs:155-156`), which the shipped binary does not: here the
+    original overrules the port. Each row holds l in entries 0–3 and k in entries 4–7.
 - **The two plasmas.**
   - `classic` checkerboards k and l at the original's pixel size, and swaps them on every
     original tick (70.086 Hz, so a 2-tick cycle at 35 Hz), as `pompota`'s alternation does. The
