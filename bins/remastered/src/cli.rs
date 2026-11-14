@@ -43,13 +43,15 @@ impl DitherMode {
 /// `--bit-depth`: the bits per channel of the window's surface.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, clap::ValueEnum)]
 pub enum BitDepth {
-    /// 10 bits where the surface offers them, else 8.
+    /// A 10-bit surface where there is one, else 8. The dither stays one 8-bit step unless the
+    /// display reports 10 bits.
     #[default]
     Auto,
     /// 8 bits, for a driver that presents 10 wrongly.
     #[value(name = "8")]
     Eight,
-    /// As `auto`, with a note when the surface has no 10-bit format.
+    /// As `auto`, for a display known to show 10 bits: the dither is one 10-bit step. A note
+    /// when the surface has no 10-bit format.
     #[value(name = "10")]
     Ten,
 }
@@ -81,7 +83,9 @@ pub struct Cli {
     pub dither: Option<DitherMode>,
 
     /// Bits per channel of the window's surface: auto (10 where the surface offers them, else
-    /// 8), 8 or 10. Exports are always 8-bit.
+    /// 8, with a dither of one 8-bit step unless the display reports 10 bits), 8, or 10 (a
+    /// display known to show 10 bits: a dither of one 10-bit step; bands there mean it does
+    /// not). Exports are always 8-bit.
     #[arg(long, value_enum, default_value = "auto")]
     pub bit_depth: BitDepth,
 

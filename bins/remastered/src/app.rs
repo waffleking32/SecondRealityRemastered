@@ -4,8 +4,8 @@
 //!   surface allows it, drawn through a non-sRGB view ([`choose_format`]), so the tonemap shader
 //!   does the sRGB encode exactly as export and the goldens do. (A surface offering only sRGB
 //!   formats without view-format support falls back to the hardware encode.) A 10-bit surface
-//!   format is preferred where there is one (`--bit-depth`): the tonemap's dither then works in
-//!   steps of 1/1023.
+//!   format is preferred where there is one (`--bit-depth`); the tonemap's dither stays one
+//!   8-bit step there unless the display is known to show 10 bits ([`dither_step`]).
 //! - Each redraw takes `t` from [`Live`], renders the effect into a [`SAMPLES`]-sample MSAA [`Target`] at the
 //!   surface's physical size, tonemaps, presents and asks for the next redraw. Presenting blocks
 //!   on vsync, so this never spins.
@@ -266,13 +266,24 @@ impl App {
         if surface_config_for(size.width, size.height).is_some() {
             surface.configure(&gpu.device, &config);
         }
+        // Asked once, here on the main thread (Metal wants that); only DXGI answers.
+        let display_bits = surface.display_hdr_info(&gpu.adapter).bits_per_color;
+        let step = dither_step(view_format, self.options.bit_depth, display_bits);
         let i = &gpu.adapter_info;
         eprintln!(
-            "remastered: {} ({:?}, {:?}); surface {:?} viewed as {:?}, {}x{} physical",
-            i.name, i.device_type, i.backend, config.format, view_format, size.width, size.height
+            "remastered: {} ({:?}, {:?}); surface {:?} viewed as {:?}, {}x{} physical; \
+             display bits {display_bits:?}, dither step 1/{:.0}",
+            i.name,
+            i.device_type,
+            i.backend,
+            config.format,
+            view_format,
+            size.width,
+            size.height,
+            1.0 / step
         );
         Ok(Gfx {
-            tonemap: Tonemap::new(&gpu, view_format),
+            tonemap: Tonemap::with_dither_step(&gpu, view_format, step),
             menu: MenuBlit::new(&gpu, view_format),
             surface,
             window,
@@ -567,6 +578,29 @@ pub fn choose_format(
     choose_eight_bit(formats, view_formats_ok)
 }
 
+/// The size of the tonemap's dither for a swapchain viewed as `view_format`.
+///
+/// A surface that lists `Rgb10a2Unorm` need not be shown in 10 bits: DX12 lists it always, Metal
+/// wherever it can be rendered to, and the desktop or the panel link may then reduce the picture
+/// to 8 bits. Noise of one 10-bit step does not survive that reduction and the bands return, so
+/// the 10-bit buffer gets noise of one 8-bit step unless the display is known to show 10 bits:
+/// it reports `display_bits >= 10` (`Surface::display_hdr_info`, DXGI only), or the user passes
+/// `--bit-depth 10`. On a true 10-bit display the 8-bit noise costs about four 10-bit steps.
+pub fn dither_step(
+    view_format: wgpu::TextureFormat,
+    depth: BitDepth,
+    display_bits: Option<u8>,
+) -> f32 {
+    let eight = srr_gpu::output_step(wgpu::TextureFormat::Bgra8Unorm);
+    let own = srr_gpu::output_step(view_format);
+    let shows_ten = match depth {
+        BitDepth::Ten => true,
+        BitDepth::Auto => display_bits.is_some_and(|bits| bits >= 10),
+        BitDepth::Eight => false,
+    };
+    if shows_ten { own } else { own.max(eight) }
+}
+
 /// [`choose_format`] with no preference for 10 bits.
 fn choose_eight_bit(
     formats: &[wgpu::TextureFormat],
@@ -706,9 +740,32 @@ mod tests {
             ten
         );
         assert_eq!(choose_format(&[Rgb10a2Unorm], false, BitDepth::Eight), ten);
-        // The 10-bit view is what the tonemap sizes its dither for.
         assert_eq!(srr_gpu::output_step(Rgb10a2Unorm), 1.0 / 1023.0);
         assert_eq!(srr_gpu::shader_encode_format(Rgb10a2Unorm), Rgb10a2Unorm);
+    }
+
+    #[test]
+    fn the_dither_is_an_eight_bit_step_unless_the_display_is_known_to_show_ten() {
+        use wgpu::TextureFormat::{Bgra8Unorm, Rgb10a2Unorm, Rgba8Unorm};
+        let (eight, ten) = (1.0 / 255.0, 1.0 / 1023.0);
+        // A surface listing the 10-bit format says nothing of the display (DX12 and Metal list
+        // it always): `auto` keeps the noise that survives a later reduction to 8 bits.
+        assert_eq!(dither_step(Rgb10a2Unorm, BitDepth::Auto, None), eight);
+        assert_eq!(dither_step(Rgb10a2Unorm, BitDepth::Auto, Some(8)), eight);
+        assert_eq!(dither_step(Rgb10a2Unorm, BitDepth::Auto, Some(6)), eight);
+        // The display reports 10 bits or more (DXGI), or the user says so.
+        assert_eq!(dither_step(Rgb10a2Unorm, BitDepth::Auto, Some(10)), ten);
+        assert_eq!(dither_step(Rgb10a2Unorm, BitDepth::Auto, Some(12)), ten);
+        for bits in [None, Some(8), Some(10)] {
+            assert_eq!(dither_step(Rgb10a2Unorm, BitDepth::Ten, bits), ten);
+            // `8` on a surface with nothing but the 10-bit format is still for 8 bits.
+            assert_eq!(dither_step(Rgb10a2Unorm, BitDepth::Eight, bits), eight);
+            // An 8-bit surface has 8-bit noise whatever is asked or reported.
+            for depth in [BitDepth::Auto, BitDepth::Eight, BitDepth::Ten] {
+                assert_eq!(dither_step(Bgra8Unorm, depth, bits), eight);
+                assert_eq!(dither_step(Rgba8Unorm, depth, bits), eight);
+            }
+        }
     }
 
     #[test]

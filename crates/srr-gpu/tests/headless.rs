@@ -414,9 +414,20 @@ fn rgba_as(
     dither: Dither,
     f: impl FnOnce(&mut wgpu::CommandEncoder, &Target),
 ) -> Vec<u8> {
+    rgba_through(gpu, t, fmt, &Tonemap::new(gpu, fmt), dither, f)
+}
+
+/// [`rgba_as`] through a given tonemap (built for `fmt`).
+fn rgba_through(
+    gpu: &Gpu,
+    t: &Target,
+    fmt: wgpu::TextureFormat,
+    tonemap: &Tonemap,
+    dither: Dither,
+    f: impl FnOnce(&mut wgpu::CommandEncoder, &Target),
+) -> Vec<u8> {
     let out = rgba8_texture(gpu, t.width(), t.height(), fmt);
     let view = out.create_view(&Default::default());
-    let tonemap = Tonemap::new(gpu, fmt);
     let mut ring = Readback::new(gpu, t.width(), t.height());
     let mut enc = gpu.device.create_command_encoder(&Default::default());
     f(&mut enc, t);
@@ -508,18 +519,37 @@ fn ten_bit_of(
     dither: Dither,
     f: impl FnOnce(&mut wgpu::CommandEncoder, &Target),
 ) -> Vec<[u16; 4]> {
-    rgba_as(gpu, t, wgpu::TextureFormat::Rgb10a2Unorm, dither, f)
-        .chunks(4)
-        .map(|p| {
-            let v = u32::from_le_bytes([p[0], p[1], p[2], p[3]]);
-            [
-                (v & 0x3FF) as u16,
-                (v >> 10 & 0x3FF) as u16,
-                (v >> 20 & 0x3FF) as u16,
-                (v >> 30) as u16,
-            ]
-        })
-        .collect()
+    let fmt = wgpu::TextureFormat::Rgb10a2Unorm;
+    ten_bit_through(gpu, t, &Tonemap::new(gpu, fmt), dither, f)
+}
+
+/// [`ten_bit_of`] through a given tonemap (built for `Rgb10a2Unorm`).
+fn ten_bit_through(
+    gpu: &Gpu,
+    t: &Target,
+    tonemap: &Tonemap,
+    dither: Dither,
+    f: impl FnOnce(&mut wgpu::CommandEncoder, &Target),
+) -> Vec<[u16; 4]> {
+    rgba_through(
+        gpu,
+        t,
+        wgpu::TextureFormat::Rgb10a2Unorm,
+        tonemap,
+        dither,
+        f,
+    )
+    .chunks(4)
+    .map(|p| {
+        let v = u32::from_le_bytes([p[0], p[1], p[2], p[3]]);
+        [
+            (v & 0x3FF) as u16,
+            (v >> 10 & 0x3FF) as u16,
+            (v >> 20 & 0x3FF) as u16,
+            (v >> 30) as u16,
+        ]
+    })
+    .collect()
 }
 
 fn distinct<T: Ord + Copy>(values: impl Iterator<Item = T>) -> usize {
@@ -631,5 +661,147 @@ fn ten_bit_dither_keeps_the_mean_and_leaves_black_and_white_alone() {
                 "{dither:?}: mean {mean} for {truth}"
             );
         }
+    }
+}
+
+/// What an 8-bit desktop or panel link may make of a 10-bit code: the nearest 8-bit code, or the
+/// top eight bits. The two agree below 10-bit code 510 (1023/255 is so nearly 4), which is where
+/// these tests look.
+type Reduce = fn(u16) -> u8;
+const REDUCTIONS: [(&str, Reduce); 2] = [
+    ("rounded", |v| ((u32::from(v) * 255 + 511) / 1023) as u8),
+    ("truncated", |v| (v >> 2) as u8),
+];
+
+/// The 10-bit buffer's red channel after a reduction to 8 bits, as RGBA bytes for
+/// [`longest_run`].
+fn reduced(px: &[[u16; 4]], reduce: Reduce) -> Vec<u8> {
+    px.iter().flat_map(|p| [reduce(p[0]), 0, 0, 255]).collect()
+}
+
+/// The 10-bit tonemap whose noise is one 8-bit step: the player's, where the display is not
+/// known to show 10 bits.
+fn ten_bit_with_an_eight_bit_step(gpu: &Gpu) -> Tonemap {
+    Tonemap::with_dither_step(gpu, wgpu::TextureFormat::Rgb10a2Unorm, 1.0 / 255.0)
+}
+
+#[test]
+fn eight_bit_noise_in_a_ten_bit_buffer_survives_a_reduction_to_eight_bits() {
+    let Some(gpu) = require_adapter() else { return };
+    let (w, h) = (1024u32, 64u32);
+    let t = Target::new(&gpu, w, h, 1);
+    let fine = Tonemap::new(&gpu, wgpu::TextureFormat::Rgb10a2Unorm);
+    let coarse = ten_bit_with_an_eight_bit_step(&gpu);
+    for from in [40.0f32, 100.0] {
+        let draw = |enc: &mut wgpu::CommandEncoder, t: &Target| ramp(&gpu, enc, t, from, 4.0);
+        for dither in PHASES {
+            let fine_px = ten_bit_through(&gpu, &t, &fine, dither, draw);
+            let coarse_px = ten_bit_through(&gpu, &t, &coarse, dither, draw);
+            for (name, reduce) in REDUCTIONS {
+                let bands = longest_run(&reduced(&fine_px, reduce), w as usize);
+                let run = longest_run(&reduced(&coarse_px, reduce), w as usize);
+                println!(
+                    "ramp from {from}, {dither:?}, {name} to 8 bits: runs of {bands} px with \
+                     1/1023 noise, {run} px with 1/255"
+                );
+                // Noise of a quarter of an 8-bit step leaves the bands a downstream reduction
+                // makes; noise of a whole step does not.
+                assert!(bands >= 100, "{name}: 1/1023 noise left runs of {bands} px");
+                assert!(run <= 40, "{name}, {dither:?}: a run of {run} px");
+            }
+        }
+    }
+}
+
+#[test]
+fn eight_bit_noise_in_a_ten_bit_buffer_keeps_the_mean_through_a_reduction() {
+    let Some(gpu) = require_adapter() else { return };
+    let t = Target::new(&gpu, 256, 256, 1);
+    let fine = Tonemap::new(&gpu, wgpu::TextureFormat::Rgb10a2Unorm);
+    let coarse = ten_bit_with_an_eight_bit_step(&gpu);
+    // Flat fields across one 8-bit band: the error of the reduced mean must not swing with the
+    // place in the band (a swing is a band on a ramp).
+    let mut swing = [[(f64::MAX, f64::MIN); 2]; 2];
+    for k in 0..8 {
+        let code = 100.0 + (f64::from(k) + 0.5) / 8.0;
+        let linear = f64::from(srgb::decode((code / 255.0) as f32));
+        let draw = |enc: &mut wgpu::CommandEncoder, t: &Target| {
+            clear(enc, t, [linear, linear, linear, 1.0])
+        };
+        let dither = Dither::On { phase: 37 };
+        let fields = [
+            ten_bit_through(&gpu, &t, &fine, dither, draw),
+            ten_bit_through(&gpu, &t, &coarse, dither, draw),
+        ];
+        let truth = stored_code(&gpu, &t);
+        for (tm, px) in fields.iter().enumerate() {
+            for (r, (name, reduce)) in REDUCTIONS.into_iter().enumerate() {
+                let mean =
+                    px.iter().map(|p| f64::from(reduce(p[0]))).sum::<f64>() / (256.0 * 256.0);
+                let err = mean - truth;
+                let (lo, hi) = &mut swing[tm][r];
+                *lo = lo.min(err);
+                *hi = hi.max(err);
+                if tm == 1 && name == "rounded" {
+                    // The adapter's conversion to 10 bits is up to a third of a 10-bit step
+                    // off (lavapipe), a twelfth of an 8-bit one.
+                    assert!(err.abs() <= 0.2, "true {truth}: mean {mean}");
+                }
+            }
+        }
+    }
+    for (r, (name, _)) in REDUCTIONS.into_iter().enumerate() {
+        let of = |tm: usize| swing[tm][r].1 - swing[tm][r].0;
+        println!(
+            "{name} to 8 bits: the mean error swings {:.3} of an 8-bit code across a band with \
+             1/1023 noise ({:+.3} to {:+.3}), {:.3} with 1/255 ({:+.3} to {:+.3})",
+            of(0),
+            swing[0][r].0,
+            swing[0][r].1,
+            of(1),
+            swing[1][r].0,
+            swing[1][r].1
+        );
+        assert!(of(0) >= 0.3, "{name}: 1/1023 noise swings only {}", of(0));
+        assert!(of(1) <= 0.15, "{name}: 1/255 noise swings {}", of(1));
+    }
+}
+
+#[test]
+fn eight_bit_noise_in_a_ten_bit_buffer_leaves_black_and_white_alone() {
+    let Some(gpu) = require_adapter() else { return };
+    let t = Target::new(&gpu, 256, 256, 1);
+    let coarse = ten_bit_with_an_eight_bit_step(&gpu);
+    // The end amplitude is a quarter of a step of the buffer, not of the noise: a quarter of an
+    // 8-bit step is a whole 10-bit one.
+    for (level, code) in [(0.0, 0u16), (1.0, 1023), (4.0, 1023)] {
+        let draw =
+            |enc: &mut wgpu::CommandEncoder, t: &Target| clear(enc, t, [level, level, level, 1.0]);
+        for phase in [0, 1, 2, 17, 37, 63] {
+            let dither = Dither::On { phase };
+            let px = ten_bit_through(&gpu, &t, &coarse, dither, draw);
+            let off = px.iter().filter(|p| p[..3] != [code; 3]).count();
+            assert_eq!(
+                off, 0,
+                "{level} with {dither:?}: {off} pixels are not {code}"
+            );
+        }
+    }
+    // Elsewhere the noise is one 8-bit step: at most five 10-bit codes with the rounding, and
+    // one more for the adapter's conversion.
+    let (w, h) = (1024u32, 64u32);
+    let t = Target::new(&gpu, w, h, 1);
+    let draw = |enc: &mut wgpu::CommandEncoder, t: &Target| ramp(&gpu, enc, t, 0.0, 255.0);
+    let plain = ten_bit_of(&gpu, &t, Dither::Off, draw);
+    for dither in PHASES {
+        let dith = ten_bit_through(&gpu, &t, &coarse, dither, draw);
+        let mut worst = 0;
+        for (a, b) in plain.iter().zip(&dith) {
+            worst = worst.max((i32::from(a[0]) - i32::from(b[0])).abs());
+            assert!(b[0] == b[1] && b[1] == b[2], "grey went {b:?}");
+            assert_eq!(a[3], b[3], "alpha is not dithered");
+        }
+        println!("8-bit noise in 10 bits, {dither:?}: at most {worst}/1023 from plain");
+        assert!((3..=6).contains(&worst), "{dither:?}: {worst}/1023");
     }
 }

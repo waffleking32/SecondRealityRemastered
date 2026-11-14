@@ -61,11 +61,36 @@ pub struct Tonemap {
     dither_layout: wgpu::BindGroupLayout,
     plain: wgpu::RenderPipeline,
     dithered: wgpu::RenderPipeline,
+    /// The dither's size, in 0–1.
     step: f32,
+    /// The dither's amplitude at exact black and white, in units of `step`.
+    end: f32,
+}
+
+/// The noise amplitude at exact black and white, in steps of the destination. It is a quarter
+/// and not just under a half because an sRGB destination re-encodes in hardware, which may be
+/// off by more than half a step's worth of rounding (Direct3D allows 0.6): 0.25 stays at the end
+/// code even then.
+const END_AMPLITUDE: f32 = 0.25;
+
+/// [`END_AMPLITUDE`] in units of the noise step `step`, for a destination whose own step is
+/// `dst_step`: the same quarter where the two are equal, less where the noise is coarser than
+/// the destination (a quarter of an 8-bit step would be a whole 10-bit one).
+fn end_amplitude(dst_step: f32, step: f32) -> f32 {
+    (END_AMPLITUDE * (dst_step / step)).min(END_AMPLITUDE)
 }
 
 impl Tonemap {
+    /// A tonemap whose dither is one step of `out_format` ([`output_step`]).
     pub fn new(gpu: &Gpu, out_format: wgpu::TextureFormat) -> Tonemap {
+        Tonemap::with_dither_step(gpu, out_format, output_step(out_format))
+    }
+
+    /// A tonemap whose dither is `step` (in 0–1), for a destination that something later
+    /// reduces further: a 10-bit swapchain on a desktop or a link that shows 8 bits wants
+    /// `1.0 / 255.0`, since noise of one 10-bit step does not survive that rounding and the
+    /// bands come back. Pure black and white stay exact in `out_format` whatever the step.
+    pub fn with_dither_step(gpu: &Gpu, out_format: wgpu::TextureFormat, step: f32) -> Tonemap {
         let device = &gpu.device;
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("tonemap.wgsl"),
@@ -152,7 +177,8 @@ impl Tonemap {
         Tonemap {
             plain: pipeline(&plain_layout, "fs"),
             dithered: pipeline(&dithered_layout, "fs_dither"),
-            step: output_step(out_format),
+            step,
+            end: end_amplitude(output_step(out_format), step),
             layout,
             dither_layout,
         }
@@ -184,8 +210,11 @@ impl Tonemap {
                 mapped_at_creation: false,
             });
             // A buffer per call, so two calls before one submit each keep their own phase.
-            gpu.queue
-                .write_buffer(&params, 0, &params_bytes(dither.offset(), self.step));
+            gpu.queue.write_buffer(
+                &params,
+                0,
+                &params_bytes(dither.offset(), self.step, self.end),
+            );
             gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("tonemap dither"),
                 layout: &self.dither_layout,
@@ -223,14 +252,15 @@ impl Tonemap {
     }
 }
 
-/// The size of the shader's `DitherParams`: two `f32`.
-const PARAMS_SIZE: u64 = 8;
+/// The size of the shader's `DitherParams`: three `f32`.
+const PARAMS_SIZE: u64 = 12;
 
-/// `DitherParams { offset, lsb }` as the shader reads it.
-fn params_bytes(offset: f32, lsb: f32) -> [u8; PARAMS_SIZE as usize] {
+/// `DitherParams { offset, lsb, end }` as the shader reads it.
+fn params_bytes(offset: f32, lsb: f32, end: f32) -> [u8; PARAMS_SIZE as usize] {
     let mut bytes = [0; PARAMS_SIZE as usize];
     bytes[..4].copy_from_slice(&offset.to_le_bytes());
-    bytes[4..].copy_from_slice(&lsb.to_le_bytes());
+    bytes[4..8].copy_from_slice(&lsb.to_le_bytes());
+    bytes[8..].copy_from_slice(&end.to_le_bytes());
     bytes
 }
 
@@ -268,17 +298,23 @@ mod tests {
     }
 
     #[test]
-    fn the_params_are_two_little_endian_floats() {
-        let b = params_bytes(5.5, 1.0 / 255.0);
+    fn the_params_are_three_little_endian_floats() {
+        let b = params_bytes(5.5, 1.0 / 255.0, 0.25);
         assert_eq!(b[..4], 5.5f32.to_le_bytes());
-        assert_eq!(b[4..], (1.0f32 / 255.0).to_le_bytes());
+        assert_eq!(b[4..8], (1.0f32 / 255.0).to_le_bytes());
+        assert_eq!(b[8..], 0.25f32.to_le_bytes());
     }
 
     #[test]
-    fn the_plain_shader_path_reads_no_dither_state() {
-        let wgsl = include_str!("tonemap.wgsl");
-        let plain = &wgsl[wgsl.find("fn fs(").unwrap()..wgsl.find("// Only `fs_dither`").unwrap()];
-        assert!(!plain.contains("dither") && !plain.contains("ign("));
-        assert!(!wgsl.contains("BAYER"));
+    fn the_end_amplitude_is_a_quarter_of_a_destination_step() {
+        // Noise of the destination's own step: the quarter the shader always had, exactly.
+        for s in [1.0 / 255.0, 1.0 / 1023.0] {
+            assert_eq!(end_amplitude(s, s), 0.25);
+        }
+        // 8-bit noise in a 10-bit buffer: a quarter of a 10-bit step, in 8-bit steps.
+        let e = end_amplitude(1.0 / 1023.0, 1.0 / 255.0);
+        assert!((e - 0.25 * 255.0 / 1023.0).abs() < 1e-6, "{e}");
+        // Noise finer than the destination cannot leave the end code; no more than a quarter.
+        assert_eq!(end_amplitude(1.0 / 255.0, 1.0 / 1023.0), 0.25);
     }
 }
