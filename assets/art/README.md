@@ -1,8 +1,8 @@
 # Replacement art
 
-PNGs dropped in this folder replace the original pictures in the picture-enhanced effects.
+PNGs dropped in this folder replace the original pictures in the smooth style's picture effects.
 They are embedded into `srr-picture` at build time (`build.rs`); an empty folder is fine and
-every picture then falls back to the enhancer working on the original.
+every picture then is drawn from its original pixels.
 
 ## Convention
 

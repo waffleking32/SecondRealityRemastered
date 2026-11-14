@@ -1,5 +1,9 @@
 # Second Reality Remastered: the picture enhancer
 
+> Superseded in part by `docs/superpowers/specs/2026-11-13-sharp-pixels-design.md` §8 (2026-11-13):
+> the hybrid algorithm, its tuning and its tests are gone; the crate, the art slot and the
+> adoptions stand.
+
 Date: 2026-11-09. Status: approved by the user in brainstorming (algorithm, crate and adoption,
 embedded art, testing), awaiting plan. Builds on the foundation spec
 `docs/superpowers/specs/2026-11-01-remastered-plzpart-design.md` (§1 intent, §3 output, §5 testing,
