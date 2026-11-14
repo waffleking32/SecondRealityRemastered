@@ -26,3 +26,38 @@ the grey plasma showed bands.
 - A horizontal ramp of 4 display codes over 1024 px: the longest run of one value is 255 px (from code 40) and 264 px (from code 100) plain, 15 px dithered, at phases 0, 1 and 37.
 - A flat 256×256 grey between two codes: the dithered mean is within 0.06 code of the true value through the shader's encode (`Rgba8Unorm`, what the player uses) and within 0.09 through the hardware's (`Rgba8UnormSrgb`), at true codes 3.30, 60.30, 100.27, 124.27 and 200.23; plain gives the whole field the nearest code.
 - Dithered pixels differ from plain by at most 2/255, alpha is untouched, greys stay grey.
+
+## As smooth as possible (later the same day)
+
+The user: "Let's use floating point palette, a 10bit window and temporal dithering. I want the modern plasma effect to be smooth." Temporal dither was already the smooth style's default (above); the other two were done on branch `smooth-plasma`.
+
+### Real-valued palettes (smooth only)
+
+- Ruling: `PTAU.INC` is not only data. `PLZ.C:164-167` wrote it: `ptau[0] = 0`, then `ptau[a] = cos(a*DPII/128 + 3.1415926535)*31 + 32` into a `char`, which truncates. The formula truncated reproduces all 128 other entries exactly (test `the_generating_formula_truncated_is_every_ptau_entry`), so the smooth style uses the formula and not the table's knots — cost if wrong: none; the test fails if the table and formula ever part.
+- Ruling: the table truncates, it does not round, so the formula itself is up to a whole step above the table. The smooth value is the real construction less half a step (zero stays zero): truncation lowers a value by half a step on average, and `value − ½` is within half a step of `⌊value⌋`. The centring is applied once, at the end: the classic's `ptau[a] / 2` is `⌊formula(a) / 2⌋`, so pals[2] is `formula(a)/2 − ½`. Halving the already-centred ease instead was tried first and was up to 0.75 of a step from the classic — cost if wrong: the smooth plasma is a quarter step brighter in the grey section.
+- Ruling: `ptau[0]` stays the original's 0 (the formula gives 1.04 there), so black stays black. pals[0] and pals[1] therefore step from 0 to 0.54 of a 6-bit step between `ptau[0]` and `ptau[1]`, where later neighbours are about 0.1 apart; half a step is the least the bound allows, since the classic goes 0 → 1 there. The shader interpolates between entries, so this is a steeper segment, not an edge. pals[2] has no such step (0 → 0.02) — cost if wrong: a faint kink at the darkest red and blue.
+- Ruling: pals[4]'s integer index `a*64/75` and its `*8/10`, `*9/10` are real too. That moves entries by up to 2.18 steps from the classic, outside the half step held for pals[0..4]; a real index cannot stay within half a step of a floored one where the ease climbs 1.5 steps per index. pals[3] and pals[4] are never shown (the plasma exits at the third drop's step 65, before a fade) — cost if wrong: none visible.
+- Ruling: the smooth fade already interpolated in `f32` from white or black to its target and never rounded to six bits; it now ends on the real-valued target. The upload is `f32` into a storage buffer and the target `Rgba16Float`: nothing on the way quantises before the tonemap — cost if wrong: none.
+- Classic is untouched: its tables, accumulators and goldens are byte for byte what they were.
+
+Measured:
+
+- pals[2]'s two grey ramps (entries 64–191, 127 intervals): 65 flat intervals before, 1 after (the top, where the rising and the falling ramp meet on the same value).
+- Equal neighbouring entries in a whole table (255 intervals), classic → smooth: pals[0] 45 → 3, pals[1] 39 → 3, pals[2] 193 → 129, pals[3] 102 → 66, pals[4] 152 → 107. What remains is the joins between runs and the constant runs (pals[2]: black in 0–64 and 191–255).
+- Largest distance from the classic, in 6-bit steps: 0.5 for pals[0..4] (asserted), 2.18 for pals[4].
+- No golden changed. The six `plasma-*-smooth-*` goldens differ from the new frames by at most 2/255 in any channel (mean 0.27–0.65 of a code), no pixel by more than the 3/255 tolerance, so they were not re-blessed.
+- One 3840×2160 smooth frame of the grey section (`--part plzpart --frames DIR --size 3840x2160 --fps 1 --limit 37`, frame 000033), runs of identical pixels along rows, before → after: longest 2058 → 2006 px, median run 11 → 14 px, pixel-weighted median 104 → 84 px, distinct colours 108 → 109. The export is undithered 8 bits and the grey palette spans display codes 0–125, so the frame keeps its 8-bit runs either way; the palette count above is the number that changed. The long runs are the black of the constant entries.
+
+### A 10-bit window
+
+- Ruling: `choose_format` takes `Rgb10a2Unorm` when the surface offers it, else what it chose before. The format has no sRGB twin, so it is its own view and the tonemap shader encodes into it, as into the 8-bit non-sRGB view — cost if wrong: `--bit-depth 8`.
+- Ruling: `--bit-depth auto|8|10`, default `auto`. `8` is the old choice and avoids the 10-bit format unless the surface offers nothing else (it then prefers even a hardware-encoded 8-bit sRGB format); `10` is `auto` with a note on stderr when the surface has no 10-bit format — cost if wrong: one default to flip.
+- Ruling: export is unaffected and stays 8-bit.
+- The tonemap needed no change: `output_step` already gave 1/1023 for the format.
+
+Measured (`crates/srr-gpu/tests/headless.rs`, Dozen on an RTX 3090; an `Rgb10a2Unorm` texture renders and reads back headlessly there):
+
+- A ramp of 4 display codes over 1024 px: 5 distinct levels in 8 bits, 17 in 10, from code 40 and from code 100.
+- Dithered 10-bit pixels differ from plain by at most 1/1023 (the test allows 2), over the whole range and over the slow ramp; about a third of the pixels move; greys stay grey; the two alpha bits are untouched.
+- Pure black and white stay 0 and 1023 in every pixel; a flat field between two codes has a dithered mean within 0.05 of a 10-bit step of the true value (the test allows 0.1).
+- Not measured: a 10-bit swapchain on a real display. The local surface (WSLg through Dozen) offers no 10-bit format, and the player there reports `surface Bgra8Unorm viewed as Bgra8Unorm` with and without `--bit-depth 8`. The half floats of the `Rgba16Float` target are about 0.18 of a 10-bit step apart at display code 100, so the target is finer than the surface, but not by much.
