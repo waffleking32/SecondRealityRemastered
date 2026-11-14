@@ -1,5 +1,9 @@
 # Rulings made while building the picture enhancer (2026-11-09)
 
+> Superseded in part by `docs/superpowers/specs/2026-11-13-sharp-pixels-design.md` §8 (2026-11-13):
+> the hybrid algorithm, its tuning and its tests are gone; the crate, the art slot and the
+> adoptions stand.
+
 ## Spec rulings (design §6)
 
 - Ruling: PE1 (as refined) — replacement pictures have no palette, so they fade as `mix(k, sample, t)` in linear light: White k=1 t=0; In k=1 t=c/128; Held t=1; Out k=0 t=c/64; Black k=0 t=0 — exact for the DAC fade on any colour — cost if wrong: none for the enhancer path (no art is bundled); a wrong fade only shows on a future replacement PNG.

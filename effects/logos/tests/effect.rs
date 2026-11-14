@@ -101,7 +101,7 @@ fn the_effects_draw_the_pass_goldens() {
 
 /// A classic draw between two smooth draws of the same tick (through one
 /// pass, as the player's style switch does) leaves the smooth frame
-/// byte-identical: the enhanced picture belongs to the fade, not the draw.
+/// byte-identical: the decoded picture belongs to the fade, not the draw.
 #[test]
 fn a_classic_draw_between_smooth_draws_changes_nothing() {
     use logos::pass::LogoPass;

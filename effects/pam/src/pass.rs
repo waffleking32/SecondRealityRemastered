@@ -6,9 +6,9 @@
 //! the gate); the 40 drawn frames as an `Rg8Uint` 320 × 200 × 40 array
 //! ([`frame_texels`]: r the index, classic's; g the mask F_k ≠ B, smooth's);
 //! and the background page B through `srr-picture` (spec §4.7 as amended,
-//! ruling A3). Smooth's delta D_k is the enhanced frame k minus the enhanced
-//! B, masked: two [`Slot`]s hold the two frames a draw blends, each run
-//! through the enhancer when a draw first wants it. Per draw it writes the
+//! ruling A3). Smooth's delta D_k is frame k minus B, masked, both decoded
+//! at their own size and drawn as sharp pixels: two [`Slot`]s hold the two
+//! frames a draw blends, each decoded when a draw first wants it. Per draw it writes the
 //! uniforms ([`Params`]) and the classic copy with the queue, and binds
 //! exactly one landscape at [`LANDSCAPE_GROUP`]: HOI's before the gate, the
 //! grade's from it (the two layouts are the same, so one pipeline layout
@@ -54,14 +54,12 @@ pub struct Params {
     /// Smooth: the [`Slot`]s holding layers k (x) and k + 1 (y), unused ×2;
     /// [`PamPass::draw`] fills them.
     pub slots: [i32; 4],
-    /// The enhanced pictures' level of detail ([`landscape::lod_for`] at
-    /// [`ENHANCE_SCALE`], ruling A8).
+    /// The frames' and the background page's level of detail, in their own
+    /// levels ([`landscape::lod_for`] at scale 1: they are decoded at their own
+    /// size).
     pub lod: f32,
     pub pad: [f32; 3],
 }
-
-/// The enhancer's scale for the frames and the background page.
-pub const ENHANCE_SCALE: u32 = 4;
 
 impl Params {
     /// The uniforms at tick `t` in `style` through `xform` on a `size` target,
@@ -75,7 +73,7 @@ impl Params {
                 landscape::canvas_lod(xform, size.0),
                 0.0,
             ],
-            lod: landscape::lod_for(xform, size.0, ENHANCE_SCALE),
+            lod: landscape::lod_for(xform, size.0, 1),
             ..Default::default()
         };
         let t = t.max(0.0);
@@ -114,13 +112,13 @@ impl Params {
     }
 }
 
-/// One enhanced frame: the enhancer's output and the frame it holds.
+/// One decoded frame: `srr-picture`'s output and the frame it holds.
 pub struct Slot {
     enhanced: Enhanced,
     frame: Option<usize>,
 }
 
-/// The pass: its pipelines, uniforms, frames, the enhanced background and
+/// The pass: its pipelines, uniforms, frames, the decoded background and
 /// frame slots, and both landscapes.
 pub struct PamPass {
     classic: wgpu::RenderPipeline,
@@ -133,7 +131,7 @@ pub struct PamPass {
     enhancer: Enhancer,
     /// The 40 frames, `Rg8Uint` ([`frame_texels`]).
     frames_index: wgpu::Texture,
-    /// B through the enhancer, unmasked; kept alive for the bind group.
+    /// B decoded, unmasked; kept alive for the bind group.
     #[allow(dead_code)]
     background: Enhanced,
     slots: [Slot; 2],
@@ -279,9 +277,9 @@ impl PamPass {
             1,
             &background_page(),
         );
-        let background = Enhanced::new(gpu, PICTURE, ENHANCE_SCALE);
+        let background = Enhanced::new(gpu, PICTURE);
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("pam enhance"),
+            label: Some("pam decode"),
         });
         enhancer.run(
             gpu,
@@ -297,7 +295,7 @@ impl PamPass {
         );
         gpu.queue.submit([enc.finish()]);
         let slots = [0, 1].map(|_| Slot {
-            enhanced: Enhanced::new(gpu, PICTURE, ENHANCE_SCALE),
+            enhanced: Enhanced::new(gpu, PICTURE),
             frame: None,
         });
 
@@ -532,8 +530,8 @@ mod tests {
     use crate::grade::{background, is_spark};
 
     /// The frames' `Rg8Uint` texels: r is F_k, g is 1 exactly where F_k
-    /// differs from the background page B (the enhancer's mask, so the
-    /// enhanced frame minus the enhanced B is D_k's picture); frame 0's mask
+    /// differs from the background page B (`srr-picture`'s mask, so the
+    /// frame minus B is D_k's picture); frame 0's mask
     /// is the spark's 20 pixels.
     #[test]
     fn frame_masks_are_the_difference_from_the_background() {

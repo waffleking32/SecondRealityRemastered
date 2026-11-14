@@ -217,14 +217,15 @@ fn classic_flash_is_white_outside_the_band() {
 }
 
 /// Spec success criterion 4: smooth at t = 0 is TECHNO's smooth last frame
-/// (tick 3967) within the golden tolerance.
+/// (tick 3967) within the golden tolerance; also at 1500×1125, where the
+/// troll is magnified and both draw its sharp pixels.
 #[test]
 fn smooth_starts_where_techno_ends() {
     let Some(mut rig) = Rig::new() else { return };
     let tl = Timeline::new().expect("timeline");
     let mut techno = TechnoPass::new(&rig.gpu, tl.picture());
     let scene = tl.at(3967.0, Style::Smooth);
-    for (w, h) in SHAPES {
+    for (w, h) in SHAPES.into_iter().chain([(1500, 1125)]) {
         let frame = Framing {
             width: w,
             height: h,
@@ -242,6 +243,62 @@ fn smooth_starts_where_techno_ends() {
             "{w}x{h}: {differing} of {total} pixels differ"
         );
     }
+}
+
+/// Sharp pixels in the squeeze (sharp-pixels spec §4.4, ruling SP7): once
+/// the band is all box average (m = 1) its columns are still the troll's own.
+/// At 1500×1125 a column is 4.6875 output pixels wide; on the band's centre
+/// row, two neighbouring output pixels whose footprints both lie inside the
+/// same source column are equal. (Catmull-Rom columns vary inside a column.)
+#[test]
+fn the_squeezed_band_keeps_its_columns() {
+    let Some(mut rig) = Rig::new() else { return };
+    let (w, h) = (1500u32, 1125u32);
+    let frame = Framing {
+        width: w,
+        height: h,
+    };
+    let k = techno::pass::troll_transform(&frame).map(f64::from);
+    let r = timeline::half_rows(&frame);
+    // The first half tick at which the box mix is 1 with a band still at
+    // least three output pixels tall.
+    let t = (4..=26)
+        .map(|i| f64::from(i) * 0.5)
+        .find(|&t| {
+            let half = timeline::band_half(t, r);
+            timeline::mix(half, r) == 1.0 && 2.0 * half * 0.6 / k[1] >= 3.0
+        })
+        .expect("a time with m = 1 and a band three pixels tall");
+    let rgba = rig.render(t, Style::Smooth, w, h);
+    let py = ((timeline::centre(t, r) * 0.6 - k[3]) / k[1]).floor() as usize;
+    let fx = k[0];
+    let column = |px: usize| {
+        let sx = (px as f64 + 0.5) * k[0] + k[2];
+        let fr = sx - sx.floor();
+        let inside = fr >= fx / 2.0 + 0.02 && fr <= 1.0 - fx / 2.0 - 0.02;
+        (inside && (45.0..276.0).contains(&sx)).then_some(sx.floor() as i64)
+    };
+    let mut took_part = vec![false; w as usize];
+    for px in 0..w as usize - 1 {
+        let (Some(a), Some(b)) = (column(px), column(px + 1)) else {
+            continue;
+        };
+        if a != b {
+            continue;
+        }
+        took_part[px] = true;
+        took_part[px + 1] = true;
+        let (p, q) = (pixel(&rgba, w, px, py), pixel(&rgba, w, px + 1, py));
+        for c in 0..3 {
+            assert!(
+                p[c].abs_diff(q[c]) <= 1,
+                "t {t} row {py}: pixels {px} and {} of column {a} differ: {p:?} vs {q:?}",
+                px + 1
+            );
+        }
+    }
+    let n = took_part.iter().filter(|&&b| b).count();
+    assert!(n * 10 >= w as usize * 4, "{n} of {w} pixels took part");
 }
 
 /// The enhancer runs once at construction and again only when the smooth

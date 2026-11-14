@@ -415,6 +415,157 @@ fn outside_the_picture_is_its_background() {
     }
 }
 
+/// Whether a source position's fraction `f` keeps a footprint of `w` source
+/// pixels inside one source pixel, with 0.02 to spare (the interior rule).
+fn interior(position: f64, w: f64) -> bool {
+    let f = position - position.floor();
+    f >= w / 2.0 + 0.02 && f <= 1.0 - w / 2.0 - 0.02
+}
+
+/// Sharp pixels (sharp-pixels spec §4.1): at 1500×1125 (4.6875 px a column,
+/// 2.8125 a row) every output pixel whose footprint lies inside one picture
+/// pixel is that pixel's palette colour, in BEGLOGO and ENDLOGO held.
+#[test]
+fn smooth_pixels_are_the_picture() {
+    let Some(mut rig) = Rig::new() else { return };
+    let (w, h) = (1500u32, 1125u32);
+    for (kind, part) in [(Kind::Beg, Part::Beg), (Kind::End, Part::End)] {
+        assert_eq!(fade::smooth_c(part, 300.0).kind, fade::Kind::Held);
+        let rgba = rig.render(kind, 300.0, Style::Smooth, w, h);
+        let pic = &rig.part(kind).picture;
+        let k = transform(kind, &framing(w, h)).map(f64::from);
+        let (fx, fy) = (k[0], k[1] / 0.6);
+        let (mut area, mut checked) = (0usize, 0usize);
+        for y in 0..h as usize {
+            for x in 0..w as usize {
+                let sx = (x as f64 + 0.5) * k[0] + k[2];
+                let sy = ((y as f64 + 0.5) * k[1] + k[3]) / 0.6;
+                if !(0.0..320.0).contains(&sx) || !(0.0..400.0).contains(&sy) {
+                    continue;
+                }
+                area += 1;
+                if !interior(sx, fx) || !interior(sy, fy) {
+                    continue;
+                }
+                checked += 1;
+                let index = usize::from(pic.pixels[sy as usize * 320 + sx as usize]);
+                let got = pixel(&rgba, w, x, y);
+                for c in 0..3 {
+                    let want = byte(pic.palette[index][c]);
+                    assert!(
+                        (f32::from(got[c]) - want).abs() <= 2.0,
+                        "{} ({x}, {y}) source ({sx:.3}, {sy:.3}): {got:?}, want {want} in {c}",
+                        name(kind)
+                    );
+                }
+            }
+        }
+        assert!(
+            checked * 10 >= area,
+            "{}: {checked} interior of {area}",
+            name(kind)
+        );
+    }
+}
+
+/// `logos.wgsl`'s `jelly_coord` in `f64`: the strip position (column, row)
+/// at output position `p`, from the view `k` and the jelly uniform
+/// `[y1, y2, _, xsc]`.
+fn jelly_coord(k: &[f64; 4], jelly: &[f64; 4], p: (f64, f64)) -> (f64, f64) {
+    let rx = p.0 * k[0] + k[2];
+    let ry = p.1 * k[1] + k[3];
+    let v = (ry / 0.6 - jelly[0]) * 400.0 / (jelly[1] - jelly[0]).max(1e-3);
+    let a = 184.0
+        + 256.0 * (2.0 * std::f64::consts::PI * v * 32.0 / 25.0 / 1024.0).sin() * jelly[3] / 64.0;
+    ((rx - 160.5) * 185.0 / (a + 1.0).max(1e-3) + 92.5, v)
+}
+
+/// Sharp pixels in the jelly (sharp-pixels spec §4.2): at 1500×1125 an
+/// output pixel whose four rotated-grid samples all fall well inside one
+/// strip pixel is that pixel's palette colour.
+#[test]
+fn the_jelly_shows_the_strip_pixels() {
+    let Some(mut rig) = Rig::new() else { return };
+    let (w, h) = (1500u32, 1125u32);
+    let t = 300.0;
+    let rgba = rig.render(Kind::Jp, t, Style::Smooth, w, h);
+    let frame = framing(w, h);
+    let k = transform(Kind::Jp, &frame).map(f64::from);
+    let logos::timeline::LogoState::Jelly {
+        jelly: logos::timeline::JellyState::Smooth(sm),
+    } = rig.part(Kind::Jp).timeline.at(t, Style::Smooth)
+    else {
+        unreachable!()
+    };
+    // `pass.rs`'s `uniforms`: the entry's offset and xsc.
+    let off = sm.s * entry_scale(&frame);
+    let jelly = [
+        sm.y1 - off,
+        sm.y2 - off,
+        off,
+        (400.0 - (sm.y2 - sm.y1)) / 8.0,
+    ];
+    let whole = picture::jplogo().expect("picture");
+    let rgss = [
+        (-0.125, -0.375),
+        (0.375, -0.125),
+        (0.125, 0.375),
+        (-0.375, 0.125),
+    ];
+    let (mut area, mut checked) = (0usize, 0usize);
+    for y in 0..h as usize {
+        for x in 0..w as usize {
+            let p = (x as f64 + 0.5, y as f64 + 0.5);
+            let (col, row) = jelly_coord(&k, &jelly, p);
+            if !(0.0..184.0).contains(&col) || !(0.0..400.0).contains(&row) {
+                continue;
+            }
+            area += 1;
+            // The pixel's footprint: each strip axis's gradient length.
+            let dx = {
+                let (a, b) = (
+                    jelly_coord(&k, &jelly, (p.0 + 0.5, p.1)),
+                    jelly_coord(&k, &jelly, (p.0 - 0.5, p.1)),
+                );
+                (a.0 - b.0, a.1 - b.1)
+            };
+            let dy = {
+                let (a, b) = (
+                    jelly_coord(&k, &jelly, (p.0, p.1 + 0.5)),
+                    jelly_coord(&k, &jelly, (p.0, p.1 - 0.5)),
+                );
+                (a.0 - b.0, a.1 - b.1)
+            };
+            let f = (dx.0.hypot(dy.0), dx.1.hypot(dy.1));
+            let inside = rgss.iter().all(|o| {
+                let (c, r) = jelly_coord(&k, &jelly, (p.0 + o.0, p.1 + o.1));
+                let clear = |v: f64, f: f64| {
+                    let fr = v - v.floor();
+                    fr >= 0.6 * f && fr <= 1.0 - 0.6 * f
+                };
+                c.floor() == col.floor()
+                    && r.floor() == row.floor()
+                    && clear(c, f.0)
+                    && clear(r, f.1)
+            });
+            if !inside {
+                continue;
+            }
+            checked += 1;
+            let index = usize::from(whole.pixels[row as usize * 320 + 70 + col as usize]);
+            let got = pixel(&rgba, w, x, y);
+            for c in 0..3 {
+                let want = byte(whole.palette[index][c]);
+                assert!(
+                    (f32::from(got[c]) - want).abs() <= 2.0,
+                    "({x}, {y}) strip ({col:.3}, {row:.3}): {got:?}, want {want} in {c}"
+                );
+            }
+        }
+    }
+    assert!(checked * 10 >= area, "{checked} interior of {area}");
+}
+
 /// Not a check: renders every logo in smooth at 3840×2160 and 2160×3840 into
 /// `$SRR_LOGOS_4K_DIR` for inspection by eye. Run with
 /// `SRR_LOGOS_4K_DIR=<dir> cargo test -p logos --release --test logos_golden -- --ignored`.

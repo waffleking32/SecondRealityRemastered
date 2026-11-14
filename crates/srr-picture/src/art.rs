@@ -1,4 +1,5 @@
-//! Replacement art embedded from `assets/art/` at build time (spec §5).
+//! Replacement art embedded from `assets/art/` at build time (picture-enhancer spec §5, unchanged
+//! by sharp-pixels spec §5). The folder is empty; art, when present, is drawn filtered.
 
 include!(concat!(env!("OUT_DIR"), "/art_table.rs"));
 

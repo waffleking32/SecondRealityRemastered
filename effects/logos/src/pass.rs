@@ -42,9 +42,6 @@ const SIZE: usize = 4;
 const BORDER: usize = 5;
 const SLOTS: usize = 6;
 
-/// The enhanced picture's scale over the 320×400 source (A8's LOD base).
-const SCALE: u32 = 4;
-
 /// `misc.x`: the mode.
 const PICTURE: f32 = 0.0;
 const JELLY_MODE: f32 = 1.0;
@@ -52,7 +49,7 @@ const JELLY_MODE: f32 = 1.0;
 const ENTRY: f32 = 0.0;
 const TABLE: f32 = 1.0;
 
-/// The fade key of the Held picture the constructor enhanced: (Held, 128).
+/// The fade key of the Held picture the constructor decoded: (Held, 128).
 const HELD_KEY: (u32, f32) = (2, 128.0);
 
 type Uniforms = [[f32; 4]; SLOTS];
@@ -119,7 +116,7 @@ struct Look<'a> {
     background: u8,
     palette: &'a [[u8; 3]; 256],
     is_art: bool,
-    /// The enhanced picture's scale (4 without art).
+    /// The smooth picture's scale (1: its own pixels; more for art).
     scale: u32,
 }
 
@@ -132,7 +129,10 @@ fn linear(e: [f32; 3]) -> [f32; 3] {
 fn uniforms(kind: Kind, state: &LogoState<'_>, frame: &Framing, look: &Look<'_>) -> Uniforms {
     let mut u: Uniforms = [[0.0; 4]; SLOTS];
     u[VIEW] = transform(kind, frame);
-    // Picture rows per output pixel, times the enhanced scale.
+    // Picture rows per output pixel, times the texture's scale. Rows are the
+    // denser axis of a 320×400 picture under the isotropic fit (0.6 units a
+    // row against 1 a column), so this is the hand-over's "denser axis"
+    // (sharp-pixels spec §2.3, §4) without a `max`.
     let lod = (f64::from(look.scale) * f64::from(u[VIEW][1]) / ROW_UNITS)
         .log2()
         .max(0.0) as f32;
@@ -221,7 +221,7 @@ pub struct LogoPass {
     /// strip's for JPLOGO).
     whole: Picture,
     enhancer: Enhancer,
-    /// The smooth picture: 320×400 whole, enhanced 4×.
+    /// The smooth picture: 320×400 whole, decoded at its own size (or art).
     picture: Enhanced,
     /// The whole picture's indices (the classic texture; JPLOGO's own).
     index_view: wgpu::TextureView,
@@ -235,7 +235,7 @@ impl LogoPass {
     /// Builds the pipeline and uploads `picture` (the part's 320×400
     /// picture, or JPLOGO's 185×400 strip) as an `R8Uint` texture. For
     /// JPLOGO the smooth picture is the whole painting
-    /// ([`picture::jplogo`], decoded here), enhanced once; BEGLOGO's and
+    /// ([`picture::jplogo`], loaded here), decoded once; BEGLOGO's and
     /// ENDLOGO's is `picture` itself.
     pub fn new(gpu: &Gpu, kind: Kind, picture: &Picture) -> LogoPass {
         let device = &gpu.device;
@@ -347,9 +347,9 @@ impl LogoPass {
                 true,
             ),
             None => {
-                let enhanced = Enhanced::new(gpu, size, SCALE);
+                let enhanced = Enhanced::new(gpu, size);
                 let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("logos enhance"),
+                    label: Some("logos decode"),
                 });
                 enhancer.run(
                     gpu,

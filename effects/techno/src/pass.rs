@@ -45,9 +45,9 @@ const TROLL: usize = 127;
 const SIZE: usize = 128;
 const SLOTS: usize = 129;
 
-/// The troll picture's size, and the enhancer's scale over it.
+/// The troll picture's size; smooth decodes it at that size (sharp-pixels
+/// spec §4.3).
 const PICTURE: (u32, u32) = (troll::WIDTH as u32, troll::HEIGHT as u32);
-const SCALE: u32 = 4;
 
 /// The scene codes of `misc.x`.
 const BLACK: f32 = 0.0;
@@ -125,7 +125,11 @@ fn uniforms(scene: &Scene, frame: &Framing, style: Style, is_art: bool, scale: u
         Scene::Troll { slide, fade, rest } => {
             let out_right = w * tview[0] + tview[2];
             // The picture's x 0 at rest is unit 0.
-            // `w`: the texture level for picture rows per output pixel.
+            // `w`: the texture level for picture rows per output pixel. Rows
+            // are the denser axis of a 320×400 picture under the isotropic
+            // fit (0.6 units a row against 1 a column), so this is the
+            // hand-over's "denser axis" (sharp-pixels spec §2.3, §4) without
+            // a `max`.
             let lod = if style == Style::Classic {
                 0.0
             } else {
@@ -173,7 +177,7 @@ pub struct TechnoPass {
     bind_group: wgpu::BindGroup,
     params: wgpu::Buffer,
     enhancer: Enhancer,
-    /// The smooth troll: 320×400 enhanced 4×.
+    /// The smooth troll: 320×400, decoded at its own size (or art).
     troll: Enhanced,
     /// The troll's indices (the enhancer's input, and the classic texture).
     troll_index: wgpu::TextureView,
@@ -232,9 +236,9 @@ impl TechnoPass {
                 true,
             ),
             None => {
-                let enhanced = Enhanced::new(gpu, PICTURE, SCALE);
+                let enhanced = Enhanced::new(gpu, PICTURE);
                 let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("techno enhance"),
+                    label: Some("techno decode"),
                 });
                 enhancer.run(
                     gpu,
@@ -536,32 +540,14 @@ mod tests {
     fn the_uniforms_carry_the_scene() {
         let t = crate::timeline::Timeline::new().unwrap();
         let f = frame(320, 240);
-        let u = uniforms(
-            &t.at(3395.0, Style::Classic),
-            &f,
-            Style::Classic,
-            false,
-            SCALE,
-        );
+        let u = uniforms(&t.at(3395.0, Style::Classic), &f, Style::Classic, false, 1);
         assert_eq!(u[MISC][0], BARS);
         assert_eq!(u[BARS_MISC][..2], [280.0, 280.0]);
         assert_eq!(u[BAR_COLOURS + 4][..3], bars::colour(t_block(&t), 4));
-        let u = uniforms(
-            &t.at(1000.0, Style::Classic),
-            &f,
-            Style::Classic,
-            false,
-            SCALE,
-        );
+        let u = uniforms(&t.at(1000.0, Style::Classic), &f, Style::Classic, false, 1);
         assert_eq!((u[MISC][0], u[MISC][2]), (RINGS, 1.0));
         assert_eq!(u[RINGS_A], [116.0, 53.0, 223.0, 91.0]);
-        let u = uniforms(
-            &t.at(3505.0, Style::Classic),
-            &f,
-            Style::Classic,
-            false,
-            SCALE,
-        );
+        let u = uniforms(&t.at(3505.0, Style::Classic), &f, Style::Classic, false, 1);
         assert_eq!(u[TROLL], [5.0, 24.0, 1.0, 0.0]);
     }
 

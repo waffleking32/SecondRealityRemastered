@@ -119,7 +119,7 @@ fn strip_palette(file: &[[u8; 3]; 256]) -> [[u8; 3]; 256] {
 }
 
 /// JPLOGO's whole 320×400 painting with the strip's palette (for the picture review and the
-/// enhancer); the background is index 0.
+/// decode); the background is index 0.
 pub fn jplogo() -> anyhow::Result<Picture> {
     let mut picture = load(ICEKNGDM_UP, "JPLOGO/ICEKNGDM.UP", 0)?;
     picture.palette = strip_palette(&picture.palette);

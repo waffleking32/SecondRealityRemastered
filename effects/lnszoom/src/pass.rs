@@ -20,9 +20,6 @@ use crate::rotozoom::smooth_params;
 use crate::textures::{ROT_SIDE, face_indices, rotpic_linear};
 use crate::timeline::{LENS_START, ROT_START};
 
-/// The enhancer's scale over the face.
-const FACE_SCALE: u32 = 4;
-
 /// The reference frame, 320 × 240 square units (a row is 1.2 units).
 const REF_W: f64 = 320.0;
 const REF_H: f64 = 240.0;
@@ -192,7 +189,7 @@ impl LnszoomPass {
         };
         let params = uniform("lnszoom params", std::mem::size_of::<Params>());
         let palette = uniform("lnszoom palette", 256 * 16);
-        let face = enhance_face(gpu);
+        let face = decode_face(gpu);
         let side = ROT_SIDE as usize;
         let rotpic = upload_mips(gpu, "lnszoom rotpic", &rotpic_linear(), side, side);
         let sampler = |label, mode| {
@@ -290,7 +287,7 @@ impl LnszoomPass {
 
     /// How many times classic's grid texture has been (re)built since
     /// `new`: once per change of the grid's size.
-    /// The enhanced face's scale: 4 without art, else the art's.
+    /// The face texture's scale: 1 without art, else the art's.
     pub fn face_scale(&self) -> u32 {
         self.face.scale()
     }
@@ -523,9 +520,9 @@ fn half_bytes(level: &[[f32; 4]]) -> Vec<u8> {
         .collect()
 }
 
-/// The face, enhanced once: bundled art if any, else the enhancer's run
-/// over the picture's indices.
-fn enhance_face(gpu: &Gpu) -> Enhanced {
+/// The face, made once: bundled art if any, else the picture's indices
+/// decoded through the palette at their own size, with mips.
+fn decode_face(gpu: &Gpu) -> Enhanced {
     let size = (WIDTH as u32, HEIGHT as u32);
     if let Some(png) = art::lookup("lens") {
         return Enhanced::from_art(gpu, png, size, false).unwrap_or_else(|e| {
@@ -545,11 +542,11 @@ fn enhance_face(gpu: &Gpu) -> Enhanced {
     write_grid(gpu, &index, size.0, size.1, &face_indices());
     let view = index.create_view(&Default::default());
     let enhancer = Enhancer::new(gpu);
-    let face = Enhanced::new(gpu, size, FACE_SCALE);
+    let face = Enhanced::new(gpu, size);
     let mut enc = gpu
         .device
         .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("lnszoom enhance"),
+            label: Some("lnszoom decode"),
         });
     enhancer.run(
         gpu,
@@ -606,30 +603,30 @@ mod tests {
     #[test]
     fn the_smooth_uniforms_follow_the_timeline() {
         let f = frame(320, 180);
-        assert_eq!(smooth_uniforms(0.0, &f, FACE_SCALE).phase, BLACK);
-        assert_eq!(smooth_uniforms(1195.0, &f, FACE_SCALE).phase, BLACK);
-        assert_eq!(smooth_uniforms(1195.9, &f, FACE_SCALE).phase, BLACK);
-        assert_eq!(smooth_uniforms(3195.0, &f, FACE_SCALE).phase, WHITE);
-        assert_eq!(smooth_uniforms(4000.0, &f, FACE_SCALE).phase, WHITE);
-        let wipe = smooth_uniforms(20.0, &f, FACE_SCALE);
+        assert_eq!(smooth_uniforms(0.0, &f, 1).phase, BLACK);
+        assert_eq!(smooth_uniforms(1195.0, &f, 1).phase, BLACK);
+        assert_eq!(smooth_uniforms(1195.9, &f, 1).phase, BLACK);
+        assert_eq!(smooth_uniforms(3195.0, &f, 1).phase, WHITE);
+        assert_eq!(smooth_uniforms(4000.0, &f, 1).phase, WHITE);
+        let wipe = smooth_uniforms(20.0, &f, 1);
         assert_eq!(
             (wipe.phase, wipe.wipe_n, wipe.fade_in),
             (PICTURE, 20.0, 0.0)
         );
-        let lens = smooth_uniforms(530.0, &f, FACE_SCALE);
+        let lens = smooth_uniforms(530.0, &f, 1);
         assert!((lens.phi - 24.0 / 62.0).abs() < 1e-6 && lens.fade_in == 1.0);
         let [x, y] = smooth_centre(56.0);
         assert_eq!(lens.centre, [x as f32, (1.2 * y) as f32]);
-        assert!((smooth_uniforms(482.0, &f, FACE_SCALE).fade_in - 0.5).abs() < 1e-6);
-        assert_eq!(smooth_uniforms(1189.0, &f, FACE_SCALE).fade_in, 0.0);
-        let rot = smooth_uniforms(1196.0, &f, FACE_SCALE);
+        assert!((smooth_uniforms(482.0, &f, 1).fade_in - 0.5).abs() < 1e-6);
+        assert_eq!(smooth_uniforms(1189.0, &f, 1).fade_in, 0.0);
+        let rot = smooth_uniforms(1196.0, &f, 1);
         assert_eq!((rot.phase, rot.flash), (ROT, 70.0));
-        let late = smooth_uniforms(3100.0, &f, FACE_SCALE);
+        let late = smooth_uniforms(3100.0, &f, 1);
         assert_eq!((late.whiten, late.flash), (16.5, 0.0));
         assert!(late.lod_rot > 0.0);
-        assert!((wipe.lod_picture - (4.0f32 * 240.0 / 180.0).log2()).abs() < 1e-6);
+        assert!((wipe.lod_picture - (240.0f32 / 180.0).log2()).abs() < 1e-6);
         assert_eq!(
-            smooth_uniforms(300.0, &frame(1600, 1200), FACE_SCALE).lod_picture,
+            smooth_uniforms(300.0, &frame(1600, 1200), 1).lod_picture,
             0.0
         );
     }

@@ -177,10 +177,13 @@ fn cred_classic(r: vec2<f32>) -> vec3<f32> {
     return srgb_decode(palette6(screen, index) / 63.0);
 }
 
-// The picture at texel position s (premultiplied linear rgba, 1 α on artwork): the
-// enhancer's output sampled de-ringed Catmull-Rom at the level of detail in `u.glyph.z`.
-fn picture_filtered(s: vec2<f32>) -> vec4<f32> {
-    return picture_sample(picture_tex, picture_sampler, s / vec2<f32>(f32(PICTURE_W), f32(PICTURE_H)), u.glyph.z);
+// The picture at pixel position s (premultiplied linear rgba, α 1 on artwork): its own pixels,
+// sharp, at the level of detail in `u.glyph.z` (sharp-pixels spec §4.5; replacement art:
+// filtered). The view is affine, so an output pixel's footprint in picture pixels is known.
+fn picture_at(s: vec2<f32>) -> vec4<f32> {
+    let size = vec2<f32>(f32(PICTURE_W), f32(PICTURE_H));
+    let fw = vec2<f32>(u.view.x, u.view.y / ROW_UNITS);
+    return picture_pixels(picture_tex, picture_sampler, s / size, fw, u.glyph.z, size);
 }
 
 // The share of the output pixel's footprint (k units across, centred on r) inside
@@ -203,7 +206,7 @@ fn backdrop(r: vec2<f32>, screen: u32) -> vec3<f32> {
     return mix(vec3<f32>(luma), s, BACKDROP_SATURATION) * u.motion.y;
 }
 
-// CRED smooth: the backdrop; over it the picture, de-ringed Catmull-Rom, its premultiplied
+// CRED smooth: the backdrop; over it the picture's own pixels (`picture_at`), its premultiplied
 // artwork times its analytic rectangle coverage (in linear light, as its taps); over that,
 // in display units, the caption's α of white (63/63); then decoded. The picture and the
 // caption never overlap.
@@ -218,7 +221,7 @@ fn cred_smooth(p: vec2<f32>, r: vec2<f32>) -> vec3<f32> {
         * overlap(r.y, u.view.y, 0.0, PICTURE_UNITS_H);
     if (cov > 0.0) {
         let s = vec2<f32>(r.x - left, r.y / ROW_UNITS);
-        let c = picture_filtered(s);
+        let c = picture_at(s);
         lin = c.rgb * cov + lin * (1.0 - c.a * cov);
     }
     var d = srgb_encode(max(lin, vec3<f32>(0.0)));

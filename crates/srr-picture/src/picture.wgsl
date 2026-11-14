@@ -1,4 +1,10 @@
 // The picture module's WGSL. All names start with `picture_`.
+//
+// Two ways to draw a picture texture. `picture_sample` is the filtered picture: de-ringed
+// Catmull-Rom over two mips (with `picture_lod`). `picture_pixels` is the picture as sharp pixels
+// (sharp-pixels spec §2): each source pixel a crisp block whose edges ramp over one output pixel,
+// handing over to `picture_sample` when minified; its helpers are `picture_edge`,
+// `picture_footprint_of`, `picture_footprint` and `picture_pixels_lod`.
 
 // Catmull-Rom weights for taps -1, 0, 1, 2 at fraction t.
 fn picture_catmull_rom(t: f32) -> vec4<f32> {
@@ -67,4 +73,82 @@ fn picture_lod(duv_dx: vec2<f32>, duv_dy: vec2<f32>, size: vec2<f32>) -> f32 {
     let fx = length(duv_dx * size);
     let fy = length(duv_dy * size);
     return max(0.0, log2(max(fx, fy)));
+}
+
+// The level of detail at which the hand-over from the pixels to the filtered picture is complete.
+const PICTURE_HANDOVER: f32 = 1.0;
+// The least footprint the edge ramp divides by.
+const PICTURE_MIN_FOOTPRINT: f32 = 1.0 / 1024.0;
+
+// One axis of the sharp rule. `x` is a source position in pixels (pixel i spans [i, i + 1)), `fw`
+// the output pixel's footprint on that axis in source pixels. The output pixel covers
+// [x - w/2, x + w/2], w = clamp(fw, MIN, 1). Returns (i, a): the pixel holding the footprint's low
+// edge, and the share of the footprint in pixel i + 1.
+fn picture_edge(x: f32, fw: f32) -> vec2<f32> {
+    let w = clamp(fw, PICTURE_MIN_FOOTPRINT, 1.0);
+    let lo = x - 0.5 * w;
+    let i = floor(lo);
+    return vec2<f32>(i, clamp((lo - i - (1.0 - w)) / w, 0.0, 1.0));
+}
+
+// An output pixel's footprint in source pixels, per texture axis, from the two screen derivatives
+// of the source position: each axis's gradient length, so an edge's ramp is one output pixel wide
+// measured across the edge at any rotation.
+fn picture_footprint_of(dst_dx: vec2<f32>, dst_dy: vec2<f32>) -> vec2<f32> {
+    return vec2<f32>(
+        length(vec2<f32>(dst_dx.x, dst_dy.x)),
+        length(vec2<f32>(dst_dx.y, dst_dy.y)),
+    );
+}
+
+// The same from the hardware derivatives of the source position `st` (pixels). Call it in uniform
+// control flow, on a position that is continuous across the screen: before any wrap, clamp or
+// branch (sharp-pixels spec §2.4).
+fn picture_footprint(st: vec2<f32>) -> vec2<f32> {
+    return picture_footprint_of(dpdxFine(st), dpdyFine(st));
+}
+
+// The picture as sharp pixels. `uv` is normalised; `size` is the source picture's size in pixels;
+// `fw` is the output pixel's footprint in source pixels per axis; `lod` is the level of detail in
+// this texture's levels, as picture_sample's. A texture of the picture's own size holds the
+// original pixels: each is a crisp block whose edges ramp over one output pixel (the box average
+// of the nearest-neighbour picture over the footprint, as one bilinear tap at level 0), handing
+// over to picture_sample as lod goes from 0 to PICTURE_HANDOVER. A larger texture is replacement
+// art and is picture_sample alone. Addressing is the sampler's, which must be linear.
+fn picture_pixels(
+    t: texture_2d<f32>,
+    s: sampler,
+    uv: vec2<f32>,
+    fw: vec2<f32>,
+    lod: f32,
+    size: vec2<f32>,
+) -> vec4<f32> {
+    if (any(vec2<f32>(textureDimensions(t, 0)) != size)) {
+        return picture_sample(t, s, uv, lod);
+    }
+    let k = clamp(lod / PICTURE_HANDOVER, 0.0, 1.0);
+    var c = vec4<f32>(0.0);
+    if (k < 1.0) {
+        let st = uv * size;
+        let ex = picture_edge(st.x, fw.x);
+        let ey = picture_edge(st.y, fw.y);
+        c = textureSampleLevel(t, s, (vec2<f32>(ex.x + ex.y, ey.x + ey.y) + 0.5) / size, 0.0);
+    }
+    if (k > 0.0) {
+        c = mix(c, picture_sample(t, s, uv, lod), k);
+    }
+    return c;
+}
+
+// The level of detail to give picture_pixels where the footprint varies across the screen (a
+// curved map: the lens, the jelly). `lod` is the view's, as picture_pixels'; `fw` is the whole
+// output pixel's footprint in source pixels. Where the map itself minifies (fw > 1) the level
+// rises to the footprint's own, so those pixels hand over to the mips; where it magnifies the log
+// is negative and `lod` stands. Replacement art (a texture larger than `size`) keeps `lod`: its
+// levels are not the picture's, and its behaviour does not change.
+fn picture_pixels_lod(t: texture_2d<f32>, fw: vec2<f32>, lod: f32, size: vec2<f32>) -> f32 {
+    if (any(vec2<f32>(textureDimensions(t, 0)) != size)) {
+        return lod;
+    }
+    return max(lod, log2(max(max(fw.x, fw.y), PICTURE_MIN_FOOTPRINT)));
 }

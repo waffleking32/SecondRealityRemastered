@@ -1,7 +1,11 @@
-//! Dumps before/after images of the nine pictures at 4x for the tuning review.
+//! Dumps the pictures as the smooth style draws them, for a look without running the demo.
 //!
-//! `cargo run -p picture-review --release -- OUT_DIR` writes `src`, `before`, `after`, `edge`,
-//! `pairs` and `crops` folders under `OUT_DIR`.
+//! `cargo run -p picture-review --release -- OUT_DIR` writes, per picture, under `OUT_DIR`:
+//! `src/` (the 1× picture in its palette, which `assets/art/README.md`'s recipe starts from),
+//! `bicubic/` (the filtered picture: the CPU Catmull-Rom, what smooth drew before sharp pixels and
+//! what replacement art still gets), `sharp/` (the picture through the real `picture_pixels`), and
+//! `pairs/` and `crops/` with the two side by side. `--mag M` is output pixels per source column
+//! (default 9, the logos at 4K 16:9); a source row is `M × aspect` output pixels tall.
 
 mod image;
 mod sources;
@@ -11,22 +15,26 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use image::Rgb;
 use sources::Source;
-use srr_gpu::{Gpu, read_f16, srgb};
-use srr_picture::{Enhanced, Enhancer, Input, MaskRule, Tuning};
+use srr_gpu::{COLOR_FORMAT, Gpu, Target, read_f16, srgb};
+use srr_picture::{Enhanced, Enhancer, Input, MaskRule};
 
-const SCALE: u32 = 4;
+/// The default `--mag`: a 320-column picture across 2880 pixels, the 4:3 fit of a 4K 16:9 frame.
+const MAG: f32 = 9.0;
 
-/// `(picture, label, x, y, w, h)` in 4x pixels.
+/// The largest output side: every adapter's 2-D texture limit.
+const MAX_SIDE: usize = 8192;
+
+/// `(picture, label, x, y, w, h)` in source pixels.
 const CROPS: [(&str, &str, usize, usize, usize, usize); 9] = [
-    ("beglogo", "title", 0, 0, 1280, 560),
-    ("beglogo", "shade", 200, 640, 640, 640),
-    ("troll", "face", 320, 320, 640, 640),
-    ("lens", "cheek", 480, 240, 640, 480),
-    ("hoi", "trees", 960, 0, 640, 600),
-    ("cred-01", "full", 0, 0, 640, 400),
-    ("jplogo", "cube", 280, 400, 736, 640),
-    ("hillback", "leaves", 0, 0, 640, 640),
-    ("pam-20", "full", 0, 0, 1280, 800),
+    ("beglogo", "title", 0, 0, 320, 140),
+    ("beglogo", "shade", 50, 160, 160, 160),
+    ("troll", "face", 80, 80, 160, 160),
+    ("lens", "cheek", 120, 60, 160, 120),
+    ("hoi", "trees", 240, 0, 160, 150),
+    ("cred-01", "full", 0, 0, 160, 100),
+    ("jplogo", "cube", 70, 100, 184, 160),
+    ("hillback", "leaves", 0, 0, 160, 160),
+    ("pam-20", "full", 0, 0, 320, 200),
 ];
 
 fn main() {
@@ -36,21 +44,25 @@ fn main() {
     }
 }
 
-/// A requested crop of the 4x images, zoomed by `zoom`.
+/// A requested crop of the output images, zoomed by `zoom`.
+#[derive(Debug, PartialEq)]
 struct Crop {
     name: String,
+    /// x, y, w, h in output pixels.
     rect: [usize; 4],
     zoom: usize,
 }
 
+#[derive(Debug, PartialEq)]
 struct Args {
     out: PathBuf,
-    tuning: Tuning,
+    mag: f32,
     crops: Vec<Crop>,
 }
 
-const USAGE: &str = "usage: picture-review [--tuning T_LO,T_HI,SIGMA_C,SIGMA_S[,N_BAND,N_TEXTURE[,N_RADIUS]]] \
-[--crop NAME:X,Y,W,H:ZOOM]... OUT_DIR";
+const USAGE: &str = "usage: picture-review [--mag M] [--crop NAME:X,Y,W,H:ZOOM]... OUT_DIR
+  --mag M   output pixels per source column (default 9, at least 1, fractions allowed)
+  --crop    a rectangle of NAME's output image in output pixels, enlarged ZOOM times";
 
 fn numbers<T: std::str::FromStr>(s: &str, n: usize) -> Result<Vec<T>> {
     let v: Vec<T> = s
@@ -62,26 +74,13 @@ fn numbers<T: std::str::FromStr>(s: &str, n: usize) -> Result<Vec<T>> {
     Ok(v)
 }
 
-fn parse_args() -> Result<Args> {
-    let mut args = std::env::args().skip(1);
-    let (mut out, mut tuning, mut crops) = (None, Tuning::default(), Vec::new());
+fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args> {
+    let (mut out, mut mag, mut crops) = (None, MAG, Vec::new());
     while let Some(a) = args.next() {
         match a.as_str() {
-            "--tuning" => {
-                let text = args.next().context(USAGE)?;
-                let n = text.split(',').count();
-                anyhow::ensure!(matches!(n, 4 | 6 | 7), "{USAGE}");
-                let v: Vec<f32> = numbers(&text, n)?;
-                tuning = Tuning {
-                    t_lo: v[0],
-                    t_hi: v[1],
-                    sigma_c: v[2],
-                    sigma_s: v[3],
-                    n_band: v.get(4).copied().unwrap_or(tuning.n_band),
-                    n_texture: v.get(5).copied().unwrap_or(tuning.n_texture),
-                    n_radius: v.get(6).map_or(tuning.n_radius, |&r| r as i32),
-                    ..tuning
-                };
+            "--mag" => {
+                mag = numbers::<f32>(&args.next().context(USAGE)?, 1)?[0];
+                anyhow::ensure!(mag.is_finite() && mag >= 1.0, "--mag must be at least 1");
             }
             "--crop" => {
                 let spec = args.next().context(USAGE)?;
@@ -96,29 +95,34 @@ fn parse_args() -> Result<Args> {
                     zoom: zoom[0],
                 });
             }
-            _ if out.is_none() => out = Some(PathBuf::from(a)),
+            _ if out.is_none() && !a.starts_with("--") => out = Some(PathBuf::from(a)),
             _ => bail!("{USAGE}"),
         }
     }
     Ok(Args {
         out: out.context(USAGE)?,
-        tuning,
+        mag,
         crops,
     })
 }
 
+/// The output size of a `size` picture whose rows are `aspect` columns tall, at `mag` output
+/// pixels a column.
+fn output_size(size: (u32, u32), aspect: f32, mag: f32) -> (usize, usize) {
+    (
+        (size.0 as f32 * mag).round() as usize,
+        (size.1 as f32 * mag * aspect).round() as usize,
+    )
+}
+
 fn run() -> Result<()> {
-    let Args { out, tuning, crops } = parse_args()?;
-    let t = &tuning;
-    eprintln!(
-        "tuning: T_LO={} T_HI={} SIGMA_C={} SIGMA_S={} LV2={} N_BAND={} N_TEXTURE={} N_RADIUS={}",
-        t.t_lo, t.t_hi, t.sigma_c, t.sigma_s, t.lv2_coefficient, t.n_band, t.n_texture, t.n_radius
-    );
-    for dir in ["src", "before", "after", "edge", "pairs", "crops"] {
+    let Args { out, mag, crops } = parse_args(std::env::args().skip(1))?;
+    eprintln!("mag: {mag} output pixels a source column");
+    for dir in ["src", "bicubic", "sharp", "pairs", "crops"] {
         std::fs::create_dir_all(out.join(dir))?;
     }
     let gpu = Gpu::headless().context("no GPU adapter")?;
-    let enhancer = Enhancer::with_tuning(&gpu, &tuning);
+    let review = Review::new(&gpu);
     let started = std::time::Instant::now();
     let mut failed = Vec::new();
     for source in sources::all()? {
@@ -126,7 +130,7 @@ fn run() -> Result<()> {
             continue;
         }
         let t = std::time::Instant::now();
-        match dump(&gpu, &enhancer, &source, &out, &crops) {
+        match dump(&gpu, &review, &source, &out, mag, &crops) {
             Ok(()) => eprintln!("{}: ok ({:.1}s)", source.name, t.elapsed().as_secs_f32()),
             Err(e) => {
                 eprintln!("{}: FAILED: {e:#}", source.name);
@@ -141,8 +145,188 @@ fn run() -> Result<()> {
     Ok(())
 }
 
-fn dump(gpu: &Gpu, enhancer: &Enhancer, s: &Source, out: &Path, crops: &[Crop]) -> Result<()> {
+/// The sharp view: the whole picture over the whole target, through `picture_pixels` at level 0.
+const SHARP: &str = r"
+struct P {
+    // xy: the target's size in pixels; zw: the picture's size in pixels.
+    sizes: vec4<f32>,
+};
+@group(0) @binding(0) var<uniform> u: P;
+@group(0) @binding(1) var tex: texture_2d<f32>;
+@group(0) @binding(2) var samp: sampler;
+
+@vertex
+fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
+    return vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
+}
+
+@fragment
+fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
+    // An output pixel's footprint in source pixels, per axis: (1/M, 1/(M·aspect)).
+    let fw = u.sizes.zw / u.sizes.xy;
+    return picture_pixels(tex, samp, p.xy / u.sizes.xy, fw, 0.0, u.sizes.zw);
+}
+";
+
+/// The decode and the sharp view's pipeline.
+struct Review {
+    enhancer: Enhancer,
+    pipe: wgpu::RenderPipeline,
+    sampler: wgpu::Sampler,
+}
+
+impl Review {
+    fn new(gpu: &Gpu) -> Review {
+        let device = &gpu.device;
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("picture-review sharp"),
+            source: wgpu::ShaderSource::Wgsl(srr_picture::with_wgsl(SHARP).into()),
+        });
+        let pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("picture-review sharp"),
+            layout: None,
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs"),
+                compilation_options: Default::default(),
+                targets: &[Some(COLOR_FORMAT.into())],
+            }),
+            primitive: Default::default(),
+            depth_stencil: None,
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+        Review {
+            enhancer: Enhancer::new(gpu),
+            pipe,
+            sampler: device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("picture-review linear clamp"),
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                mipmap_filter: wgpu::MipmapFilterMode::Linear,
+                ..Default::default()
+            }),
+        }
+    }
+
+    /// `s` decoded, then drawn over an `ow` x `oh` target with `picture_pixels`; linear RGBA.
+    fn sharp(&self, gpu: &Gpu, s: &Source, ow: usize, oh: usize) -> Result<Vec<[f32; 4]>> {
+        let device = &gpu.device;
+        let index = upload(gpu, s);
+        let view = index.create_view(&Default::default());
+        let decoded = Enhanced::new(gpu, s.size);
+        let sizes = [ow as f32, oh as f32, s.size.0 as f32, s.size.1 as f32];
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("picture-review sharp"),
+            size: 16,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        gpu.queue.write_buffer(
+            &buffer,
+            0,
+            &sizes
+                .iter()
+                .flat_map(|v| v.to_le_bytes())
+                .collect::<Vec<u8>>(),
+        );
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("picture-review sharp"),
+            layout: &self.pipe.get_bind_group_layout(0),
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(decoded.view()),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+            ],
+        });
+        let target = Target::new(gpu, ow as u32, oh as u32, 1);
+        let mut enc = device.create_command_encoder(&Default::default());
+        self.enhancer.run(
+            gpu,
+            &mut enc,
+            &Input {
+                index: &view,
+                size: s.size,
+                mask: s.mask,
+                cutout: s.cutout,
+            },
+            &s.palette,
+            &decoded,
+        );
+        {
+            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("picture-review sharp"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &target.view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.pipe);
+            pass.set_bind_group(0, &group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        gpu.queue.submit([enc.finish()]);
+        let (w, h, px) = read_f16(gpu, &target.texture, 0);
+        anyhow::ensure!(
+            (w as usize, h as usize) == (ow, oh),
+            "output is {w}x{h}, not {ow}x{oh}"
+        );
+        Ok(px.as_chunks::<4>().0.to_vec())
+    }
+}
+
+/// Linear (premultiplied) RGBA to an 8-bit sRGB image over black.
+fn encoded(w: usize, h: usize, linear: &[[f32; 4]]) -> Rgb {
+    Rgb {
+        w,
+        h,
+        data: linear
+            .iter()
+            .flat_map(|p| [0, 1, 2].map(|k| encode8(p[k])))
+            .collect(),
+    }
+}
+
+fn dump(
+    gpu: &Gpu,
+    review: &Review,
+    s: &Source,
+    out: &Path,
+    mag: f32,
+    crops: &[Crop],
+) -> Result<()> {
     let (w, h) = (s.size.0 as usize, s.size.1 as usize);
+    let (ow, oh) = output_size(s.size, s.aspect, mag);
+    anyhow::ensure!(
+        ow <= MAX_SIDE && oh <= MAX_SIDE,
+        "the {ow}x{oh} output is larger than {MAX_SIDE}: lower --mag"
+    );
     let file = |dir: &str| out.join(dir).join(format!("{}.png", s.name));
 
     // 1x source in palette colours.
@@ -159,7 +343,8 @@ fn dump(gpu: &Gpu, enhancer: &Enhancer, s: &Source, out: &Path, crops: &[Crop]) 
     };
     src.write(&file("src"))?;
 
-    // CPU reference: Catmull-Rom in linear light, premultiplied by the mask when cutting out.
+    // The filtered picture on the CPU: Catmull-Rom in linear light, premultiplied by the mask when
+    // cutting out.
     let linear: Vec<[f32; 4]> = s
         .index
         .iter()
@@ -176,89 +361,37 @@ fn dump(gpu: &Gpu, enhancer: &Enhancer, s: &Source, out: &Path, crops: &[Crop]) 
                 .unwrap()
         })
         .collect();
-    let scale = SCALE as usize;
-    let big = image::catmull_rom(&linear, w, h, scale);
-    let before = Rgb {
-        w: w * scale,
-        h: h * scale,
-        data: big
-            .iter()
-            .flat_map(|p| [0, 1, 2].map(|k| encode8(p[k])))
-            .collect(),
-    };
-    before.write(&file("before"))?;
+    let bicubic = encoded(ow, oh, &image::catmull_rom(&linear, w, h, ow, oh));
+    bicubic.write(&file("bicubic"))?;
 
-    // The enhancer.
-    let tex = upload(gpu, s);
-    let view = tex.create_view(&Default::default());
-    let enhanced = Enhanced::new(gpu, s.size, SCALE);
-    let mut enc = gpu.device.create_command_encoder(&Default::default());
-    enhancer.run(
-        gpu,
-        &mut enc,
-        &Input {
-            index: &view,
-            size: s.size,
-            mask: s.mask,
-            cutout: s.cutout,
-        },
-        &s.palette,
-        &enhanced,
-    );
-    gpu.queue.submit([enc.finish()]);
-    let (ow, oh, px) = read_f16(gpu, enhanced.texture(), 0);
-    anyhow::ensure!(
-        (ow as usize, oh as usize) == (w * scale, h * scale),
-        "output is {ow}x{oh}"
-    );
-    let after = Rgb {
-        w: ow as usize,
-        h: oh as usize,
-        data: px
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .flat_map(|p| [0, 1, 2].map(|k| encode8(p[k])))
-            .collect(),
-    };
-    after.write(&file("after"))?;
-
-    let edge_tex = enhanced.edge_texture().context("no edge texture")?;
-    let (ew, eh, e) = read_f16(gpu, edge_tex, 0);
-    let grey: Vec<u8> = e
-        .iter()
-        .map(|&v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
-        .collect();
-    anyhow::ensure!(
-        grey.len() == (ew * eh) as usize,
-        "edge map has {} values",
-        grey.len()
-    );
-    image::write_grey(&file("edge"), ew as usize, eh as usize, &grey)?;
+    // The picture as smooth draws it: decoded, then through `picture_pixels`.
+    let sharp = encoded(ow, oh, &review.sharp(gpu, s, ow, oh)?);
+    sharp.write(&file("sharp"))?;
 
     if crops.is_empty() {
-        before.beside(&after).write(&file("pairs"))?;
+        bicubic.beside(&sharp).write(&file("pairs"))?;
+        let (kx, ky) = (ow as f32 / w as f32, oh as f32 / h as f32);
         for (_, label, x, y, cw, ch) in CROPS.iter().filter(|c| c.0 == s.name) {
             let path = out.join("crops").join(format!("{}-{label}.png", s.name));
-            before
-                .crop(*x, *y, *cw, *ch)
-                .beside(&after.crop(*x, *y, *cw, *ch))
+            let px = |v: usize, k: f32| (v as f32 * k).round() as usize;
+            let (x, y, cw, ch) = (px(*x, kx), px(*y, ky), px(*cw, kx), px(*ch, ky));
+            bicubic
+                .crop(x, y, cw, ch)
+                .beside(&sharp.crop(x, y, cw, ch))
                 .write(&path)?;
         }
     }
     for c in crops.iter().filter(|c| c.name == s.name) {
         let [x, y, cw, ch] = c.rect;
         anyhow::ensure!(
-            cw > 0 && ch > 0 && x < before.w && y < before.h,
-            "crop {x},{y},{cw},{ch} of {} is outside the {}x{} 4x picture",
+            cw > 0 && ch > 0 && x < ow && y < oh,
+            "crop {x},{y},{cw},{ch} of {} is outside the {ow}x{oh} output",
             s.name,
-            before.w,
-            before.h
         );
         let path = out
             .join("crops")
             .join(format!("{}-{x}x{y}-{cw}x{ch}-z{}.png", s.name, c.zoom));
-        let (b, a) = (before.crop(x, y, cw, ch), after.crop(x, y, cw, ch));
+        let (b, a) = (bicubic.crop(x, y, cw, ch), sharp.crop(x, y, cw, ch));
         b.zoom(c.zoom).beside(&a.zoom(c.zoom)).write(&path)?;
     }
     Ok(())
@@ -305,4 +438,68 @@ fn upload(gpu: &Gpu, s: &Source) -> wgpu::Texture {
         extent,
     );
     tex
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(args: &[&str]) -> Result<Args> {
+        parse_args(args.iter().map(|a| a.to_string()))
+    }
+
+    #[test]
+    fn the_default_magnification_is_the_logos_at_4k() {
+        let a = parse(&["out"]).unwrap();
+        assert_eq!((a.out, a.mag), (PathBuf::from("out"), 9.0));
+        assert!(a.crops.is_empty());
+        assert_eq!(output_size((320, 400), 0.6, a.mag), (2880, 2160));
+        assert_eq!(output_size((160, 100), 1.2, a.mag), (1440, 1080));
+    }
+
+    #[test]
+    fn mag_takes_a_fraction_of_at_least_one() {
+        let a = parse(&["--mag", "4.6875", "out"]).unwrap();
+        assert_eq!(a.mag, 4.6875);
+        assert_eq!(output_size((320, 400), 0.6, a.mag), (1500, 1125));
+        assert!(parse(&["--mag", "0.5", "out"]).is_err());
+        assert!(parse(&["--mag", "x", "out"]).is_err());
+        assert!(parse(&["--mag"]).is_err());
+    }
+
+    #[test]
+    fn a_crop_is_a_name_a_rectangle_and_a_zoom() {
+        let a = parse(&["--crop", "troll:10,20,30,40:3", "out"]).unwrap();
+        assert_eq!(
+            a.crops,
+            [Crop {
+                name: "troll".to_string(),
+                rect: [10, 20, 30, 40],
+                zoom: 3
+            }]
+        );
+        assert!(parse(&["--crop", "troll:10,20,30:3", "out"]).is_err());
+        assert!(parse(&["--crop", "troll:10,20,30,40:0", "out"]).is_err());
+    }
+
+    #[test]
+    fn the_removed_tuning_flag_and_a_missing_folder_are_usage_errors() {
+        assert!(parse(&["--tuning", "0.06,0.14,0.05,1.4", "out"]).is_err());
+        assert!(parse(&[]).is_err());
+        assert!(parse(&["a", "b"]).is_err());
+    }
+
+    #[test]
+    fn the_built_in_crops_lie_inside_their_pictures() {
+        let sizes = |n: &str| match n {
+            "beglogo" | "troll" | "jplogo" => (320, 400),
+            "hoi" => (640, 150),
+            "cred-01" => (160, 100),
+            _ => (320, 200),
+        };
+        for (name, label, x, y, w, h) in CROPS {
+            let (pw, ph) = sizes(name);
+            assert!(x + w <= pw && y + h <= ph, "{name}-{label}");
+        }
+    }
 }

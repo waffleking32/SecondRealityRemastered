@@ -1,5 +1,5 @@
 //! Smooth's two source images (spec §4.6, §4.8): the face's 320×200 indices
-//! (enhanced by `srr-picture`) and `rotpic` in linear light (mipped by
+//! (decoded by `srr-picture`) and `rotpic` in linear light (mipped by
 //! `srr_picture::mips`), from `P`'s entries 0–63.
 
 use srr_gpu::srgb;
@@ -24,7 +24,7 @@ fn linear_palette() -> [[f32; 4]; 64] {
 /// The 320×200 picture's indices. The shader clamps its coordinates to the
 /// painted bounds before sampling, so the black margins are never shown;
 /// they hold the painted edge extended (each texel the clamped one), so the
-/// enhancer's taps and mip levels near the clamp see that edge, not the black.
+/// filter's taps and mip levels near the clamp see that edge, not the black.
 pub fn face_indices() -> Vec<u8> {
     let picture = &data().picture;
     (0..HEIGHT)

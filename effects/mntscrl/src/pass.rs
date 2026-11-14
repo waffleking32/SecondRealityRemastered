@@ -226,7 +226,8 @@ pub struct MntscrlPass {
     /// of the level above (the downsample's source).
     picture_levels: Vec<wgpu::TextureView>,
     down_binds: Vec<wgpu::BindGroup>,
-    /// Smooth's picture through the enhancer, 4× over HILLBACK's 320×200.
+    /// Smooth's picture: HILLBACK's 320×200 decoded through the tick's
+    /// palette at its own size, with mips.
     enhancer: Enhancer,
     enhanced: Enhanced,
     index_view: wgpu::TextureView,
@@ -579,9 +580,9 @@ impl MntscrlPass {
         gpu.queue
             .write_buffer(&indices, 0, bytemuck::cast_slice(&timeline.indices));
 
-        // Smooth's picture, enhanced once in the tick-0 palette.
+        // Smooth's picture, decoded once in the tick-0 palette.
         let enhancer = Enhancer::new(gpu);
-        let enhanced = Enhanced::new(gpu, pic, 4);
+        let enhanced = Enhanced::new(gpu, pic);
         let mut pass = MntscrlPass {
             params,
             statics,
@@ -605,9 +606,9 @@ impl MntscrlPass {
             target: None,
         };
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("mntscrl enhance"),
+            label: Some("mntscrl decode"),
         });
-        pass.enhance(gpu, &mut enc, &smooth::palette(data, 0.0));
+        pass.decode(gpu, &mut enc, &smooth::palette(data, 0.0));
         gpu.queue.submit([enc.finish()]);
         pass
     }
@@ -715,8 +716,9 @@ impl MntscrlPass {
         }
     }
 
-    /// Runs the enhancer on HILLBACK's indices in `palette` (6-bit).
-    fn enhance(&mut self, gpu: &Gpu, enc: &mut wgpu::CommandEncoder, palette: &[[f32; 3]; 256]) {
+    /// Decodes HILLBACK's indices through `palette` (6-bit) into smooth's
+    /// picture and rebuilds its mips.
+    fn decode(&mut self, gpu: &Gpu, enc: &mut wgpu::CommandEncoder, palette: &[[f32; 3]; 256]) {
         self.enhancer.run(
             gpu,
             enc,
@@ -733,7 +735,7 @@ impl MntscrlPass {
         self.runs += 1;
     }
 
-    /// How many times the enhancer has run on the picture.
+    /// How many times the picture has been decoded.
     pub fn runs(&self) -> u32 {
         self.runs
     }
@@ -812,7 +814,7 @@ impl MntscrlPass {
             }
             Style::Smooth => {
                 if self.last_palette.as_ref() != Some(&state.palette) {
-                    self.enhance(gpu, enc, &state.palette);
+                    self.decode(gpu, enc, &state.palette);
                 }
                 self.record_smooth_inputs(gpu, enc, (frame.width, frame.height));
                 let bind = &self.target.as_ref().expect("made").bind;

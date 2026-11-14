@@ -133,8 +133,8 @@ fn classic_cells_equal_the_reference() {
 
 /// Smooth at t = 261 (frame 15 exactly, α = 0, no wash), 320 × 180: where the
 /// frame's 3 × 3 neighbourhood of the pixel's cell is one index (inside the
-/// band, so the canvas is the background page there), base + the enhanced
-/// frame − the enhanced background is the frame's colour, as classic shows it, within 2/255.
+/// band, so the canvas is the background page there), base + the frame − the
+/// background is the frame's colour, as classic shows it, within 2/255.
 #[test]
 fn smooth_at_a_whole_frame_is_the_frame() {
     let Some(gpu) = require_adapter() else { return };
@@ -171,6 +171,60 @@ fn smooth_at_a_whole_frame_is_the_frame() {
     }
     eprintln!("{checked} uniform pixels checked");
     assert!(checked > 20_000, "only {checked} uniform pixels");
+    assert_eq!(bad, 0, "{bad} of {checked} pixels differ");
+}
+
+/// Sharp pixels (sharp-pixels spec §4.10): smooth at t = 261 (frame 15
+/// exactly, α = 0, no wash) at 1280 × 720 (4 px a column, 4.8 a row). Every
+/// output pixel whose footprint lies inside one frame pixel is that pixel's
+/// colour, as classic shows it (classic is the port's picture there,
+/// `classic_cells_equal_the_reference`), within 2/255: edges included, not
+/// only flat areas.
+#[test]
+fn smooth_at_a_whole_frame_is_the_frames_pixels() {
+    let Some(gpu) = require_adapter() else { return };
+    let (w, h) = (1280u32, 720u32);
+    let t = 261.0;
+    assert_eq!(timeline::phi(t), 15.0);
+    assert_eq!(pam::wash::smooth_wash(t), 0.0);
+    let smooth = render(&gpu, &mut Pam::new(Style::Smooth), t, w, h);
+    let classic = render(&gpu, &mut Pam::new(Style::Classic), t, w, h);
+    let frame = &anim::drawn()[15];
+    let (fx, fy) = (0.25f64, 0.25 / 1.2);
+    let interior = |s: f64, f: f64| {
+        let fr = s - s.floor();
+        fr >= f / 2.0 + 0.02 && fr <= 1.0 - f / 2.0 - 0.02
+    };
+    let (mut area, mut checked, mut edges, mut bad) = (0, 0, 0, 0);
+    for y in 0..h {
+        let sy = frame_row(y, w, h);
+        if !(26.0..174.0).contains(&sy) {
+            continue;
+        }
+        for x in 0..w {
+            let sx = (f64::from(x) + 0.5) / 4.0;
+            area += 1;
+            if !interior(sx, fx) || !interior(sy, fy) {
+                continue;
+            }
+            checked += 1;
+            let (cx, cy) = (sx as usize, sy as usize);
+            let own = frame[cy * 320 + cx];
+            if cx > 0 && frame[cy * 320 + cx - 1] != own || frame[(cy - 1) * 320 + cx] != own {
+                edges += 1;
+            }
+            let (s, c) = (pixel(&smooth, w, x, y), pixel(&classic, w, x, y));
+            if (0..3).any(|i| s[i].abs_diff(c[i]) > 2) {
+                if bad < 10 {
+                    eprintln!("({x}, {y}) frame ({sx:.3}, {sy:.3}): smooth {s:?}, classic {c:?}");
+                }
+                bad += 1;
+            }
+        }
+    }
+    eprintln!("{checked} interior pixels of {area} checked, {edges} beside an edge");
+    assert!(checked * 10 >= area, "{checked} interior of {area}");
+    assert!(edges > 10_000, "only {edges} pixels beside an edge");
     assert_eq!(bad, 0, "{bad} of {checked} pixels differ");
 }
 

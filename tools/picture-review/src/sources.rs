@@ -3,10 +3,13 @@
 use anyhow::Result;
 use srr_picture::{MaskRule, Palette};
 
-/// One picture to enhance.
+/// One picture to review.
 pub struct Source {
     pub name: String,
     pub size: (u32, u32),
+    /// A row's height over a column's width on screen: 0.6 for the 320×400 pictures, 1.2 for the
+    /// rest.
+    pub aspect: f32,
     pub index: Vec<u8>,
     /// The green channel of an `Rg8Uint` upload (1 = opaque), when the rule reads it.
     pub green: Option<Vec<u8>>,
@@ -21,6 +24,7 @@ impl Source {
         Source {
             name: name.to_string(),
             size: (size.0 as u32, size.1 as u32),
+            aspect: if size == (320, 400) { 0.6 } else { 1.2 },
             index,
             green: None,
             palette,

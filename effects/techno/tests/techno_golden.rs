@@ -192,9 +192,8 @@ fn classic_9_16_troll_has_no_black_side_columns() {
 /// Ruling TC4: in 9:16 the rows above the picture repeat its top row (no
 /// flat band). Ruling TC6: at rest, smooth extends the painted columns 44 and
 /// 276 over the asset's index-0 margins in every shape, 4:3 included;
-/// classic keeps the original's black margins. Smooth no longer shows the
-/// palette at texel centres (the picture enhancer de-bands by design), so
-/// its margins are checked against the painted edge columns instead.
+/// classic keeps the original's black margins. Smooth's margins are checked
+/// against the pixel at the painted edge columns.
 #[test]
 fn the_troll_extends_its_edges_at_rest() {
     let Some(mut rig) = Rig::new() else { return };
@@ -231,8 +230,7 @@ fn the_troll_extends_its_edges_at_rest() {
     );
 
     // Smooth at 4:3: the margins carry columns 44 and 276 on every row
-    // (the shading itself is the enhancer's de-banded one, so the margin is
-    // compared with the pixel at the painted edge, not with the palette).
+    // (the margin is compared with the pixel at the painted edge).
     let (w, h) = (1600, 1200);
     let rgba = rig.render(3600.0, Style::Smooth, w, h);
     let close = |got: [u8; 3], want: [u8; 3], what: &str| {
@@ -275,6 +273,54 @@ fn the_troll_extends_its_edges_at_rest() {
         let rgba = rig.render(3480.0, style, w, h);
         assert_eq!(pixel(&rgba, w, 0, 90), [0; 3], "{style:?} 16:9 mid-pan");
     }
+}
+
+/// Sharp pixels (sharp-pixels spec §4.3): at rest at 1500×1125 (4.6875 px a
+/// column, 2.8125 a row) every output pixel whose footprint lies inside one
+/// troll pixel is that pixel's palette colour. Columns 45..=275 only: outside
+/// them ruling TC6 extends the painted columns on purpose.
+#[test]
+fn the_smooth_troll_is_its_pixels() {
+    let Some(mut rig) = Rig::new() else { return };
+    let picture = rig.timeline.picture().clone();
+    let (w, h) = (1500u32, 1125u32);
+    let rgba = rig.render(3600.0, Style::Smooth, w, h);
+    let k = troll_transform(&Framing {
+        width: w,
+        height: h,
+    })
+    .map(f64::from);
+    let (fx, fy) = (k[0], k[1] / 0.6);
+    let interior = |s: f64, f: f64| {
+        let fr = s - s.floor();
+        fr >= f / 2.0 + 0.02 && fr <= 1.0 - f / 2.0 - 0.02
+    };
+    let (mut area, mut checked) = (0usize, 0usize);
+    for py in 0..h as usize {
+        for px in 0..w as usize {
+            let sx = (px as f64 + 0.5) * k[0] + k[2];
+            let sy = ((py as f64 + 0.5) * k[1] + k[3]) / 0.6;
+            if !(45.0..276.0).contains(&sx) || !(0.0..400.0).contains(&sy) {
+                continue;
+            }
+            area += 1;
+            if !interior(sx, fx) || !interior(sy, fy) {
+                continue;
+            }
+            checked += 1;
+            let want =
+                picture.palette[usize::from(picture.pixels[sy as usize * 320 + sx as usize])];
+            let got = pixel(&rgba, w, px, py);
+            for c in 0..3 {
+                let b = byte(want[c]);
+                assert!(
+                    (f32::from(got[c]) - b).abs() <= 2.0,
+                    "({px}, {py}) source ({sx:.3}, {sy:.3}): {got:?}, want {b} in {c}"
+                );
+            }
+        }
+    }
+    assert!(checked * 10 >= area, "{checked} interior of {area}");
 }
 
 /// The enhancer runs at construction, then only when the flash offset

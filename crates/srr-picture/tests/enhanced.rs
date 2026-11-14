@@ -1,57 +1,36 @@
 //! `Enhanced` allocation, `from_art`, and `picture_sample` on the GPU.
 
+mod common;
+
+use common::{checker_png, encode_png};
 use srr_gpu::{COLOR_FORMAT, Gpu, read_f16, render_to_rgba, require_adapter, srgb};
 use srr_picture::Enhanced;
 use srr_picture::mips::mip_chain;
 
 #[test]
-fn new_has_the_scale_size_and_a_full_chain() {
+fn new_is_the_pictures_size_with_a_full_chain() {
     let Some(gpu) = require_adapter() else { return };
-    let e = Enhanced::new(&gpu, (320, 400), 4);
-    assert_eq!(e.size(), (1280, 1600));
+    let e = Enhanced::new(&gpu, (320, 400));
+    assert_eq!(e.size(), (320, 400));
     assert_eq!(e.picture(), (320, 400));
-    assert_eq!(e.scale(), 4);
-    assert_eq!(e.mip_levels(), 11);
-    assert_eq!(e.lod_bias(), 2.0);
-    assert!(e.edge_texture().is_some());
-    assert!(e.deband_texture().is_some());
+    assert_eq!(e.scale(), 1);
+    assert_eq!(e.mip_levels(), 9);
+    assert_eq!(e.lod_bias(), 0.0);
+    assert_eq!(Enhanced::new(&gpu, (1, 1)).mip_levels(), 1);
 }
 
 #[test]
-fn target_has_no_scratch() {
+fn target_is_a_plain_canvas() {
     let Some(gpu) = require_adapter() else { return };
     let e = Enhanced::target(&gpu, (1280, 1900));
+    assert_eq!(e.size(), (1280, 1900));
+    assert_eq!(e.picture(), (1280, 1900));
     assert_eq!(e.scale(), 1);
     assert_eq!(e.mip_levels(), 11);
-    assert!(e.edge_texture().is_none());
 }
 
 /// The art: 4 columns x 2 rows of 2x2 blocks, R=G=B = 0, 85, 170, 255 across the columns; both
 /// rows repeat the colours and are fully opaque (alpha 255).
-fn encode_png(w: u32, h: u32, rgba: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    let mut enc = png::Encoder::new(&mut out, w, h);
-    enc.set_color(png::ColorType::Rgba);
-    enc.set_depth(png::BitDepth::Eight);
-    enc.write_header().unwrap().write_image_data(rgba).unwrap();
-    out
-}
-
-/// The art for the lod checks: the same 4x2 blocks, but each 2x2 block is a checker of two greys,
-/// `60c` and `255 - 60c` for block column `c`, so level 1 (their mean) differs from every level-0
-/// texel.
-fn checker_png() -> Vec<u8> {
-    let mut data = Vec::new();
-    for y in 0..4 {
-        for x in 0..8 {
-            let c = (x / 2) as u8 * 60;
-            let v = if (x + y) % 2 == 0 { c } else { 255 - c };
-            data.extend_from_slice(&[v, v, v, 255]);
-        }
-    }
-    encode_png(8, 4, &data)
-}
-
 fn art_png() -> Vec<u8> {
     let mut data = Vec::new();
     for _ in 0..4 {

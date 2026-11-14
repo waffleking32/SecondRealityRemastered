@@ -1,20 +1,20 @@
-//! [`Enhancer`]: the GPU passes that turn an index picture and a palette into an [`Enhanced`].
+//! [`Enhancer`]: the GPU passes that decode an index picture through a palette into an
+//! [`Enhanced`] and build its mips. The name is historical (ruling SP9).
 
 use srr_gpu::Gpu;
 
+use crate::Palette;
 use crate::enhanced::{Enhanced, Input, MaskRule};
-use crate::{Palette, Tuning};
 
-/// The pipelines and layouts of the enhancer; shared by every [`Enhanced`] it fills.
+/// The decode and mip pipelines and their layouts; shared by every [`Enhanced`] it fills.
 pub struct Enhancer {
     device: wgpu::Device,
-    classify: wgpu::RenderPipeline,
-    upscale: wgpu::RenderPipeline,
+    /// The palette decode (sharp-pixels spec §3.1).
+    decode: wgpu::RenderPipeline,
+    /// One mip level from the one above.
     down: wgpu::RenderPipeline,
     group0: wgpu::BindGroupLayout,
-    group1: wgpu::BindGroupLayout,
     down_layout: wgpu::BindGroupLayout,
-    sampler: wgpu::Sampler,
 }
 
 fn texture_entry(binding: u32, sample_type: wgpu::TextureSampleType) -> wgpu::BindGroupLayoutEntry {
@@ -44,18 +44,13 @@ fn uniform_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
 }
 
 impl Enhancer {
-    /// Builds the pipelines with the production [`Tuning`].
+    /// Builds the pipelines.
     pub fn new(gpu: &Gpu) -> Enhancer {
-        Enhancer::with_tuning(gpu, &Tuning::default())
-    }
-
-    /// Builds the pipelines with `t` as the pipeline constants.
-    pub fn with_tuning(gpu: &Gpu, t: &Tuning) -> Enhancer {
         let device = &gpu.device;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("srr-picture enhance"),
+            label: Some("srr-picture decode"),
             source: wgpu::ShaderSource::Wgsl(
-                srr_gpu::srgb::with_wgsl(include_str!("enhance.wgsl")).into(),
+                srr_gpu::srgb::with_wgsl(include_str!("decode.wgsl")).into(),
             ),
         });
         let non_filterable = wgpu::TextureSampleType::Float { filterable: false };
@@ -67,54 +62,19 @@ impl Enhancer {
                 texture_entry(2, wgpu::TextureSampleType::Uint),
             ],
         });
-        let group1 = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("srr-picture group 1"),
-            entries: &[
-                texture_entry(0, non_filterable),
-                texture_entry(1, wgpu::TextureSampleType::Float { filterable: true }),
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-            ],
-        });
         let down_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("srr-picture down"),
             entries: &[texture_entry(0, non_filterable)],
         });
-        let layout = |label, groups: &[Option<&wgpu::BindGroupLayout>]| {
-            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let pipeline = |label: &str, group: &wgpu::BindGroupLayout, fs: &str| {
+            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some(label),
-                bind_group_layouts: groups,
+                bind_group_layouts: &[Some(group)],
                 immediate_size: 0,
-            })
-        };
-        let layout_1 = layout("srr-picture pass 1", &[Some(&group0)]);
-        let layout_2 = layout("srr-picture pass 2", &[Some(&group0), Some(&group1)]);
-        let layout_down = layout("srr-picture down", &[Some(&down_layout)]);
-        let constants = [
-            ("T_LO", f64::from(t.t_lo)),
-            ("T_HI", f64::from(t.t_hi)),
-            ("SIGMA_C", f64::from(t.sigma_c)),
-            ("SIGMA_S", f64::from(t.sigma_s)),
-            ("LV2_COEFFICIENT", f64::from(t.lv2_coefficient)),
-            ("N_BAND", f64::from(t.n_band)),
-            ("N_TEXTURE", f64::from(t.n_texture)),
-            ("N_RADIUS", f64::from(t.n_radius)),
-        ];
-        let pipeline = |label: &str,
-                        layout: &wgpu::PipelineLayout,
-                        fs: &str,
-                        targets: &[Option<wgpu::ColorTargetState>]| {
-            let options = wgpu::PipelineCompilationOptions {
-                constants: &constants,
-                ..Default::default()
-            };
+            });
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
-                layout: Some(layout),
+                layout: Some(&layout),
                 vertex: wgpu::VertexState {
                     module: &shader,
                     entry_point: Some("vs_full"),
@@ -124,8 +84,8 @@ impl Enhancer {
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
                     entry_point: Some(fs),
-                    compilation_options: options,
-                    targets,
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::TextureFormat::Rgba16Float.into())],
                 }),
                 primitive: Default::default(),
                 depth_stencil: None,
@@ -134,38 +94,20 @@ impl Enhancer {
                 cache: None,
             })
         };
-        let rgba = Some(wgpu::TextureFormat::Rgba16Float.into());
-        let r = Some(wgpu::TextureFormat::R16Float.into());
         Enhancer {
             device: device.clone(),
-            classify: pipeline(
-                "srr-picture classify",
-                &layout_1,
-                "fs_classify",
-                &[rgba.clone(), r],
-            ),
-            upscale: pipeline(
-                "srr-picture upscale",
-                &layout_2,
-                "fs_upscale",
-                std::slice::from_ref(&rgba),
-            ),
-            down: pipeline("srr-picture down", &layout_down, "fs_down", &[rgba]),
+            decode: pipeline("srr-picture decode", &group0, "fs_decode"),
+            down: pipeline("srr-picture down", &down_layout, "fs_down"),
             group0,
-            group1,
             down_layout,
-            sampler: device.create_sampler(&wgpu::SamplerDescriptor {
-                label: Some("srr-picture linear clamp"),
-                mag_filter: wgpu::FilterMode::Linear,
-                min_filter: wgpu::FilterMode::Linear,
-                ..Default::default()
-            }),
         }
     }
 
-    /// Pass 1 into `out`'s scratch, pass 2 into `out`'s level 0, then [`Enhancer::mips`]. `out`
-    /// must come from [`Enhanced::new`] with `input.size` as its picture. Writes `out`'s params
-    /// and palette buffers with `queue.write_buffer`, so one `run` per `Enhanced` per submit.
+    /// Decodes `input` through `palette` into `out`'s level 0, then [`Enhancer::mips`]: each texel
+    /// is its palette colour in linear light (times the mask when `input.cutout`), alpha the mask
+    /// (sharp-pixels spec §3.1). `out` must be [`Enhanced::new`] of `input.size`. Writes `out`'s
+    /// params and palette buffers with `queue.write_buffer`, so one `run` per `Enhanced` per
+    /// submit.
     pub fn run(
         &self,
         gpu: &Gpu,
@@ -175,14 +117,10 @@ impl Enhancer {
         out: &Enhanced,
     ) {
         assert_eq!(
-            out.picture(),
+            out.size(),
             input.size,
-            "the Enhanced is for another picture size"
+            "the Enhanced is not Enhanced::new of this picture's size"
         );
-        let scratch = out
-            .scratch
-            .as_ref()
-            .expect("Enhancer::run needs an Enhanced with scratch");
         let (kind, arg) = match input.mask {
             MaskRule::None => (0u32, 0u32),
             MaskRule::Green => (1, 0),
@@ -192,10 +130,10 @@ impl Enhancer {
         let params: [u32; 8] = [
             input.size.0,
             input.size.1,
-            out.scale(),
             kind,
             arg,
             u32::from(input.cutout),
+            0,
             0,
             0,
         ];
@@ -215,8 +153,6 @@ impl Enhancer {
             .collect();
         gpu.queue.write_buffer(&out.palette, 0, &pal_bytes);
 
-        let s_view = scratch.s.create_view(&Default::default());
-        let e_view = scratch.e.create_view(&Default::default());
         let g0 = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("srr-picture group 0"),
             layout: &self.group0,
@@ -235,37 +171,12 @@ impl Enhancer {
                 },
             ],
         });
-        let g1 = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("srr-picture group 1"),
-            layout: &self.group1,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&s_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&e_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Sampler(&self.sampler),
-                },
-            ],
-        });
         full_screen(
             enc,
-            "srr-picture pass 1",
-            &[&s_view, &e_view],
-            &self.classify,
-            &[&g0],
-        );
-        full_screen(
-            enc,
-            "srr-picture pass 2",
+            "srr-picture decode",
             &[out.level_view(0)],
-            &self.upscale,
-            &[&g0, &g1],
+            &self.decode,
+            &[&g0],
         );
         self.mips(enc, out);
     }
