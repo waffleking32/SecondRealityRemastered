@@ -193,7 +193,7 @@ fn catmull_rom(t: f32) -> vec4<f32> {
     );
 }
 
-// classic only; smooth samples the enhanced picture through picture_sample (ruling: classic is byte-identical)
+// classic only; smooth samples its picture through picture_pixels (ruling: classic is byte-identical)
 // The two bilinear taps' positions and weights of one axis of Catmull-Rom
 // as nine bilinear taps (LNS&ZOOM's form): at fraction f from base texel b.
 struct Axis {
@@ -256,11 +256,13 @@ struct Picture {
     sky: f32,
 };
 
-// B, L and b̃ at reference pixel `pos` and blur level `lod`: the shared
-// de-ringed Catmull-Rom of `picture_sample`. Inside the frame lod is 0; the
-// mirror sampler reflects about each edge, so the extension starts as the
-// inside ends. Smooth's `picture` is the enhancer's 4× texture, whose level
-// `lod + 2` is the picture's `lod`; classic keeps the old 1× chain code.
+// B, L and b̃ at reference pixel `pos` and blur level `lod`. Inside the frame
+// lod is 0; the mirror sampler reflects about each edge, so the extension
+// starts as the inside ends. Smooth: the picture and the sky level are their
+// own pixels, sharp (`picture_pixels`), at the larger of the blur level and
+// the view's own level of detail, so they hand over to the mip-mapped,
+// de-ringed Catmull-Rom of `picture_sample` where the view minifies them and
+// as the extension blurs. Classic keeps its own 1× chain code.
 fn picture_at(pos: vec2<f32>, lod: f32) -> Picture {
     var out: Picture;
     if (u.misc.y > 0.5) {
@@ -274,8 +276,10 @@ fn picture_at(pos: vec2<f32>, lod: f32) -> Picture {
             out.sky = mix(out.sky, sky_cr(pos, i32(l0) + 1), l - l0);
         }
     } else {
-        out.bl = picture_sample(picture, mirror, pos / PIC, lod + 2.0);
-        out.sky = picture_sample(sky_tex, mirror, pos / PIC, lod).r;
+        let fw = vec2<f32>(u.view.x, u.view.y / ROW);
+        let l = max(lod, log2(max(fw.x, fw.y)));
+        out.bl = picture_pixels(picture, mirror, pos / PIC, fw, l, PIC);
+        out.sky = picture_pixels(sky_tex, mirror, pos / PIC, fw, l, PIC).r;
     }
     return out;
 }

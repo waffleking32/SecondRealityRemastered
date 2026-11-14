@@ -12,8 +12,8 @@
 use mntscrl::Timeline;
 use mntscrl::classic;
 use mntscrl::data::{HEIGHT, WIDTH};
-use mntscrl::pass::MntscrlPass;
-use mntscrl::smooth::LEAF_INDEX;
+use mntscrl::pass::{MntscrlPass, view_transform};
+use mntscrl::smooth::{self, LEAF_INDEX};
 use mntscrl::surface::{MESH_U_MAX, MESH_U_MIN, V_MAX};
 use srr_core::{Framing, Style};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
@@ -259,6 +259,59 @@ fn the_nearer_surface_wins() {
     eprintln!("folds over sky: {checked} pixels with two sheets, {nearer} drew the nearer");
     assert!(checked >= 5, "only {checked} fold pixels found");
     assert_eq!(nearer, checked);
+}
+
+/// Sharp pixels (sharp-pixels spec §4.8): before the lettering (τ < 136), at
+/// 1500×1125 (4.6875 px a column, 5.625 a row), every output pixel whose
+/// footprint lies inside one HILLBACK pixel is that pixel's colour in the
+/// tick's smooth palette. Tick 12 is the leaves fading in; at 130 they are at
+/// full contrast.
+#[test]
+fn the_smooth_picture_is_its_pixels() {
+    let Some(mut rig) = Rig::new() else { return };
+    let (w, h) = (1500u32, 1125u32);
+    let k = view_transform(&framing(w, h)).map(f64::from);
+    // The whole output is the 4:3 frame: the extension's blur and darkening
+    // cannot enter.
+    assert_eq!((k[2], k[3]), (0.0, 0.0));
+    assert!(
+        (k[0] * f64::from(w) - 320.0).abs() < 1e-3 && (k[1] * f64::from(h) - 240.0).abs() < 1e-3
+    );
+    let (fx, fy) = (k[0], k[1] / 1.2);
+    let interior = |s: f64, f: f64| {
+        let fr = s - s.floor();
+        fr >= f / 2.0 + 0.02 && fr <= 1.0 - f / 2.0 - 0.02
+    };
+    for tick in [12.0, 130.0] {
+        let state = rig.timeline.at(tick, Style::Smooth);
+        assert!(!state.text_on, "tick {tick}: the lettering is off");
+        assert_eq!(state.palette, smooth::palette(&rig.timeline.data, tick));
+        let rgba = rig.render(tick, Style::Smooth, w, h);
+        let bg = rig.timeline.data.bg.clone();
+        let (mut area, mut checked) = (0usize, 0usize);
+        for py in 0..h as usize {
+            for px in 0..w as usize {
+                let sx = (px as f64 + 0.5) * k[0] + k[2];
+                let sy = ((py as f64 + 0.5) * k[1] + k[3]) / 1.2;
+                assert!((0.0..320.0).contains(&sx) && (0.0..200.0).contains(&sy));
+                area += 1;
+                if !interior(sx, fx) || !interior(sy, fy) {
+                    continue;
+                }
+                checked += 1;
+                let want = state.palette[usize::from(bg[sy as usize * WIDTH + sx as usize])];
+                let got = pixel(&rgba, w, px, py);
+                for c in 0..3 {
+                    let b = (255.0 * srgb::encode(srgb::decode(want[c] / 63.0))).round();
+                    assert!(
+                        (f32::from(got[c]) - b).abs() <= 2.0,
+                        "tick {tick} ({px}, {py}) source ({sx:.3}, {sy:.3}): {got:?}, want {b} in {c}"
+                    );
+                }
+            }
+        }
+        assert!(checked * 10 >= area, "{checked} interior of {area}");
+    }
 }
 
 /// The enhancer runs at construction (the tick-0 palette), then only when
