@@ -18,6 +18,11 @@ the continuous position where it is curved (the lens, the jelly). A texture larg
 is replacement art and stays filtered; no flag is plumbed. The landscape canvas becomes 1×
 (640 × 950; 2× only with `hoi` art).
 
+**Revised after review (2026-11-13):** spec §11 lists what changed and why. In this plan: TECHNO
+and PANICEND are one code commit and one goldens commit; the ground's footprint includes its
+shear; the lens and the jelly raise their level where their map minifies (`picture_pixels_lod`);
+the jelly's sub-samples take a quarter of the footprint; several tests are corrected or added.
+
 **Tech Stack:** unchanged (Rust, edition 2024, wgpu 30.0.1, naga WGSL). No new dependencies.
 
 **Spec:** `docs/superpowers/specs/2026-11-13-sharp-pixels-design.md`. Read it with this plan: §2 is
@@ -43,11 +48,21 @@ the tests, §7 the golden policy. Section numbers below are that spec's.
   with the blessed goldens in the tree; then make two commits back to back, the code first
   (without `tests/golden`), the goldens second. The goldens commit's message lists every file
   that changed and says which of the effect's smooth goldens did not. The workspace is green
-  after each such pair, and so at the end of every task.
+  after each such pair, and so at the end of every task. Two groups cannot be green one effect
+  at a time and are each **one** code commit and **one** goldens commit: TECHNO with PANICEND
+  (PANICEND's `smooth_starts_where_techno_ends` renders both passes and compares them), and the
+  landscape parts with PAM (one canvas). Inside a group, run only the group's crates' tests
+  until both halves are written; the workspace gate runs once, on the whole group.
 - Commit messages end with:
 
       Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
       Claude-Session: https://claude.ai/code/session_015XMfwA3GnCpjTTBnuWNyhd
+
+  **Open question for the user, not settled here:** `CLAUDE.md` still says
+  `Co-Authored-By: Claude Opus 5.5`, while the twelve most recent commits name the model that
+  wrote them (Fable 5.1, then 5.2). This plan follows those commits. `CLAUDE.md` is the user's
+  instruction and formally wins: the user either updates that line or asks for its trailer
+  (spec §11). Implementers do not edit `CLAUDE.md`, and the final report repeats the question.
 
 - Where this plan's expected value disagrees with what the code provably does, fix the test, say
   so in the commit message, and add a line to the rulings file in Task 4.
@@ -73,7 +88,8 @@ the same tick and size is a stand-in only where classic provably shows the same 
 Adopting the sampler on the 4× enhancer output would sharpen xBR's picture, not the original
 pixels, and every golden would move twice. So Task 1 also teaches `Enhancer::run` to decode when
 the `Enhanced` was made at scale 1 (nothing uses that yet, like the sampler). Tasks 2 and 3 switch
-each effect from "scale 4 + `picture_sample`" to "scale 1 + `picture_pixels`" in one commit each.
+each effect from "scale 4 + `picture_sample`" to "scale 1 + `picture_pixels`" in one commit each
+(one commit for TECHNO with PANICEND, and one for the landscape with PAM).
 Task 4 deletes the then-unused xBR path and the `scale` argument. Every task ends green and each
 effect's goldens move once.
 
@@ -82,7 +98,7 @@ effect's goldens move once.
 ## Task 1: the sampler and the scale-1 decode in `srr-picture` (nothing uses them yet)
 
 **Files:**
-- Modify: `crates/srr-picture/src/picture.wgsl` (append §2.2's constants and four functions; fix
+- Modify: `crates/srr-picture/src/picture.wgsl` (append §2.2's constants and five functions; fix
   the header comment)
 - Modify: `crates/srr-picture/src/lib.rs` (the `WGSL` doc comment names the new functions)
 - Modify: `crates/srr-picture/src/enhance.wgsl` (add `fs_decode`)
@@ -175,6 +191,7 @@ effect's goldens move once.
           case 2: { return picture_sample(tex, samp, uv, u.b.z); }
           case 3: { return textureSampleLevel(tex, samp, uv, 0.0); }
           case 4: { return vec4<f32>(hardware, analytic); }
+          case 5: { return vec4<f32>(picture_pixels_lod(tex, analytic, u.b.z, u.size.xy)); }
           default: { return picture_pixels(tex, samp, uv, analytic, u.b.z, u.size.xy); }
       }
   }
@@ -185,7 +202,10 @@ effect's goldens move once.
   expected values are `lin(grey)`. `C` below is the contrast `|lin(A) − lin(B)|`. Tests (§6.1):
   1. `integer_magnification_is_exact_blocks`: an 8×4 checker of greys 10 and 50; `m` = 4 (target
      32×16) and `m` = 3 (24×12); `a = (1/m, 0, 0, 1/m)`, `b.xy = 0`, lod 0. Every output pixel
-     equals source pixel `(x/m, y/m)` within 1/1024.
+     equals source pixel `(x/m, y/m)` within 1/1024. At `m` = 3 only, 1/3 is not exact in `f32`:
+     a footprint's low edge can come out a rounding error under a pixel boundary, `a` is then
+     0.9999998, and an adapter that truncates its 8-bit bilinear weight is off by `C/256` (about
+     0.002, over 1/1024). See Step 8 for what to do then.
   2. `an_edge_ramps_over_one_pixel`: an 8×4 picture, columns 0–3 grey 10, columns 4–7 grey 50.
      `a = (1/5.4, 0, 0, 1)`, target 43×4. Pixel `j`'s expected value is
      `mix(A, B, clamp((j + 1)/5.4 − 4, 0, 1/5.4) · 5.4)`; assert within `C/128`, and at most one
@@ -227,21 +247,28 @@ effect's goldens move once.
   11. `a_zero_footprint_is_the_pixel_under_it`: `a = 0`, `b.xy = (2.5, 1.5)`: every output pixel
       is source pixel (2, 1), finite.
   12. `the_probe_is_pure`: two renders of test 7 are identical values.
+  13. `the_curved_map_level_follows_the_footprint`: mode 5 on the checker, lod `u.b.z` = 0.3:
+      `a = (0.5, 0, 0, 0.25)` gives 0.3; `a = 0` gives 0.3 (finite); `a = (3, 0, 0, 1)` gives
+      `log2(3)`; `a = (1, 0, 0, 6)` gives `log2(6)`, all within 1e-5. On test 10's art texture
+      with `size = (4, 2)`, `a = (3, 0, 0, 3)` gives 0.3: art keeps the view's level.
 - [ ] **Step 6: run** `cargo test -p srr-picture --test pixels`: fails to build the shader
   (`picture_pixels` is not defined).
 - [ ] **Step 7: implement.** Append §2.2's WGSL to `picture.wgsl`, exactly as the spec gives it
   (`PICTURE_HANDOVER`, `PICTURE_MIN_FOOTPRINT`, `picture_edge`, `picture_footprint_of`,
-  `picture_footprint`, `picture_pixels`). Update the file's header comment and `lib.rs`'s `WGSL`
+  `picture_footprint`, `picture_pixels`, `picture_pixels_lod`). Update the file's header comment and `lib.rs`'s `WGSL`
   doc to name them.
 - [ ] **Step 8: run** `cargo test -p srr-picture`; then on lavapipe:
   `VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json SRR_REQUIRE_GPU=1 cargo test -p srr-picture`.
   If a `C/128` bound fails on one adapter by a hair, report the measured error before widening
-  it; do not widen past `C/64`.
+  it; do not widen past `C/64`. If test 1 fails at `m` = 3 on an adapter, and only there, by no
+  more than `C/256`, that adapter truncates its bilinear weight: report the measured error and
+  the adapter, and allow `C/256` for `m` = 3 only (`m` = 4 stays at 1/1024). Record either
+  widening for the rulings file (Task 4).
 - [ ] **Step 9: gate, commit.**
   `srr-picture: picture_pixels, the sharp-pixel sampler; a scale-1 Enhanced is the decoded picture`
 
 **Acceptance:**
-- `tests/pixels.rs` (12 tests) and `tests/decode.rs` (5 tests) pass on Dozen and lavapipe.
+- `tests/pixels.rs` (13 tests) and `tests/decode.rs` (5 tests) pass on Dozen and lavapipe.
 - No file outside `crates/srr-picture` changed; no golden changed; workspace gate green.
 - `picture_sample`, `picture_lod` and every scale-4 enhancer test are untouched and pass.
 
@@ -250,8 +277,17 @@ effect's goldens move once.
 ## Task 2: LOGOS, TECHNO, PANICEND and CRED adopt it
 
 Each effect: its interior test first, then scale 1 and the shader, then the effect's whole test
-suite, then the look, the bless, the gate and the two commits. Do the four in this order; TECHNO
-and PANICEND share the hand-off test, so run both crates' tests after PANICEND.
+suite, then the look, the bless, the gate and the two commits. Do the four in this order.
+**TECHNO and PANICEND are one unit**, like the landscape and PAM in Task 3:
+`effects/panicend/tests/panicend_golden.rs:222` (`smooth_starts_where_techno_ends`) renders
+`TechnoPass` and `PanicendPass` at 320×180 and 180×320 and allows 0.5 % of pixels to differ by
+more than 3/255. With TECHNO on the 1× pixels and PANICEND still on mips of the 4× de-banded
+troll that share is very likely exceeded, so the workspace cannot be gated between the two.
+Write both, test both, bless both, gate once, then one code commit and one goldens commit.
+
+In `pass.rs` of LOGOS, TECHNO and PANICEND, where `lod` is computed from `view.y / 0.6` alone,
+add a comment: rows are the denser axis of a 320×400 picture under the isotropic fit (0.6 units a
+row against 1 a column), so this is the hand-over's "denser axis" (spec §2.3, §4) without a `max`.
 
 **Files:**
 - Modify: `effects/logos/src/logos.wgsl`, `effects/logos/src/pass.rs`,
@@ -292,19 +328,34 @@ and PANICEND share the hand-off test, so run both crates' tests after PANICEND.
     let fw = vec2<f32>(u.view.x, u.view.y / ROW_UNITS);
     let c = picture_pixels(picture_tex, picture_sampler, s / PICTURE_SIZE, fw, u.fade.w, PICTURE_SIZE).rgb;
     ```
-  - `logos.wgsl` jelly: add `jelly_coord` (§4.2); `jelly_sample(p, fw)` takes `col` and `v` from
-    it (its row, silhouette and border tests unchanged) and samples
-    `picture_pixels(picture_tex, picture_sampler, vec2(STRIP_LEFT + col, v) / PICTURE_SIZE, fw,
-    u.fade.w, PICTURE_SIZE)`; `jelly_smooth` starts with
-    `let fw = 0.5 * picture_footprint(jelly_coord(p));` before its loop (uniform control flow:
-    `fs` reaches `jelly_smooth` through conditions on uniforms only) and passes it to the four
-    calls. `backdrop` is unchanged.
+  - `logos.wgsl` jelly: add `jelly_coord` (§4.2, with its two floors `max(a + 1.0, 1e-3)` and
+    `max(u.jelly.y - u.jelly.x, 1e-3)`: it is now evaluated on every fragment, rows outside
+    `y1..y2` included, and its derivative must stay finite); `jelly_sample(p, fw, lod)` takes
+    `col` and `v` from it (its row, silhouette and border tests unchanged) and samples
+    `picture_pixels(picture_tex, picture_sampler, vec2(STRIP_LEFT + max(col, 0.5 * min(fw.x,
+    1.0)), v) / PICTURE_SIZE, fw, lod, PICTURE_SIZE)` (the `max` keeps the sharp box off
+    whole-picture column 69, left of the strip). `jelly_smooth` starts, before its loop (uniform
+    control flow: `fs` reaches `jelly_smooth` through conditions on uniforms only), with
+
+    ```wgsl
+    let f = picture_footprint(jelly_coord(p));
+    let fw = 0.25 * f;
+    let lod = picture_pixels_lod(picture_tex, f, u.fade.w, PICTURE_SIZE);
+    ```
+
+    and passes `fw` and `lod` to the four calls. The quarter is ruling SP8 (the rotated grid's
+    offsets are 0.25 apart on each axis); `lod` rises where a squashed jelly minifies the strip
+    (SP13). `backdrop` is unchanged.
 - [ ] **Step 4: run** `cargo test -p logos`. The two new tests pass; goldens may fail (expected,
   blessed below); everything else must pass, including
   `smooth_reruns_the_enhancer_only_when_the_fade_changes`, `the_backdrop_is_continuous_in_time`,
   `outside_the_picture_is_its_background` and every classic test.
 - [ ] **Step 5: look.** `SRR_LOGOS_4K_DIR=<scratch> cargo test -p logos --release --test logos_golden -- --ignored dump_4k`;
-  open one frame of each part: blocks 9 px wide by 5.4 px tall with clean edges.
+  open one frame of each part: blocks 9 px wide by 5.4 px tall with clean edges. On JPLOGO
+  look at the strip's column edges where the jelly is widest and narrowest: an even one-pixel
+  ramp. If a slanted column edge shows steps, change the jelly's `0.25` to `0.5`, look again,
+  keep the better one and record which in the commit message and for the rulings file (SP8's
+  tie-break). The test's `0.6 · f` margin holds for both.
 - [ ] **Step 6: bless** `SRR_BLESS=1 cargo test -p logos`; `git status --porcelain tests/golden`
   shows no classic file.
 - [ ] **Step 7: gate, then two commits:** `logos: the pictures and the jelly are sharp pixels`
@@ -328,8 +379,10 @@ and PANICEND share the hand-off test, so run both crates' tests after PANICEND.
       own = mix(own, picture_pixels(troll_tex, troll_sampler, e / size, fw, lod, size).rgb, u.troll.z);
   ```
 - [ ] **Step 10: run** `cargo test -p techno`; `the_troll_extends_its_edges_at_rest`,
-  `the_flash_reruns_the_enhancer_only_while_it_changes` and the classic tests pass unchanged.
-  Bless, gate, commit `techno: the troll is sharp pixels`, commit the goldens.
+  `the_flash_reruns_the_enhancer_only_while_it_changes` and the classic tests pass unchanged
+  (TECHNO's smooth goldens may fail: blessed in Step 13). **Do not run the workspace gate, bless
+  or commit yet:** PANICEND's hand-off test compares against this pass and fails until PANICEND
+  has switched too. Go straight on to Step 11.
 
 ### PANICEND (§4.4)
 
@@ -343,7 +396,10 @@ and PANICEND share the hand-off test, so run both crates' tests after PANICEND.
     the same source column between 45 and 275, the two pixels are equal within 1/255. (Catmull-Rom
     columns vary inside a column; sharp ones do not.) At least 40 % of the row's pixels take part.
 - [ ] **Step 12: implement.** `pass.rs`: `SCALE` 4 → 1; the test at line ~549 expects
-  `(1.0 * u[VIEW][1] / 0.6).log2()`. `panicend.wgsl`:
+  `(1.0 * u[VIEW][1] / 0.6).log2()`, **still unclamped** (`base_lod`, `pass.rs:122`–`:128`, has
+  no `.max(0.0)` and must not get one: a negative base is what keeps the troll sharp until the
+  squeeze really minifies its rows, spec §4.4); its comment "0 at 16:9 here" becomes the 1×
+  value. `panicend.wgsl`:
   - `bicubic(s, lod)` → `troll_at(s: vec2<f32>, fw: vec2<f32>, lod: f32)`, sampling
     `picture_pixels(troll_tex, troll_sampler, e, fw, lod, vec2<f32>(320.0, 400.0))`; the art fade
     below it unchanged. In `band`: `cr = troll_at(vec2<f32>(r.x, s), vec2<f32>(dx, dy * scale), lod);`
@@ -367,8 +423,14 @@ and PANICEND share the hand-off test, so run both crates' tests after PANICEND.
     }
     ```
     The comment on `catmull_rom` loses "the un-squeezed picture goes through `picture_sample`".
-- [ ] **Step 13: run** `cargo test -p panicend -p techno`. Bless, gate, commit
-  `panicend: the troll and the squeezed band are sharp pixels`, commit the goldens.
+    `boxed`'s row floor (`half_rows ≥ 0.5` in `band`) is left as it is (spec §4.4, §11).
+- [ ] **Step 13: run** `cargo test -p techno -p panicend`: everything but the two parts' smooth
+  goldens passes, `smooth_starts_where_techno_ends` at both of its sizes and at 1500×1125
+  included. Look at a 1500×1125 frame of each (TECHNO at tick 3600; PANICEND at `t` = 0 and at
+  the `t` Step 11's test found). Bless both (`SRR_BLESS=1 cargo test -p techno -p panicend`),
+  `git status --porcelain tests/golden` shows no classic file, gate once, then two commits:
+  `techno, panicend: the troll and the squeezed band are sharp pixels` (code and tests of both
+  crates) and `techno, panicend: re-bless smooth goldens for sharp pixels` (the list, per part).
 
 ### CRED (§4.5)
 
@@ -399,7 +461,8 @@ and PANICEND share the hand-off test, so run both crates' tests after PANICEND.
   crates passes without a loosened tolerance.
 - `git diff main --stat -- tests/golden` lists only `*-smooth-*` files of beglogo, endlogo,
   jplogo, techno, panicend and cred.
-- Workspace gate green after each effect's pair of commits; each goldens commit lists its files.
+- Workspace gate green after each pair of commits (LOGOS; TECHNO with PANICEND; CRED); each
+  goldens commit lists its files.
 
 ---
 
@@ -432,13 +495,19 @@ and PANICEND share the hand-off test, so run both crates' tests after PANICEND.
     + (uu mod 256)]]` decoded, within 2/255; at least 10 % interior.
 - [ ] **Step 2: implement.**
   - `pass.rs`: `FACE_SCALE` 4 → 1; the unit test expects `(240.0f32 / 180.0).log2()`.
-  - `lnszoom.wgsl`: `face(q, fw)` with `picture_pixels(picture, picture_sampler, c / size, fw,
-    u.s.b.w, size)`, `size = vec2(320.0, 200.0)`. Split `lens` as §4.6: `lens_at(r)` holds today's
-    `rc`, `dir`, `dd`, `h`, `entry`, `n`, `inside`, `exit`, `leave`, `hit` and returns a struct
-    with the face position `(at.x, at.y / ROW)` plus `rc`, `h` and `n` (the tint, glint and
-    Fresnel terms need them). `lens` calls it first, for every fragment, then
-    `let fw_through = picture_footprint(through.q);`, then the `cover` branches as today with
-    `face(direct, fw_direct)` and `face(through.q, fw_through)`,
+  - `lnszoom.wgsl`: `face(q, fw, lod)` with `picture_pixels(picture, picture_sampler, c / size,
+    fw, lod, size)`, `size = vec2(320.0, 200.0)`; its `mask <= 0` early return and its clamp
+    stay (`picture_pixels` takes no derivatives). Split `lens` as §4.6: `lens_at(r)` holds
+    today's `rc`, `dir`, `dd`, `h`, `entry`, `n`, `inside`, `exit`, `leave`, `hit` and returns a
+    struct with the face position `(at.x, at.y / ROW)` plus `rc`, `h` and `n` (the tint, glint
+    and Fresnel terms need them). **`lens_at` has no early return and no `if` on anything that
+    varies by fragment** (`rc = min(rho, RADIUS - 1e-3)` already makes it continuous outside the
+    ball). `lens` calls it first, for every fragment, then
+    `let fw_through = picture_footprint(through.q);` (the face-space value) and
+    `let lod_through = picture_pixels_lod(picture, fw_through, u.s.b.w, vec2<f32>(320.0, 200.0));`,
+    and only then today's `if (cover <= 0.0)` early return (`lnszoom.wgsl:113`, which now sits
+    above the optics and must move below these lines) and the other `cover` branches, with
+    `face(direct, fw_direct, u.s.b.w)` and `face(through.q, fw_through, lod_through)`,
     `fw_direct = vec2(u.misc.z, u.misc.z / ROW)`. No `picture_footprint` call may sit inside an
     `if` on `cover`.
   - `rotozoom`: §4.7's five lines; `wrapped / 256.0` stays the position.
@@ -446,7 +515,8 @@ and PANICEND share the hand-off test, so run both crates' tests after PANICEND.
   `smooth_frames_are_pure_around_a_classic_draw`, `black_and_white_frames` and
   `classic_at_4_3_is_the_ports_frame` pass. Render tick 530 (the lens over the face) at 1600×1200
   from a scratch test and look at it: crisp magnified blocks inside the ball, no seam ring where
-  the footprint changes, no NaN speckle at the rim. Bless, gate, commit
+  the footprint changes, no NaN speckle at the rim, and the rim's compressed band soft (mips),
+  not a crawl of unfiltered texels; render tick 531 too and compare the rim. Bless, gate, commit
   `lnszoom: the face and the rotozoomer's picture are sharp pixels`, commit the goldens.
 
 ### MNTSCRL (§4.8)
@@ -454,7 +524,12 @@ and PANICEND share the hand-off test, so run both crates' tests after PANICEND.
 - [ ] **Step 4: test first** in `mntscrl_golden.rs`, `the_smooth_picture_is_its_pixels`: tick 12
   (before the lettering), 1500×1125: inside the 4:3 frame, every interior pixel
   (`sx = r.x`, `sy = r.y / 1.2`, footprint `(view.x, view.y/1.2)`) is the tick's smooth palette
-  colour of HILLBACK's index there (`smooth::palette(data, 12.0)`, decoded), within 2/255.
+  colour of HILLBACK's index there (`smooth::palette(data, 12.0)`, decoded), within 2/255. The
+  test also asserts what its expected value rests on: the lettering is off
+  (`!timeline.at(12.0, Style::Smooth).text_on`, i.e. `misc.z == 0`, τ < 136), and every tested
+  pixel's reference position `r = p · k.xy + k.zw` (`view_transform`) lies inside the 4:3 frame
+  `[0, 320] × [0, 240]`, so the extension's distance `d` is 0 and its blur and darkening cannot
+  enter (at 1500×1125 that is every pixel: assert `k.zw == (0, 0)`).
 - [ ] **Step 5: implement.** `pass.rs`: `Enhanced::new(gpu, pic, 1)`; docs. `mntscrl.wgsl`,
   smooth's branch of `picture_at`, §4.8's four lines; the comment above it drops "the enhancer's
   4× texture, whose level `lod + 2`…" and says the picture and the sky level are sharp pixels,
@@ -478,7 +553,9 @@ and PANICEND share the hand-off test, so run both crates' tests after PANICEND.
     - `the_canvas_is_sky_band_and_ground` for the 1× canvas: 640 × 950, 10 levels; texel (50, 5)
       is star cell (50, 5); band texel (320, 500) is the palette colour of panorama pixel
       (320, 100) within 1/1024 and equals `band_texture()` (640 × 150) there; ground row 0
-      (canvas row 550) is row 549 at `gains[0]`.
+      (canvas row 550) is row 549 at `gains[0]`, which is 1 (`fs_canvas` multiplies ground row 0
+      by it; `canvas.rs`'s `the_ground_gains_start_at_one` pins it), so rows 549 and 550 are
+      equal: assert that too.
     - `the_art_canvas_is_two_times_and_filtered`: make a 1280×300 PNG in the test (the panorama
       decoded to 8-bit and doubled, with every second texel darkened so 2× detail exists), load it
       with `Enhanced::from_art(.., (640, 150), false)`, build `LandscapeGpu::with_band`. The
@@ -491,12 +568,42 @@ and PANICEND share the hand-off test, so run both crates' tests after PANICEND.
       (footprint `(¼, ¼/1.2)`) are the panorama's palette colour, within 2/255. A second probe
       with `Y = −150 + p.y / 4.8` (the sky): interior pixels are the colour of star cell
       `(⌊X⌋, ⌊Y⌋ + 400)` of `canvas::build`'s `sky`.
-    - `the_ground_runs_on_from_the_band`: at `lod = −2`, for 64 columns, the probe at `Y = 149.9`
-      and at `Y = 150.1` differ by at most 3/255 (no line); and at `Y = 150 + 300` the probe
-      equals, within 1/255, `picture_sample(landscape_canvas, landscape_canvas_sampler, ·, l)` at
-      the ground position and level the probe recomputes from `LANDSCAPE_GROUND_DEPTH` and
-      `LANDSCAPE_GROUND_BLUR` (`rho`, `g`, `xs`, `l` as `landscape_smooth`'s): deep ground is the
-      filtered picture alone.
+    - `the_ground_runs_on_from_the_band`, at `lod = −2` (4 output pixels a column), three parts:
+      1. *No line.* For 64 positions `X` within 30 columns of `centre`, the probe at
+         `Y = 150 − 0.01` and at `Y = 150 + 0.01` differ by at most 3/255. (Not `Y = 150.1` and
+         not all columns: there `rho` is 0.9983 and a column 300 from the centre has already
+         moved half a column, and off the centre column the ground's footprint is wider than
+         the band's, spec §4.9, so edge pixels legitimately differ.)
+      2. *Deep ground is the filtered picture alone.* At `Y = 150 + 300` the probe equals,
+         within 1/255, `picture_sample(landscape_canvas, landscape_canvas_sampler, ·, l)` at the
+         ground position and level the probe recomputes from `LANDSCAPE_GROUND_DEPTH` and
+         `LANDSCAPE_GROUND_BLUR` (`rho`, `g`, `xs`, `l` as `landscape_smooth`'s).
+      3. *The sheared footprint.* One probe row of 256 consecutive output pixels at
+         `Y = 151.52` (`s = 1.52`: `g` = 1.50, the middle of a canvas row; `rho` = 0.975; the
+         hand-over weight `l` = 0.036), `X = centre + 118 + p.x / 4`, so `X − centre` runs
+         through 150. In `f64`, per pixel, recompute `xs`, the canvas row `⌊550 + g⌋` and
+         `fwg.x = ¼ · rho · √(1 + shear²)` (about 0.55 column there: 2.3 output pixels of this
+         row, where `fw.x · rho` would be 1). Expected texel colours are read back from the
+         canvas's level 0 (`read_f16`), gains included. Then:
+         - a pixel whose `fract(xs)` lies in `[fwg.x/2 + 0.02, 1 − fwg.x/2 − 0.02]` is
+           interior and is its canvas texel's colour within 3/255 plus 0.05 of the largest
+           difference to that texel's eight neighbours (the hand-over's share);
+         - for a column edge of that row whose two texels `A`, `B` differ by `C` ≥ 16/255 in
+           some channel (search the row; assert one exists), every output pixel within two
+           pixels of the edge equals `mix(A, B, a)` within `C/16`, `a` the coverage of §2.1
+           with `w = fwg.x`; and at least two consecutive pixels have `a` between 0.05 and
+           0.95 and differ from both `A` and `B` by more than `C/32`: the edge is mixed over
+           more than one pixel of the row, not hard. (With `fw * rho` at most one pixel is
+           mixed and the coverage formula is missed by far more than `C/16`: this part fails
+           before the shear is in.)
+    - `the_stars_do_not_shimmer_under_a_pan` (the no-shimmer claim on the real path, spec §6.3):
+      a probe with a pan uniform `o`, 256×64 output pixels, `lod = −2`, `X = X0 + o + p.x / 4`,
+      `Y = Y0 + p.y / 4.8` in the sky. From `canvas::build`'s `sky`, the test picks `(X0, Y0)`
+      so that the window holds at least three stars and its outermost two cells on every side
+      are background (assert both). Render at `o = k/32` columns for `k` = 0..=8 (⅛ output pixel
+      a step, one pixel in all), read as float (`read_f16`). The image's sum is constant within
+      1 % over the nine frames, and between consecutive frames no pixel changes by more than
+      `C/8 + C/64`, `C` the brightest star's contrast against the background.
     - `the_smooth_canvas_mirrors_past_the_ends` stays as it is (its `lod` 0 and 2.3 are now 1×
       levels).
   - `alku/src/pass.rs` line ~822: `land.misc == [320.0, 400.0, 0.0, 0.0]` (a unit a pixel is
@@ -520,13 +627,26 @@ and PANICEND share the hand-off test, so run both crates' tests after PANICEND.
     clamps). The crate doc drops "enhancer at 2×".
   - `landscape.wgsl`: `landscape_canvas_bias`, `landscape_canvas_at(pos, fw, lod)` and
     `landscape_smooth` as §4.9; comments updated (the canvas is 1×; `lod` is `canvas_lod`'s).
-    `landscape_view` is unchanged.
+    The ground does **not** pass `fw * rho`: its columns fan out from `centre`
+    (`∂xs/∂Y = −(X − centre)·rho²/60`, 2.67 columns a band row at 160 columns from the centre),
+    so its footprint is
+
+    ```wgsl
+    let shear = (X - centre) * rho / (1.2 * LANDSCAPE_GROUND_DEPTH);
+    let fwg = vec2<f32>(fw.x * rho * length(vec2<f32>(1.0, shear)), fw.y * rho);
+    c = landscape_canvas_at(vec2<f32>(xs, edge + g + LANDSCAPE_EXTEND), fwg, l);
+    ```
+
+    with a comment saying why (ruling SP14). `l` is unchanged and does not take the footprint
+    in. `landscape_view` is unchanged.
   - `u2a/src/pass.rs`, `u2a.wgsl`, `alku/src/pass.rs`: comments that say "2× canvas" follow.
 - [ ] **Step 9: run** `cargo test -p landscape -p alku -p u2a`. ALKU's and U2A's classic tests
   and the U2A port oracle pass unchanged; their smooth goldens fail until blessed. Render ALKU
   smooth at 1280×720 at ticks 3550.0 and 3550.5 (mid-pan) from a scratch test: stars are crisp
   4 × 4.8 px blocks, shifted by a fraction of a pixel between the two with soft leading and
-  trailing edges, no star vanishing. **Do not bless or commit yet:** PAM draws the same canvas,
+  trailing edges, no star vanishing. Render one 1200×900 frame too (4:3 shows the ground) and
+  look at the ground's first rows near the left and right edges: fanned column edges with an even
+  ramp, no stair-steps, and no line where the band ends. **Do not bless or commit yet:** PAM draws the same canvas,
   so its goldens have moved too. The landscape and PAM are one code commit and one goldens
   commit, made after Step 12, so PAM's goldens move once.
 
@@ -539,10 +659,24 @@ and PANICEND share the hand-off test, so run both crates' tests after PANICEND.
 - [ ] **Step 11: implement.** `pass.rs`: `ENHANCE_SCALE` 4 → 1 (`lod_for(xform, size.0, 1)`);
   docs. `pam.wgsl`: `pam_delta(slot, p, fw)` with `picture_pixels(.., landscape_linear_clamp, uv,
   fw, u.lod, vec2<f32>(f32(PAM_WIDTH), f32(PAM_HEIGHT)))` for the slot and the background;
-  `pam_smooth` computes `px` and `fw` and divides by each layer's scale as §4.10.
+  `pam_smooth` computes `px` and `fw` and divides by each layer's scale as §4.10. In this same
+  commit, fix the comments that go stale now and not in Task 4: `U.lod`'s in `pam.wgsl` ("ruling
+  A8: in the 4× pictures' levels" becomes the pictures' own levels), `pam_delta`'s doc ("enhanced
+  frame", "through `picture_sample`"), and `pass.rs`'s docs on `lod` and `ENHANCE_SCALE` (the
+  constant itself stays until Task 4).
 - [ ] **Step 12: run** `cargo test -p pam`; `the_hold_is_u2as_last_frame`,
   `smooth_is_continuous_and_classic_steps`, `rendering_is_a_pure_function_of_time`,
-  `slots_follow_the_frames` and `smooth_portrait_has_sky_not_bars` pass. Bless
+  `slots_follow_the_frames` and `smooth_portrait_has_sky_not_bars` pass. **Look before
+  blessing:** render smooth at 3840×2160 at a time midway between two key frames while the cloud
+  is large (both layers' `scales` away from 1; print them), and at the next key frame. Inside
+  the cloud, look for a grid ghost: slivers along the background's block edges, or two pixel
+  grids at different scales cross-fading (spec §4.10; the old faint ghost is
+  `docs/superpowers/rulings/2026-11-02-pam.md`'s "Minor"). If it shows, make `pam_delta` sample
+  `s` and `b` with `picture_sample` in proportion as its layer's scale differs from 1 (a weight
+  continuous in the scale, 0 at scale 1, so key frames stay the frames' pixels and
+  `smooth_at_a_whole_frame_is_the_frames_pixels` still holds), look again, and record it for
+  the rulings file; if it does not show, record that it was looked for. Either way note the
+  mask edge's squared ramp (`s.a * (s.rgb - b.rgb)`) for the user's hand check. Bless
   (`SRR_BLESS=1 cargo test -p alku -p u2a -p pam`), check no classic file changed, gate, then two
   commits: `landscape, pam: a 1× canvas and frames of sharp pixels; the ground hands over to its
   blur` (code and tests of landscape, alku, u2a, pam), and `alku, u2a, pam: re-bless smooth
@@ -646,11 +780,21 @@ and PANICEND share the hand-off test, so run both crates' tests after PANICEND.
     algorithm, its tuning and its tests are gone; the crate, the art slot and the adoptions
     stand."
   - `docs/superpowers/rulings/2026-11-13-sharp-pixels.md`, in the house format
-    (`- Ruling: … — cost if wrong: …`): SP1–SP11 from the spec's §9; the supersession list of §8;
+    (`- Ruling: … — cost if wrong: …`): SP1–SP15 from the spec's §9 (SP12 in full: the hand-over
+    is scalar on the denser axis, so the 320×400 pictures' columns soften with their rows in
+    windows about 200 to 400 px tall; intended, not a bug); the review notes of spec §11 in
+    brief; the open question on the commit trailer (`CLAUDE.md` says Opus 5.5, the commits say
+    Fable 5.2: the user's to settle); the supersession list of §8;
     "Rulings made during execution" (every place a test's expected value or a step was changed,
     which of the landscape/PAM commit orders was used, any tolerance that had to move and by how
     much); the goldens re-blessed, by effect, with the files that did not change; the lavapipe
-    result of Step 6; "Looks left to the user's judgement" (the hand check of §6.5).
+    result of Step 6; "Looks left to the user's judgement" (the hand check of §6.5 with its
+    list: the jelly's quarter footprint, the lens's rim, PANICEND below 4K and its row floor,
+    PAM's ghost and squared mask ramp, the scalar hand-over, the ground's fanned columns);
+    "Not leftovers": the words xBR and Hyllian remain on purpose in the 2026-11-09 spec, plan
+    and rulings under `docs/` (history, under their banners) and `xbrz-cli` in
+    `assets/art/README.md`'s offline recipe (the art slot is unchanged); Step 7's grep covers
+    neither.
 - [ ] **Step 6: the whole gate, then lavapipe.** `cargo fmt`; `cargo test --workspace`; clippy
   debug and release; then
   `VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json SRR_REQUIRE_GPU=1 cargo test --workspace`.
@@ -663,8 +807,11 @@ and PANICEND share the hand-off test, so run both crates' tests after PANICEND.
 - [ ] **Step 7: check the deletions.**
   `grep -rn -i "xbr\|hyllian" crates effects tools bins README.md` and
   `grep -rn "deband\|edge_texture\|with_tuning\|Tuning\b\|tuning::\|T_LO\|fs_classify\|fs_upscale" crates effects tools bins`
-  return nothing (`assets/art/README.md` keeps naming `xbrz-cli` in its offline recipe: the art
-  slot is unchanged). `git diff main --stat -- tests/golden` lists no classic file.
+  return nothing. Two places are outside the grep on purpose and are named as such in the
+  rulings file (Step 5, "Not leftovers"): `docs/`, where the 2026-11-09 spec, plan and rulings
+  keep describing xBR under their banners, and `assets/art/README.md`, which keeps naming
+  `xbrz-cli` in its offline recipe (the art slot is unchanged).
+  `git diff main --stat -- tests/golden` lists no classic file.
 - [ ] **Step 8: commit**, two commits:
   `srr-picture: the enhancer is a palette decode and mips; xBR, de-banding and tuning removed`
   (the crate, its tests, the consumers' call sites and `picture-review`, which must change with
@@ -678,5 +825,5 @@ and PANICEND share the hand-off test, so run both crates' tests after PANICEND.
 - No golden changed in this task (the decode at scale 1 is what Tasks 2 and 3 already drew
   through), unless Step 6's fallback was needed and recorded.
 - `picture-review` builds and writes `src/`, `bicubic/`, `sharp/`, `pairs/`.
-- The rulings file exists and lists every re-blessed golden; nothing was pushed, merged or
-  tagged.
+- The rulings file exists and lists every re-blessed golden, the looks left to the user and the
+  open trailer question; nothing was pushed, merged or tagged; `CLAUDE.md` is unchanged.

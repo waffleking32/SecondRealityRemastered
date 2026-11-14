@@ -1,7 +1,7 @@
 # Second Reality Remastered: sharp pixels ("C+")
 
-Date: 2026-11-13. Status: look decided by the user (2026-11-13), design by the designer, awaiting
-plan execution. Supersedes the algorithm of
+Date: 2026-11-13. Status: look decided by the user (2026-11-13), design by the designer, revised
+after review (§11), awaiting plan execution. Supersedes the algorithm of
 `docs/superpowers/specs/2026-11-09-picture-enhancer-design.md` (§8 lists exactly what). Touches the
 smooth style only; every classic code path, its byte-identity tests and its goldens stay as they
 are.
@@ -30,8 +30,9 @@ called C+ instead:
 - **The footprint is an argument.** Per axis, in source pixels per output pixel. Callers whose map
   from screen to picture is affine pass it analytically (exact, and the same on every GPU, as
   ruling AK-S1 prefers); callers whose map is curved (the lens, the jelly) take the hardware
-  derivatives of the continuous source position, in uniform control flow (§2.4). Cost if wrong: a
-  ramp a little wider or narrower than one pixel on one effect.
+  derivatives of the continuous source position, in uniform control flow (§2.4), and raise their
+  level of detail where the map itself minifies (`picture_pixels_lod`). Cost if wrong: a ramp a
+  little wider or narrower than one pixel on one effect.
 - **The pictures are stored at scale 1.** The enhancer shrinks to "decode the palette, build the
   mips" (§3). Cost if wrong: none for the look; the xBR code is in git history.
 - **What is art is decided by the texture's size.** A texture whose level 0 is the picture's own
@@ -128,6 +129,19 @@ fn picture_pixels(
     }
     return c;
 }
+
+// The level of detail to give picture_pixels where the footprint varies across the screen (a
+// curved map: the lens, the jelly). `lod` is the view's, as picture_pixels'; `fw` is the whole
+// output pixel's footprint in source pixels. Where the map itself minifies (fw > 1) the level
+// rises to the footprint's own, so those pixels hand over to the mips; where it magnifies the log
+// is negative and `lod` stands. Replacement art (a texture larger than `size`) keeps `lod`: its
+// levels are not the picture's, and its behaviour does not change.
+fn picture_pixels_lod(t: texture_2d<f32>, fw: vec2<f32>, lod: f32, size: vec2<f32>) -> f32 {
+    if (any(vec2<f32>(textureDimensions(t, 0)) != size)) {
+        return lod;
+    }
+    return max(lod, log2(max(max(fw.x, fw.y), PICTURE_MIN_FOOTPRINT)));
+}
 ```
 
 ### 2.3 Behaviour
@@ -151,6 +165,17 @@ fn picture_pixels(
   (de-ringed Catmull-Rom, two mips). Between, a linear mix in linear light. Continuous in the
   window size and, for the parts whose `lod` moves in time (PANICEND's squeeze, the rotozoomer's
   zoom, MNTSCRL's and the landscape ground's blur), in time.
+- **The hand-over is one scalar, the denser axis's** (ruling SP12). For the 320×400 pictures rows
+  are 1.67 times denser than columns, so in windows roughly 200 to 400 pixels tall the columns
+  soften toward Catmull-Rom with the rows although the columns are still magnified up to 1.67
+  times. That is continuous and intended, not a bug: a per-axis hand-over would need a per-axis
+  filtered path.
+- **A footprint that varies across the screen** (the lens, the jelly): the view's `lod` is one
+  number, so where the curved map itself minifies (the lens's rim, a squashed jelly) `w` would
+  clamp to 1 and the result would be unfiltered bilinear at level 0, crawling beside crisp blocks.
+  Those two callers pass `picture_pixels_lod(t, fw, lod, size)` as the level, MNTSCRL's pattern of
+  §4.8: unchanged where magnified, handing over to the mips where the map minifies, and the plain
+  `lod` for replacement art.
 - **Rotation and shear.** The footprint of each texture axis is the length of that axis's screen
   gradient (`picture_footprint_of`), so a rotated block's edge ramps over one output pixel measured
   across the edge. `|d/dx| + |d/dy|` (`fwidth`) would make a 45° ramp √2 wide.
@@ -253,7 +278,7 @@ impl Enhanced {
 pub use palette::Palette;              // unchanged
 pub mod art; pub mod mips;             // unchanged
 pub fn validate_art(..); pub struct ArtImage; // unchanged
-pub const WGSL: &str;                  // picture_sample, picture_lod, and §2.2's four functions
+pub const WGSL: &str;                  // picture_sample, picture_lod, and §2.2's five functions
 pub fn with_wgsl(shader: &str) -> String;
 ```
 
@@ -290,10 +315,16 @@ Everywhere: the effect's `Enhanced` is made at scale 1; its `lod` stays what it 
 level of detail); the shader calls `picture_pixels` with the picture's size and a footprint. The
 art branch in each effect's Rust (`art::lookup` → `from_art`, the art fades) is untouched.
 
+LOGOS, TECHNO and PANICEND compute that `lod` from the row axis alone (`view.y / 0.6`; logos
+`pass.rs:136`, techno `:132`, panicend `:126`). Rows are the denser axis of a 320×400 picture
+under an isotropic fit (0.6 units a row against 1 a column), so this *is* §2.3's denser axis, by
+the fit and not by a `max`. The Rust stays as it is and each of the three gets a comment saying so
+(CRED, whose rows are the sparser axis, already takes the `max`, `pass.rs:946`).
+
 | consumer | texture | size | footprint | sampler |
 |---|---|---|---|---|
 | LOGOS picture (BEGLOGO, ENDLOGO) | whole picture | 320×400 | analytic `(view.x, view.y/0.6)` | clamp |
-| LOGOS jelly (JPLOGO) | whole picture | 320×400 | derivatives of the jelly map, halved | clamp |
+| LOGOS jelly (JPLOGO) | whole picture | 320×400 | derivatives of the jelly map, a quarter per sub-sample | clamp |
 | TECHNO troll | troll | 320×400 | analytic `(troll_view.x, troll_view.y/0.6)` | clamp |
 | PANICEND troll | troll | 320×400 | analytic `(view.x, view.y/0.6 · squeeze)` | clamp |
 | CRED | 21 screens, premultiplied | 160×100 | analytic `(view.x, view.y/1.2)` | clamp |
@@ -318,18 +349,39 @@ The strip position becomes a function defined for every fragment:
 // caller tests the silhouette.
 fn jelly_coord(p: vec2<f32>) -> vec2<f32> {
     let r = units(p);
-    let v = (r.y / ROW_UNITS - u.jelly.x) * 400.0 / (u.jelly.y - u.jelly.x);
+    let v = (r.y / ROW_UNITS - u.jelly.x) * 400.0 / max(u.jelly.y - u.jelly.x, 1e-3);
     let a = jelly_width(v);
-    return vec2<f32>((r.x - CENTRE_X) * STRIP_BYTES / (a + 1.0) + 0.5 * STRIP_BYTES, v);
+    return vec2<f32>((r.x - CENTRE_X) * STRIP_BYTES / max(a + 1.0, 1e-3) + 0.5 * STRIP_BYTES, v);
 }
 ```
 
-(the same `col` and `v` `jelly_sample` computes today). `jelly_smooth` takes
-`let fw = 0.5 * picture_footprint(jelly_coord(p));` once, before its loop, and passes it to its four
-`jelly_sample(p + rgss[i], fw)` calls, which sample with `picture_pixels`. The half: each of the four
-rotated-grid samples stands for a quarter of the pixel, a box half a pixel wide; giving each the
-whole pixel's footprint and then averaging four of them would make the ramp about 1.6 pixels (ruling
-SP8). The silhouette, the border column and the JL-M2 backdrop are unchanged.
+(the same `col` and `v` `jelly_sample` computes today wherever it draws: inside the silhouette
+`y2 > y1` and `a + 1 > 0`, far above the two floors. The floors only keep the value, and so its
+derivative, finite on the rows outside `y1..y2` and in an extreme squash, now that it is evaluated
+for every fragment.) `jelly_smooth` starts, before its loop, with
+
+```wgsl
+let f = picture_footprint(jelly_coord(p));                              // the whole pixel's
+let fw = 0.25 * f;                                                      // one sub-sample's
+let lod = picture_pixels_lod(picture_tex, f, u.fade.w, PICTURE_SIZE);   // §2.3
+```
+
+and passes `fw` and `lod` to its four `jelly_sample(p + rgss[i], fw, lod)` calls, which sample with
+`picture_pixels`.
+
+**The quarter (ruling SP8).** The four rotated-grid offsets project onto each axis at −0.375,
+−0.125, 0.125 and 0.375 of a pixel: evenly, 0.25 apart. Sub-boxes a quarter of the pixel's
+footprint wide therefore tile the pixel exactly on an axis-aligned edge, and the strip's edges are
+near axis-aligned (rows are horizontal, columns bend only with the jelly's width): the four
+together are the one-pixel box, a ramp of 1.0 pixel. Half the footprint would give a 1.25-pixel
+trapezoid and the whole footprint about 1.6. The tie-break is the 4K look (plan Task 2 Step 5):
+if a strongly slanted column edge shows steps at 0.25, 0.5 is the fallback, recorded as a ruling.
+
+**The strip's left edge.** A sharp box at `col < fw.x / 2` would reach whole-picture column 69,
+left of the strip, through the clamp sampler's neighbour (as the Catmull-Rom taps do today). The
+sample position is clamped to `max(col, 0.5 * min(fw.x, 1.0))` (the footprint stays unclamped, §2.4
+rule 4), so the first strip column is its own colour up to the silhouette, whose edge the rotated
+grid anti-aliases as now. The silhouette, the border column and the JL-M2 backdrop are unchanged.
 
 ### 4.3 TECHNO (`techno.wgsl:295`, `:298`)
 
@@ -342,8 +394,17 @@ unchanged. `pass.rs`: `SCALE` 4 → 1.
 
 - `bicubic(s, lod)` becomes `troll_at(s, fw, lod)` and samples with `picture_pixels`; in `band`,
   `fw = vec2(dx, dy * scale)` (`scale = R/H ≥ 1`, the squeeze's source rows per row) and `lod` as
-  now. As the band squeezes, `lod` rises through 0..1 and the pixels hand over to the filtered
-  troll, in time.
+  now: `max(u.phase.z + log2(max(scale, 1)), 0)`, where the base level `u.phase.z` is **unclamped**
+  in `pass.rs` (`:122`–`:128`) and must stay so. At scale 1 the base is `log2` of the rows per
+  output pixel, negative when magnified (`log2(1/5.4)` at 4K), so the troll stays sharp until the
+  squeeze really minifies its rows (`R/H > 5.4` at 4K), not from `R/H = 1`. The box mix `m`
+  reaches 1 at `R/H = 4`, so at 4K the troll never enters the hand-over before `boxed` has taken
+  over, and its columns agree with `boxed`'s sharp columns right through the cross-fade. In a
+  smaller window the hand-over does start during the squeeze (at 1080p `lod` is about 0.57 at
+  `R/H = 4`, with columns still 4.5 pixels wide): there the Catmull-Rom share briefly softens
+  columns that `boxed` then draws sharp again. It is transient and partly masked by the `m` mix;
+  it is listed for the user's hand check (§6.5), and the fix if it shows is to floor `troll_at`'s
+  level by the column axis, or to mix by `log2(dx)` as `boxed` does.
 - `boxed` (the box-averaged band the squeeze mixes into from `R/H > 2`) interpolates its columns
   with Catmull-Rom today. At 4K a column is 9 pixels wide, so the band would turn from crisp
   columns to bicubic ones as it collapses. Its columns get the same rule on the one axis:
@@ -351,9 +412,16 @@ unchanged. `pass.rs`: `SCALE` 4 → 1.
   b), e.y)`, mixed with today's four-column Catmull-Rom by `k = max(clamp(log2(dx), 0, 1),
   u.phase.w)`: sharp while a column is at least a pixel wide, today's result when columns are
   minified, and today's result always with replacement art (ruling SP7). Rows stay the exact box
-  average.
-- The hand-off test (`smooth_starts_where_techno_ends`) must keep passing: both parts sample the
-  same texture with the same footprint and `lod`.
+  average, with today's floor of one source row (`half_rows ≥ 0.5`). While rows are still
+  magnified (at 4K, `R/H < 5.4`) the `m` mix therefore fades crisp rows into a one-source-row box,
+  a ramp of up to 2.7 pixels, for a couple of ticks. That is left as it is (§11); lowering the
+  floor to `0.5 * dy * scale` when the troll is not art is the fix if the hand check wants one.
+- The hand-off test (`smooth_starts_where_techno_ends`, `panicend_golden.rs:222`) must keep
+  passing: both parts sample the same texture with the same footprint and `lod`. It renders
+  `TechnoPass` and `PanicendPass` side by side, so it only holds when both have switched: with
+  TECHNO on the 1× pixels and PANICEND still on mips of the 4× xBR and de-banded troll, band edges
+  sit about half a palette step apart. TECHNO and PANICEND therefore switch in one code commit and
+  one goldens commit (plan Task 2).
 - `pass.rs`: `SCALE` 4 → 1.
 
 ### 4.5 CRED (`credscrl.wgsl:183`)
@@ -365,8 +433,9 @@ size, vec2(u.view.x, u.view.y / ROW_UNITS), u.glyph.z, size)`, `size = (160, 100
 
 ### 4.6 LNS&ZOOM: the face (`lnszoom.wgsl:102`)
 
-`face(q, fw)` samples with `picture_pixels(picture, picture_sampler, c / size, fw, u.s.b.w, size)`,
-`size = (320, 200)`. The clamp to the painted bounds stays (§2.4 rule 4).
+`face(q, fw, lod)` samples with `picture_pixels(picture, picture_sampler, c / size, fw, lod, size)`,
+`size = (320, 200)`. The clamp to the painted bounds stays (§2.4 rule 4), and so does the early
+return where the wipe's `mask <= 0`: `picture_pixels` takes no derivatives itself.
 
 `lens(r)` is restructured so the refracted position exists for every fragment:
 
@@ -380,13 +449,23 @@ fn lens(r: vec2<f32>) -> vec3<f32> {
     let fw_direct = vec2<f32>(u.misc.z, u.misc.z / ROW);
     let through = lens_at(r);
     let fw_through = picture_footprint(through);   // before the cover branches
-    ...                                            // as today, with face(direct, fw_direct) and face(through, fw_through)
+    let lod_through = picture_pixels_lod(picture, fw_through, u.s.b.w, vec2<f32>(320.0, 200.0));
+    ...                                            // as today, with face(direct, fw_direct, u.s.b.w)
+                                                   // and face(through, fw_through, lod_through)
 }
 ```
 
-The tint, glint and Fresnel terms keep using the same intermediate values (`lens_at` may return
-them in a struct). Near the rim the map compresses without bound; the footprint clamps to 1 and
-those few pixels are bilinear, the class of result they have today. `pass.rs`: `FACE_SCALE` 4 → 1.
+`lens_at` has **no early return and no branch on the fragment**: today's `if (cover <= 0.0)
+{ return face(..); }` moves below the two lines above, and `picture_footprint` is taken of the
+face-space value `(at.x, at.y / ROW)`. `rc = min(rho, RADIUS - 1e-3)` is what makes the map
+continuous outside the ball (the rim's value, constant along a ray), so the derivative is defined
+everywhere. The tint, glint and Fresnel terms keep using the same intermediate values (`lens_at`
+may return them in a struct).
+
+Near the rim the map compresses without bound. The footprint passes 1 there and
+`picture_pixels_lod` raises the level with it, so the rim hands over to the mips instead of being
+unfiltered bilinear at level 0 that crawls as the ball moves; the magnified middle of the ball is
+unchanged (the log is negative). `pass.rs`: `FACE_SCALE` 4 → 1.
 
 ### 4.7 LNS&ZOOM: rotpic (`lnszoom.wgsl:154`)
 
@@ -403,8 +482,9 @@ let c = encode6(picture_pixels(rotpic, rotpic_sampler, wrapped / 256.0, fw, u.s.
 
 That is `picture_footprint_of` of the affine map's two columns: per output pixel in x the source
 position moves `(p/2)·(k.w, −k.z)/1024`, in y `(p/(2·ROW))·ASPECT·(k.z, k.w)/1024`. The sampler is
-`Repeat`, so the wrap is an ordinary edge (§2.4 rule 3). `lod_rot` is unchanged: zoomed in, crisp
-rotated blocks; zoomed out past two source pixels a pixel, today's filtered tiling.
+`Repeat`, so the wrap is an ordinary edge (§2.4 rule 3). `lod_rot` is unchanged (it ignores `q`,
+about 0.9993, which is harmless): zoomed in, crisp rotated blocks; zoomed out past two source
+pixels a pixel, today's filtered tiling.
 
 ### 4.8 MNTSCRL (`mntscrl.wgsl:277`)
 
@@ -488,7 +568,10 @@ fn landscape_smooth(X: f32, Y: f32, lod: f32, centre: f32) -> vec3<f32> {
     } else {
         ...                                      // s, rho, g, xs, magnified as today
         let l = max(own - magnified, LANDSCAPE_GROUND_BLUR * magnified);
-        c = landscape_canvas_at(vec2<f32>(xs, edge + g + LANDSCAPE_EXTEND), fw * rho, l);
+        // The ground's own footprint: xs moves with Y too (the columns fan out from `centre`).
+        let shear = (X - centre) * rho / (1.2 * LANDSCAPE_GROUND_DEPTH);
+        let fwg = vec2<f32>(fw.x * rho * length(vec2<f32>(1.0, shear)), fw.y * rho);
+        c = landscape_canvas_at(vec2<f32>(xs, edge + g + LANDSCAPE_EXTEND), fwg, l);
     }
 ```
 
@@ -506,9 +589,24 @@ fn landscape_smooth(X: f32, Y: f32, lod: f32, centre: f32) -> vec3<f32> {
   (at 4K, 60 rows below the edge) the ground is `picture_sample` alone, as now. Calling
   `picture_sample` directly for the ground would put a line across the screen at the band's edge
   where crisp blocks turn into bicubic ones. The floor counts the canvas's own levels: 1× levels on
-  the 1× canvas (the original AK-M2 tuning), 2× levels with art (today's). The footprint `fw·rho`
-  ignores the ground's small shear, which would only widen a ramp that is already fading into the
-  blur.
+  the 1× canvas (the original AK-M2 tuning), 2× levels with art (today's).
+- **The ground's footprint includes its shear**, which is not small. `xs = centre + (X − centre)·rho`
+  with `rho = 1/(1 + s/60)`, so `∂xs/∂Y = −(X − centre)·rho²/60`: at the top of the ground, 160
+  columns from the centre (the edge of a 4:3 view; a 16:9 view reaches 213), a column moves 2.67
+  columns per band row. Per output pixel (`px` units across, `px/1.2` band rows down) the x
+  gradient is `px·rho·(1, −(X − centre)·rho/72)`, whose length is `fw.x·rho·√(1 + shear²)`: about
+  2.4 times `fw.x·rho` there. `fw·rho` alone would give those fanned-out column edges a ramp of
+  about 0.4 pixel exactly where the ground is still mostly sharp (`l < 1`: the first 60 rows at
+  4K, on screen in any window taller than 16:9), and they would stair-step and crawl under ALKU's
+  pan. `fwg` is the exact analytic footprint (§2.3 "Rotation and shear": gradient length). Its y
+  component is already right: `g` depends on `Y` only and `dg/ds = rho`. At `s = 0`, `X = centre`
+  it is `fw`. Off the centre column the footprint steps at the band's edge because the column
+  edges themselves kink there (vertical in the band, fanned in the ground): the sample position
+  and the level are continuous across the edge, so interiors join with no line, and each side's
+  ramp is one pixel across its own edge. Where the sheared footprint passes one column (far from
+  the centre in windows under about a pixel per column) that axis is bilinear under the level
+  `l`; the footprint is deliberately not folded into `l`, which would put a step in the level
+  along the band's edge.
 - PAM's and U2A's use of the canvas needs no change beyond the above.
 
 ### 4.10 PAM frames (`pam.wgsl:90`–`:94`)
@@ -527,7 +625,22 @@ A layer scaled up by `s` has `1/s` of the footprint. The composite
 `base + Σ w_j · s_j.a · (s_j.rgb − b.rgb)` (ruling A3) is unchanged; frame and background are
 sampled at the same position with the same footprint, so the difference is exactly zero wherever
 the frame is the background. `pass.rs`: `ENHANCE_SCALE` 4 → 1 (the two slots and the background);
-a slot's re-run every 4 ticks is now a 320×200 decode.
+a slot's re-run every 4 ticks is now a 320×200 decode. The `U.lod` comment in `pam.wgsl` ("in the
+4× pictures' levels") and `pam_delta`'s doc comment change with the code, in the same commit.
+
+Two looks change character and are judged on a 4K frame before the goldens are blessed (plan
+Task 3 Step 12), then by the user (§6.5):
+
+- **The ghost.** `docs/superpowers/rulings/2026-11-02-pam.md` records a faint landscape ghost
+  inside the cloud on in-betweens. The result is `base(p) + s.a·(s(p′) − b(p′))`, the base on the
+  unwarped grid and `b` on the warped one (`scales` ≠ 1 between key frames). With sharp blocks
+  `base(p) − b(p′)` is no longer a small smooth difference: it is full-contrast slivers along
+  every background block edge inside the mask, and two pixel grids at different scales
+  cross-fading. If that grid ghost shows midway between two key frames, the least invasive fix is
+  to sample the delta's `s` and `b` filtered (`picture_sample`) while a layer's scale differs from
+  1, with a weight continuous in the scale so nothing steps at a key frame, recorded as a ruling.
+- **The mask edge.** `s.a·(s.rgb − b.rgb)` multiplies two values that both ramp across a mask
+  edge, so the edge's ramp is squared (it was before too, under a wider filter). Left as it is.
 
 ### 4.11 Not changed
 
@@ -567,7 +680,10 @@ A probe pipeline as `tests/enhanced.rs`'s, rendering into an `Rgba16Float` targe
 of the contrast where a bilinear weight is involved (8-bit weights), 1/1024 otherwise.
 
 - **Integer magnification is exact blocks.** An 8×4 checker of two colours at 4× and at 3× (target
-  32×16 and 24×12, `uv = p / target`, `fw = 1/m`): every output pixel equals its source pixel.
+  32×16 and 24×12, `uv = p / target`, `fw = 1/m`): every output pixel equals its source pixel. (At
+  3×, 1/3 is not exact in `f32`: a footprint's edge can land a rounding error short of a pixel
+  boundary, `a` is then 0.9999998, and an adapter that truncates its 8-bit bilinear weight is off
+  by 1/256 of the contrast. That bound is allowed at 3× only, with the measured error reported.)
 - **The ramp is one pixel.** A vertical two-colour edge at 5.4× and at 9× by 5.4×: in every output
   row at most one pixel is neither colour, and its value is its analytic coverage. The same for a
   horizontal edge.
@@ -595,6 +711,9 @@ of the contrast where a bilinear weight is involved (8-bit weights), 1/1024 othe
 - **Art stays filtered.** A 2× `from_art` texture sampled with `size` = the picture: equals
   `picture_sample` at `lod` 0 and 1.5.
 - **A zero footprint** samples the pixel under the position without NaN.
+- **The curved-map level.** `picture_pixels_lod` returns `lod` for a footprint of at most 1 and
+  for a zero footprint, `log2` of the larger axis when that is more, and `lod` whatever the
+  footprint for a texture larger than `size` (art).
 - **Purity.** Two renders of the same probe are byte-identical.
 
 ### 6.2 The decode (`crates/srr-picture/tests/decode.rs`)
@@ -618,6 +737,17 @@ the smooth frame is drawn with); classic's frame stands in only where classic pr
 same palette at that tick. The test is written first and fails on the enhancer's output. Details
 per effect are in the plan.
 
+**Motion, on the real path.** The sampler's motion tests (§6.1) are synthetic. One landscape probe
+pins the no-shimmer claim for the stars through `landscape_smooth` itself: a patch of the star
+field at `lod = −2`, panned in eight steps of ⅛ output pixel; the image's sum stays constant within
+1 % and no pixel changes by more than ⅛ of the contrast (plus tolerance) in a step.
+
+**The ground.** Besides the join at the band's edge (compared where the two footprints agree:
+near the centre column) and the deep ground being the filtered picture alone, one probe row just
+below the edge, far from the centre column, asserts the sheared footprint of §4.9: interior
+pixels are their block's colour and a column edge is mixed over more than one pixel of the row,
+not hard.
+
 Every existing test of each effect keeps passing; where one encodes the enhancer (LNS&ZOOM's
 "12/255: one de-banding step") it is tightened, not loosened. The no-bars tests, the purity tests,
 PANICEND's hand-off from TECHNO and PAM's hold against U2A stay.
@@ -632,6 +762,17 @@ The Windows build, smooth, at 4K and at an odd window size: all nine pictures; A
 and MNTSCRL's scroll in motion; the rotozoomer zooming through the hand-over; PANICEND's squeeze;
 the lens crossing the face.
 
+Looks left to the user's judgement (the rulings file lists them under that heading):
+
+- JPLOGO's jelly edges at the quarter footprint (SP8; 0.5 is the fallback).
+- The lens's rim and a squashed jelly handing over to the mips (SP13).
+- PANICEND below 4K: columns soften briefly during the squeeze before `boxed` sharpens them
+  again (§4.4); and at 4K the rows fade through a one-source-row box for a couple of ticks.
+- PAM in-betweens: the grid ghost inside the cloud, and the squared ramp on the mask's edge
+  (§4.10).
+- The 320×400 pictures in windows 200 to 400 pixels tall: columns soften with the rows (SP12).
+- The ground's first rows off the centre column: fanned column edges, one pixel across (§4.9).
+
 ## 7. Golden policy
 
 - `*-classic-*` goldens must not change. After every bless, `git status --porcelain tests/golden`
@@ -642,7 +783,9 @@ the lens crossing the face.
   at 1× (`lod` 0) and move most.
 - Each adopting effect's smooth goldens are re-blessed **once, deliberately, in their own commit**
   right after the effect's code commit (`SRR_BLESS=1` on that effect's golden test only), after
-  the implementer has looked at a magnified frame of the effect. The commit message lists every
+  the implementer has looked at a magnified frame of the effect. Two groups share a test or a
+  texture and move as one code commit and one goldens commit each: TECHNO with PANICEND (the
+  hand-off test renders both), and the landscape parts with PAM (one canvas). The commit message lists every
   file whose bytes changed (from `git status`), and says which did not.
 - The sizes that show the look (4K) are covered by the interior tests (§6.3), not by goldens.
 - Blessing is done on the local adapter (Dozen); the final step runs the workspace on lavapipe,
@@ -696,22 +839,112 @@ TC4, TC6, BL3, LZ8, LZ9.
   those two differs between adapters by more than the tolerance; the fix is a finite difference in
   the shader.
 - **SP5**: the landscape canvas is 1× (2× only with `hoi` art), `canvas_lod` is in 1× levels and
-  unclamped, and the ground goes through the same sampler with its own level so its blur floor
-  joins the band without a line. Cost if wrong: the ground's first 60 rows are crisper than a
+  unclamped, and the ground goes through the same sampler with its own level and its own
+  footprint (SP14) so its blur floor joins the band without a line. Cost if wrong: the ground's first 60 rows are crisper than a
   strictly filtered ground would be.
 - **SP6**: MNTSCRL samples its sky level with the same rule, and gains a view level of detail.
   Cost if wrong: letters shaded in blocks where a smooth ramp was liked better.
 - **SP7**: PANICEND's box-averaged band has sharp columns while a column is at least a pixel wide.
   Cost if wrong: one `mix` weight.
-- **SP8**: the jelly's four sub-samples each take half the pixel's footprint. Cost if wrong: a ramp
-  1.6 instead of 1.25 pixels wide on JPLOGO.
+- **SP8**: the jelly's four sub-samples each take a quarter of the pixel's footprint: the rotated
+  grid's offsets are 0.25 apart on each axis, so quarter boxes tile the pixel on the strip's
+  near-axis-aligned edges (a 1.0-pixel ramp). The 4K look is the tie-break; 0.5 (a 1.25-pixel
+  trapezoid) is the fallback. Cost if wrong: one constant.
 - **SP9**: `Enhancer` and `Enhanced` keep their names. Cost if wrong: a rename later.
-- **SP10**: goldens are re-blessed once per effect, in their own commits, listed by file; classic
-  goldens never.
+- **SP10**: goldens are re-blessed once per effect (TECHNO with PANICEND, the landscape parts with
+  PAM: SP15), in their own commits, listed by file; classic goldens never.
 - **SP11**: `picture-review` is kept and shows the real sampler. Cost if wrong: a tool nobody runs.
+- **SP12**: the hand-over is one scalar, the level of detail of the denser axis. The 320×400
+  pictures' columns therefore soften with their rows in windows about 200 to 400 pixels tall
+  while still magnified up to 1.67 times. Continuous and intended. Cost if wrong: a per-axis
+  filtered path.
+- **SP13**: where the footprint varies across the screen (the lens, the jelly) the level given to
+  `picture_pixels` is `picture_pixels_lod`: the view's, raised to the footprint's own where the
+  map minifies; replacement art keeps the view's. Cost if wrong: a rim a little softer than
+  bilinear.
+- **SP14**: the ground's footprint is the exact one, shear included
+  (`fw.x·rho·√(1 + shear²)`), and is not folded into the ground's level. Cost if wrong: one line.
+- **SP15**: TECHNO and PANICEND switch together (one code commit, one goldens commit), as the
+  landscape and PAM do: their hand-off test compares the two passes.
 
 ## 10. Out of scope
 
 Replacement art (dropped for now; the slot stays). Any change to classic. Sharp pixels for things
 that are not hand-drawn pictures (the plasma, glyphs, vector parts). A per-effect option to choose
 between filtered and sharp. Integer-only scaling or letterboxing to integer multiples. HDR.
+
+## 11. Review notes
+
+Review of 2026-11-13 (two blocking points, twenty of advice). Each was checked against the code
+before it was taken; what was changed, changed in part or declined is recorded here with the
+reason.
+
+### Blocking
+
+- **The ground's footprint ignored its shear: accepted.** Checked against
+  `effects/landscape/src/landscape.wgsl` (`xs = centre + (X − centre)·rho`, `rho = 1/(1 + s/60)`,
+  `landscape_view` passing `centre = 160 + o`): the x gradient per output pixel is
+  `px·rho·(1, −(X − centre)·rho/72)`, 2.4 times `px·rho` at 160 columns from the centre. §4.9 now
+  passes `fwg`; the sentence "ignores the ground's small shear" is gone; a ground probe is added
+  (§6.3, plan Task 3 Step 7). One refinement of the review's wording: `fwg` reduces to `fw` at the
+  band's edge only on the centre column. Off it the footprint steps there, which is right (the
+  column edges kink at the edge), so the join test compares near the centre column only.
+- **TECHNO then PANICEND could not each end green: accepted.**
+  `effects/panicend/tests/panicend_golden.rs:222` renders `TechnoPass` and `PanicendPass` and
+  allows 0.5 % of pixels to differ by more than 3/255; between the two switches one draws the 1×
+  pixels and the other mips of the 4× de-banded troll. Not run (no cargo in this revision), but
+  the mechanism is concrete, and joining the two costs nothing. They are one code commit and one
+  goldens commit (§4.4, §7, SP15, plan Task 2).
+
+### Advice taken
+
+- **PANICEND's base level is unclamped** (`pass.rs:122`–`:128`): §4.4's "lod rises through 0..1"
+  was wrong and is corrected; the plan says to keep it unclamped. `timeline::mix` reaches 1 at
+  `R/H = 4`, checked.
+- **Lens and jelly hand-over level: taken, with one change.** The review's inline
+  `max(lod, log2(max(fw.x, fw.y)))` would also raise the level of replacement art, whose `lod` is
+  in the art's own levels, and so change the art slot's behaviour at the rim, which the user's
+  decision forbids. The floor is therefore the helper `picture_pixels_lod` (§2.2), which leaves a
+  texture larger than its picture alone. The jelly gives it the whole pixel's footprint, not the
+  sub-sample's (SP13).
+- **Jelly sub-sample factor 0.25 instead of 0.5**: the offsets in `logos.wgsl:220`–`:225` project
+  to ±0.125 and ±0.375 on both axes, checked. SP8 is revised; 0.5 stays as the fallback on the 4K
+  look.
+- **`jelly_coord` finite everywhere, and the strip's left edge**: `max(a + 1.0, 1e-3)` and, for
+  the same reason, `max(y2 − y1, 1e-3)`; the sample position is clamped to half a footprint from
+  the strip's left edge so column 69 is never read (§4.2).
+- **`lens_at` without an early return**, the footprint of the face-space value: §4.6 and the plan
+  say so explicitly. Today's `lens` does return early on `cover <= 0` (`lnszoom.wgsl:113`), so
+  this needed saying.
+- **PAM's ghost and the squared mask ramp**: §4.10, a look step before the bless, the fallback and
+  the stale comments in the Task 3 commit.
+- **The scalar hand-over** is ruling SP12. **LOGOS, TECHNO and PANICEND take `lod` from the row
+  axis**: a comment in each, not a `max` (§4): the `max` would change no value.
+- **Tests**: the landscape motion probe (§6.3); the join test at `Y = 150 ± 0.01` near the centre
+  column (at `Y = 150.1` `rho` is 0.9983 and a column 300 from the centre has moved half a
+  column, checked); MNTSCRL's interior test asserts the lettering is off and the frame has
+  `d = 0`; the 3× sampler test's `C/256` allowance (§6.1).
+- **`gains[0]` is 1**: already pinned by `canvas.rs`'s `the_ground_gains_start_at_one`
+  (`:219`); the canvas test relies on it and says so.
+- **The two grep exceptions** (`docs/` and `assets/art/README.md`'s `xbrz-cli`) go into the
+  rulings file (plan Task 4).
+
+### Advice noted, nothing changed
+
+- The sampler's maths, the rotozoomer's footprint (`lod_rot` ignoring `q` is noted in §4.7) and
+  the eleven code facts the review re-verified.
+- **PANICEND's `half_rows ≥ 0.5` floor: declined for now.** The review itself calls the effect
+  invisible; changing the box changes the frames the squeeze tests pin, for a couple of ticks of
+  a 2.7-pixel ramp. It is described in §4.4 with its one-line fix and listed for the hand check.
+- **PANICEND below 4K** (columns softening before `boxed` sharpens them): no code change;
+  described in §4.4 with its fix and listed for the hand check.
+
+### Open question for the user
+
+- **The commit trailer.** The repository's `CLAUDE.md` says
+  `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. The twelve most recent
+  commits (`cda1938` to `e6337ab`, the merges into `main` among them) name the model that wrote
+  them (`Claude Fable 5.1`, then `Claude Fable 5.2`), and this plan's commits do the same,
+  because a trailer naming another model would be untrue. `CLAUDE.md` is the user's instruction and formally wins, so this is the
+  user's to settle: update the line in `CLAUDE.md`, or say the commits should carry its trailer.
+  Implementers do not edit `CLAUDE.md`.
