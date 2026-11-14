@@ -35,15 +35,14 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
 struct DitherParams {
     // Added to the pixel position: `PHASE_STEP * (frame % 64)`; 0 is the static pattern.
     offset: f32,
-    // One step of the destination, 1/255 for 8 bits.
+    // The size of the noise: one step of the destination (1/255 for 8 bits), or of whatever
+    // coarser depth the picture is reduced to later.
     lsb: f32,
+    // The noise amplitude, in `lsb`, at exact black and white: a quarter of a step of the
+    // destination (`END_AMPLITUDE` in tonemap.rs, which says why a quarter).
+    end: f32,
 }
 @group(1) @binding(0) var<uniform> dither: DitherParams;
-
-// The noise amplitude, in output steps, at exact black and white. It is a quarter and not just
-// under a half because an sRGB destination re-encodes in hardware, which may be off by more than
-// half a step's worth of rounding (Direct3D allows 0.6): 0.25 stays at the end code even then.
-const END_AMPLITUDE: f32 = 0.25;
 
 // Interleaved gradient noise (Jimenez, "Next Generation Post Processing in Call of Duty: Advanced
 // Warfare", 2014): uniform in [0, 1), well spread over any small neighbourhood.
@@ -69,9 +68,9 @@ fn fs_dither(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     // The clamp below would cut off the half of the noise that leaves the range and keep the
     // other half: one pixel in eight of a pure black field would come out as code 1, and of a
     // white one as 254. So the amplitude falls from a full step, 0.75 of a step from either end,
-    // to END_AMPLITUDE at the end itself, where the noise can no longer reach the next code.
+    // to `dither.end` at the end itself, where the noise can no longer reach the next code.
     let room = min(e, vec3<f32>(1.0) - e) / dither.lsb;
-    let amp = clamp(room + END_AMPLITUDE, vec3<f32>(END_AMPLITUDE), vec3<f32>(1.0));
+    let amp = clamp(room + dither.end, vec3<f32>(dither.end), vec3<f32>(1.0));
     let s = clamp(e + n * amp * dither.lsb, vec3<f32>(0.0), vec3<f32>(1.0));
     if OUT_SRGB {
         return vec4<f32>(srgb_decode(s), a);

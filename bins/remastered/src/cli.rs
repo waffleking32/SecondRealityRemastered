@@ -7,7 +7,7 @@ use remastered::export::{Job, Output};
 use srr_core::Style;
 use srr_gpu::Dither;
 
-/// `--dither`: the noise the live player adds before the display's 8 bits.
+/// `--dither`: the noise the live player adds before the display's 8 or 10 bits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum DitherMode {
     /// None: slow gradients show as bands.
@@ -40,6 +40,22 @@ impl DitherMode {
     }
 }
 
+/// `--bit-depth`: the bits per channel of the window's surface.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, clap::ValueEnum)]
+pub enum BitDepth {
+    /// A 10-bit surface where there is one, else 8. The dither stays one 8-bit step unless the
+    /// display reports 10 bits.
+    #[default]
+    Auto,
+    /// 8 bits, for a driver that presents 10 wrongly.
+    #[value(name = "8")]
+    Eight,
+    /// As `auto`, for a display known to show 10 bits: the dither is one 10-bit step. A note
+    /// when the surface has no 10-bit format.
+    #[value(name = "10")]
+    Ten,
+}
+
 /// Second Reality Remastered: the demo's effects on the GPU, at any size and refresh rate.
 #[derive(Debug, Parser)]
 #[command(name = "remastered", version)]
@@ -65,6 +81,13 @@ pub struct Cli {
     /// output is never dithered.
     #[arg(long, value_enum)]
     pub dither: Option<DitherMode>,
+
+    /// Bits per channel of the window's surface: auto (10 where the surface offers them, else
+    /// 8, with a dither of one 8-bit step unless the display reports 10 bits), 8, or 10 (a
+    /// display known to show 10 bits: a dither of one 10-bit step; bands there mean it does
+    /// not). Exports are always 8-bit.
+    #[arg(long, value_enum, default_value = "auto")]
+    pub bit_depth: BitDepth,
 
     /// Play without sound (time from the system clock).
     #[arg(long)]
@@ -266,6 +289,23 @@ mod tests {
         }
         assert!(mode(&["--dither", "bayer"]).is_err());
         assert!(mode(&["--dither"]).is_err());
+    }
+
+    #[test]
+    fn bit_depth_defaults_to_auto_and_takes_8_or_10() {
+        let depth = |args: &[&str]| {
+            let mut all = vec!["remastered"];
+            all.extend_from_slice(args);
+            Cli::try_parse_from(all).map(|cli| cli.bit_depth)
+        };
+        assert_eq!(depth(&[]).unwrap(), BitDepth::Auto);
+        assert_eq!(depth(&["--bit-depth", "auto"]).unwrap(), BitDepth::Auto);
+        assert_eq!(depth(&["--bit-depth", "8"]).unwrap(), BitDepth::Eight);
+        assert_eq!(depth(&["--bit-depth", "10"]).unwrap(), BitDepth::Ten);
+        assert!(depth(&["--bit-depth", "12"]).is_err());
+        assert!(depth(&["--bit-depth"]).is_err());
+        // Exports are 8-bit whatever is asked.
+        assert!(depth(&["--frames", "f", "--bit-depth", "10"]).is_ok());
     }
 
     #[test]

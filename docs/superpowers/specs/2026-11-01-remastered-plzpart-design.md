@@ -229,6 +229,10 @@ Reference: the port's `bins/secondreality/src/parts/plzpart/`, `wiki/PLZPART.md`
     construction, with the `ptau` ease, and uploaded as a 256-entry lookup.
   - `classic` reads the nearest entry.
   - `smooth` interpolates between neighbouring entries, wrapping from 255 to 0.
+  - `smooth` builds the tables in reals: `ptau` is the formula `PTAU.INC` truncates
+    (`cos(a·2π/128 + π)·31 + 32`, `PLZ.C:164-167`), the halving of pals[2] is real, and the
+    result less half a step is the entry, so each is within half a 6-bit step of the classic one
+    and no ramp entry repeats its neighbour (rulings 2026-11-13, "As smooth as possible").
   - The fades are functions of time since they start:
     - pals[0] fades from white in 127 steps, from tick 0, at drop counter 129–255;
     - the others fade from black in 31 steps, at drop steps 66–96.
