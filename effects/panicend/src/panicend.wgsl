@@ -34,7 +34,7 @@ struct U {
     // x: f (fade, 0–60); y: w (flash); z: ℓ (line fraction); w: m (box mix).
     curves: vec4<f32>,
     // x: the phase (0 band or line, 1 black, 2 dot); y: the dot's 6-bit
-    // brightness; z: the enhanced troll's base level (log2, unclamped);
+    // brightness; z: the smooth troll's base level (log2, unclamped);
     // w: 1 = the troll is replacement art.
     phase: vec4<f32>,
     // rgb: the troll's mean 6-bit colour (the band's glow colour, unfaded).
@@ -80,7 +80,7 @@ fn classic(p: vec2<f32>) -> vec3<f32> {
 // ---- Smooth (spec §4.3) ----
 
 // Catmull-Rom weights for taps −1, 0, 1, 2 at fraction t. Only the squeeze's
-// `boxed` uses it now; the un-squeezed picture goes through `picture_sample`.
+// `boxed` uses it, for minified columns.
 fn catmull_rom(t: f32) -> vec4<f32> {
     let t2 = t * t;
     let t3 = t2 * t;
@@ -92,13 +92,16 @@ fn catmull_rom(t: f32) -> vec4<f32> {
     );
 }
 
-// TECHNO's smooth troll at source (x, row) and level `lod`, as `techno.wgsl`'s
-// `troll`: columns clamp to the painted 44.5–276.5 (TC6 at full weight), rows
-// to the picture (the sampler). Replacement art has no palette to fade, so it
-// is mixed toward white in linear light (and has no index 0 to flash).
-fn bicubic(s: vec2<f32>, lod: f32) -> vec3<f32> {
-    let e = vec2<f32>(clamp(s.x, 44.5, 276.5), s.y) / vec2<f32>(320.0, 400.0);
-    var c = picture_sample(troll_tex, troll_sampler, e, lod).rgb;
+// TECHNO's smooth troll at source (x, row), for an output pixel's footprint
+// `fw` (source pixels) at level `lod`, as `techno.wgsl`'s `troll`: its own
+// pixels, sharp (sharp-pixels spec §4.4); columns clamp to the painted
+// 44.5–276.5 (TC6 at full weight), rows to the picture (the sampler).
+// Replacement art has no palette to fade, so it is mixed toward white in
+// linear light (and has no index 0 to flash).
+fn troll_at(s: vec2<f32>, fw: vec2<f32>, lod: f32) -> vec3<f32> {
+    let size = vec2<f32>(320.0, 400.0);
+    let e = vec2<f32>(clamp(s.x, 44.5, 276.5), s.y) / size;
+    var c = picture_pixels(troll_tex, troll_sampler, e, fw, lod, size).rgb;
     if (u.phase.w > 0.5) {
         c = mix(vec3<f32>(1.0), c, (64.0 - u.curves.x) / 64.0);
     }
@@ -134,17 +137,30 @@ fn box_column(x: i32, a: f32, b: f32) -> vec3<f32> {
     return decode6(six);
 }
 
-// Four Catmull-Rom columns of box averages over source rows [a, b].
-fn boxed(x: f32, a: f32, b: f32) -> vec3<f32> {
-    let q = x - 0.5;
-    let base = floor(q);
-    let wx = catmull_rom(q - base);
-    let bx = i32(base);
-    var sum = vec3<f32>(0.0);
-    for (var i = 0; i < 4; i++) {
-        sum += wx[i] * box_column(bx + i - 1, a, b);
+// Box averages over source rows [a, b] at source column position x, for an
+// output pixel `dx` columns wide. Columns: sharp while a column is at least
+// an output pixel wide (and the troll is not replacement art), the sampler's
+// rule on the one axis (ruling SP7); four Catmull-Rom columns when columns
+// are minified.
+fn boxed(x: f32, a: f32, b: f32, dx: f32) -> vec3<f32> {
+    let k = max(clamp(log2(dx), 0.0, 1.0), u.phase.w);
+    var c = vec3<f32>(0.0);
+    if (k < 1.0) {
+        let e = picture_edge(x, dx);
+        c = mix(box_column(i32(e.x), a, b), box_column(i32(e.x) + 1, a, b), e.y);
     }
-    return clamp(sum, vec3<f32>(0.0), vec3<f32>(1.0));
+    if (k > 0.0) {
+        let q = x - 0.5;
+        let base = floor(q);
+        let wx = catmull_rom(q - base);
+        let bx = i32(base);
+        var soft = vec3<f32>(0.0);
+        for (var i = 0; i < 4; i++) {
+            soft += wx[i] * box_column(bx + i - 1, a, b);
+        }
+        c = mix(c, soft, k);
+    }
+    return clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
 // The distance from p to the rectangle [lo, hi].
@@ -192,7 +208,7 @@ fn band(p: vec2<f32>) -> vec3<f32> {
             let s = MIDDLE + (clamp(y, c - h, c + h) - c) * scale;
             // Level: the base plus the squeeze's source rows per pixel.
             let lod = max(u.phase.z + log2(max(scale, 1.0)), 0.0);
-            cr = bicubic(vec2<f32>(r.x, s), lod);
+            cr = troll_at(vec2<f32>(r.x, s), vec2<f32>(dx, dy * scale), lod);
         }
         if (m > 0.0) {
             var a = MIDDLE + (top - c) * scale;
@@ -201,7 +217,7 @@ fn band(p: vec2<f32>) -> vec3<f32> {
             let half_rows = max(0.5 * (b - a), 0.5);
             a = mid - half_rows;
             b = mid + half_rows;
-            bx = boxed(r.x, a, b);
+            bx = boxed(r.x, a, b, dx);
         }
         inside = mix(cr, bx, m);
     }

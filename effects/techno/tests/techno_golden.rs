@@ -277,6 +277,54 @@ fn the_troll_extends_its_edges_at_rest() {
     }
 }
 
+/// Sharp pixels (sharp-pixels spec §4.3): at rest at 1500×1125 (4.6875 px a
+/// column, 2.8125 a row) every output pixel whose footprint lies inside one
+/// troll pixel is that pixel's palette colour. Columns 45..=275 only: outside
+/// them ruling TC6 extends the painted columns on purpose.
+#[test]
+fn the_smooth_troll_is_its_pixels() {
+    let Some(mut rig) = Rig::new() else { return };
+    let picture = rig.timeline.picture().clone();
+    let (w, h) = (1500u32, 1125u32);
+    let rgba = rig.render(3600.0, Style::Smooth, w, h);
+    let k = troll_transform(&Framing {
+        width: w,
+        height: h,
+    })
+    .map(f64::from);
+    let (fx, fy) = (k[0], k[1] / 0.6);
+    let interior = |s: f64, f: f64| {
+        let fr = s - s.floor();
+        fr >= f / 2.0 + 0.02 && fr <= 1.0 - f / 2.0 - 0.02
+    };
+    let (mut area, mut checked) = (0usize, 0usize);
+    for py in 0..h as usize {
+        for px in 0..w as usize {
+            let sx = (px as f64 + 0.5) * k[0] + k[2];
+            let sy = ((py as f64 + 0.5) * k[1] + k[3]) / 0.6;
+            if !(45.0..276.0).contains(&sx) || !(0.0..400.0).contains(&sy) {
+                continue;
+            }
+            area += 1;
+            if !interior(sx, fx) || !interior(sy, fy) {
+                continue;
+            }
+            checked += 1;
+            let want =
+                picture.palette[usize::from(picture.pixels[sy as usize * 320 + sx as usize])];
+            let got = pixel(&rgba, w, px, py);
+            for c in 0..3 {
+                let b = byte(want[c]);
+                assert!(
+                    (f32::from(got[c]) - b).abs() <= 2.0,
+                    "({px}, {py}) source ({sx:.3}, {sy:.3}): {got:?}, want {b} in {c}"
+                );
+            }
+        }
+    }
+    assert!(checked * 10 >= area, "{checked} interior of {area}");
+}
+
 /// The enhancer runs at construction, then only when the flash offset
 /// changes: 3000 and 3000 (0, no run), 3500 (39), 3500.5 (37.5), 3600 (0).
 #[test]

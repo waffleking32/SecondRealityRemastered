@@ -288,14 +288,18 @@ fn troll(p: vec2<f32>, classic: bool) -> vec3<f32> {
     if (classic) {
         return troll_texel(vec2<i32>(floor(t + TIE_BIAS)));
     }
-    // The enhanced picture (clamp addressing is ruling TC4), with ruling
-    // TC6's extension of the painted columns 44 and 276 over the margins.
+    // The picture's own pixels, sharp (sharp-pixels spec §4.3; clamp
+    // addressing is ruling TC4), with ruling TC6's extension of the painted
+    // columns 44 and 276 over the margins. The view is affine, so an output
+    // pixel's footprint in troll pixels is known; the clamped sample sits on
+    // a pixel centre in x, where it is that column's colour.
     let size = vec2<f32>(320.0, 400.0);
     let lod = u.troll.w;
-    var own = picture_sample(troll_tex, troll_sampler, t / size, lod).rgb;
+    let fw = vec2<f32>(u.troll_view.x, u.troll_view.y / 0.6);
+    var own = picture_pixels(troll_tex, troll_sampler, t / size, fw, lod, size).rgb;
     if (u.troll.z > 0.0 && (t.x < 44.5 || t.x > 276.5)) {
         let e = vec2<f32>(clamp(t.x, 44.5, 276.5), t.y);
-        own = mix(own, picture_sample(troll_tex, troll_sampler, e / size, lod).rgb, u.troll.z);
+        own = mix(own, picture_pixels(troll_tex, troll_sampler, e / size, fw, lod, size).rgb, u.troll.z);
     }
     // Replacement art has no palette to flash: the 6-bit offset is added in
     // linear light instead.

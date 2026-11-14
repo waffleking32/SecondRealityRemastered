@@ -45,9 +45,10 @@ const TROLL: usize = 127;
 const SIZE: usize = 128;
 const SLOTS: usize = 129;
 
-/// The troll picture's size, and the enhancer's scale over it.
+/// The troll picture's size, and the smooth texture's scale over it: the
+/// picture is decoded at its own size (sharp-pixels spec §4.3).
 const PICTURE: (u32, u32) = (troll::WIDTH as u32, troll::HEIGHT as u32);
-const SCALE: u32 = 4;
+const SCALE: u32 = 1;
 
 /// The scene codes of `misc.x`.
 const BLACK: f32 = 0.0;
@@ -125,7 +126,11 @@ fn uniforms(scene: &Scene, frame: &Framing, style: Style, is_art: bool, scale: u
         Scene::Troll { slide, fade, rest } => {
             let out_right = w * tview[0] + tview[2];
             // The picture's x 0 at rest is unit 0.
-            // `w`: the texture level for picture rows per output pixel.
+            // `w`: the texture level for picture rows per output pixel. Rows
+            // are the denser axis of a 320×400 picture under the isotropic
+            // fit (0.6 units a row against 1 a column), so this is the
+            // hand-over's "denser axis" (sharp-pixels spec §2.3, §4) without
+            // a `max`.
             let lod = if style == Style::Classic {
                 0.0
             } else {
@@ -173,7 +178,7 @@ pub struct TechnoPass {
     bind_group: wgpu::BindGroup,
     params: wgpu::Buffer,
     enhancer: Enhancer,
-    /// The smooth troll: 320×400 enhanced 4×.
+    /// The smooth troll: 320×400, decoded at its own size (or art).
     troll: Enhanced,
     /// The troll's indices (the enhancer's input, and the classic texture).
     troll_index: wgpu::TextureView,

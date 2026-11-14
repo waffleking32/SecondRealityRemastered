@@ -27,9 +27,10 @@ const MEAN: usize = 4;
 const SIZE: usize = 5;
 const SLOTS: usize = 6;
 
-/// The troll picture's size, and the enhancer's scale over it.
+/// The troll picture's size, and the smooth texture's scale over it: the
+/// picture is decoded at its own size (sharp-pixels spec §4.4).
 const PICTURE: (u32, u32) = (WIDTH as u32, HEIGHT as u32);
-const SCALE: u32 = 4;
+const SCALE: u32 = 1;
 
 /// The line appears at 13, is gone at 59.5, and the dot appears at 61.
 const LINE_FROM: f64 = 13.0;
@@ -119,8 +120,12 @@ fn uniforms(
     } else {
         (BAND, 0.0)
     };
-    // z: the enhanced picture's base level, unclamped so the squeeze's
-    // factor can lift it from below zero; w: 1 = replacement art.
+    // z: the smooth picture's base level, unclamped so the squeeze's
+    // factor can lift it from below zero (a negative base keeps the troll
+    // sharp until the squeeze really minifies its rows); w: 1 = replacement
+    // art. Rows are the denser axis of a 320×400 picture under the isotropic
+    // fit (0.6 units a row against 1 a column), so this is the hand-over's
+    // "denser axis" (sharp-pixels spec §2.3, §4) without a `max`.
     let base_lod = if style == Style::Classic {
         0.0
     } else {
@@ -545,8 +550,23 @@ mod tests {
         );
         let u = uniforms(61.0, &f, Style::Smooth, [0.0; 3], false, SCALE);
         assert_eq!(u[PHASE][..2], [DOT, 63.0]);
-        // The base level is TECHNO's, 4 · view.y / 0.6 in log2: 0 at 16:9 here.
-        assert_eq!(u[PHASE][2], (4.0 * u[VIEW][1] / 0.6).log2());
+        // The base level is TECHNO's before its clamp, view.y / 0.6 in log2:
+        // 2.22 rows a pixel at 320×180 here (level 1.15), and still unclamped.
+        assert_eq!(u[PHASE][2], (1.0 * u[VIEW][1] / 0.6).log2());
+        assert!((u[PHASE][2] - (240.0f32 / 180.0 / 0.6).log2()).abs() < 1e-5);
+        let big = uniforms(
+            0.0,
+            &frame(3840, 2160),
+            Style::Smooth,
+            [0.0; 3],
+            false,
+            SCALE,
+        );
+        assert!(
+            big[PHASE][2] < -2.0,
+            "magnified is negative: {}",
+            big[PHASE][2]
+        );
         let u = uniforms(0.0, &f, Style::Classic, [0.0; 3], false, SCALE);
         assert_eq!(u[MISC][0], 1.0);
         // 16:9 is 240·16/9 units wide, centred on 160.
