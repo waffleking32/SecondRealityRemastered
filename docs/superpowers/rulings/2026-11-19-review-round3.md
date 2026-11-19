@@ -959,3 +959,68 @@ Applies to every user of the landscape canvas: ALKU, U2A and PAM (hold and explo
 - Evidence (1:1, 4K, tick ≈ 1542):
   `/home/ew/.cache/srr-scratch/round3/impl/mntscrl-rayscrl/B1-ray-sword-far-t1542-before-after.png`,
   `B2-ray-sword-hilt-t1542-before-after.png`, `B3-ray-sphere-reflection-t1542-before-after.png`.
+
+## MNTSCRL: "Kind of odd at 9:16. Not sure what would be better. Recreate the whole scene in 3D like RAYSCRL if you feel ambitious."
+
+Documentation only: the layout is not changed in this round. Rendered at 2160×3840, smooth,
+ticks 350 and 1402.
+
+### What is odd
+
+- Geometry (`effects/mntscrl/src/pass.rs` `view_transform`, `Framing::fit_inside(320, 240)`): the
+  view is 320 × 568.9 reference units; the 4:3 frame (the 320×200 picture) is the full width,
+  2160 × 1620 px (6.75 × 8.1 px a source pixel), centred at y 1110–2730. That is 42% of the
+  height. The other 58% is the extension of spec §4.6 (rulings MS3, MS-M3): 1110 px above and
+  1110 px below, the picture mirrored about the frame's edge, blurred (`log2(1 + d/8)` levels) and
+  darkened (up to 40% over 96 units).
+- Above, the mirror shows the picture's top rows: almost flat darkest sky (row 0 is index 1 except
+  the top-right tree's 29 leaf pixels, x 275–319) and, further up, the mirrored blurred mountain
+  ridge and sky gradient. A second, upside-down soft horizon appears above the real one.
+- Below, the picture's bottom row is 46% leaves, so the mirror grows a blurred, upside-down copy
+  of the forest under the real one: a "reflection in water" that is not in the scene, with a
+  visible seam where crisp leaf pixels meet their own blurred mirror image (evidence C2).
+- The lettering's surface continues past the frame (MS3), so the pink letters leave the crisp
+  frame and run on, with crisp edges, over the blurred extension; the leaves that hide them inside
+  the frame are blurred outside it. Sharp letters on a soft mirror world read as two layers that do
+  not belong together.
+- Net effect: a sharp 4:3 band in the middle of two large out-of-focus mirror images; the eye reads
+  the frame's edges as seams, not as the edges of a world.
+
+### Proposal (for the user to choose; nothing built)
+
+**P1 — Grounded: the forest stands on the bottom of the screen, the night sky above.**
+- Frame at full width, 2160 × 1620, anchored to the bottom (y 2220–3840) instead of centred.
+- Above it, 2220 px (274 units) of sky continued, not mirrored: the picture's top-row sky colour
+  (palette entry 1, fading with the sky band as now) carried up flat, darkening smoothly toward
+  black near the top (for example 1 − 0.6·smoothstep over the first 200 units). The top-right
+  tree's cut at row 0 (x 275–319, about 300 px wide) keeps the existing mirror-and-blur, but only
+  over a short distance (≈ 16 units) and faded into the sky, so it reads as foliage going out of
+  focus, not as a copy.
+- Nothing below the frame: no mirrored forest, no seam at the bottom.
+- The lettering keeps its fitted surface; where it leaves the frame upward it is over the sky,
+  where letters have a natural reading; it can keep continuing past the frame as now.
+- Cost: 58% of the screen is near-empty dark sky (intentional "night sky", but empty); the picture
+  stays at 6.75 px a source pixel.
+
+**P2 — Cover: the picture fills the height, cropped at the sides.**
+- Scale the 4:3 frame to the full height: 240 units → 3840 px (16 px a unit; a source pixel
+  16 × 19.2 px). The picture is then 5120 px wide; 2160 px of it (135 of the 320 columns) are on
+  screen, with no extension anywhere.
+- Window: x 92.5–227.5 fixed (the central trees), or a slow pan following the scroll from
+  x ≈ 20–155 at the start of the lettering (τ 136) to x ≈ 165–300 at the fade-out (τ 1979), about
+  0.08 columns a tick, so the whole picture is seen once.
+- The lettering crosses the visible window in 42% of its 4:3 time; each letter is 2.4 times
+  larger.
+- Cost: 58% of the picture is off screen at any moment; the pixels are 2.4 times larger (blockier
+  under the sharp rule); a pan is a camera move the original does not have.
+
+**Not proposed now:** rebuilding the scene in 3D (as RAYSCRL). HILLBACK is one painted 2D picture
+with no depth data; a 3D scene would be new artwork, not a remaster of this picture.
+
+### Evidence
+
+- `/home/ew/.cache/srr-scratch/round3/impl/mntscrl-rayscrl/C1-mnt-916-layout-t350-t1402.png`:
+  whole 9:16 frames at τ ≈ 350 and 1402, downscaled, the 4:3 frame boxed in yellow.
+- `/home/ew/.cache/srr-scratch/round3/impl/mntscrl-rayscrl/C2-mnt-916-bottom-seam-t1402-1x1.png`:
+  1:1 at the frame's bottom edge: crisp leaves meeting their blurred mirror image, and a letter
+  crossing the seam.
