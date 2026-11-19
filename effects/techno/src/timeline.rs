@@ -62,13 +62,10 @@ pub enum Scene {
     Rings(rings::Params),
     Wipe(wipe::Wipe),
     Bars(BarsState),
-    /// `slide` is σ = (320 − xpos)/320; `fade` the 6-bit palette offset;
-    /// `rest` is the edge extension's weight, from 0 to 1 once the pan has
-    /// reached 320 (ruling TC6; [`troll::rest`]).
+    /// `slide` is σ = (320 − xpos)/320; `fade` the 6-bit palette offset.
     Troll {
         slide: f64,
         fade: f64,
-        rest: f64,
     },
 }
 
@@ -128,7 +125,6 @@ impl Timeline {
             Scene::Troll {
                 slide: (320.0 - troll::xpos(t, style)) / 320.0,
                 fade: troll::fade(t, style),
-                rest: troll::rest(t, style),
             }
         }
     }
@@ -228,14 +224,10 @@ mod tests {
             assert!(matches!(at(3395.0), Scene::Bars(_)));
             assert_eq!(at(3396.0), Scene::Black);
             assert_eq!(at(3444.0), Scene::Black);
+            assert!(matches!(at(3445.0), Scene::Troll { slide, .. } if slide == 1.0));
+            assert!(matches!(at(3497.0), Scene::Troll { slide, .. } if slide == 0.0));
             assert!(
-                matches!(at(3445.0), Scene::Troll { slide, rest, .. } if slide == 1.0 && rest == 0.0)
-            );
-            assert!(matches!(at(3496.9), Scene::Troll { rest, .. } if rest == 0.0));
-            assert!(matches!(at(3497.0), Scene::Troll { slide, rest, .. }
-                if slide == 0.0 && rest == troll::rest(3497.0, style)));
-            assert!(
-                matches!(at(3548.0), Scene::Troll { slide, fade, rest } if slide == 0.0 && fade == 0.0 && rest == 1.0)
+                matches!(at(3548.0), Scene::Troll { slide, fade } if slide == 0.0 && fade == 0.0)
             );
             assert_eq!(at(5000.0), at(3967.999));
             assert_eq!(at(-3.0), Scene::Black);

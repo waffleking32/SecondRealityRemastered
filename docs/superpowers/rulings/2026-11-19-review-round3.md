@@ -328,3 +328,153 @@ bands.
   mirror, no longer a turn).
 - Whether a frame just taller than square should already turn (it does: the rule is height >
   width, as `Framing::is_portrait`).
+
+## TECHNO: "Leave the black border on the image. Same for all static images." and JPLOGO: "The way the black border is handled in this section is excellent! Please use this method when black boarders are needed."
+
+(TECHNO's note goes on: "Maybe experiment upscaled versions of the image." That is another
+section's.)
+
+### Found
+
+What every static picture's own edge is, and what each style showed at it and beyond it, read
+from 3840×2160 and 2160×3840 `--frames` exports of the build before this change:
+
+| picture | its own outermost rows and columns | classic, around it | smooth, around it (before) |
+|---|---|---|---|
+| BEGLOGO, `SRTITLE.UP` 320×400 | background index 1, white (three near-white texels on column 0); no frame | white, the picture's background continued (ruling BL3) | the same white |
+| ENDLOGO, `PIC.UH` 320×400 | index 0, black; painted box 12–305 × 72–364 | black (BL3) | the same black |
+| JPLOGO, `ICEKNGDM.UP` 320×400, strip columns 70–253 | painted to the edge: a white frame line two texels wide left (columns 70, 71) and right (column 253 and the original's added white byte), painting on rows 0 and 399; **no black frame** | black stage: 0 | the ambient backdrop of ruling JL-M2, 15–39 of 255 |
+| TECHNO's troll, `TROLL.UP` 320×400 | columns 0–43 and 277–319 are index 0, black; the painting is columns 44–276 of every row, with no index 0 in it | 16:9: black, x 0–875 and 2973–3839 of 3840 (the border and beyond); 9:16: the top and bottom rows repeated, (65, 28, 69) above and (117, 101, 101) below (ruling TC4) | 16:9: columns 44 and 276 smeared to the frame's edges over the border, in streaks ((61, 81, 105) along row 1080; ruling TC6); 9:16: the repeated rows, as classic |
+| PANICEND | the screen TECHNO leaves | the port's frames, black border | the band squeezed the smeared frame across the full width |
+| LNS&ZOOM's face, `LENS.EXB` 320×200 | index 0, black, outside x 47–282, y 6–189 | inside the 4:3 frame the black border (x 480–902 of 3840 on row 150); outside the frame the painted edge smeared ((85, 93, 121), x 0–479; ruling LZ9) | the painted edge smeared over the border and the frame alike, x 0–902 on row 150 (ruling LZ8): the stones on columns 47 and 282 read as pipes to the sides, row 189's neck as two bars down a portrait frame |
+| MNTSCRL, `HILLBACK` 320×200 | painted to every edge | a mirrored, blurred, darkened continuation (rulings MS3, MS-M3) | the same |
+| CRED, 21 pictures of 160×100 | painted to the edge, or a render letterboxed or cut out on black | black: 0 | the ambient backdrop of ruling CR-M1 (JL-M2's), 1–20 of 255; the picture's edge an analytic rectangle |
+
+- **What "the black border" is in JPLOGO.** The picture has no black frame of its own. The
+  `BORDER` slot of `logos.wgsl` (`jelly_sample`, `effects/logos/src/logos.wgsl:190-192`;
+  `STRIP_BORDER`, palette entry 65) is the original's white byte at the strip's right edge,
+  part of the picture's white frame line. What is black around the picture in the original,
+  and what the user saw handled well, is the stage: 28% of a 16:9 frame on each side, 44% of a
+  9:16 frame above.
+- **"The JPLOGO method", precisely** (`logos.wgsl:175-269`, `effects/logos/src/backdrop.rs`,
+  rulings JL5, JL-M2, A6, SP8):
+  1. The picture is drawn whole at one isotropic fit, its own pixels, sharp.
+  2. Its edge is a hard edge anti-aliased over one output pixel at any size (four rotated-grid
+     samples of the silhouette test).
+  3. Nothing of the picture is repeated past its edge: the sample position stays half a
+     footprint inside it, so a sample's box never reaches a texel outside.
+  4. Where the original shows black around it, smooth shows the stage: the picture's colours
+     in linear light, box-reduced 2×, blurred by a Gaussian of σ = 16 texels, stretched about
+     the picture's centre, per axis, by the least factor ≥ 1 that covers the frame, keeping 70%
+     of its chroma and 20% of its display brightness; and scaled by the square root of the
+     share of the picture on screen while it enters.
+  The stage is how JPLOGO meets the foundation's "no bars" rule (the final review's I1 called
+  its black stage a bar, and JL-M2 answered it). So the two notes read together: no more smear
+  over a picture's border, and where the original has black around a picture, JPLOGO's stage.
+- **The cause of TECHNO's streaks.** Smooth replaced the border by the painting's edge
+  columns: `troll` mixed in `picture_pixels` at x clamped to 44.5–276.5 by the weight `troll.z`
+  (`effects/techno/src/techno.wgsl:332-335` before; `troll::rest`,
+  `effects/techno/src/troll.rs:143-150` before; the sampler's clamp repeated the rows). The
+  painting's edge columns are not flat, so the extension is horizontal streaks: at 4K each is a
+  row 5.4 pixels tall and up to 876 pixels long.
+- PANICEND squeezed the same extension: `troll_at` clamped x to 44.5–276.5
+  (`effects/panicend/src/panicend.wgsl:103` before) and `box_column` clamped the column
+  (`:132`).
+- LNS&ZOOM: `face` clamped its position to the painted bounds
+  (`effects/lnszoom/src/lnszoom.wgsl:101` before), and the texture's border held the clamped
+  edge (`effects/lnszoom/src/textures.rs:28-38` before).
+
+### Changed
+
+- Ruling: one policy for every static picture in smooth. **The picture is shown whole, its
+  own pixels, and nothing of it is repeated, mirrored or clamped past its painted edge. What
+  the original shows black around it is, for a picture painted to its edge, JPLOGO's stage
+  behind a hard edge one output pixel wide; for a picture that is a cut-out on a plain
+  background, that background continued (BL3).** The stage is not flat black: it is what the
+  user praised, and flat black would be the bars the foundation forbids — cost if wrong: one
+  constant, `PICTURE_STAGE_GAIN` in `crates/srr-picture/src/picture.wgsl` (0 is black).
+- The shared pieces (`crates/srr-picture`): `stage::build` is JPLOGO's backdrop builder,
+  moved, and `logos::backdrop::build` calls it (its bytes are pinned by SHA-256, and JPLOGO's
+  frames are byte-identical: 45 + 45 frames at 3840×2160 and 2160×3840); `picture_stage`
+  (the map and the tone) and `picture_cover` (the share of an output pixel inside an edge) in
+  `picture.wgsl`; `Stage::display`, the CPU twin the tests compare against.
+- **TECHNO** (`troll_smooth`, `effects/techno/src/techno.wgsl:335`; spec §4.6). The painting,
+  columns 44–276, on its stage, in every shape:
+  - 16:9 (3840×2160): the stage is x 0–875 and 2973–3839, 20–31 of 255 on row 1080; the
+    painting starts at x 876 with no pixel between ((28, 23, 21) then (61, 81, 105)).
+  - 9:16 (2160×3840): the painting spans the width as before; above row 807 and below row
+    3032 is the stage, with one blended pixel at each edge.
+  - 4:3 and 1:1: the border's 44 and 43 columns are the stage.
+  - The pan: the painting slides in whole, its left edge an edge; the stage's light is the
+    square root of the share of the painting inside the frame (`troll::stage_shown`), black
+    until it shows.
+  - The flash: the stage takes the 6-bit offset as the original's border does (index 0 takes
+    it too), so the whole frame flashes.
+  - The decoded texture's border holds each row's edge texels (`troll::painted_indices`), so
+    no filter tap or mip level along the edge blends in the border's black; none of it is
+    shown. `Scene::Troll::rest` and `troll::rest` (TC6's weight) are gone.
+- **PANICEND** (`band`, `stage_at`; spec §4.3). The band squeezes the frame TECHNO leaves, the
+  painting on its stage: the painting's columns stay where they were, its rows squeeze with
+  the rest, and its edges are edges in the band. The stage whitens with the fade as a painted
+  texel does, so the band and the line stay near-white across the whole width, and it takes
+  the flash as the original's index-0 border does, so at ticks 1–2 the band is the painting on
+  white, as the original's tick 1 is. Smooth at tick 0 is still TECHNO's last frame.
+- **LNS&ZOOM** (`face`, `effects/lnszoom/src/lnszoom.wgsl:101`; spec §4.7; rulings LZ7 and LZ8
+  withdrawn for smooth). The face is the picture, whole, with its black border; beyond the
+  picture the frame is the same black, the picture's own background. The stones end where the
+  painting ends, as on the original's screen. No stage: the picture is a cut-out on black
+  (every texel of its outermost rows and columns is index 0), so there is no edge and nothing
+  to light. Row 150 of 3840×2160 is black to x 902; before, (85, 93, 121) to there.
+- Already right, unchanged: BEGLOGO and ENDLOGO (the background continued, the same pixels as
+  classic outside the picture), JPLOGO (the method itself), CRED (JL-M2's backdrop and an
+  analytic edge since CR-M1).
+- Tests (each failed before for the reason it names): `the_smooth_troll_keeps_its_border`
+  (1600×900, 1200×900, 900×900, 900×1600: every pixel outside the painting's box is the
+  stage's CPU value within 2 codes and at most 52, every pixel inside one painted pixel its
+  palette colour, including the pixels beside the edge; before, pixel (0, 0) was
+  (65, 28, 69) for a stage of 13), `the_smooth_trolls_border_flashes_with_it`,
+  `the_smooth_troll_slides_in_on_its_stage`, `the_band_squeezes_the_border_too` (PANICEND, tick
+  4, 1600×900 and 900×1600), `the_border_flashes_white_in_the_band`,
+  `smooth_starts_where_techno_ends` (the seam, unchanged, failed in between),
+  `the_smooth_face_keeps_its_black_border` (four shapes, ticks 20, 300 and 1000: every pixel
+  outside the painted bounds and not under the ball is black), and on the CPU
+  `the_painting_is_columns_44_to_276`, `the_stage_is_the_painting`,
+  `the_stage_comes_up_as_the_painting_enters`, `the_face_keeps_its_black_border`,
+  `the_backdrop_is_what_it_was` and `srr-picture`'s four stage tests.
+- Re-blessed (14): `techno-3505-smooth-{320x180,180x320}`,
+  `panicend-{1.5,4,30}-smooth-{320x180,180x320}`,
+  `lnszoom-{20,530,1000}-smooth-{320x180,180x320}`.
+- Classic, checked byte for byte between the build before and after (`--frames` at 3840×2160
+  and 2160×3840): TECHNO's troll (37 frames at 4 fps, ticks 3329–3960), PANICEND (28 frames at
+  70 fps), LNS&ZOOM (36 frames at 2 fps). Untouched smooth parts likewise: JPLOGO (both
+  shapes), CRED (16:9), MNTSCRL (9:16).
+
+### Deliberately not changed
+
+- Classic, everywhere. It keeps the original's black border inside the 4:3 frame and its own
+  earlier answers outside it: TECHNO's repeated top and bottom rows in 9:16 (TC4) and
+  LNS&ZOOM's painted edge smeared outside the frame (LZ9). The user watched smooth; classic
+  stays byte-identical. In `techno.wgsl` the classic function `troll_texel` lost a branch only
+  smooth could take; classic's output is the same bytes.
+- MNTSCRL's mirrored, blurred, darkened continuation (MS3). It is a scrolling landscape painted
+  to every edge with no border of its own, the continuation is deliberate and documented, and
+  the user's note on it is about the scene, not its border.
+- The troll's fit: 9:16 still scales the painting to the frame's width.
+- PANICEND's band still spans the whole width and its line runs from the frame's edges
+  (ruling PE4), although the original's band is only as wide as the painting.
+- The stage's blur, saturation and gain are JL-M2's numbers. CRED keeps its own builder (it
+  weights by the artwork and raises the gain for its night pictures).
+
+### Left to the user's eye
+
+- The troll's stage is dark (20–31 of 255 in 16:9) and takes the painting's colours: warm
+  beside the rock, bluish beside the sky. If plain black reads better there, it is the one
+  constant above, which CRED and JPLOGO do not share.
+- LNS&ZOOM in 16:9: the stones now end 47 and 37 columns short of the 4:3 frame, as in the
+  original, with black to the frame's edge; the "pipes" are gone because they were smear, not
+  artwork. In 9:16 the ball enters and leaves over black, where only its tint, glint and rim
+  show.
+- PANICEND's flash: for the two ticks of the flash the band is now the painting on a white
+  frame; before, the band's sides were the smear, in its colours.
+- Classic still shows the smears outside the 4:3 frame in LNS&ZOOM and TECHNO (9:16). If the
+  note was meant for classic too, they are rulings LZ9 and TC4.

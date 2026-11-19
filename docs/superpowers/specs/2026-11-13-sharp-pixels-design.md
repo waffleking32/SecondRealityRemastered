@@ -390,6 +390,10 @@ troll_sampler, · / size, fw, lod, size)` with `fw = vec2(u.troll_view.x, u.trol
 clamped sample sits on a pixel centre in x (§2.4 rule 4). The art flash branch (`u.misc.w`) is
 unchanged. `pass.rs`: `SCALE` 4 → 1.
 
+> Amended in review round 3 (2026-11-19): TC6's clamped column is gone. Smooth draws the painting
+> whole, its edge by `picture_cover`, on its stage (TECHNO's spec §4.6); PANICEND's band squeezes
+> that frame (its spec §4.3).
+
 ### 4.4 PANICEND (`panicend.wgsl:101`, and `boxed`)
 
 - `bicubic(s, lod)` becomes `troll_at(s, fw, lod)` and samples with `picture_pixels`; in `band`,
@@ -436,6 +440,9 @@ size, vec2(u.view.x, u.view.y / ROW_UNITS), u.glyph.z, size)`, `size = (160, 100
 `face(q, fw, lod)` samples with `picture_pixels(picture, picture_sampler, c / size, fw, lod, size)`,
 `size = (320, 200)`. The clamp to the painted bounds stays (§2.4 rule 4), and so does the early
 return where the wipe's `mask <= 0`: `picture_pixels` takes no derivatives itself.
+
+> Amended in review round 3 (2026-11-19): the clamp to the painted bounds is gone. Smooth shows
+> the picture whole, with its black border (LNS&ZOOM's spec §4.7).
 
 `lens(r)` is restructured so the refracted position exists for every fragment:
 

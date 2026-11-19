@@ -7,6 +7,8 @@
 
 use anyhow::{Context, ensure};
 use srr_core::Style;
+use srr_gpu::srgb;
+use srr_picture::stage::{self, Stage};
 
 use crate::sin1024::SIN1024;
 
@@ -16,14 +18,15 @@ pub const TROLL_UP: &[u8] = include_bytes!("../../../assets/TECHNO/TROLL.UP");
 pub const WIDTH: usize = 320;
 pub const HEIGHT: usize = 400;
 
+/// The painting's columns, 44–276 inclusive, on every row: the other 87
+/// columns are index 0, the picture's own black border.
+pub const PAINTED: (usize, usize) = (44, 276);
+
 /// The order wait ends (35:49): the pan's first tick.
 pub const PAN_TICK: i64 = 3445;
 /// The pan's last tick: `xpos` first reaches 320, and the picture is at
-/// rest (ruling TC6: smooth extends its painted edges sideways from here).
+/// rest.
 pub const REST_TICK: i64 = RIPPLE_TICK - 1;
-/// Smooth fades the edge extension in over this many ticks from
-/// `REST_TICK`, so the margins do not pop from black in one tick.
-pub const REST_FADE_TICKS: f64 = 8.0;
 /// The ripple's first tick, the frame after the pan reaches 320.
 pub const RIPPLE_TICK: i64 = 3498;
 /// The ripple's 50 frames end; `xpos` holds at 320 from here.
@@ -137,16 +140,42 @@ pub fn fade(ticks: f64, style: Style) -> f64 {
     }
 }
 
-/// The edge extension's weight (ruling TC6): 0 before `REST_TICK`, then 1
-/// in classic (which ignores it) and a linear ramp over `REST_FADE_TICKS`
-/// (3497–3505) in smooth.
-pub fn rest(ticks: f64, style: Style) -> f64 {
-    let since = ticks - REST_TICK as f64;
-    match style {
-        _ if since < 0.0 => 0.0,
-        Style::Classic => 1.0,
-        Style::Smooth => (since / REST_FADE_TICKS).min(1.0),
+/// The smooth style's index picture: the painting, with every row's
+/// border texels (index 0, left of column 44 and right of 276) holding the
+/// row's painted edge texel. The shader draws the painting's edge itself and
+/// the stage beyond it (`techno.wgsl`'s `troll_smooth`), so none of this
+/// border is ever shown; filling it keeps the border's black out of the
+/// filter's taps and the mip levels along the painting's edge.
+pub fn painted_indices(p: &Picture) -> Vec<u8> {
+    let mut out = p.pixels.clone();
+    for row in out.as_chunks_mut::<WIDTH>().0 {
+        let (left, right) = (row[PAINTED.0], row[PAINTED.1]);
+        row[..PAINTED.0].fill(left);
+        row[PAINTED.1 + 1..].fill(right);
     }
+    out
+}
+
+/// The troll's stage (review round 3; `srr_picture::stage`, the JPLOGO
+/// method): the painting, columns 44–276, in its own palette, blurred. It is
+/// what smooth shows around the painting where the original shows the
+/// picture's black border and the black beyond it.
+pub fn stage(p: &Picture) -> Stage {
+    stage::build(PAINTED.1 + 1 - PAINTED.0, HEIGHT, |x, y| {
+        p.palette[usize::from(p.pixels[y * WIDTH + PAINTED.0 + x])]
+            .map(|v| f64::from(srgb::decode(f32::from(v) / 63.0)))
+    })
+}
+
+/// The share of the stage's light that shows while the painting slides in,
+/// for the painting's left edge at `left` units, the frame's right edge at
+/// `frame_right`: the square root of the share of the painting's 233 columns
+/// that has entered the frame (JPLOGO's entry rule, ruling JL-M2). 0 before
+/// the painting shows, 1 from the tick it is all inside, and through the
+/// ripple.
+pub fn stage_shown(left: f64, frame_right: f64) -> f64 {
+    let width = (PAINTED.1 + 1 - PAINTED.0) as f64;
+    ((frame_right - left) / width).clamp(0.0, 1.0).sqrt()
 }
 
 #[cfg(test)]
@@ -205,16 +234,48 @@ mod tests {
         assert_eq!(fade(3498.5, Style::Classic), 45.0);
     }
 
-    /// Spec §4.6: classic switches the extension on at 3497; smooth fades it
-    /// in over 3497–3505.
+    /// The painting is columns 44–276 of every row, with no index 0 inside
+    /// it; the smooth picture fills the border with each row's edge texels.
     #[test]
-    fn the_edge_extension_fades_in() {
-        let c = |t: f64| rest(t, Style::Classic);
-        assert_eq!((c(3496.9), c(3497.0), c(3600.0)), (0.0, 1.0, 1.0));
-        let s = |t: f64| rest(t, Style::Smooth);
-        assert_eq!(
-            (s(3496.9), s(3497.0), s(3501.0), s(3505.0), s(3600.0)),
-            (0.0, 0.0, 0.5, 1.0, 1.0)
-        );
+    fn the_painting_is_columns_44_to_276() {
+        let p = decode().unwrap();
+        for row in p.pixels.as_chunks::<WIDTH>().0 {
+            assert!(row[..PAINTED.0].iter().all(|&i| i == 0));
+            assert!(row[PAINTED.0..=PAINTED.1].iter().all(|&i| i != 0));
+            assert!(row[PAINTED.1 + 1..].iter().all(|&i| i == 0));
+        }
+        let filled = painted_indices(&p);
+        assert_eq!(filled.len(), WIDTH * HEIGHT);
+        for (row, own) in filled
+            .as_chunks::<WIDTH>()
+            .0
+            .iter()
+            .zip(p.pixels.as_chunks::<WIDTH>().0)
+        {
+            assert_eq!(row[PAINTED.0..=PAINTED.1], own[PAINTED.0..=PAINTED.1]);
+            assert!(row[..PAINTED.0].iter().all(|&i| i == own[PAINTED.0]));
+            assert!(row[PAINTED.1 + 1..].iter().all(|&i| i == own[PAINTED.1]));
+        }
+    }
+
+    /// The stage is the painting alone, blurred at half its size: no black
+    /// border in it, so no dark edge.
+    #[test]
+    fn the_stage_is_the_painting() {
+        let s = stage(&decode().unwrap());
+        assert_eq!((s.width, s.height, s.picture), (117, 200, (233, 400)));
+        let darkest = s.rgba.chunks(4).flat_map(|p| &p[..3]).min().unwrap();
+        assert!(*darkest > 30, "darkest texel {darkest}");
+    }
+
+    #[test]
+    fn the_stage_comes_up_as_the_painting_enters() {
+        assert_eq!(stage_shown(400.0, 373.0), 0.0);
+        assert_eq!(stage_shown(373.0, 373.0), 0.0);
+        assert_eq!(stage_shown(373.0 - 233.0 / 4.0, 373.0), 0.5);
+        assert_eq!(stage_shown(140.0, 373.0), 1.0);
+        assert_eq!(stage_shown(44.0, 373.0), 1.0);
+        // The ripple overshoots to the left: still 1.
+        assert_eq!(stage_shown(30.0, 277.0), 1.0);
     }
 }

@@ -5,6 +5,9 @@
 // (sharp-pixels spec §2): each source pixel a crisp block whose edges ramp over one output pixel,
 // handing over to `picture_sample` when minified; its helpers are `picture_edge`,
 // `picture_footprint_of`, `picture_footprint` and `picture_pixels_lod`.
+//
+// A picture painted to its own edge sits on the ambient stage (`stage.rs`): `picture_cover` is
+// the picture's edge and `picture_stage` the stage around it.
 
 // Catmull-Rom weights for taps -1, 0, 1, 2 at fraction t.
 fn picture_catmull_rom(t: f32) -> vec4<f32> {
@@ -151,4 +154,41 @@ fn picture_pixels_lod(t: texture_2d<f32>, fw: vec2<f32>, lod: f32, size: vec2<f3
         return lod;
     }
     return max(lod, log2(max(max(fw.x, fw.y), PICTURE_MIN_FOOTPRINT)));
+}
+
+// The share of an output pixel's footprint on one axis (`k` across, centred on `r`) that lies
+// inside [lo, hi): the coverage of a picture's straight edge, a ramp one output pixel wide.
+fn picture_cover(r: f32, k: f32, lo: f32, hi: f32) -> f32 {
+    return clamp((min(r + 0.5 * k, hi) - max(r - 0.5 * k, lo)) / k, 0.0, 1.0);
+}
+
+// The ambient stage (`stage.rs`; ruling JL-M2's tone): the blurred picture's display value is
+// desaturated toward its luma, keeping PICTURE_STAGE_SATURATION of its chroma, then scaled to
+// PICTURE_STAGE_GAIN of its display brightness.
+const PICTURE_STAGE_GAIN: f32 = 0.2;
+const PICTURE_STAGE_SATURATION: f32 = 0.7;
+// The stage texture's texel in picture texels (2^`stage::LEVEL`).
+const PICTURE_STAGE_STEP: f32 = 2.0;
+
+// The stage's display value (sRGB-encoded, 0 to 1; decode it) at position `r`. `t` is
+// `stage::build`'s texture of a picture `size` texels large, `s` a linear clamping sampler. The
+// picture's box, centred on `centre` with half-size `half`, is stretched about its centre, per
+// axis, by the least factor >= 1 that makes it cover the frame from `lo` to `hi` (all in r's
+// units); `r` maps through that into the blurred picture.
+fn picture_stage(
+    t: texture_2d<f32>,
+    s: sampler,
+    r: vec2<f32>,
+    centre: vec2<f32>,
+    half: vec2<f32>,
+    lo: vec2<f32>,
+    hi: vec2<f32>,
+    size: vec2<f32>,
+) -> vec3<f32> {
+    let z = max(vec2<f32>(1.0), max(centre - lo, hi - centre) / half);
+    let at = (0.5 + (r - centre) / (2.0 * half * z)) * size;
+    let uv = at / (vec2<f32>(textureDimensions(t)) * PICTURE_STAGE_STEP);
+    let c = textureSampleLevel(t, s, uv, 0.0).rgb;
+    let luma = dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
+    return mix(vec3<f32>(luma), c, PICTURE_STAGE_SATURATION) * PICTURE_STAGE_GAIN;
 }

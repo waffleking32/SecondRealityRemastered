@@ -9,6 +9,9 @@
 //! - The two samplers, in [`WGSL`]: `picture_pixels` shows a picture as its original pixels,
 //!   crisp blocks with edges one output pixel wide, and hands over to `picture_sample`, the
 //!   filtered picture, where it is minified. Replacement art is always filtered.
+//! - The stage: [`stage`] is what surrounds a picture painted to its own edge where the original
+//!   shows black (the JPLOGO method, review round 3): the picture's own blurred, darkened
+//!   light. `picture_cover` draws the picture's edge and `picture_stage` the stage.
 //!
 //! The names `Enhancer` and `Enhanced` are historical (ruling SP9): nothing is enhanced any more.
 
@@ -17,6 +20,7 @@ mod enhanced;
 mod enhancer;
 pub mod mips;
 mod palette;
+pub mod stage;
 
 pub use enhanced::{ArtImage, Enhanced, Input, MaskRule, validate_art};
 pub use enhancer::Enhancer;
@@ -24,7 +28,8 @@ pub use palette::Palette;
 
 /// `picture.wgsl`: the filtered picture (`picture_sample`, `picture_lod`) and the picture as sharp
 /// pixels (`picture_pixels`, with `picture_edge`, `picture_footprint_of`, `picture_footprint` and
-/// `picture_pixels_lod`; sharp-pixels spec §2).
+/// `picture_pixels_lod`; sharp-pixels spec §2), and the picture's edge and stage (`picture_cover`,
+/// `picture_stage`; [`stage`]).
 pub const WGSL: &str = include_str!("picture.wgsl");
 
 /// `shader` with [`WGSL`] prepended. The sRGB functions are not included; wrap with

@@ -44,9 +44,10 @@ The foundation's binding decisions apply unchanged:
   paths. Both are exactly the `SAVEPATH` simulations in `LENS/MAIN.C`, run one step a frame and
   truncated to integers (measured: 0 mismatches over 715 and 2,000 frames). Smooth runs the
   simulations without the truncation and interpolates between frames (ruling LZ3).
-- **Recomposition** keeps the original's 4:3 frame in the middle of every shape, with no bars.
-  In the face phases, both styles extend the picture's painted edge over the output outside the
-  frame; smooth also inside it (rulings LZ7, LZ8, LZ9). The rotozoomer tiles
+- **Recomposition** keeps the original's 4:3 frame in the middle of every shape. In the face
+  phases smooth shows the picture whole, with its own black border, on the same black (review
+  round 3, 2026-11-19, which withdrew rulings LZ7 and LZ8 for smooth); classic extends the
+  picture's painted edge over the output outside the frame (ruling LZ9). The rotozoomer tiles
   the whole output (ruling LZ4).
 
 ### Success criteria
@@ -401,16 +402,20 @@ At whole ticks these equal classic's integers before the truncations, within one
 - **Every shape** shows `fit_inside(320, 240)`, centred on (160, 120): 16:9 is 426.7 × 240 units
   (53.3 more on each side), 9:16 is 320 × 568.9 (164.4 more above and below). One mapping is used
   for all phases, so the face keeps its size through the hand-over to the rotozoomer.
-- **The face phases** (wipe, face, lens; ticks 0–1194), with no bars (rulings LZ7, LZ8, LZ9). The
-  picture's own border (rows 0 and 199, columns 0 and 319) is index 0, so plain clamp-to-edge
-  would still leave black bands in 9:16.
-  - **Smooth** samples the picture with its coordinates clamped to the painted bounds, the first
-    and last rows and columns that are not all index 0: x 47–282, y 6–189 (sample centres clamped
-    to [47.5, 282.5] × [6.5, 189.5]). The clamp applies everywhere in these phases, so the
-    painted edge extends over the whole output; inside the 4:3 picture it also replaces the black
-    margins (columns 0–46 and 283–319, rows 0–5 and 190–199) with that edge. The wipe mask is
-    evaluated at the clamped coordinate, so the extension is revealed with its edge. The ball is
-    drawn whole over it (§4.3), and its refracted samples use the same clamp.
+- **The face phases** (wipe, face, lens; ticks 0–1194). The picture's own border is index 0,
+  black: columns 0–46 and 283–319, rows 0–5 and 190–199 (the painted bounds are the first and
+  last rows and columns that are not all index 0: x 47–282, y 6–189).
+  - **Smooth** shows the picture whole (review round 3, 2026-11-19: "Leave the black border on
+    the image. Same for all static images"). The painted area keeps its black border, and the
+    frame beyond the picture is the same black: the picture is a cut-out on its own black
+    background, which continues (LOGOS's rule BL3), so no edge shows and there is nothing for
+    a stage to light. Nothing of the painted edge is repeated: the stones on columns 47 and
+    282 end where the painting ends, as on the original's screen. The wipe mask is evaluated
+    at the picture position (beyond the picture's rows, at the nearest row). The ball is drawn
+    whole over it (§4.3), and its refracted samples read the same picture.
+    - Before, smooth clamped its coordinates to the painted bounds (rulings LZ7, LZ8), which
+      smeared the painted edge over the border and on to the frame's edge: the stones became
+      pipes to the sides, row 189's neck two bars down a portrait frame.
   - **Classic** is exactly the original inside 0–319 × 0–199 (so the port's hashes and the 4:3
     output are unchanged, black margins included) and extends the painted edge outside it: cell
     (X, Y) outside the frame shows the cell (clamp(X, 47, 282), clamp(Y, 6, 189)). In the wipe it
@@ -435,11 +440,10 @@ draws). It branches on a phase uniform.
   4K a pixel is a 9 × 10.8-pixel block.
 - **Smooth.** Two textures, built once in `prepare` from `P`'s entries 0–63 decoded to linear:
   the 320×200 picture and the 256×256 `rotpic`, both `Rgba16Float` with full mip chains (2×2 box
-  filter in linear light). The picture's coordinates are clamped in the shader to the
-  painted bounds (§4.7) before sampling, and `rotpic` uses repeat. The picture texture's
-  margins (outside the painted bounds) are filled with the clamped painted edge, so the coarser
-  mip levels and Catmull–Rom's outer taps blend no black into it; this is smooth's texture only,
-  consistent with LZ8, and classic never samples it. The shader samples them with Catmull–Rom (the 9-tap bilinear form) at a level of detail
+  filter in linear light). The picture is sampled where the output pixel falls, with a
+  clamping sampler (its outermost rows and columns are black), and `rotpic` uses repeat. The
+  picture texture is the picture itself, border included (review round 3; before, its border
+  held the clamped painted edge, for LZ8). The shader samples them with Catmull–Rom (the 9-tap bilinear form) at a level of detail
   computed once a frame on the CPU, because both mappings are affine: the picture at
   `log2(units per output pixel)`, and `rotpic` at
   `log2(|(XA, YA)|/2048 · units per output pixel)`, both clamped at 0. It blends the two nearest
@@ -456,7 +460,7 @@ draws). It branches on a phase uniform.
 |---|---|---|
 | time | whole ticks, held (70 Hz steps) | continuous |
 | wipe | the original's spans per row | continuous edges with the original's per-row speeds, AA |
-| face | the original pixels; its painted edge extended outside the frame | Catmull–Rom, mip-mapped, filtered in linear light; its painted edge extended |
+| face | the original pixels; its painted edge extended outside the frame | its own pixels, sharp; whole, with its black border, on black |
 | lens | `LENS.EX1..4` table blits at `pathdata1`'s whole pixels; clipped to the picture | ray-traced sphere (n 1.235) at the unrounded path, tint arithmetic, glint and Fresnel rim, AA edge; drawn whole |
 | lens fade | fade2's 32 integer blocks | continuous φ |
 | rotozoomer | `pathdata2`, integer walk, `rotpic90`, carry seam, 2×2 blocks, extended to the output | the unrounded simulation, continuous mapping, filtered, wraps |
@@ -506,11 +510,11 @@ draws). It branches on a phase uniform.
       within 1/255;
     - smooth at 1600×1200, tick 300: the pixel at the centre of original pixel (160, 40), in the
       forehead's flat area (its 3×3 neighbourhood is indices 3–4), is within 6/255 of classic's;
-    - smooth's painted-edge extension in 9:16 (180×320, tick 300): every output pixel whose
-      reference position lies above the picture (row < 0) equals, within 3/255, the pixel at the
-      same column on the first row inside the painted bounds; and in at least one such column
-      (x 266–276, the stone on row 6) it is not black. Classic there shows row 6's cells
-      through the palette (within 1/255), and the stone is not black either (LZ9).
+    - smooth's black border (16:9, 4:3, 1:1 and 9:16; ticks 20, 300 and 1000): every output
+      pixel outside the painted bounds, and not under the ball, is black;
+    - classic's painted-edge extension in 9:16 (180×320, tick 300): every output pixel above
+      the picture (row < 0) shows row 6's cells through the palette (within 1/255), and in at
+      least one such column (x 266–276, the stone on row 6) it is not black (LZ9).
   - Every blessed PNG is looked at and compared by eye with the port's frame at the same tick.
 - **Export:** the registry entry exports like any other; no new export test.
 - **By hand:** live smoothness at 120 Hz and above, on a native desktop.
@@ -554,8 +558,9 @@ draws). It branches on a phase uniform.
 - **LZ3.** Smooth runs the two `SAVEPATH` simulations unrounded (they regenerate `LENS.EXP`
   exactly when truncated), so its ball and camera move without the recording's one-pixel and
   one-texel jitter. Classic reads `LENS.EXP`. Cost if wrong: none visible.
-- **LZ4.** Recomposition is `fit_inside(320, 240)` for every phase. The face phases fill the
-  output by edge extension (LZ7, LZ8, LZ9). The rotozoomer tiles the whole output in both styles.
+- **LZ4.** Recomposition is `fit_inside(320, 240)` for every phase. In the face phases classic
+  fills the output by edge extension (LZ9) and smooth shows the picture on its own black
+  (review round 3). The rotozoomer tiles the whole output in both styles.
   Classic's lens stays inside the picture. Smooth draws the whole ball, fading its effect in over its first 16 ticks,
   which shows only in 9:16. Cost if wrong: a small face in 9:16 (320 of 569 units tall); fitting
   the painted columns 47–282 instead would put the ball's wall bounces off screen.
@@ -567,13 +572,16 @@ draws). It branches on a phase uniform.
   display, as the original does.
 - **LZ7** (controller). No bars in the face phases either. The picture's own border is black
   (index 0), so the extended area must come from the picture, not from a black clamp. Cost if
-  wrong: none beyond LZ8's look.
+  wrong: none beyond LZ8's look. **Withdrawn for smooth in review round 3** (2026-11-19): the
+  user asked for the black border to be left on every static picture.
 - **LZ8** (controller). Smooth clamps the picture to its painted bounds (x 47–282, y 6–189)
   everywhere in the face phases and draws the whole ball over it. Classic's extension is LZ9
   (it was the picture's own black edge, which left black bands in 9:16 and 16:9).
   Cost if wrong: smooth streaks the edge pixels across the extended area: the stones on column
   47 (rows 11–19, 173–181) and 282 (rows 11–18, 172–179) leftward and rightward, row 6's stone
   (x 266–276) upward, row 189's chin and stones downward. The 4:3 margins change in smooth as well.
+  **Withdrawn in review round 3** (2026-11-19): the cost was paid. Smooth shows the picture
+  whole, with its black border, on black (§4.7); the ball is still drawn whole.
 - **LZ9** (controller, the binding no-bars rule). Classic also extends the painted edge outside
   the original 320×200 frame: a cell outside 0–319 × 0–199 shows the cell clamped to x 47–282,
   y 6–189, from the wipe's frame in the wipe and from the picture (`back`, without the lens) in

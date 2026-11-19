@@ -211,14 +211,17 @@ The remaster reads no music at run time. These tests tie its fixed ticks to the 
   black. At 4:3 that is the original's `320 − offset`. In every shape the field leaves through
   the output's right edge exactly when the original's does.
 - **The troll**: the picture is 320 × 240 units, with rows 0.6 units. Its painted columns are
-  44–276, units [44, 277): 233 wide, centred on x 160.5; the rest is index 0. It is placed
-  with `fit_inside(233.0, 240.0)`, centred on x 160 (the original) wherever the output's
-  width covers the painted columns, sliding toward 160.5 where it barely does.
+  44–276, units [44, 277): 233 wide, centred on x 160.5; the rest is index 0, the picture's own
+  black border. It is placed with `fit_inside(233.0, 240.0)`, centred on x 160 (the original)
+  wherever the output's width covers the painted columns, sliding toward 160.5 where it barely
+  does.
   - 4:3 and 16:9 show it at the original's height, centred on x 160.
   - 9:16 scales it so the painted area spans the width exactly, [44, 277) centred on 160.5:
-    320/233 ≈ 1.3734 × the 4:3 size, so no black margin column shows. It is then about
-    185/320 of the height. Above and below it the picture's top and bottom rows extend
-    (clamp to edge, ruling TC4): no flat bands.
+    320/233 ≈ 1.3734 × the 4:3 size, so no border column shows. It is then about 185/320 of the
+    height.
+  - What surrounds the painting differs by style (§4.6). `classic` repeats the picture's top and
+    bottom rows above and below it (clamp to edge, ruling TC4). `smooth` shows the painting
+    whole on its stage.
   - The slide moves the picture right by `σ·(out_right − frame_left)`, with
     `σ = (320 − xpos)/320`. `frame_left` is the picture's x 0 at rest. At 4:3, σ·320 is the
     original's `320 − xpos`. The ripple overshoots with σ < 0.
@@ -451,20 +454,32 @@ four columns in every shape. U2E's intro uses the same layout (its spec §4.2).
 - **Picture.** `TROLL.UP`, decoded with `sr_assets::load_any`, is 320×400. It uses indices
   0–95 only, so the port's 170-entry upload quirk is invisible. Its 6-bit palette includes
   entry 23 = (28, 34, 40), 44 = (28, 13, 7) and 69 = (38, 34, 34). Index 0 is black.
-- **Outside the picture** (rulings TC4, TC6). A texel outside 0–319 × 0–399 takes the nearest
-  edge texel (clamp to edge), in both styles and per Catmull-Rom tap, so 9:16 repeats the top
-  and bottom rows.
-  - Ruling TC6, at rest (from tick 3497, when the pan first reaches `xpos` 320, through the
-    ripple and the hold). `smooth` extends the painted edge over the asset's index-0 margins
-    in every shape, 4:3 included: a texel left of column 44 takes column 44 of its row, one right
-    of column 276 takes column 276, then the clamp beyond the frame. So no flat side bands.
-  - `classic` keeps the asset's own margins exactly (the original artwork), with clamp-to-edge
-    beyond the frame. So classic 16:9 shows the original's black margins at rest (grey under
-    the fade).
-  - Before 3497 both styles show the clamped edge columns 0 and 319, index 0 (with the fade).
-  - Smooth fades the extension in over 3497–3505 (weight `(T − 3497)/8`, mixed per tap in
-    linear light), so the margins do not pop from black in one tick; classic switches at 3497.
-    The weight is 1 from 3505, so the 3505 goldens are unchanged.
+- **Outside the painting, `classic`** (rulings TC4, TC6). The picture keeps its own black
+  border, columns 0–43 and 277–319 (the original artwork). A texel outside 0–319 × 0–399 takes
+  the nearest edge texel (clamp to edge), so 9:16 repeats the top and bottom rows and 16:9
+  shows black beyond the border (grey under the fade).
+- **Outside the painting, `smooth`: the stage** (review round 3, 2026-11-19; it replaces the
+  edge extension of rulings TC4 and TC6 for smooth). The user: "Leave the black border on the
+  image. Same for all static images", and of JPLOGO: "The way the black border is handled in
+  this section is excellent! Please use this method when black boarders are needed."
+  - The painting, columns 44–276 of every row, is drawn whole, its own pixels. Its edge is
+    the overlap of the output pixel with the painting's box (`picture_cover`), a ramp one
+    output pixel wide at any size. Nothing of the painting is repeated past its edge.
+  - Everything else, the picture's black border and the frame beyond it, is the stage
+    (`srr_picture::stage`, `troll::stage`): JPLOGO's method, ruling JL-M2. The painting's
+    colours in linear light are box-reduced 2×, blurred by a Gaussian of σ = 16 texels, and
+    stored sRGB-encoded. The painting's box, wherever the slide has it, is stretched about
+    its centre, per axis, by the least factor ≥ 1 that makes it cover the frame; a pixel maps
+    through that into the blurred painting, keeps 70% of its chroma and 20% of its display
+    brightness (`picture_stage`).
+  - During the pan the stage's light is scaled by the square root of the share of the
+    painting's 233 columns inside the frame (`troll::stage_shown`): black until the painting
+    shows, full from the tick it is all in, and through the ripple.
+  - The stage takes the fade's flash as the original's border does (its index 0 takes the
+    offset too): the 6-bit offset is added to the stage's 6-bit display value.
+  - The texture smooth decodes is the painting with every row's border texels holding the
+    row's edge texels (`troll::painted_indices`). None of that border is shown; it keeps the
+    border's black out of the filter's taps and the mip levels along the painting's edge.
 - **Pan.** From 3445, `xpos = 0` and `xa = 0`. Each tick runs `xpos += xa/4`; if `xpos > 320`,
   clamp it, else `xa += 1`. The values are 0 at 3445, 40 at 3464, 45 at 3465 (first paint), 144
   at 3480 and 320 at 3497. Before 3445, `xpos = 0`, so the picture is just off the right edge.
@@ -501,11 +516,12 @@ the target's `view` with a per-phase branch. Its resources:
   - the bars' 4 layers. Classic gets 11 × 4 integer corners per layer; smooth gets centre, h
     and v. The current block's 5 colours come with them;
   - the doit3 scroll σ;
-  - the troll's σ, scale and fade;
+  - the troll's σ, scale and fade, and the stage's share of light;
 - a storage buffer: `SIN1024` (i32) and the troll palette;
 - textures:
   - the d² lookup, `R8Uint` 512×512;
-  - `TROLL.UP`'s indices, `R8Uint` 320×400.
+  - `TROLL.UP`'s indices, `R8Uint` 320×400;
+  - for smooth, the troll decoded by `srr-picture` and its stage, `Rgba8Unorm` 117×200.
 
 Classic evaluates one sample a pixel, at the reference cell its centre falls in. Smooth takes
 4 rotated-grid samples a pixel for rings, wipes and bars; the troll's bicubic filter is
@@ -524,7 +540,7 @@ that is well within the RTX 3090.
 | bars | integer corners, cell-centre test | analytic strips, 4× AA, interpolated motion |
 | beat pulse | 16 whole blocks | continuous decay, interpolated colour |
 | doit3 scroll | integer, with the CRTC lag jitter | interpolated, no jitter |
-| troll | nearest, integer `xpos`, 16 fade steps | bicubic, interpolated `xpos`, continuous fade |
+| troll | nearest, integer `xpos`, 16 fade steps; the picture's black border, its edge rows repeated in 9:16 | its own pixels, sharp; interpolated `xpos`, continuous fade; the painting on its stage (§4.6) |
 
 ### 4.9 Out of scope
 
@@ -558,7 +574,11 @@ that is well within the RTX 3090.
     - classic at 1600×1200 (5 × 6 output pixels per original pixel), at ticks 100 and 1000:
       every cell's centre equals the CPU classic colour within 1/255;
     - classic troll at 1600×1200 (5 × 3 per pixel) at 3600: every cell equals its palette
-      colour.
+      colour;
+    - smooth troll at rest in 16:9, 4:3, 1:1 and 9:16, in the flash (3498) and in the pan
+      (3480): every pixel outside the painting's box is the stage's CPU value
+      (`Stage::display`) and at most a fifth of full brightness without the flash, and every
+      pixel inside one painted pixel is its palette colour, up to the pixels beside the edge.
   - Every blessed PNG is looked at and compared by eye with the port's frame at the same tick.
 - **Export:** the registry entry exports like any other; no new export test.
 - **By hand:** live smoothness at 120 Hz and above, on a native desktop.

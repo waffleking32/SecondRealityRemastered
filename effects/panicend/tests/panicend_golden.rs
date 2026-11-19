@@ -245,6 +245,111 @@ fn smooth_starts_where_techno_ends() {
     }
 }
 
+/// Review round 3, "Leave the black border on the image. Same for all
+/// static images": the screen TECHNO leaves is the painting on its stage,
+/// and that is what collapses. In the band, left and right of the painting's
+/// columns 44–276 (and, in a portrait frame, above and below its rows), the
+/// squeezed frame is the stage, faded toward white with the rest: the CPU's
+/// `Stage::display` at the source position, through the fade (tick 4 has no
+/// flash). Before, the painting's edge columns and rows were smeared over
+/// those parts of the band (rulings TC4, TC6).
+#[test]
+fn the_band_squeezes_the_border_too() {
+    let Some(mut rig) = Rig::new() else { return };
+    let stage = techno::troll::stage(&decode().expect("troll"));
+    let t = 4.0;
+    let f = timeline::fade(t);
+    assert_eq!((f, timeline::flash(t)), (37.0, 0.0));
+    for (w, h) in [(1600u32, 900u32), (900, 1600)] {
+        let frame = Framing {
+            width: w,
+            height: h,
+        };
+        let k = techno::pass::troll_transform(&frame).map(f64::from);
+        let lo = [k[2], k[3]];
+        let hi = [f64::from(w) * k[0] + k[2], f64::from(h) * k[1] + k[3]];
+        let r = timeline::half_rows(&frame);
+        let (half, centre) = (timeline::band_half(t, r), timeline::centre(t, r));
+        let rgba = rig.render(t, Style::Smooth, w, h);
+        // The stage's faded 8-bit value at output column px for source row s.
+        let want = |px: usize, s: f64| {
+            let x = (px as f64 + 0.5) * k[0] + k[2];
+            stage
+                .display([x, 0.6 * s], [160.5, 120.0], [116.5, 120.0], lo, hi)
+                .map(|d| 255.0 * (f * 63.0 + 63.0 * d * (64.0 - f)) / 64.0 / 63.0)
+        };
+        let mut checked = 0;
+        for py in 0..h as usize {
+            // The pixel's rows, wholly inside the band.
+            let y = ((py as f64 + 0.5) * k[1] + k[3]) / 0.6;
+            let dy = 0.51 * k[1] / 0.6;
+            if y - dy < centre - half || y + dy > centre + half {
+                continue;
+            }
+            let s = 200.0 + (y - centre) * r / half;
+            let ds = dy * r / half;
+            // Stage rows (portrait): the pixel's source rows miss the painting.
+            let off_rows = s + ds <= 0.0 || s - ds >= 400.0;
+            let in_rows = s - ds >= 0.0 && s + ds <= 400.0;
+            for px in 0..w as usize {
+                let x = (px as f64 + 0.5) * k[0] + k[2];
+                let dx = 0.51 * k[0];
+                let off_columns = x + dx <= 44.0 || x - dx >= 277.0;
+                if !(off_rows || (in_rows && off_columns)) {
+                    continue;
+                }
+                let (got, want) = (pixel(&rgba, w, px, py), want(px, s));
+                for c in 0..3 {
+                    assert!(
+                        (f64::from(got[c]) - want[c]).abs() <= 3.0,
+                        "{w}x{h} ({px}, {py}) source row {s:.1}: {got:?}, stage {want:?}"
+                    );
+                }
+                checked += 1;
+            }
+        }
+        assert!(
+            checked > 2000,
+            "{w}x{h}: {checked} stage pixels in the band"
+        );
+    }
+}
+
+/// The stage takes the flash as the original's border does (its index 0 is
+/// white for tick 1): at 1.5, with the flash full, every pixel of the band
+/// outside the painting's columns is white, like the frame around the band.
+#[test]
+fn the_border_flashes_white_in_the_band() {
+    let Some(mut rig) = Rig::new() else { return };
+    let t = 1.5;
+    assert_eq!(timeline::flash(t), 1.0);
+    let (w, h) = (1600u32, 900u32);
+    let frame = Framing {
+        width: w,
+        height: h,
+    };
+    let k = techno::pass::troll_transform(&frame).map(f64::from);
+    let r = timeline::half_rows(&frame);
+    let (half, centre) = (timeline::band_half(t, r), timeline::centre(t, r));
+    let rgba = rig.render(t, Style::Smooth, w, h);
+    let py = ((centre * 0.6 - k[3]) / k[1]) as usize;
+    assert!(half * 0.6 / k[1] > 20.0, "the band is {half} rows tall");
+    let (mut border, mut painted) = (0, 0);
+    for px in 0..w as usize {
+        let x = (px as f64 + 0.5) * k[0] + k[2];
+        if x + k[0] <= 44.0 || x - k[0] >= 277.0 {
+            assert_eq!(pixel(&rgba, w, px, py), [255; 3], "({px}, {py})");
+            border += 1;
+        } else if (45.0..276.0).contains(&x) {
+            painted += usize::from(pixel(&rgba, w, px, py) != [255; 3]);
+        }
+    }
+    assert!(
+        border > 500 && painted > 500,
+        "{border} border, {painted} painted"
+    );
+}
+
 /// Sharp pixels in the squeeze (sharp-pixels spec §4.4, ruling SP7): once
 /// the band is all box average (m = 1) its columns are still the troll's own.
 /// At 1500×1125 a column is 4.6875 output pixels wide; on the band's centre
