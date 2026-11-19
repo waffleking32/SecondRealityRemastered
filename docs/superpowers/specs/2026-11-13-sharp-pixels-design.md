@@ -231,6 +231,11 @@ interpolated separately, as today, and their composites (ruling A2, A3) are unch
 as it is today, with the `lod` its consumer already computes from `Enhanced::scale()`. Nothing
 else about the art slot changes (§5).
 
+**Update (review round 4).** The slot is no longer empty: `sword`, `hillback-leaves` and
+`hillback-sky` ship (rulings R4-A1, R4-A2 in `rulings/2026-11-20-review-round4.md`). Their
+consumers pass `picture_pixels` the level in the art's own texels (the footprint times
+`picture_art_scale`), so art is filtered at its true level rather than at level 0.
+
 ## 3. `Enhanced` and `Enhancer`
 
 The enhancer stops enhancing. What is left is what C+ needs: the palette-decoded picture at its

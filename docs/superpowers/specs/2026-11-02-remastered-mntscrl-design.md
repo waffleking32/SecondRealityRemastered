@@ -381,6 +381,16 @@ out = mix(B, R(b̃ + max(f̃, 1)), α · (1 − L) · far_weight · covered)
 with `covered` 0 outside the mesh. The letters are drawn sharp in the extension too: they are
 on the far surface, behind the blurred leaves.
 
+**Update (review round 4, ruling R4-A2).** When `assets/art/` holds `hillback-leaves` and
+`hillback-sky` (both bundled since round 4), smooth draws them in place of the decoded picture:
+B is the leaves layer (premultiplied, filtered on its own texels) over the sky layer, each faded
+in the shader as its palette group fades (`smooth::group_fade`: the leaves capped at τ − 1, the
+sky at (τ − 137)/2, then the common fade-out), and L is the leaves' alpha. The fringe is
+transparent in the leaves layer, so it shows the sky and the lettering behind it; ruling MS-F1's
+fringe entries apply only without art. b̃, the surface, the lettering and the extension are
+unchanged (the extension maps its blur level into the art's texels, `art_lod`). Without the two
+files the decoded path above stands.
+
 ### 4.7 Palettes and colour
 
 All colours are 6-bit display values. A 6-bit value is divided by 63 and decoded from sRGB to

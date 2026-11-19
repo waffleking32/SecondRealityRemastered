@@ -65,9 +65,12 @@ Exports run without a window and need `ffmpeg` (and `ffprobe` for the tests) on 
   window size (`crates/srr-picture`, `picture_pixels`). A picture drawn smaller than its pixels
   blends into mip-mapped filtering. `--style classic` is untouched. Replacement art can be
   dropped into `assets/art/` (see its README) and is compiled into the executable; art is drawn
-  filtered, not as blocks. `cargo run -p picture-review --release -- DIR` dumps each picture
-  into `DIR`: at 1× (`src/`), filtered (`bicubic/`), as smooth draws it (`sharp/`), and the two
-  side by side (`pairs/`, `crops/`); `--mag M` sets the output pixels per source column.
+  filtered, not as blocks. Two pictures ship with art (made by `scripts/art/make.sh`): the
+  RAYSCRL sword and MNTSCRL's tree and sky (xBRZ 4x, the sky de-dithered first); without those
+  files they too are drawn as their pixels. `cargo run -p picture-review --release -- DIR`
+  dumps each picture into `DIR`: at 1× (`src/`, and `art-src/` for the art recipe), filtered
+  (`bicubic/`), as smooth draws it (`sharp/`), and the two side by side (`pairs/`, `crops/`);
+  `--mag M` sets the output pixels per source column.
 
 ## Licence
 

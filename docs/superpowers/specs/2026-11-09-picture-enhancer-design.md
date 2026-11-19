@@ -253,6 +253,10 @@ RAYSCRL's `BKG.CLX` and GLENZ's `FC.UH` are classic-only pictures and are out of
 
 ## 5. Embedded replacement art
 
+**Update (review round 4).** The names also include `sword` (400×34, alpha read) and
+`hillback-leaves` (320×200, alpha read) and `hillback-sky` (320×200); `art::has_alpha` names the
+slots whose alpha is read. The three ship, made by `scripts/art/make.sh`.
+
 ### 5.1 Convention
 
 `assets/art/<name>.png`, names: `beglogo`, `endlogo`, `jplogo`, `troll`, `lens`, `hoi`,
