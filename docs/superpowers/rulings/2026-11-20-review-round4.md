@@ -105,3 +105,80 @@ Before|after sheets in `~/.cache/srr-scratch/round4/art/` (`ray*`, `mnt*`).
   Whether the soft sky suits the leaves' crisp edges is taste.
 - **Lettering** now shows through the small gaps where the fringe was.
 - The fades follow the palette (tested); the fade-out to black matches by eye.
+
+## MNTSCRL at 9:16: the frame on the ground, the night sky above (ruling MS-P1)
+
+### Asked
+
+Round 3's MNTSCRL note ("Kind of odd at 9:16") and its proposal P1 (round 3 ruling, section
+"MNTSCRL: Kind of odd at 9:16"), approved: in portrait, the 4:3 frame stands on the bottom of
+the screen at full width; above it the night sky goes on (not mirrored), darkening toward the
+top; the top-right tree cut by the frame's top edge keeps a short mirror-and-blur fading into the
+sky; nothing below the frame; the lettering keeps its fitted surface. Smooth only; landscape and
+classic unchanged. P2 (cover) and a 3D rebuild were not wanted.
+
+### Built
+
+- **Position** (`effects/mntscrl/src/pass.rs`): `portrait_anchor(frame)` is a smoothstep of the
+  height-to-width ratio, 0 up to 1:1 and 1 from 3:4 on. `view_transform(frame, style)`: classic
+  is always `view_transform_centred`; smooth moves the frame down by `a·(eh − 240)/2`, so from
+  3:4 on the frame's bottom edge is the screen's. The anchor rides in the uniform `size.z` (0 in
+  classic). The surface pass uses the same view, so the lettering moves with the frame.
+- **Sky** (`mntscrl.wgsl` `night_sky_at`, `smooth_continued_at`, used only by `fs_composite`):
+  above the frame (y < 0) the extension is mixed by a into the night sky: palette entry 1 (the
+  flat sky of rows 0–9, which fades with the sky as the palette does, and is the art's top-row
+  colour (8, 8, 28) too, so both picture paths match) darkened by
+  `1 − 0.6·smoothstep(0, 200, d)`; within 16 units of the edge the mirrored picture, blurred at
+  `log2(1 + d/4)` (twice the extension's rate), fades into it with `w = 1 − smoothstep(0, 16, d)`.
+  L is the mirror's times w (letters above are over sky), b̃ goes to 1 (entry 1's level). At
+  d = 0 it is the picture's top row. With a = 0 the branch is not taken: 1:1, 4:3 and landscape
+  run exactly the code they ran before.
+- **Tests**: `the_portrait_anchor_ramps_from_square_to_3_4`, `smooth_portrait_stands_on_the_bottom`
+  and `the_top_rows_sky_is_entry_1` (pass.rs); the near-end test in `surface.rs` also checks the
+  grounded 9:16 and 3:4 views (the band's cut near end stays off screen). GPU, on the art path
+  and the index path, at τ 100, 300, 681, 1281.5, 1881, 2010:
+  - `smooth_portrait_frame_stands_on_the_bottom`: at 360×640 the bottom 270 rows equal the
+    360×270 (4:3) frame: 0.0000 % of pixels off by more than 3/255, worst 1. So the picture's
+    bottom row is the screen's, and there is no mirrored copy below.
+  - `smooth_portrait_sky_continues_and_darkens`, at 1080×1920 and 1080×1440, columns left of the
+    tree (x < 270 units): luminance step across the frame's top edge mean ≤ 1.5 and 95th
+    percentile ≤ 4 (8-bit units; measured 0.000 and 0.000 at every tick and both paths); the
+    row median luminance never rises going up (measured: no rise; 9.44 at the edge, 3.87 at the
+    top once the sky is lit). Without the shader change this test fails (the mirror brings the
+    upside-down horizon back up: rises from row 796 on).
+- **Goldens re-blessed** (smooth portrait only): `mntscrl-12-smooth-180x320`,
+  `mntscrl-200-smooth-180x320`, `mntscrl-681-smooth-180x320`, `mntscrl-1281.5-smooth-180x320`,
+  `mntscrl-1881-smooth-180x320`, `mntscrl-2010-smooth-180x320`. Every `*-320x180` and every
+  `*-classic-*` golden is byte-identical (bless rewrote nothing else).
+
+### Deviations from the proposal
+
+- **Intermediate shapes.** The proposal spoke of 9:16 only. The layout is whole from **3:4**
+  (not 9:16) so that a tablet held upright gets it too; between 1:1 and 3:4 the frame position
+  and the sky/mirror blend move together with one smoothstep. I first ramped to 9:16 and looked
+  at 2:3: the upside-down mirrored horizon still showed at about a third, and a mirrored forest
+  below; with the ramp ending at 3:4 only near-square windows show the mix. 1:1 and 4:3 are
+  unchanged from today (anchor 0), as asked: at 1:1 the 40 units above and below keep the
+  mirrored extension (and a short mirrored forest below), which has no seam.
+- **The tree's blur** runs at `log2(1 + d/4)` instead of the extension's `d/8`, so over the
+  16 units the cut leaves go out of focus rather than read as a copy.
+- The sky colour is palette entry 1 rather than a sample of the picture's top row: both paths
+  draw that colour there (checked: the shipped 4x sky's texel rows 0, 1, 4 and 20, i.e. picture
+  rows 0 to 5, are all (8, 8, 28) over x < 275; `the_top_rows_sky_is_entry_1` checks the index
+  over rows 0 to 9).
+
+### Left to the owner's eye
+
+Evidence in `~/.cache/srr-scratch/round4/mntscrl-916/`: `opening-t98-before-after.png`,
+`scroll-t1282-before-after.png`, `fadeout-t2011-before-after.png` (2160×3840 halved, before =
+main as pushed, which also predates the art), `join-t1282-1x1.png` and `join-t98-1x1.png` (1:1 at
+the frame's top edge by the tree), `aspects-after-t1261.png` (1:1, 4:5, 2:3, 9:16).
+
+- 58 % of a 9:16 screen is now dark, empty night sky (the known cost of P1).
+- The cut tree: over about 140 px at 4K the crisp leaves turn into soft green that fades into the
+  sky. Whether that reads as out-of-focus foliage or as a smudge is taste; the constants are
+  `TREE_FADE` 16 and `TREE_BLUR` 4 in `mntscrl.wgsl`.
+- The lettering stays inside the frame for the whole part (the band arcs below the frame's top),
+  so "letters over the sky" hardly occurs at 9:16.
+- Between 1:1 and 3:4 the mix is continuous but is neither layout; windows that shape show a
+  faint mirrored horizon above.

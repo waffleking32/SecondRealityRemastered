@@ -190,7 +190,14 @@ The remaster reads no music at run time. These tests tie its fixed ticks to the 
   and the frame is **320 × 240 units**. Everything uses `Framing::fit_inside(320.0, 240.0)`,
   centred on reference (160, row 100), as TECHNO.
   - 16:9 gains 53.3 units at each side (x from −53.3 to 373.3).
-  - 9:16 gains space above and below: rows −137 to 337.
+  - 9:16 gains space above and below: rows −137 to 337 (classic, and smooth before review
+    round 4).
+  - **Smooth in portrait** (review round 4, ruling MS-P1): the frame moves down by a share
+    a of the extra height, `cy = 120 − eh/2 − a·(eh − 240)/2` (`pass::view_transform`), with
+    the anchor `a = smoothstep` of the height-to-width ratio from 1 (1:1, a = 0) to 4/3
+    (3:4, a = 1) (`pass::portrait_anchor`). From 3:4 on the frame stands on the bottom of the
+    screen at full width (9:16: rows −274 to 200); 1:1, 4:3 and every landscape shape are
+    unchanged; between 1:1 and 3:4 it is a continuous mix.
 - **Inside the frame** both styles show the original's picture and lettering.
 - **Outside the frame** (rulings MS2, MS3, MS-M3):
   - classic shows smooth's continuation of the picture (below, and §4.6), in the tick's
@@ -200,9 +207,12 @@ The remaster reads no music at run time. These tests tie its fixed ticks to the 
   - smooth continues the picture as a mirror image (reflect about each frame edge) that blurs
     and darkens with distance from the edge (§4.6), and the lettering's surface continues past
     the edge on the fitted map (§4.4). The near end of the band leaves through the frame's
-    bottom-left. In 9:16 it continues down into the lower extension, where about 40 % of the
-    continuation is hidden by the mirrored leaves; in 16:9 only a sliver enters the left
-    extension, and the band leaves through the bottom edge.
+    bottom-left. In a centred 9:16 it would continue down into the lower extension, where about
+    40 % of the continuation is hidden by the mirrored leaves; in 16:9 only a sliver enters the
+    left extension, and the band leaves through the bottom edge. Smooth's portrait (ruling MS-P1)
+    has no lower extension: the band leaves through the screen's bottom edge as at 4:3, and
+    above the frame the extension blends, by the anchor a, into the continued night sky of
+    §4.6.
 
 ### 4.2 Coordinates
 
@@ -299,7 +309,8 @@ end into the frame's bottom edge, so they do not extend.
 in 9:16 the band's near part runs down into the lower extension. F(−30, 0) ≈ (−112.5, 310.0)
 and F(−30, 31) ≈ (−131.8, 345.1); at all 63 points F(−30, v), v = 0, 0.5, …, 31, the map is
 outside both the 16:9 view (x ∈ [−53.3, 373.3], y ∈ [0, 200]) and the 9:16 view
-(x ∈ [0, 320], y ∈ [−137, 337]).
+(x ∈ [0, 320], y ∈ [−137, 337]), and outside smooth's grounded 9:16 and 3:4 views (y ≤ 200,
+ruling MS-P1).
 The far end F(237, ·) is near (226–284, 22–27), behind the leaves.
 
 **The mesh.** The effect draws u ∈ [−30, 237], v ∈ [0, 31] as a grid at a step of 0.5 (535 × 63
@@ -391,6 +402,25 @@ fringe entries apply only without art. b̃, the surface, the lettering and the e
 unchanged (the extension maps its blur level into the art's texels, `art_lod`). Without the two
 files the decoded path above stands.
 
+**Update (review round 4, ruling MS-P1): the night sky above a portrait frame.** In smooth with
+anchor a > 0 (§4.1), above the frame (y < 0) the composite's B, L, b̃ are
+`mix(extension, sky, a)`, where the sky at distance d (reference units) is
+
+```
+w   = 1 − smoothstep(0, 16, d)                       (the tree's short mirror)
+B   = mix(E1, B_mirror(λ = log2(1 + d/4)), w) · (1 − 0.6·smoothstep(0, 200, d))
+L   = L_mirror · w
+b̃   = mix(1, b̃_mirror, w)
+```
+
+E1 is palette entry 1 (the flat sky of the picture's top rows, fading with the sky as the
+palette does; it is the art's top-row colour too, (8, 8, 28)), and the mirror terms are the
+picture read mirrored as in the extension. At d = 0 this is the picture's top row, so the join
+has no seam (measured step 0 on both paths, `smooth_portrait_sky_continues_and_darkens`); the
+top-right tree cut at row 0 goes out of focus over 16 units and fades into the sky; letters
+leaving the frame upward are over sky. Below and beside the frame, and with a = 0, the
+extension above stands. Classic is unchanged.
+
 ### 4.7 Palettes and colour
 
 All colours are 6-bit display values. A 6-bit value is divided by 63 and decoded from sRGB to
@@ -461,7 +491,7 @@ At 4K the composite is 16 taps of two textures plus 16 taps of the strip a pixel
 | letter edges | the 320×200 pixels | the f̃ = 0.5 level, antialiased, crisp at any size |
 | picture | nearest | Catmull-Rom, decoded per tap |
 | leaves over letters | as the lists say (646 letter-on-leaf pixels) | always on top |
-| outside the frame | blurred, darkened mirror, no letters (MS-M3) | blurred, darkened mirror; letters continue |
+| outside the frame | blurred, darkened mirror, no letters (MS-M3) | blurred, darkened mirror; letters continue; portrait: frame on the bottom, night sky above (MS-P1) |
 | palette | integer steps, the 62 shortfall | continuous steps, full ramp |
 | far end | window's last column | fades over u 224–237 |
 
@@ -529,6 +559,10 @@ At 4K the composite is 16 taps of two textures plus 16 taps of the strip a pixel
   lettering, instead of TC4's clamp to edge, whose streaks covered about 40 % of a 9:16 frame.
   Inside the frame classic is byte-identical. Cost if wrong: classic's margins are less literal,
   and it differs from the TC4/LZ9 clamp precedent (a consistency question for maintenance).
+- **MS-P1.** (Review round 4, the owner's choice of round 3's proposal P1.) Smooth in portrait
+  stands the 4:3 frame on the bottom of the screen and continues the night sky above it
+  (§4.1, §4.6), fully from 3:4 on, mixed between 1:1 and 3:4, unchanged up to 1:1. Cost if
+  wrong: 58 % of a 9:16 screen is near-empty dark sky.
 - **MS4.** Smooth's leaves always hide the letters (the picture's own leaf mask); the 646
   letter-on-leaf pixels of the original are not reproduced. Classic keeps them.
 - **MS-F1.** (Review round 3.) Smooth fades the leaves' blue fringe with the sky, not with the
