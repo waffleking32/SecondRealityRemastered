@@ -346,7 +346,8 @@ applies the reference-to-output transform (y × 1.2 to units).
 
 Three per-pixel quantities at a reference point:
 
-- **B**: the picture's colour in the tick's palette, linear light;
+- **B**: the picture's colour in the tick's palette, linear light; in smooth the leaves' blue
+  fringe in the sky's fade instead (ruling MS-F1, §4.7);
 - **L**: leaf coverage, 1 where the index is ≥ 32;
 - **b̃**: the sky level: the index on sky pixels (1..18); on leaf pixels, the average of the
   surrounding sky levels, at construction (ruling MS-M1): each leaf pixel starts from its
@@ -398,6 +399,15 @@ Smooth's palette is classic's with continuous steps (ruling MS5):
 Smooth reaches the full ramp (no 62 shortfall) and is continuous at 1979. Interpolation is in
 6-bit units, then decoded.
 
+Smooth's picture is decoded through a *picture palette* (ruling MS-F1, `smooth::picture_palette`).
+The fringe is every blue leaf pixel (index ≥ 32, blue above red and green) joined to the sky
+through blue leaf pixels (8-neighbours): 975 of HILLBACK's 1,029 blue leaf pixels, the artist's
+blends of a leaf's edge into the sky. Smooth's picture indices move each fringe pixel e to
+e + 128 (160..235, unused by HILLBACK and outside the band); picture palette entry e + 128 is
+entry e capped at the band's level Lb (no cap from 1979, where every entry fades alike). So a
+fringe pixel is black while the sky is, rises with it, and is its own colour once the sky has
+reached it (τ ≈ 173). Entries 0..127 are the palette above. Classic is unchanged.
+
 ### 4.8 Rendering
 
 `effects/mntscrl/src/mntscrl.wgsl`. Static resources, built once:
@@ -418,8 +428,8 @@ Passes:
   cell, the closed-form index of §4.3 and the palette; outside it the picture's continuation
   of §4.6 (same constants, same Catmull-Rom mip reads, ruling MS-M3).
 - **smooth**:
-  1. *picture*: a 320×200 `Rgba16Float` with a full mip chain: level 0 is the tick's palette
-     colour (linear) and L, written by a small pass from the index texture; the levels below by
+  1. *picture*: a 320×200 `Rgba16Float` with a full mip chain: level 0 is the tick's picture-palette
+     colour (linear, §4.7) and L, written by srr-picture's decode from smooth's picture indices; the levels below by
      a 2×2 box-filter chain of passes. Recreated never; rewritten each frame.
   2. *surface*: the mesh into an output-sized `Rgba32Float` (u, v, mip level, 1), cleared to
      zeros, with a `Depth32Float` depth `(u + 30)/267` (u ∈ [−30, 237] → [0, 1], compare `Less`). The fragment shader writes the strip mip level from
@@ -511,6 +521,10 @@ At 4K the composite is 16 taps of two textures plus 16 taps of the strip a pixel
   and it differs from the TC4/LZ9 clamp precedent (a consistency question for maintenance).
 - **MS4.** Smooth's leaves always hide the letters (the picture's own leaf mask); the 646
   letter-on-leaf pixels of the original are not reproduced. Classic keeps them.
+- **MS-F1.** (Review round 3.) Smooth fades the leaves' blue fringe with the sky, not with the
+  leaves (§4.7): before τ 137 the original shows these sky-blended edge pixels as blue rims on
+  a black sky. Cost if wrong: before the sky, smooth's leaf edges lose a ring of dark blue
+  pixels the original shows; the 54 blue pixels inside the leaves keep the leaves' fade.
 - **MS5.** Smooth's palette steps are continuous and reach the full ramp (no 62 shortfall);
   smooth's letters are present from 136 under the black ramp instead of filling in list by list;
   the far end fades over u 224–237; letter edges are a crisp antialiased level. Cost if wrong:

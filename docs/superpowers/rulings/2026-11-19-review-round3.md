@@ -844,3 +844,62 @@ Applies to every user of the landscape canvas: ALKU, U2A and PAM (hold and explo
   (frame 15 → 16 at α = ½: 3.64 against 4.19 and 3.90). That is the cross-fade of two different
   frames, not the filter: both layers are equally sharp at every tick. In motion this might read as
   a faint 17.5 Hz softening; it was judged from stills only.
+
+## MNTSCRL: "Before the background fades in, the tree image has blue fringes."
+
+### Found
+
+- Reproduced at 3840×2160, smooth, τ ≈ 105 (leaves at full, sky still black): one-pixel dark
+  blue rims round the leaves, 9 × 10.8 px blocks at 4K. Classic at the same tick shows the same
+  rims: they are in the original, not made by the sampler.
+- Cause: the artwork. HILLBACK's leaf range (index ≥ 32) has 16 blue entries (blue above red and
+  green: 68–70, 89–91, 93–97, 103–107), 1,029 pixels. 933 of them touch a sky pixel (index < 32)
+  and 975 are joined to the sky through other blue leaf pixels: the artist's blends of each
+  leaf's edge into the blue sky. The palette fades the leaves in from tick 2 (`τ − 1`) and the
+  sky band from 137 (`(τ − 137)/2`), `effects/mntscrl/src/smooth.rs:24-28`
+  (`classic.rs:98-109` for classic), so from about tick 10 to 173 these sky-blended pixels are
+  shown at their full blue on a black sky.
+- Not the cause, checked: the sharp sampler (`picture_pixels`, `mntscrl.wgsl:279-282`) blends
+  only the texels of an output pixel's footprint; with the sky black those are leaf colours and
+  black. The decode (`pass.rs` `decode`, `MaskRule::IndexAtLeast(32)`, cutout false) and the
+  composite use the same tick palette; there is no straight-alpha mix and no separately faded
+  layer (the leaves and the sky are one picture).
+- End fade (τ ≥ 1979): every entry falls one step a tick from its target, leaves and sky alike;
+  no mismatch. There are no other palette changes in the part.
+- CRED's cut-outs (verified, not the same bug): the screens are decoded premultiplied
+  (`effects/credscrl/src/pass.rs:713-723`, `cutout: true`) and composited `c.rgb·cov +
+  backdrop·(1 − c.a·cov)` (`credscrl.wgsl:207-209`); the pictures are not faded apart from their
+  backdrop, and their edges were painted against black, which the dim backdrop stands in for.
+  No change. No other effect masks a picture by index.
+
+### Changed (ruling MS-F1 in the MNTSCRL spec)
+
+- `smooth::fringe` marks the 975 fringe pixels; `smooth::picture_index` moves each to index
+  e + 128 (160..235, unused by HILLBACK and clear of the band 128..159), still a leaf for the
+  mask. `smooth::picture_palette` gives entry e + 128 entry e's colour capped at the sky band's
+  level `(τ − 137)/2` (uncapped in the common fade-out). The pass decodes this index texture
+  through this palette (`MntscrlState::picture_palette`; the decode re-runs when it changes).
+- So at every fade level a fringe pixel shows no more than the sky behind it shows: black until
+  137, rising with the sky, its own colour from τ ≈ 173 on, and every pixel is as before once
+  the sky is up. Classic is untouched.
+- Test `leaf_edges_show_only_the_leaf_and_the_visible_sky` (1500×1125, τ 100, 150, 170): every
+  output pixel whose footprint holds a blue leaf texel next to the sky may show no more blue
+  than the non-blue leaf texels of its footprint or the brightest sky entry at that tick. Before
+  the change it failed at τ 100 by 73 codes; now it passes. `the_smooth_picture_is_its_pixels`
+  now expects the picture palette at the picture index.
+
+### Deliberately not changed
+
+- The 54 blue pixels inside the leaves (not joined to the sky) keep the leaves' fade: they sit
+  against dark leaf, not sky, and fading them with the sky would punch dark holes.
+- The fringe's leaf part is not unmixed: before the sky a fringe pixel is black, not "its leaf
+  share of green". The pixels are mostly sky (their colours are near the sky's), so the leaf
+  loses at most a one-pixel ring of dark blue-green.
+- The letters' mask: fringe pixels stay leaves (L = 1), as before.
+
+### Left to the user's eye
+
+- Whether the leaves look a touch thinner before the sky: the outermost ring of the original's
+  leaf edge is gone until the sky arrives. Evidence:
+  `/home/ew/.cache/srr-scratch/round3/impl/mntscrl-rayscrl/A1-mnt-fringe-t105-before-after.png`
+  (τ 105) and `A2-mnt-fringe-t150-before-after.png` (τ ≈ 150, sky mid-fade), 1:1 at 4K.

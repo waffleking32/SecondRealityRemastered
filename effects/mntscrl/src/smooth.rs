@@ -32,6 +32,86 @@ pub fn palette(data: &Data, tau: f64) -> [[f32; 3]; 256] {
     })
 }
 
+/// The picture index of a fringe pixel is its own index plus this: 160..=235,
+/// past HILLBACK's highest index (126) and the band 128..=159 (ruling MS-F1).
+pub const FRINGE_OFFSET: u8 = 128;
+
+/// Whether HILLBACK's palette entry `e` is a blue leaf entry: a leaf index
+/// whose blue is above its red and green (ruling MS-F1).
+pub fn is_blue_leaf(data: &Data, e: u8) -> bool {
+    let [r, g, b] = data.pal[usize::from(e)];
+    e >= LEAF_INDEX && b > r.max(g)
+}
+
+/// The leaves' fringe (ruling MS-F1): per picture pixel, whether it is a blue
+/// leaf pixel joined to the sky through blue leaf pixels (8-neighbours). These
+/// are the artist's hand blends of a leaf's edge into the blue sky; the few
+/// blue leaf pixels inside a leaf are not fringe.
+pub fn fringe(data: &Data) -> Vec<bool> {
+    let blue: Vec<bool> = data.bg.iter().map(|&e| is_blue_leaf(data, e)).collect();
+    let neighbours = |p: usize| {
+        let (x, y) = ((p % WIDTH) as i64, (p / WIDTH) as i64);
+        (-1i64..=1)
+            .flat_map(move |dy| (-1i64..=1).map(move |dx| (x + dx, y + dy)))
+            .filter(move |&(xx, yy)| {
+                (xx, yy) != (x, y)
+                    && (0..WIDTH as i64).contains(&xx)
+                    && (0..HEIGHT as i64).contains(&yy)
+            })
+            .map(|(xx, yy)| yy as usize * WIDTH + xx as usize)
+    };
+    let mut out = vec![false; WIDTH * HEIGHT];
+    let mut queue = std::collections::VecDeque::new();
+    for p in 0..WIDTH * HEIGHT {
+        if blue[p] && neighbours(p).any(|q| data.bg[q] < LEAF_INDEX) {
+            out[p] = true;
+            queue.push_back(p);
+        }
+    }
+    while let Some(p) = queue.pop_front() {
+        for q in neighbours(p) {
+            if blue[q] && !out[q] {
+                out[q] = true;
+                queue.push_back(q);
+            }
+        }
+    }
+    out
+}
+
+/// Smooth's picture indices (ruling MS-F1): HILLBACK's, each fringe pixel
+/// moved up by [`FRINGE_OFFSET`], so [`picture_palette`] fades it with the
+/// sky. Every moved index is still a leaf index for the mask.
+pub fn picture_index(data: &Data) -> Vec<u8> {
+    data.bg
+        .iter()
+        .zip(fringe(data))
+        .map(|(&e, f)| if f { e + FRINGE_OFFSET } else { e })
+        .collect()
+}
+
+/// The palette smooth decodes [`picture_index`] through at τ (ruling MS-F1):
+/// [`palette`] for entries 0..=127; entry `e + 128` is entry e (a fringe
+/// pixel's colour) faded as the sky is, so a fringe pixel never shows more
+/// than the sky behind it shows: black until 137, then rising with the sky,
+/// its own colour once the sky has reached it, and the common fade-out.
+pub fn picture_palette(data: &Data, tau: f64) -> [[f32; 3]; 256] {
+    let tau = tau.clamp(0.0, crate::classic::LAST_TICK as f64);
+    let shown = palette(data, tau);
+    let sky = if tau >= FADE_OUT_TICK as f64 {
+        63.0
+    } else {
+        (((tau - RAMP_TICK as f64) / 2.0).clamp(0.0, 63.0)) as f32
+    };
+    std::array::from_fn(|e| {
+        if e < usize::from(FRINGE_OFFSET) {
+            shown[e]
+        } else {
+            shown[e - usize::from(FRINGE_OFFSET)].map(|c| c.min(sky))
+        }
+    })
+}
+
 /// The strip coordinate at surface column u and tick τ (spec §4.5):
 /// `u + (τ − 136)/3 − 2/3 − 104`. At a whole tick and a list pixel's cell
 /// centre, its floor is classic's strip column.
@@ -172,6 +252,47 @@ mod tests {
         assert!(palette(data, 2043.0).iter().flatten().all(|&c| c == 0.0));
         // The full ramp: entry 151's blue reaches 63 before the cue.
         assert_eq!(palette(data, 1978.0)[151], [57.0, 54.0, 63.0]);
+    }
+
+    #[test]
+    fn the_fringe_fades_with_the_sky() {
+        let data = data();
+        let fringe = fringe(data);
+        assert_eq!(fringe.iter().filter(|&&f| f).count(), 975);
+        let index = picture_index(data);
+        for (p, &e) in data.bg.iter().enumerate() {
+            assert_eq!(
+                fringe[p],
+                is_blue_leaf(data, e) && index[p] == e + FRINGE_OFFSET
+            );
+            assert!(fringe[p] || index[p] == e, "pixel {p}");
+        }
+        for tau in [
+            0.0, 12.0, 100.0, 150.0, 170.0, 300.0, 1979.0, 2010.0, 2043.0,
+        ] {
+            let shown = palette(data, tau);
+            let picture = picture_palette(data, tau);
+            let sky_level = shown[..32].iter().flatten().fold(0.0f32, |a, &c| a.max(c));
+            for e in 0..128 {
+                assert_eq!(picture[e], shown[e], "tau {tau} entry {e}");
+                let f = picture[e + 128];
+                for c in 0..3 {
+                    assert!(f[c] <= shown[e][c], "tau {tau} entry {e}");
+                    if tau < 1979.0 {
+                        assert!(f[c] <= sky_level.max(0.0) + 1e-6 || f[c] == shown[e][c]);
+                    }
+                }
+            }
+        }
+        // Black with the sky; the leaves' own colour once the sky is up.
+        assert!(
+            picture_palette(data, 100.0)[128..]
+                .iter()
+                .flatten()
+                .all(|&c| c == 0.0)
+        );
+        let up = picture_palette(data, 300.0);
+        assert!((0..128).all(|e| up[e + 128] == up[e]));
     }
 
     #[test]

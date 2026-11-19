@@ -19,6 +19,9 @@ pub struct MntscrlState {
     pub tick: f64,
     /// The 6-bit palette: classic's integer steps, or smooth's continuous ones.
     pub palette: [[f32; 3]; 256],
+    /// Smooth's picture palette ([`smooth::picture_palette`], ruling MS-F1);
+    /// classic's state repeats `palette` (classic does not decode it).
+    pub picture_palette: [[f32; 3]; 256],
     /// Whether the lettering is on: τ ≥ 136.
     pub text_on: bool,
 }
@@ -65,10 +68,12 @@ impl Timeline {
         match style {
             Style::Classic => {
                 let t = tau.floor();
+                let palette = classic::palette(&self.data, t as i64).map(|c| c.map(f32::from));
                 MntscrlState {
                     style,
                     tick: t,
-                    palette: classic::palette(&self.data, t as i64).map(|c| c.map(f32::from)),
+                    palette,
+                    picture_palette: palette,
                     text_on,
                 }
             }
@@ -76,6 +81,7 @@ impl Timeline {
                 style,
                 tick: tau,
                 palette: smooth::palette(&self.data, tau),
+                picture_palette: smooth::picture_palette(&self.data, tau),
                 text_on,
             },
         }
