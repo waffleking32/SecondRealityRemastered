@@ -40,6 +40,7 @@ struct Rig {
 }
 
 impl Rig {
+    /// The pass as the player builds it: the bundled `sword` art in smooth.
     fn new() -> Option<Rig> {
         let gpu = require_adapter()?;
         let timeline = Timeline::new().expect("timeline");
@@ -49,6 +50,24 @@ impl Rig {
             timeline,
             pass,
         })
+    }
+
+    /// The pass with smooth's strip from `art`, or decoded from its indices.
+    fn with_art(art: Option<&[u8]>) -> Option<Rig> {
+        let gpu = require_adapter()?;
+        let timeline = Timeline::new().expect("timeline");
+        let pass = RayscrlPass::with_art(&gpu, &timeline, art);
+        Some(Rig {
+            gpu,
+            timeline,
+            pass,
+        })
+    }
+
+    /// Swaps in a pass with smooth's strip from `art` (or decoded), on the
+    /// same device.
+    fn use_art(&mut self, art: Option<&[u8]>) {
+        self.pass = RayscrlPass::with_art(&self.gpu, &self.timeline, art);
     }
 
     fn render(&mut self, tick: f64, style: Style, w: u32, h: u32) -> Vec<u8> {
@@ -208,10 +227,13 @@ fn smooth_matches_the_cpu_model() {
 /// Sharp pixels (review round 3: "Sword has bicubic filtering still"): at
 /// 4:3, 1600×1200, tick 1500.5, every output pixel whose four samples all see
 /// the strip directly (no reflection), inside the window and inside one inked
-/// strip texel, away from its edges, is that texel's palette colour.
+/// strip texel, away from its edges, is that texel's palette colour. On the
+/// index path (no art), which runs whenever `assets/art/` has no `sword`.
 #[test]
 fn the_strips_interior_pixels_are_its_texels() {
-    let Some(mut rig) = Rig::new() else { return };
+    let Some(mut rig) = Rig::with_art(None) else {
+        return;
+    };
     let (w, h) = (1600u32, 1200u32);
     let t = 1500.5;
     let rgba = rig.render(t, Style::Smooth, w, h);
@@ -277,6 +299,150 @@ fn the_strips_interior_pixels_are_its_texels() {
         bad, 0,
         "{bad} of {checked} interior pixels are not their texel (worst {worst})"
     );
+}
+
+/// `rgba` (`w`×`h`) box-reduced by `k` on each axis (whole blocks only),
+/// in 8-bit display units.
+fn reduce(rgba: &[u8], w: u32, h: u32, k: u32) -> Vec<u8> {
+    let (rw, rh) = (w / k, h / k);
+    let mut out = Vec::with_capacity((rw * rh * 4) as usize);
+    for y in 0..rh {
+        for x in 0..rw {
+            let mut sum = [0u32; 4];
+            for dy in 0..k {
+                for dx in 0..k {
+                    let at = (((y * k + dy) * w + x * k + dx) * 4) as usize;
+                    for c in 0..4 {
+                        sum[c] += u32::from(rgba[at + c]);
+                    }
+                }
+            }
+            out.extend(sum.map(|v| ((v as f32) / (k * k) as f32).round() as u8));
+        }
+    }
+    out
+}
+
+/// The share of pixels of `a` and `b` (RGBA) differing by more than `tol`
+/// in any channel, and the largest difference.
+fn differ(a: &[u8], b: &[u8], tol: u8) -> (f64, u8) {
+    let (mut n, mut worst) = (0usize, 0u8);
+    for (p, q) in a.chunks(4).zip(b.chunks(4)) {
+        let d = (0..3).map(|k| p[k].abs_diff(q[k])).max().unwrap();
+        worst = worst.max(d);
+        n += usize::from(d > tol);
+    }
+    (n as f64 / (a.len() / 4) as f64, worst)
+}
+
+/// Review round 4: the art path draws what the index path draws. Art that is
+/// the strip itself (its RGBA cut-out enlarged 4x by nearest neighbour) is
+/// rendered against the decoded strip at the fade-in, the flame, the sword
+/// near (1500.5) and far (1900) and the fade-out, at 4:3 1600×1200, 16:9 and
+/// 9:16. Art is filtered (de-ringed Catmull-Rom on its own texels) where the
+/// index path draws sharp pixels, so per output pixel their edges differ by
+/// design (measured on Dozen: up to 5.1 % of pixels off by more than 3/255,
+/// worst 139, at the near sword; bound 8 %). Once both frames are
+/// box-reduced to about one strip texel where the strip is nearest (blocks of
+/// a sixtieth of the shorter side), at most 1 % of blocks differ by more than
+/// 3/255 and none by more than 24 (measured ≤ 0.52 %, worst 14): the same
+/// picture, faded and cut out the same.
+#[test]
+fn the_art_path_is_the_index_path() {
+    let Some(mut rig) = Rig::with_art(None) else {
+        return;
+    };
+    let shapes = [(1600, 1200), (1280, 720), (720, 1280)];
+    let ticks = [20.0, 1000.0, 1500.5, 1900.0, 2010.0];
+    let mut index = Vec::new();
+    for &t in &ticks {
+        for &(w, h) in &shapes {
+            index.push(rig.render(t, Style::Smooth, w, h));
+        }
+    }
+    let data = &rig.timeline.data;
+    let png = srr_picture::art::nearest_png(
+        STRIP_WIDTH as u32,
+        STRIP_ROWS as u32,
+        &rayscrl::art::sword(data),
+        4,
+    );
+    rig.use_art(Some(&png));
+    let mut frames = index.iter();
+    for &t in &ticks {
+        for &(w, h) in &shapes {
+            let art = rig.render(t, Style::Smooth, w, h);
+            let index = frames.next().unwrap();
+            let (share, worst) = differ(index, &art, 3);
+            let k = w.min(h) / 60;
+            let (reduced, reduced_worst) =
+                differ(&reduce(index, w, h, k), &reduce(&art, w, h, k), 3);
+            eprintln!(
+                "tick {t} {w}x{h}: {:.4} % of pixels off by more than 3, worst {worst}; \
+                 reduced {k}x: {:.4} %, worst {reduced_worst}",
+                100.0 * share,
+                100.0 * reduced
+            );
+            assert!(
+                reduced <= 0.01 && reduced_worst <= 24,
+                "tick {t} {w}x{h}: reduced {reduced}, worst {reduced_worst}"
+            );
+            assert!(share <= 0.08, "tick {t} {w}x{h}: {share}");
+        }
+    }
+}
+
+/// Review round 4: the bundled `sword` (xBRZ 4x) is the strip once reduced
+/// to 1x: each 4×4 block's mean alpha is within 0.25 of the strip's mask
+/// (all but 3 % of texels) and, on texels both draw fully inked, its mean
+/// colour is near the texel's (mean within 0.03 of full scale, at most 2 %
+/// of texels off by more than 0.15; measured 0.0147 and 10 of 3,420).
+#[test]
+fn the_shipped_sword_reduced_to_one_x_is_the_strip() {
+    let png = srr_picture::art::lookup("sword").expect("assets/art/sword.png");
+    let img = srr_picture::validate_art(png, (STRIP_WIDTH as u32, STRIP_ROWS as u32), true, &[4])
+        .unwrap();
+    let data = rayscrl::data::Data::new().unwrap();
+    let (mut alpha_off, mut colour_sum, mut colour_n, mut colour_bad) = (0usize, 0.0f64, 0, 0);
+    for ty in 0..STRIP_ROWS {
+        for tx in 0..STRIP_WIDTH {
+            let mut sum = [0.0f32; 4];
+            for y in 0..4 {
+                for x in 0..4 {
+                    let t = img.texels[(ty * 4 + y) * STRIP_WIDTH * 4 + tx * 4 + x];
+                    for c in 0..4 {
+                        sum[c] += t[c] / 16.0;
+                    }
+                }
+            }
+            let e = data.font[ty * STRIP_WIDTH + tx];
+            let mask = if e == 0 { 0.0 } else { 1.0 };
+            alpha_off += usize::from((sum[3] - mask).abs() > 0.25);
+            if e != 0 && sum[3] > 0.999 {
+                let d = (0..3)
+                    .map(|c| {
+                        let want = f32::from(data.pal[usize::from(e)][c]) / 63.0;
+                        (srgb::encode(sum[c]) - want).abs()
+                    })
+                    .fold(0.0f32, f32::max);
+                colour_sum += f64::from(d);
+                colour_n += 1;
+                colour_bad += usize::from(d > 0.15);
+            }
+        }
+    }
+    let n = STRIP_WIDTH * STRIP_ROWS;
+    let mean = colour_sum / colour_n as f64;
+    eprintln!(
+        "sword at 1x: {alpha_off} of {n} texels' coverage off by > 0.25; colour mean {mean:.4}, \
+         {colour_bad} of {colour_n} off by > 0.15"
+    );
+    // xBRZ rounds the cut-out's corners and turns the lone sparkle texels by
+    // the pommel into small diamonds, so a few texels' coverage moves
+    // (measured: 361 of 13,600, 2.65 %).
+    assert!(alpha_off * 100 <= n * 3, "{alpha_off} of {n}");
+    assert!(mean <= 0.03, "{mean}");
+    assert!(colour_bad * 50 <= colour_n, "{colour_bad} of {colour_n}");
 }
 
 /// The GPU frame time at 4K, both shapes and styles, around tick 1500: the
