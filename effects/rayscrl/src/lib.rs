@@ -8,8 +8,10 @@
 //! strip's fitted texel coordinates ([`strip`], §4.5); classic's grid
 //! outside the frame ([`grid`], §4.6); smooth's strip coordinates, fades and
 //! ripples ([`smooth`], §4.7); what a tick shows ([`timeline`]); and the
-//! GPU passes ([`pass`], §4.8), put together as the [`Rayscrl`] effect.
+//! GPU passes ([`pass`], §4.8), put together as the [`Rayscrl`] effect. The
+//! sword's replacement-art source ([`art`], review round 4).
 
+pub mod art;
 pub mod classic;
 pub mod data;
 mod effect;

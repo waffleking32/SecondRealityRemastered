@@ -1829,6 +1829,7 @@ dependencies = [
  "mntscrl",
  "pam",
  "png",
+ "rayscrl",
  "srr-gpu",
  "srr-picture",
  "techno",

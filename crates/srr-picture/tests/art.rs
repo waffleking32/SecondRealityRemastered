@@ -44,7 +44,7 @@ fn the_folder_is_valid() {
         validate_art(
             &std::fs::read(&p).unwrap(),
             size,
-            name.starts_with("cred-"),
+            art::has_alpha(name),
             art::allowed_scales(name),
         )
         .unwrap_or_else(|e| panic!("{p:?}: {e:#}"));
@@ -115,12 +115,41 @@ fn lookup_matches_the_folder() {
         assert!(art::lookup(s).is_some());
     }
     assert!(art::lookup("no-such-art").is_none());
-    assert_eq!(art::NAMES.len(), 27);
+    assert_eq!(art::NAMES.len(), 30);
     assert_eq!(art::expected_size("troll"), Some((320, 400)));
     assert_eq!(art::expected_size("lens"), Some((320, 200)));
     assert_eq!(art::expected_size("hoi"), Some((640, 150)));
     assert_eq!(art::expected_size("cred-20"), Some((160, 100)));
     assert_eq!(art::expected_size("nope"), None);
+}
+
+/// Review round 4: the RAYSCRL sword and MNTSCRL's two layers. The sword and the leaves are
+/// cut-outs (alpha read), the sky is not; all three allow 2x to 8x.
+#[test]
+fn the_round_four_slots_have_their_sizes_and_alpha() {
+    for n in ["sword", "hillback-leaves", "hillback-sky"] {
+        assert!(art::NAMES.contains(&n), "{n}");
+        assert_eq!(art::allowed_scales(n), &[2, 3, 4, 5, 6, 7, 8], "{n}");
+    }
+    assert_eq!(art::expected_size("sword"), Some((400, 34)));
+    assert_eq!(art::expected_size("hillback-leaves"), Some((320, 200)));
+    assert_eq!(art::expected_size("hillback-sky"), Some((320, 200)));
+    assert!(art::has_alpha("sword") && art::has_alpha("hillback-leaves"));
+    assert!(art::has_alpha("cred-00") && art::has_alpha("cred-20"));
+    for n in ["hillback-sky", "troll", "lens", "hoi", "beglogo", "nope"] {
+        assert!(!art::has_alpha(n), "{n}");
+    }
+}
+
+/// The three files are shipped (review round 4) at 4x, as `tools/art/make.sh` writes them.
+#[test]
+fn the_round_four_art_is_shipped_at_four_times() {
+    for n in ["sword", "hillback-leaves", "hillback-sky"] {
+        let png = art::lookup(n).unwrap_or_else(|| panic!("{n}.png is not embedded"));
+        let size = art::expected_size(n).unwrap();
+        let img = validate_art(png, size, art::has_alpha(n), art::allowed_scales(n)).unwrap();
+        assert_eq!(img.scale, 4, "{n}");
+    }
 }
 
 /// 8x4 RGBA: 4 columns x 2 rows of 2x2 blocks, grey 0/85/170/255 across the columns, alpha 255 in
@@ -199,4 +228,26 @@ fn a_wrong_multiple_is_rejected() {
         .err()
         .unwrap();
     assert!(err.to_string().contains("multiple"), "{err}");
+}
+
+#[test]
+fn a_nearest_png_is_the_picture_enlarged() {
+    let px = [
+        [10, 20, 30, 255],
+        [40, 50, 60, 0],
+        [70, 80, 90, 128],
+        [1, 2, 3, 4],
+    ];
+    let png = art::nearest_png(2, 2, &px, 3);
+    let img = validate_art(&png, (2, 2), true, &[3]).unwrap();
+    assert_eq!((img.width, img.height, img.scale), (6, 6, 3));
+    for y in 0..6 {
+        for x in 0..6 {
+            let p = px[(y / 3) * 2 + x / 3];
+            let a = f32::from(p[3]) / 255.0;
+            let t = img.texels[y * 6 + x];
+            assert!((t[3] - a).abs() < 1e-6, "({x}, {y})");
+            assert!((t[0] - srgb::decode(f32::from(p[0]) / 255.0) * a).abs() < 1e-6);
+        }
+    }
 }

@@ -2,6 +2,9 @@
 //!
 //! `cargo run -p picture-review --release -- OUT_DIR` writes, per picture, under `OUT_DIR`:
 //! `src/` (the 1× picture in its palette, which `assets/art/README.md`'s recipe starts from),
+//! `art-src/` (the 1× sources of the art slots whose source is not one `src/` picture: the RAYSCRL
+//! `sword` cut out, RGBA, and MNTSCRL's `hillback-leaves`, RGBA, and `hillback-sky`, RGB; review
+//! round 4, `tools/art/make.sh`),
 //! `bicubic/` (the filtered picture: the CPU Catmull-Rom, what smooth drew before sharp pixels and
 //! what replacement art still gets), `sharp/` (the picture through the real `picture_pixels`), and
 //! `pairs/` and `crops/` with the two side by side. `--mag M` is output pixels per source column
@@ -118,8 +121,11 @@ fn output_size(size: (u32, u32), aspect: f32, mag: f32) -> (usize, usize) {
 fn run() -> Result<()> {
     let Args { out, mag, crops } = parse_args(std::env::args().skip(1))?;
     eprintln!("mag: {mag} output pixels a source column");
-    for dir in ["src", "bicubic", "sharp", "pairs", "crops"] {
+    for dir in ["src", "art-src", "bicubic", "sharp", "pairs", "crops"] {
         std::fs::create_dir_all(out.join(dir))?;
+    }
+    if crops.is_empty() {
+        art_sources(&out.join("art-src"))?;
     }
     let gpu = Gpu::headless().context("no GPU adapter")?;
     let review = Review::new(&gpu);
@@ -142,6 +148,26 @@ fn run() -> Result<()> {
     if !failed.is_empty() {
         bail!("failed: {}", failed.join(", "));
     }
+    Ok(())
+}
+
+/// Writes the 1× sources of the layered art slots (review round 4) into `dir`.
+fn art_sources(dir: &Path) -> Result<()> {
+    let ray = rayscrl::data::Data::new()?;
+    let sword: Vec<u8> = rayscrl::art::sword(&ray).into_iter().flatten().collect();
+    let (sw, sh) = (rayscrl::data::STRIP_WIDTH, rayscrl::data::STRIP_ROWS);
+    image::write_rgba(&dir.join("sword.png"), sw, sh, &sword)?;
+    let hill = mntscrl::data::Data::new()?;
+    let (w, h) = (mntscrl::data::WIDTH, mntscrl::data::HEIGHT);
+    let leaves: Vec<u8> = mntscrl::art::leaves(&hill).into_iter().flatten().collect();
+    image::write_rgba(&dir.join("hillback-leaves.png"), w, h, &leaves)?;
+    let sky = Rgb {
+        w,
+        h,
+        data: mntscrl::art::sky(&hill).into_iter().flatten().collect(),
+    };
+    sky.write(&dir.join("hillback-sky.png"))?;
+    eprintln!("art-src: sword, hillback-leaves, hillback-sky");
     Ok(())
 }
 
