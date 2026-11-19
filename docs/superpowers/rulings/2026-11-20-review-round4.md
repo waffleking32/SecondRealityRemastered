@@ -88,7 +88,7 @@ pixels round the leaves may become transparent edge; no troll art, no lens/hoi/P
 - Goldens re-blessed, smooth only: `rayscrl-{1000,1500.5,2010}-smooth-{320x180,180x320}` and
   `mntscrl-{12,200,681,1281.5,1881,2010}-smooth-{320x180,180x320}`. `rayscrl-{20,500}-smooth-*`
   did not change (no strip on screen).
-- Executable: 20,268,672 → 21,365,512 bytes (+1.10 MB; the PNGs are 59,382 + 291,859 + 748,849
+- Executable: 20,268,672 → 21,371,648 bytes (+1.10 MB; the PNGs are 59,382 + 291,859 + 748,849
   bytes).
 
 ### Left to the owner's eye
