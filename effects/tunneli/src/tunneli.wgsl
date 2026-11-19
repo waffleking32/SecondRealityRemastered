@@ -5,9 +5,10 @@
 // `OneMinusSrcAlpha`) in linear light.
 // - classic: the original pixel cell, 1 × 1.2 units, widened to one output pixel when smaller;
 //   flat and opaque.
-// - smooth: a round dot of radius max(size/2, 0.7 px) with one pixel of margin; analytic
-//   coverage, its alpha scaled by the dot's opacity and by the area ratio when the radius was
-//   raised.
+// - smooth: a round dot of diameter max(size, FLOOR_DIAMETER_PX output pixels) with one pixel of
+//   margin; analytic coverage, its alpha scaled by the dot's opacity and by the area ratio when
+//   the diameter was raised (the dot keeps its light, not its size); its colour times the dot's
+//   gain.
 
 struct View {
     // Reference units (x, 1.2·row) to NDC: `ndc = p · scale + offset`, where p is (x, y), or
@@ -20,11 +21,20 @@ struct View {
 
 @group(0) @binding(0) var<uniform> view: View;
 
+// Smooth's smallest drawn diameter, in output pixels (review round 3). A narrower dot is drawn
+// this wide with its alpha scaled by the area ratio, so the tunnel's light does not depend on
+// the output size. 1.5 is the smallest diameter at which the one-pixel coverage ramp keeps a
+// moving point steady: wherever the dot sits on the pixel grid its summed coverage stays
+// within ±6% (1.94 to 2.17 pixel areas) and its brightest pixel is covered by more than half (0.54
+// with the centre on a pixel corner). At 1.0 these are ±10% and 0.29: a point that twinkles as
+// it moves.
+const FLOOR_DIAMETER_PX: f32 = 1.5;
+
 struct DotOut {
     @builtin(position) pos: vec4<f32>,
     // The fragment's offset from the dot's centre, in reference units.
     @location(0) local: vec2<f32>,
-    // (radius, alpha scale, grey, -).
+    // (radius, alpha scale, grey, gain).
     @location(1) @interpolate(flat) dot: vec4<f32>,
 }
 
@@ -40,23 +50,23 @@ fn corner(i: u32) -> vec2<f32> {
 @vertex
 fn vs_dot(
     @builtin(vertex_index) vi: u32,
-    // (x, y, size, grey) and the opacity.
+    // (x, y, size, grey) and (opacity, gain).
     @location(0) d: vec4<f32>,
-    @location(1) opacity: f32,
+    @location(1) tone: vec2<f32>,
 ) -> DotOut {
     let px = view.misc.x;
     let rotate = view.misc.y > 0.5;
     let classic = view.misc.z > 0.5;
     var half: vec2<f32>;
     var radius = 0.0;
-    var alpha = opacity;
+    var alpha = tone.x;
     if classic {
         // At least half an output pixel each way (a hair more, so a one-pixel cell can never
         // fall between two pixel centres by rounding).
         half = max(vec2<f32>(0.5, 0.6), vec2<f32>(0.5005 * px));
     } else {
         let r = d.z * 0.5;
-        let floor_r = 0.7 * px;
+        let floor_r = 0.5 * FLOOR_DIAMETER_PX * px;
         radius = max(r, floor_r);
         if r < floor_r {
             alpha *= (r / floor_r) * (r / floor_r);
@@ -70,7 +80,7 @@ fn vs_dot(
     var out: DotOut;
     out.pos = vec4<f32>(ndc, 0.0, 1.0);
     out.local = local;
-    out.dot = vec4<f32>(radius, alpha, d.w, 0.0);
+    out.dot = vec4<f32>(radius, alpha, d.w, tone.y);
     return out;
 }
 
@@ -82,5 +92,5 @@ fn fs_dot(in: DotOut) -> @location(0) vec4<f32> {
     }
     let px = view.misc.x;
     let cov = clamp((in.dot.x - length(in.local)) / px + 0.5, 0.0, 1.0) * in.dot.y;
-    return vec4<f32>(colour * cov, cov);
+    return vec4<f32>(colour * in.dot.w * cov, cov);
 }

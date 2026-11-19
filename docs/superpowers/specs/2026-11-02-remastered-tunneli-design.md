@@ -1,6 +1,7 @@
 # Second Reality Remastered: TUNNELI
 
-Date: 2026-11-02. Status: implemented (merged 2026-11-02). Builds on the foundation spec
+Date: 2026-11-02. Status: implemented (merged 2026-11-02); the smooth dot's size and gain (§4.5)
+revised 2026-11-19, review round 3. Builds on the foundation spec
 `docs/superpowers/specs/2026-11-01-remastered-plzpart-design.md` (§1 intent and decisions, §2 the
 `Effect` interface, §3 time, music and output, §5 testing, §6 rules). The one change outside the
 new effect is a field added to `srr_music::Start` (§3.2).
@@ -46,8 +47,8 @@ The foundation's binding decisions apply unchanged:
   areas (§4.4).
 - **The two styles.** `classic` draws each dot as one original pixel, a hard-edged cell on the
   320×200 grid, with the original's integer tables and 6-bit grey ramps. `smooth` draws
-  anti-aliased round dots from the continuous formulas, with sub-pixel motion, sizes that grow
-  gently with nearness, and continuous fog and fades.
+  fine anti-aliased points from the continuous formulas, a fraction of the original pixel across,
+  with sub-pixel motion, sizes that grow gently with nearness, and continuous fog and fades.
 
 ### Success criteria
 
@@ -291,16 +292,35 @@ the port's painter's order: a near ring's dot covers a far ring's dot.
   be narrower or shorter than one output pixel is widened to one pixel about its centre, so the
   tunnel does not drop out at low output sizes. There is one sample a pixel, aliased at native
   resolution: at 4K a dot is a 9 × 10.8-pixel block.
-- **smooth:** a round, anti-aliased dot at the unrounded position, with diameter
-  `D(d) = 1.2 · √(z(d) / z(80))` units. That is 1.2 at the far end and 2.31 at d = 6: a mild
-  perspective cue. The coverage is analytic, `clamp((R − dist)/p + ½, 0, 1)`, where p is one
-  output pixel in units. A dot whose radius is below 0.7 output pixels is drawn at 0.7 pixels,
-  with its alpha scaled by the area ratio, so sub-pixel dots do not shimmer. The colour is
-  premultiplied and blended "over" (`One`, `OneMinusSrcAlpha`) in linear light, in the far-to-near
-  order, with the dot's opacity (§4.3) multiplying its coverage.
+- **smooth:** a fine, round, anti-aliased point at the unrounded position.
+  - **Size.** The diameter is `D(d) = 0.3 · √(z(d) / z(80))` units (`DOT_DIAMETER_FAR`,
+    `smooth_diameter`): 0.3 at the far end, 0.58 at d = 6 and 0.59 at the camera, a mild
+    perspective cue, and at every depth well under the original pixel (1 × 1.2 units). At
+    3840×2160 and 2160×3840 that is 2.7 to 5.3 output pixels, at 1920×1080 1.35 to 2.7. (Until
+    review round 3 the factor was 1.2: discs of 10.8 to 20.8 pixels at 4K, larger than the
+    original's pixel. The user: "Dots are too big.")
+  - **Gain.** A point this fine is seen by its light, colour × area, and the dot shrinks with
+    depth. Its linear colour is therefore multiplied by `G(d) = (D(5) / D(d))² = z(5) / z(d)`
+    (`smooth_gain`): 1 at the camera, 3.89 at the far end. Every dot then gives the same share,
+    `π·D(5)²/4 / 1.2` = 0.23, of the light of the original's pixel of the same grey, so the fog
+    and the bands keep the original's ratios in light. The brightest gained colour is 0.98 (a
+    bright ring at d = 14); nothing clips. The frame's mean light is about a quarter of
+    classic's (it was twice classic's): a white point a quarter of a pixel's area cannot give a
+    pixel's light.
+  - **Coverage.** Analytic, `clamp((R − dist)/p + ½, 0, 1)`, where p is one output pixel in
+    units. A dot narrower than 1.5 output pixels (`FLOOR_DIAMETER_PX`) is drawn 1.5 pixels across
+    with its alpha scaled by the area ratio: it keeps its light and not its size, so the tunnel's
+    light does not depend on the output size, and a moving point neither drops out between pixel
+    centres nor twinkles. At 1.5 pixels the summed coverage stays within ±6% wherever the dot
+    sits on the pixel grid and its brightest pixel is covered by at least 0.54; at 1.0 these are
+    ±10% and 0.29. (The one-pixel ramp carries the light of `π(R² + p²/12)`, so a small window
+    is up to 15% brighter than a large one: 12% at 1280×720 against 3840×2160, measured.)
+  - The colour is premultiplied and blended "over" (`One`, `OneMinusSrcAlpha`) in linear light,
+    in the far-to-near order, with the dot's opacity (§4.3) multiplying its coverage. The gain
+    multiplies the colour only, never the alpha.
 
-One instance a dot: at most 76 records × 64 = 4,864. The CPU builds them per frame (20 bytes
-each: x, y, size, grey, alpha) into a fixed instance buffer, and one draw renders them as quads. Neither
+One instance a dot: at most 76 records × 64 = 4,864. The CPU builds them per frame (24 bytes
+each: x, y, size, grey, alpha, gain) into a fixed instance buffer, and one draw renders them as quads. Neither
 style needs MSAA, so the pass draws single-sample straight into the target's `view`. The cost is
 negligible at 4K and ≥ 120 fps.
 
@@ -327,8 +347,8 @@ negligible at 4K and ≥ 120 fps.
 |---|---|---|
 | ellipses | `pcalc` rows chosen by integer `sade(d)` | continuous `z(d)` and exact sines |
 | camera between ticks | linear | Catmull–Rom |
-| dot | the original pixel cell, opaque, snapped to the 320×200 grid | round, AA, sub-pixel, size grows with nearness |
-| grey | integer k, 6-bit ramps, 3/5 dim ramp | continuous; far end fades the grey, camera end the opacity |
+| dot | the original pixel cell, opaque, snapped to the 320×200 grid | a fine round point, AA, sub-pixel, 0.3 to 0.59 units across, growing with nearness; at least 1.5 output pixels, light kept below that |
+| grey | integer k, 6-bit ramps, 3/5 dim ramp | continuous; far end fades the grey, camera end the opacity; linear gain `z(5)/z(d)` for the dot's size |
 | rings drawn | d ∈ [5.85, 80] | d ∈ [5, 81) |
 
 ## 5. Testing
@@ -354,6 +374,10 @@ negligible at 4K and ≥ 120 fps.
     positions;
   - continuity: in smooth, no dot moves more than 0.5 units between s and s + 0.01, over
     s ∈ [20, 1050];
+  - smooth's diameter is 0.3 at d = 80, 0.3715 at d = 40 and 0.5913 at d = 5, falls with depth
+    and stays inside (0.29, 0.6) over the window; `gain · diameter²` is the camera's at every
+    depth, the gain is 1 at d = 5 and 3.885 at d = 80, and the brightest gained colour is 0.979;
+    classic's dots have gain 1;
   - at most 4,864 dots at any time;
   - `view_transform`: the reference centre maps to NDC (0, 0) in both orientations; in 16:9
     the reference x range 0..320 maps inside ±0.75; in 9:16 (rotated) reference x 0 maps to
@@ -361,6 +385,17 @@ negligible at 4K and ≥ 120 fps.
   - (GPU) a classic cell is never smaller than one output pixel: a single classic dot of grey 63
     drawn at 160×90 (0.375 px per unit) at any of several sub-pixel positions lights at least one
     pixel.
+  - (GPU) smooth's dots measure as fine points: at 1600×1200 (5 output pixels a unit) the light
+    of a whole ring, divided by its 64 dots and their gained colour, gives a diameter of 1.5 px
+    at d = 80, 1.86 at d = 40 and 2.43 at d = 15, within 5%.
+  - (GPU) a smooth dot under the floor keeps its light, not its size: at one output pixel a unit,
+    a dot 0.25, 0.5 or 1.0 pixels across, centred on a pixel, lights that pixel at `(size/1.5)²`
+    and its four neighbours at a quarter of that, and nothing else; at five positions within the
+    pixel, sizes 0.25 to 1.5 carry 1.05 to 1.3 times the light of a hard disc of their own area.
+  - (GPU) a smooth dot's gain multiplies its linear light and leaves it opaque; classic ignores
+    it.
+  - (GPU) the full smooth tunnel at tick 300 lights fewer than half the output pixels classic
+    lights at 1600×1200 (before round 3 it lit nearly twice as many).
 - **Music** (`srr-music`):
   - the §3.2 anchors;
   - the skip is silent and uncounted (`polls() == 0` after `new`, and nothing is pending);
