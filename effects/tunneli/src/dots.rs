@@ -70,21 +70,25 @@ const CAMERA_DEPTH: f64 = 5.0;
 /// Smooth's dot diameter at the far end, in reference units (one unit is an
 /// original pixel's width; the original's dot is one pixel, 1 × 1.2 units).
 ///
-/// Chosen in review round 3 ("dots are too big", when this was 1.2): the dot
-/// has to read as a fine point, as the original's single pixel did on its
-/// screen, not as a disc. 0.3 is a quarter of the original pixel's height. At
-/// 3840×2160 and 2160×3840 (9 output pixels a unit) the dots are 2.7 output
-/// pixels across at the far end and 5.3 at the camera, at 2560×1440 1.8 to
-/// 3.5, at 1920×1080 1.35 to 2.7: at every size a point, and down to 1080p
-/// at or just under the shader's 1.5-pixel floor (`FLOOR_DIAMETER_PX` in
-/// `tunneli.wgsl`), below which a dot keeps its light and not its size.
-pub const DOT_DIAMETER_FAR: f64 = 0.3;
+/// Chosen in review round 3 ("dots are too big", when this was 1.2), then
+/// raised from 0.3 after review: at 0.3 the tunnel gave a quarter of
+/// classic's light and the far wall faded into black at viewing size. The
+/// tunnel's light goes with the square of this number; 0.6 gives about 0.95
+/// of classic's (`smooth_keeps_about_classics_light`), with each dot well
+/// under half the old disc. At 3840×2160 and 2160×3840 (9 output pixels a
+/// unit) the dots are 5.4 output pixels across at the far end and 10.6 at
+/// the camera (the old discs were 10.8 and 21), at 1920×1080 2.7 to 5.3:
+/// about the original pixel's width at the camera and half of it far away.
+/// The shader's 1.5-pixel floor (`FLOOR_DIAMETER_PX` in `tunneli.wgsl`),
+/// below which a dot keeps its light and not its size, now only acts under
+/// about 1280×720.
+pub const DOT_DIAMETER_FAR: f64 = 0.6;
 
 /// Smooth's dot diameter at depth `d`, in reference units:
-/// `DOT_DIAMETER_FAR · √(z(d) / z(80))`, 0.3 at the far end, 0.58 at d = 6
-/// and 0.59 at the camera. The square root is a mild perspective cue: the
+/// `DOT_DIAMETER_FAR · √(z(d) / z(80))`, 0.6 at the far end, 1.16 at d = 6
+/// and 1.18 at the camera. The square root is a mild perspective cue: the
 /// ellipse's radius grows 3.9 times from the far end to the camera, the dot
-/// under 2 times, so it stays well under the original pixel at every depth.
+/// under 2 times, so it stays about the original pixel's width or under.
 pub fn smooth_diameter(d: f64) -> f64 {
     DOT_DIAMETER_FAR * (smooth_z(d) / smooth_z(FAR_DEPTH)).sqrt()
 }
@@ -95,7 +99,7 @@ pub fn smooth_diameter(d: f64) -> f64 {
 ///
 /// A point this fine is seen by its light (colour × area), not by its colour
 /// alone, and the dot shrinks with depth. The gain cancels the shrinking, so
-/// that every dot gives the same share (0.23) of the light of the original's
+/// that every dot gives the same share (0.91) of the light of the original's
 /// pixel of the same grey: the fog and the bands keep the original's ratios,
 /// and the size is an added cue. The brightest gained colour is 0.98 (a
 /// bright ring at d = 14), so nothing clips.
@@ -308,18 +312,18 @@ mod tests {
     #[test]
     fn smooth_dots_are_fine_points() {
         // The original's dot is one pixel, 1 × 1.2 units. Smooth's is a point
-        // well inside it: 0.3 units across at the far end, growing with the
-        // square root of the ellipse's radius to 0.37 at d = 40 and 0.59 at
-        // the camera.
-        assert!((smooth_size(80.0) - 0.3).abs() < 1e-6);
-        assert!((smooth_size(40.0) - 0.3715).abs() < 1e-4);
-        assert!((smooth_size(5.0) - 0.5913).abs() < 1e-4);
+        // half its width at the far end, 0.6 units across, growing with the
+        // square root of the ellipse's radius to 0.74 at d = 40 and 1.18 at
+        // the camera (the old discs were 1.2 and 2.31).
+        assert!((smooth_size(80.0) - 0.6).abs() < 1e-6);
+        assert!((smooth_size(40.0) - 0.7430).abs() < 1e-4);
+        assert!((smooth_size(5.0) - 1.1826).abs() < 1e-4);
         let mut nearer = smooth_size(5.0);
         let mut d = 5.25;
         while d < 81.0 {
             let size = smooth_size(d);
             assert!(size < nearer, "d {d}: {size} is not under {nearer}");
-            assert!(size > 0.29 && size < 0.6, "d {d}: {size}");
+            assert!(size > 0.59 && size < 1.2, "d {d}: {size}");
             nearer = size;
             d += 0.25;
         }
