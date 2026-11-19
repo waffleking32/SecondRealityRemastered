@@ -17,7 +17,9 @@ size below. 8-bit RGB or RGBA, sRGB. Alpha is used only for `cred-*`; elsewhere 
 | hoi                       | 640x150      | 2, 4 or 8 only       |
 | cred-00 ... cred-20       | 160x100      | 2 to 8               |
 
-hoi: 2, 4 or 8x only (the canvas reads the band's 2x mip level). The folder must hold only
+hoi: 2, 4 or 8x only (the canvas reads the band's 2x mip level). Smooth draws the band's stars
+itself, at the positions found in `HOI.U` (`landscape::stars`), so a `hoi` must be painted without
+its stars (sky where they were), or they show twice. The folder must hold only
 `README.md` and lowercase `<name>.png` files; anything else fails `cargo test -p srr-picture`.
 
 ## Making one

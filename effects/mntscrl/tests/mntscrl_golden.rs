@@ -264,8 +264,8 @@ fn the_nearer_surface_wins() {
 /// Sharp pixels (sharp-pixels spec §4.8): before the lettering (τ < 136), at
 /// 1500×1125 (4.6875 px a column, 5.625 a row), every output pixel whose
 /// footprint lies inside one HILLBACK pixel is that pixel's colour in the
-/// tick's smooth palette. Tick 12 is the leaves fading in; at 130 they are at
-/// full contrast.
+/// tick's smooth picture palette. Tick 12 is the leaves fading in; at 130
+/// they are at full contrast.
 #[test]
 fn the_smooth_picture_is_its_pixels() {
     let Some(mut rig) = Rig::new() else { return };
@@ -287,7 +287,13 @@ fn the_smooth_picture_is_its_pixels() {
         assert!(!state.text_on, "tick {tick}: the lettering is off");
         assert_eq!(state.palette, smooth::palette(&rig.timeline.data, tick));
         let rgba = rig.render(tick, Style::Smooth, w, h);
-        let bg = rig.timeline.data.bg.clone();
+        // Smooth's picture indices and palette: HILLBACK's, the fringe faded
+        // with the sky (ruling MS-F1).
+        assert_eq!(
+            state.picture_palette,
+            smooth::picture_palette(&rig.timeline.data, tick)
+        );
+        let bg = smooth::picture_index(&rig.timeline.data);
         let (mut area, mut checked) = (0usize, 0usize);
         for py in 0..h as usize {
             for px in 0..w as usize {
@@ -299,7 +305,8 @@ fn the_smooth_picture_is_its_pixels() {
                     continue;
                 }
                 checked += 1;
-                let want = state.palette[usize::from(bg[sy as usize * WIDTH + sx as usize])];
+                let want =
+                    state.picture_palette[usize::from(bg[sy as usize * WIDTH + sx as usize])];
                 let got = pixel(&rgba, w, px, py);
                 for c in 0..3 {
                     let b = (255.0 * srgb::encode(srgb::decode(want[c] / 63.0))).round();
@@ -311,6 +318,87 @@ fn the_smooth_picture_is_its_pixels() {
             }
         }
         assert!(checked * 10 >= area, "{checked} interior of {area}");
+    }
+}
+
+/// Review round 3, MNTSCRL: "Before the background fades in, the tree image
+/// has blue fringes." HILLBACK's leaf edges are painted in blue leaf-range
+/// entries (the leaves blended into the sky by hand), which fade in with the
+/// leaves from tick 2 while the sky stays black to 137. At 4:3, 1500×1125,
+/// every output pixel whose footprint holds a blue leaf texel next to the sky
+/// may show no more blue than the leaf texels of its footprint that are not
+/// blue, or the brightest blue the sky shows at that tick: none at 100, the
+/// sky's own level mid-fade at 150 and 170.
+#[test]
+fn leaf_edges_show_only_the_leaf_and_the_visible_sky() {
+    let Some(mut rig) = Rig::new() else { return };
+    let (w, h) = (1500u32, 1125u32);
+    let k = view_transform(&framing(w, h)).map(f64::from);
+    assert_eq!((k[2], k[3]), (0.0, 0.0));
+    let (fx, fy) = (k[0], k[1] / 1.2);
+    let timeline = Timeline::new().expect("timeline");
+    let data = &timeline.data;
+    let bg = &data.bg;
+    let (wi, hi) = (WIDTH as i64, HEIGHT as i64);
+    let blue = |e: u8| {
+        let [r, g, b] = data.pal[usize::from(e)];
+        e >= LEAF_INDEX && b > r.max(g)
+    };
+    let sky = |x: i64, y: i64| bg[(y * wi + x) as usize] < LEAF_INDEX;
+    let at_sky = |x: i64, y: i64| {
+        (-1..=1).any(|dy| {
+            (-1..=1).any(|dx| {
+                let (xx, yy) = (x + dx, y + dy);
+                (0..wi).contains(&xx) && (0..hi).contains(&yy) && sky(xx, yy)
+            })
+        })
+    };
+    for tick in [100.0, 150.0, 170.0] {
+        let palette = smooth::palette(data, tick);
+        let sky_blue = (0..usize::from(LEAF_INDEX))
+            .map(|e| palette[e][2])
+            .fold(0.0f32, f32::max);
+        let code = |v: f32| (255.0 * srgb::encode(srgb::decode(v / 63.0))).round();
+        let rgba = rig.render(tick, Style::Smooth, w, h);
+        let (mut edges, mut worst) = (0usize, (f32::MIN, 0usize, 0usize));
+        for py in 0..h as usize {
+            for px in 0..w as usize {
+                let sx = (px as f64 + 0.5) * k[0] + k[2];
+                let sy = ((py as f64 + 0.5) * k[1] + k[3]) / 1.2;
+                let x0 = ((sx - fx / 2.0).floor() as i64).clamp(0, wi - 1);
+                let x1 = ((sx + fx / 2.0).floor() as i64).clamp(0, wi - 1);
+                let y0 = ((sy - fy / 2.0).floor() as i64).clamp(0, hi - 1);
+                let y1 = ((sy + fy / 2.0).floor() as i64).clamp(0, hi - 1);
+                let mut fringe = false;
+                let mut bound = sky_blue;
+                for y in y0..=y1 {
+                    for x in x0..=x1 {
+                        let e = bg[(y * wi + x) as usize];
+                        if blue(e) {
+                            fringe |= at_sky(x, y);
+                        } else if e >= LEAF_INDEX {
+                            bound = bound.max(palette[usize::from(e)][2]);
+                        }
+                    }
+                }
+                if !fringe {
+                    continue;
+                }
+                edges += 1;
+                let over = f32::from(pixel(&rgba, w, px, py)[2]) - code(bound);
+                if over > worst.0 {
+                    worst = (over, px, py);
+                }
+            }
+        }
+        assert!(edges > 10_000, "tick {tick}: {edges} edge pixels");
+        assert!(
+            worst.0 <= 2.0,
+            "tick {tick}: ({}, {}) shows {} codes more blue than the leaf or the sky",
+            worst.1,
+            worst.2,
+            worst.0
+        );
     }
 }
 

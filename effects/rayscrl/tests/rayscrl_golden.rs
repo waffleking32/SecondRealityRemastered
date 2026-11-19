@@ -9,8 +9,9 @@
 //! CPU closed form, and smooth against the CPU scene model.
 
 use rayscrl::classic;
+use rayscrl::data::{STRIP_ROWS, STRIP_WIDTH};
 use rayscrl::pass::RayscrlPass;
-use rayscrl::scene::{CAM_L, camera_ray, shade};
+use rayscrl::scene::{CAM_L, Path, camera_ray, shade, strip_path};
 use rayscrl::smooth;
 use rayscrl::timeline::Timeline;
 use srr_core::{Framing, Style};
@@ -202,6 +203,80 @@ fn smooth_matches_the_cpu_model() {
     );
     assert!(share >= 0.90, "{share}");
     assert!(mean <= 3.0, "{mean}");
+}
+
+/// Sharp pixels (review round 3: "Sword has bicubic filtering still"): at
+/// 4:3, 1600×1200, tick 1500.5, every output pixel whose four samples all see
+/// the strip directly (no reflection), inside the window and inside one inked
+/// strip texel, away from its edges, is that texel's palette colour.
+#[test]
+fn the_strips_interior_pixels_are_its_texels() {
+    let Some(mut rig) = Rig::new() else { return };
+    let (w, h) = (1600u32, 1200u32);
+    let t = 1500.5;
+    let rgba = rig.render(t, Style::Smooth, w, h);
+    let data = &rig.timeline.data;
+    // The shader's rotated-grid sample offsets, output pixels.
+    let offsets = [
+        (-0.125, -0.375),
+        (0.375, -0.125),
+        (0.125, 0.375),
+        (-0.375, 0.125),
+    ];
+    const MARGIN: f64 = 0.15;
+    let (mut checked, mut bad, mut worst) = (0usize, 0usize, 0.0f32);
+    for y in 0..h as usize {
+        'pixel: for x in 0..w as usize {
+            let mut texel = None;
+            for &(ox, oy) in &offsets {
+                let cx = (x as f64 + 0.5 + ox) * 320.0 / f64::from(w);
+                let cy = (y as f64 + 0.5 + oy) * 200.0 / f64::from(h);
+                let Some(hit) = strip_path(CAM_L, camera_ray(cx - 0.5, cy - 0.5)) else {
+                    continue 'pixel;
+                };
+                if hit.path != Path::Direct {
+                    continue 'pixel;
+                }
+                let Some((u, v, col)) = smooth::strip_coord(hit.a, hit.b, t) else {
+                    continue 'pixel;
+                };
+                let inside = |z: f64, n: usize| {
+                    let f = z - z.floor();
+                    z >= 0.0 && z < n as f64 && (MARGIN..=1.0 - MARGIN).contains(&f)
+                };
+                if !(1.0..=156.0).contains(&col)
+                    || !inside(u, STRIP_WIDTH)
+                    || !inside(v, STRIP_ROWS)
+                {
+                    continue 'pixel;
+                }
+                let here = (u.floor() as usize, v.floor() as usize);
+                if texel.is_some_and(|t| t != here) {
+                    continue 'pixel;
+                }
+                texel = Some(here);
+            }
+            let (tu, tv) = texel.expect("four samples");
+            let index = data.font[tv * STRIP_WIDTH + tu];
+            if index == 0 {
+                continue;
+            }
+            checked += 1;
+            let got = pixel(&rgba, w, x, y);
+            let want = data.pal[usize::from(index)];
+            let d = (0..3)
+                .map(|k| (f32::from(got[k]) - byte(want[k])).abs())
+                .fold(0.0f32, f32::max);
+            worst = worst.max(d);
+            bad += usize::from(d > 2.0);
+        }
+    }
+    eprintln!("{checked} strip interior pixels, {bad} off by more than 2, worst {worst}");
+    assert!(checked >= 20_000, "{checked} interior pixels");
+    assert_eq!(
+        bad, 0,
+        "{bad} of {checked} interior pixels are not their texel (worst {worst})"
+    );
 }
 
 /// The GPU frame time at 4K, both shapes and styles, around tick 1500: the

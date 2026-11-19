@@ -10,14 +10,18 @@
 //!   as a textured plane on every segment (§4.7).
 //!
 //! Static resources: the strip `font` (`R8Uint` 400×34), the strip palette
-//! (linear, alpha 1 for a non-zero index), and the scene's constants in a
-//! uniform block, all from [`crate::scene`] and [`crate::strip`].
+//! (linear, alpha 1 for a non-zero index), smooth's decoded strip (an
+//! `Enhanced` 400×34 with mips: linear colour premultiplied by the mask
+//! `index ≠ 0`, alpha the mask; read as sharp pixels by `picture_pixels`,
+//! review round 3) with a linear clamping sampler, and the scene's constants
+//! in a uniform block, all from [`crate::scene`] and [`crate::strip`].
 //!
 //! Not adapted from the port: the port draws the original's blitter. The
 //! reference-to-output transform is TECHNO's (`effects/techno/src/pass.rs`).
 
 use srr_core::{Framing, Style};
 use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
+use srr_picture::{Enhanced, Enhancer, Input, MaskRule, Palette};
 
 use crate::data::{Data, FONT_LEN, STRIP_ROWS, STRIP_WIDTH};
 use crate::grid::{self, Grid, GridExtent};
@@ -191,6 +195,9 @@ struct Shared {
     scene_buf: wgpu::Buffer,
     palettes: wgpu::Buffer,
     font: wgpu::TextureView,
+    /// Smooth's decoded strip, and its sampler.
+    strip: Enhanced,
+    strip_sampler: wgpu::Sampler,
 }
 
 /// The pass: its pipelines, uniform buffers, textures and classic's grid.
@@ -242,6 +249,14 @@ impl Shared {
                     binding: 5,
                     resource: wgpu::BindingResource::TextureView(bg),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: wgpu::BindingResource::TextureView(self.strip.view()),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 7,
+                    resource: wgpu::BindingResource::Sampler(&self.strip_sampler),
+                },
             ],
         })
     }
@@ -255,7 +270,9 @@ impl RayscrlPass {
         let data = timeline.data.clone();
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("rayscrl"),
-            source: wgpu::ShaderSource::Wgsl(srgb::with_wgsl(include_str!("rayscrl.wgsl")).into()),
+            source: wgpu::ShaderSource::Wgsl(
+                srgb::with_wgsl(&srr_picture::with_wgsl(include_str!("rayscrl.wgsl"))).into(),
+            ),
         });
         let frame_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("rayscrl frame"),
@@ -290,6 +307,35 @@ impl RayscrlPass {
             STRIP_ROWS as u32,
             &data.font,
         );
+        // Smooth's strip, decoded once: the palette never changes (the fade
+        // is applied to the final colour).
+        let strip_enhanced = Enhanced::new(gpu, (STRIP_WIDTH as u32, STRIP_ROWS as u32));
+        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("rayscrl strip decode"),
+        });
+        Enhancer::new(gpu).run(
+            gpu,
+            &mut enc,
+            &Input {
+                index: &font,
+                size: (STRIP_WIDTH as u32, STRIP_ROWS as u32),
+                mask: MaskRule::IndexIsNot(0),
+                cutout: true,
+            },
+            &Palette::from_6bit(&data.pal),
+            &strip_enhanced,
+        );
+        gpu.queue.submit([enc.finish()]);
+        // Clamping: past the strip's edges the shader's own coverage is 0.
+        let strip_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("rayscrl strip"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            ..Default::default()
+        });
 
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
             binding,
@@ -319,6 +365,18 @@ impl RayscrlPass {
                 entry(3, texture),
                 entry(4, texture),
                 entry(5, texture),
+                entry(
+                    6,
+                    wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                ),
+                entry(
+                    7,
+                    wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                ),
             ],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -357,6 +415,8 @@ impl RayscrlPass {
             scene_buf,
             palettes,
             font,
+            strip: strip_enhanced,
+            strip_sampler,
         };
         let one_texel = upload(
             gpu,

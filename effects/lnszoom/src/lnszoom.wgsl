@@ -39,9 +39,6 @@ const ROW: f32 = 1.2;
 // 16/9 units a pixel), where f32 rounding would pick the cell differently per
 // GPU. Classic nudges its cell lookups off such ties.
 const TIE_BIAS: f32 = 1.0 / 256.0;
-// The painted bounds' pixel centres (spec §4.7).
-const PAINT_LO: vec2<f32> = vec2<f32>(47.5, 6.5);
-const PAINT_HI: vec2<f32> = vec2<f32>(282.5, 189.5);
 // The sphere (spec §4.3).
 const RADIUS: f32 = 60.0;
 const IOR: f32 = 1.235;
@@ -77,10 +74,11 @@ fn classic(r: vec2<f32>) -> vec3<f32> {
     return decode6(pal[index].rgb);
 }
 
-// The wipe's coverage at picture position `q` (already clamped): the row's
-// span after n frames (spec §4.2), box-filtered over one output pixel.
+// The wipe's coverage at picture position `q`: the row's span after n frames
+// (spec §4.2), box-filtered over one output pixel. Above and below the
+// picture the nearest row's span stands in; the picture is black there.
 fn wipe(q: vec2<f32>) -> f32 {
-    let b = i32(floor(q.y));
+    let b = clamp(i32(floor(q.y)), 0, 199);
     let f0 = f32(170 * 64 + (100 - b) * 50) / 64.0;
     let a1 = f32((19 + b / 5 + 4) & ~7) / 64.0;
     let a2 = f32((-(19 + (199 - b) / 5 + 4)) & ~7) / 64.0;
@@ -93,17 +91,19 @@ fn wipe(q: vec2<f32>) -> f32 {
 
 const FACE_SIZE: vec2<f32> = vec2<f32>(320.0, 200.0);
 
-// The face at picture position `q`: clamped to the painted bounds, revealed
-// by the wipe; its own pixels, sharp, for an output pixel's footprint `fw`
-// (picture pixels) at level of detail `lod` (replacement art: filtered). The
-// clamped position keeps the unclamped footprint: it sits on a pixel centre.
+// The face at picture position `q`, revealed by the wipe: the picture's own
+// pixels, sharp, for an output pixel's footprint `fw` (picture pixels) at
+// level of detail `lod` (replacement art: filtered). The picture is whole,
+// with its own black border (review round 3): nothing of the painted area
+// (x 47–282, y 6–189) is extended over it. Beyond the picture the frame is
+// the same black, the picture's background: its outermost rows and columns
+// are index 0, and the sampler clamps to them.
 fn face(q: vec2<f32>, fw: vec2<f32>, lod: f32) -> vec3<f32> {
-    let c = clamp(q, PAINT_LO, PAINT_HI);
-    let mask = wipe(c);
+    let mask = wipe(q);
     if (mask <= 0.0) {
         return vec3<f32>(0.0);
     }
-    return mask * picture_pixels(picture, picture_sampler, c / FACE_SIZE, fw, lod, FACE_SIZE).rgb;
+    return mask * picture_pixels(picture, picture_sampler, q / FACE_SIZE, fw, lod, FACE_SIZE).rgb;
 }
 
 // What the ball shows at one reference position.

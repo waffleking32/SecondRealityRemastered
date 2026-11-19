@@ -268,6 +268,7 @@ impl U2aPass {
         ];
         gpu.queue
             .write_buffer(&self.params, 0, bytemuck::cast_slice(&params));
+        self.landscape.set_clock(gpu, state.clock);
         match state.style {
             Style::Classic => self.draw_classic(gpu, enc, target, tl, poses, state, xform),
             Style::Smooth => self.draw_smooth(gpu, enc, target, tl, poses, state, xform),

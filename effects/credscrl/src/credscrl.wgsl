@@ -15,8 +15,6 @@ const ROW_UNITS: f32 = 1.2;
 // TECHNO's tie nudge for classic's cell floors: a pixel centre exactly on a cell edge goes
 // to the same cell on every GPU.
 const TIE_BIAS: f32 = 1.0 / 256.0;
-// The radius, in units, the glyph field is averaged over (ALKU's AK-S2).
-const SMOOTH_RADIUS: f32 = 0.3;
 
 // CRED.
 const PICTURE_W: i32 = 160;
@@ -78,8 +76,6 @@ struct U {
 struct G {
     @builtin(position) pos: vec4<f32>,
     @location(0) uv: vec2<f32>,
-    // Atlas uv per unit, x and y.
-    @location(1) per_unit: vec2<f32>,
 };
 
 // One instanced quad per glyph: `quad` is its padded atlas cell's top-left and size in
@@ -96,26 +92,14 @@ fn vs_glyph(
     var out: G;
     out.pos = vec4<f32>(p * u.ndc.xy + u.ndc.zw, 0.0, 1.0);
     out.uv = rect.xy + c * rect.zw;
-    out.per_unit = rect.zw / quad.zw;
     return out;
 }
 
-// The field at `uv`, averaged over a disc of SMOOTH_RADIUS units: the centre and eight
-// points on its rim (ALKU's `glyphs.wgsl`, ruling AK-S2). It fills the notches the pixel
-// art's rows leave after the 8× upsampling; straight edges stay where they are.
-fn field(uv: vec2<f32>, per_unit: vec2<f32>) -> f32 {
-    var d = textureSample(atlas, atlas_sampler, uv).r;
-    let r = SMOOTH_RADIUS * per_unit;
-    let k = 0.70710678;
-    d += textureSample(atlas, atlas_sampler, uv + vec2<f32>(r.x, 0.0)).r;
-    d += textureSample(atlas, atlas_sampler, uv - vec2<f32>(r.x, 0.0)).r;
-    d += textureSample(atlas, atlas_sampler, uv + vec2<f32>(0.0, r.y)).r;
-    d += textureSample(atlas, atlas_sampler, uv - vec2<f32>(0.0, r.y)).r;
-    d += textureSample(atlas, atlas_sampler, uv + k * r).r;
-    d += textureSample(atlas, atlas_sampler, uv - k * r).r;
-    d += textureSample(atlas, atlas_sampler, uv + k * vec2<f32>(r.x, -r.y)).r;
-    d += textureSample(atlas, atlas_sampler, uv - k * vec2<f32>(r.x, -r.y)).r;
-    return d / 9.0;
+// The field at `uv`: one bilinear sample. The atlas is the exact distance to the traced
+// outline (`srr_text`, round-3 ruling R3-T1), so it needs no smoothing: within a texel of
+// a straight edge it is linear, and bilinear is exact there.
+fn field(uv: vec2<f32>) -> f32 {
+    return textureSample(atlas, atlas_sampler, uv).r;
 }
 
 // α = clamp(0.5 − d/s, 0, 1), s the units per output pixel from the view (ruling AK-S1:
@@ -123,7 +107,7 @@ fn field(uv: vec2<f32>, per_unit: vec2<f32>) -> f32 {
 // isotropic (`fit_inside`), so s is exact for a distance field.
 @fragment
 fn fs_glyph(in: G) -> @location(0) vec4<f32> {
-    let d = field(in.uv, in.per_unit);
+    let d = field(in.uv);
     let a = clamp(0.5 - d / u.size.z, 0.0, 1.0);
     return vec4<f32>(a, 0.0, 0.0, 1.0);
 }

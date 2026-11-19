@@ -67,13 +67,9 @@ pub fn all() -> Result<Vec<Source>> {
         Palette::from_6bit(&troll.palette),
     ));
 
-    // LENS: the margins replicated to the painted bounds, as `picture_linear` does.
+    // LENS: the whole picture with its black border, as smooth draws it.
     let lens = lnszoom::data::data();
-    let (px, py) = (lnszoom::textures::PAINTED_X, lnszoom::textures::PAINTED_Y);
-    let index = (0..200usize)
-        .flat_map(|y| (0..320usize).map(move |x| (x, y)))
-        .map(|(x, y)| lens.picture[y.clamp(py.0, py.1) * 320 + x.clamp(px.0, px.1)])
-        .collect();
+    let index = lnszoom::textures::face_indices();
     out.push(Source::new(
         "lens",
         (320, 200),

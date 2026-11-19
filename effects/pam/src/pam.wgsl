@@ -31,6 +31,10 @@ struct U {
 // The 40 drawn frames, 320 × 200: r the index, g the mask F_k ≠ B (`srr-picture`'s).
 @group(0) @binding(2) var pam_frames: texture_2d_array<u32>;
 // Smooth: two frames through `srr-picture` (linear, α the mask), and the background page B.
+// Smooth's star visibility per frame (`star_visibility`), on and around each star's texels,
+// over `VISIBILITY_MAX` (pass.rs).
+@group(0) @binding(3) var pam_vis: texture_2d_array<f32>;
+const PAM_VIS_MAX: f32 = 8.0;
 @group(0) @binding(4) var pam_slot0: texture_2d<f32>;
 @group(0) @binding(5) var pam_slot1: texture_2d<f32>;
 @group(0) @binding(6) var pam_bg: texture_2d<f32>;
@@ -81,44 +85,54 @@ fn pam_classic(r: vec2<f32>) -> vec3<f32> {
 
 // D at continuous frame position `p` from the frame in `slot`: the frame minus the
 // background page, weighted by the frame's mask coverage (B where the frame is B, so D is
-// zero there). Both are their own pixels, sharp (`picture_pixels`, clamp-to-edge through
-// `landscape_linear_clamp`), at the same position with the same footprint `fw` (frame
-// pixels per output pixel, per axis) and at `u.lod`, handing over to the mip-mapped
-// filtered picture when minified (spec §4.7 as amended, ruling A3).
-fn pam_delta(slot: i32, p: vec2<f32>, fw: vec2<f32>) -> vec3<f32> {
-    let size = vec2<f32>(f32(PAM_WIDTH), f32(PAM_HEIGHT));
-    let uv = p / size;
+// zero there), and the coverage itself (a). Frame and background page are both the filtered
+// picture (`picture_sample`, de-ringed Catmull-Rom with mips, clamp-to-edge through
+// `landscape_linear_clamp`) at the same position and level, at every tick (review round 3,
+// "Explosion effect is very pixelated": no blocks, and key frames and in-betweens alike, so
+// nothing pulses), as the base under them is (the landscape is filtered too), so inside the
+// mask `base − b` stays the small smooth difference of ruling A3, and outside it the frame
+// equals the page and D is zero.
+fn pam_delta(slot: i32, p: vec2<f32>) -> vec4<f32> {
+    let uv = p / vec2<f32>(f32(PAM_WIDTH), f32(PAM_HEIGHT));
     var s: vec4<f32>;
     if (slot == 0) {
-        s = picture_pixels(pam_slot0, landscape_linear_clamp, uv, fw, u.lod, size);
+        s = picture_sample(pam_slot0, landscape_linear_clamp, uv, u.lod);
     } else {
-        s = picture_pixels(pam_slot1, landscape_linear_clamp, uv, fw, u.lod, size);
+        s = picture_sample(pam_slot1, landscape_linear_clamp, uv, u.lod);
     }
-    let b = picture_pixels(pam_bg, landscape_linear_clamp, uv, fw, u.lod, size);
-    return s.a * (s.rgb - b.rgb);
+    let b = picture_sample(pam_bg, landscape_linear_clamp, uv, u.lod);
+    return vec4<f32>(s.a * (s.rgb - b.rgb), s.a);
 }
 
 // Smooth (spec §4.5). The hold: U2A's smooth Done call, `landscape_view(u, v, 320, lod)`
 // with HOI bound. From the gate: the same call with the grade bound, plus the
 // motion-compensated delta D(t) at frame position (x, y) (ruling PM5), clamped to
-// [0, 1]; encoded, washed d′ = w + (1 − w)·d (ruling PM6), decoded.
+// [0, 1]; encoded, washed d′ = w + (1 − w)·d (ruling PM6), decoded. The stars
+// (`landscape_view_stars`, review round 3) are out of the canvas, the background page and
+// the frames (`smooth_frame_texels`), so D carries no copy of them; where the explosion's
+// mask covers a star it is shown at the share of its light the frames leave it
+// (`star_visibility`), sharp and in its place, and the rest is taken out by the coverage.
 fn pam_smooth(r: vec2<f32>) -> vec3<f32> {
     let base = landscape_view(r.x, r.y, f32(PAM_COLUMN), u.misc.z);
     if (u.state.x == 0) {
         return base;
     }
     let p = vec2<f32>(r.x, f32(PAM_BAND_TOP) + r.y / 1.2);
-    // An output pixel's footprint in frame pixels (a row is 1.2 units); a layer scaled up
-    // by s covers 1/s of it.
-    let px = 2.0 / (abs(u.xform.x) * u.misc.x);
-    let fw = vec2<f32>(px, px / 1.2);
     let a = u.weights.x;
-    var d = (1.0 - a)
-        * pam_delta(u.slots.x, PAM_CENTRE + (p - PAM_CENTRE) / u.scales.xy, fw / u.scales.xy);
+    var d = (1.0 - a) * pam_delta(u.slots.x, PAM_CENTRE + (p - PAM_CENTRE) / u.scales.xy);
     if (a > 0.0) {
-        d += a * pam_delta(u.slots.y, PAM_CENTRE + (p - PAM_CENTRE) / u.scales.zw, fw / u.scales.zw);
+        d += a * pam_delta(u.slots.y, PAM_CENTRE + (p - PAM_CENTRE) / u.scales.zw);
     }
-    let lin = clamp(base + d, vec3<f32>(0.0), vec3<f32>(1.0));
+    // The stars stay at their place in the sky (the frames are scaled, the sky is not): the
+    // visibility is read at the unscaled position, blended as the frames are.
+    var vis = 0.0;
+    let q = vec2<i32>(floor(p));
+    if (q.x >= 0 && q.x < PAM_WIDTH && q.y >= 0 && q.y < PAM_HEIGHT) {
+        vis = PAM_VIS_MAX * ((1.0 - a) * textureLoad(pam_vis, q, u.state.z, 0).r
+            + a * textureLoad(pam_vis, q, u.state.w, 0).r);
+    }
+    let stars = landscape_view_stars(r.x, r.y, f32(PAM_COLUMN), u.misc.z);
+    let lin = clamp(base - d.a * (1.0 - vis) * stars + d.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
     let w = u.weights.y;
     return srgb_decode(w + (1.0 - w) * srgb_encode(lin));
 }

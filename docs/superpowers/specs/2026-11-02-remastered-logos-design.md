@@ -281,14 +281,29 @@ All three originals are 320×400 screens at 4:3, so a row is 0.6 units and the s
   output covers them and sliding toward their centre 159 where it does not (TECHNO's
   `troll_transform` rule, TC2). 16:9 is the whole screen with black sides; 9:16 is 1.088× larger
   than a width fit, and only index-0 columns leave the output.
-- **JPLOGO:** `fit_inside(240, 240)`, centred on x 160, **anchored at the bottom**: the output's
-  bottom edge is row 400, the floor (ruling JL2). 4:3 and 16:9 are height-limited, so they show
-  the original's 400 rows; 9:16 is width-limited (240 units, enough for the widest jelly, 224
-  columns) and shows rows −311 to 400, so the top's flight to row −132 stays on screen.
+- **JPLOGO:** `fit_inside(240, 240)`, centred on x 160. 4:3, 16:9 and every frame no taller
+  than it is wide are height-limited, so they show the original's 400 rows, the floor (row
+  400) at the bottom edge. A portrait frame is width-limited (240 units, enough for the widest
+  jelly, 224 columns) and taller than the picture; where the picture stands in it differs by
+  style:
+  - **Classic is anchored at the bottom** (ruling JL2): the output's bottom edge is row 400,
+    the floor. 9:16 shows rows −311 to 400.
+  - **Smooth centres the settled picture** (review round 3, 2026-11-19: "In 9:16 the image end
+    up at the bottom of the screen. Would be nice if it ended up centered"): the picture at
+    rest, rows 0–400, is as far from the top edge as from the bottom. 9:16 shows rows −155.6
+    to 555.6, so the floor is mid-frame, 155.6 rows above the bottom edge, with stage below
+    it; the top's flight to row −132 stays on screen. The spring, its timing, the bounce and
+    the squash are the same; only the frame around them moved. In a frame no taller than it
+    is wide this is classic's frame, to the bit. A portrait frame of width w and height h
+    shows `200·(h/w − 1)` rows above row 0, so one less tall than 1 : 1.66 (3:4 shows 66.7)
+    has fewer than the flight's 132 and the jelly's top leaves it at the peak of the bounce,
+    as it does in landscape (ruling JL-M3).
   - **The entry is output-anchored** (ruling JL3): the display-start offset s (rows) is scaled by
-    `k = max(1, H_rows / 400)`, with H_rows the output's height in rows. The picture's top is at
-    row `−s·k`, so at tick 0 it is fully above the output in every shape, and lands on the floor
-    at tick 83. k is 1 in 4:3 and 16:9.
+    `k = max(1, rows / 400)`, with `rows` the rows from the output's top edge down to the
+    floor: the output's height in rows for classic, `(height + 400) / 2` for smooth. The
+    picture's top is at row `−s·k`, so at tick 0 it is fully above the output in every shape,
+    and lands on the floor at tick 83. k is 1 in 4:3 and 16:9; in 9:16 it is 1.778 for classic
+    and 1.389 for smooth.
 - **Outside the picture.** BEGLOGO and ENDLOGO: any texel outside 0–319 × 0–399 is the
   background index (1 and 0), in both styles and per filter tap. Every edge texel is already that
   index except BEGLOGO's three mist pixels (index 71, near-white), so this extends the painted
@@ -298,7 +313,8 @@ All three originals are 320×400 screens at 4:3, so a row is 0.6 units and the s
 - **JPLOGO's flight in 16:9** (ruling JL-M3): 4:3 and 16:9 show rows 0–399, so the top of the
   jelly leaves the output while it flies above row 0 (to −132). That is the original frame's own
   composition (its screen has no rows above 0), not a crop of it, and it stays; 9:16 shows the
-  flight because its rows reach −311.
+  flight because its rows reach −311 (classic) or −155.6 (smooth). Smooth's centred frame shows
+  part of it in a portrait frame less tall than 1 : 1.66 (§4.1's JPLOGO entry).
 
 ### 4.2 Shared: palettes, colour and the smooth filter
 
@@ -350,7 +366,7 @@ at column x (integer) takes `DOL.C`'s byte: with `a` clamped as `zoom_row` (`min
 **Smooth** (ruling JL5):
 
 - **The entry:** `s(t) = max(0, (25600 − 64t − 3t(t − 1)) / 64)`, the closed form of the scroll
-  loop (400 at 0, 399 at 1, 6.66 at 82, 0 from ≈ 82.98), scaled by k as classic.
+  loop (400 at 0, 399 at 1, 6.66 at 82, 0 from ≈ 82.98), scaled by smooth's k (§4.1).
 - **The spring:** `y1(f)`, `y2(f)` linear through the 200-step spring at `f/4` (`fy1`, `fy2` in
   1/16 rows, not truncated), with `f = t − 84` for t ≥ 85. Between 84 and 85 it moves linearly
   from (0, 400) to the f = 1 state. This drops the table's held entries (the thirds
@@ -385,8 +401,9 @@ at column x (integer) takes `DOL.C`'s byte: with `a` clamped as `zoom_row` (`min
   - *The look:* the blurred display value keeps `BACKDROP_SATURATION` = 0.7 of its chroma
     (mixed toward its Rec. 709 luma) and is scaled to `BACKDROP_GAIN` = 0.2 of its display
     brightness, then decoded. The painting's grey sky gives a dark grey field (about 25–45/255),
-    with the hair's warm glow above the jelly in 9:16. Chosen by eye at 3840×2160 and
-    2160×3840.
+    with the hair's warm glow above the jelly in 9:16 (and, since review round 3 centred
+    smooth's frame, the grey of the painting's lower half below it). Chosen by eye at
+    3840×2160 and 2160×3840.
   - *Test:* in held smooth frames (ticks 175, 300, 635) at 16:9 and 9:16 no full-width row band
     over 2% of the height, and no full-height column band over 2% of the width, is uniformly
     below 4/255; the entry's first ticks (fading up from black) are exempt. Before the ruling the
@@ -462,6 +479,11 @@ Each `Logo` effect uploads only its own picture.
     CPU classic colour within 1/255, at BEGLOGO 100, ENDLOGO 576, JPLOGO 235 and 435;
   - white everywhere at BEGLOGO 10 and ENDLOGO 20; black everywhere at ENDLOGO 607 and JPLOGO 0;
   - JPLOGO 9:16 smooth at tick 300 has ink above the 4:3 screen's top row.
+  - JPLOGO smooth, settled (ticks 464 and 700) in 180×320, 360×640 and 300×400: the picture's
+    bounding box has the same rows above it as below, within one, and is the picture's own
+    size; classic 180×320 still stands on the bottom edge; in 320×180, 320×240 and 240×240
+    both styles fill the height; the portrait entry shows nothing at tick 0, is at rest at 84,
+    and never passes the floor.
   - Every blessed PNG is looked at and compared by eye with the port's frame at the same tick.
 - **Export:** the registry entries export like any other; no new export test.
 - **By hand:** live smoothness at 120 Hz and above, on a native desktop.
@@ -494,9 +516,11 @@ Each `Logo` effect uploads only its own picture.
   chain (11 ticks later). Cost if wrong: the jelly lands 11 ticks earlier relative to the music
   than in the port's block 3.
 - **JL2 — JPLOGO is floor-anchored**, `fit_inside(240, 240)`; 9:16 shows 311 rows above the screen.
-  Cost: look only.
+  Cost: look only. **Classic only since review round 3** (2026-11-19): smooth centres the
+  settled picture in a portrait frame (§4.1).
 - **JL3 — the entry is scaled to the output height** in 9:16 (k = H_rows/400 ≈ 1.78), so the fall
-  is faster there. Cost: look only.
+  is faster there. Cost: look only. Since review round 3 the scale is the rows from the top
+  edge to the floor over 400: still 1.78 for classic, 1.39 for smooth's centred frame.
 - **JL4 — classic marches rows above the screen** with the same replay and guard. Cost: none in
   4:3/16:9.
 - **JL5 — smooth's jelly**: the spring at f/4 (no held entries, ≤ 1 tick phase), real widths, no

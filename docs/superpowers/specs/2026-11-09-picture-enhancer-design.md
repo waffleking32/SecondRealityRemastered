@@ -214,6 +214,9 @@ re-runs while the offset is non-zero. The TC4/TC6 margin behaviour (edge replica
 margins weighted by `u.troll.z`) stays in the shader, now reading the enhanced texture with
 clamp sampling.
 
+> Amended in review round 3 (2026-11-19): smooth no longer replicates the painted edge. The
+> painting sits on its stage (TECHNO's spec §4.6).
+
 ### 4.5 Landscape (ALKU, U2A)
 
 `scale` = 2 for the 640×150 band (1280×300). `canvas.rs` builds the procedural sky and ice at 2×

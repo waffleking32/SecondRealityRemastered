@@ -568,17 +568,22 @@ does steps 2–3 with ALKU's AK6 method:
    - c = the value's display weight (CRED v/9, ENDSCRL v/3);
    - CRED rows 0–29, ENDSCRL rows 0–20;
    - c is 0 outside the glyph.
-2. **Upsampling:** 8× in each axis with separable Catmull-Rom, at sample centres
-   `(j + 0.5)/8 − 0.5` source pixels, then thresholded at 0.5. Measured by `sdfcheck.py`:
+2. **Outline** (round 3, ruling R3-T1 of `docs/superpowers/rulings/2026-11-19-review-round3.md`,
+   superseding the Catmull-Rom upsampling cut at 0.5): the pixels of c ≥ 0.4 (CRED v ≥ 4,
+   ENDSCRL v ≥ 2) traced to lines and fillets, each line placed by the grey levels along it
+   (ALKU spec §4.7.1 step 2). Measured by the crate's tests:
 
 | font | Σ area / Σ c | per glyph | worst cell, box-filtered back |
 |---|---|---|---|
-| CRED (47 glyphs) | 1.0007 | 0.802 (`"`) – 1.014 | 0.444 |
-| ENDSCRL (70 glyphs) | 1.0028 | 0.948 (`.`) – 1.021 | 0.333 |
+| CRED (47 glyphs) | 1.009 | 0.93 – 1.06 | 0.842 |
+| ENDSCRL (70 glyphs) | 1.003 | 0.97 – 1.05 | 0.9375 |
 
-3. **The distance field:** an exact Euclidean distance transform (Felzenszwalb–Huttenlocher, two
-   passes) of the mask, in units (sample spacing 1/8 × 0.6/8 for CRED, 1/8 × 1.2/8 for ENDSCRL),
-   signed (inside negative), and clamped to ±2 units.
+   The worst cells are corner pixels a diagonal's line takes where it meets a serif or the
+   glyph's last row (ENDSCRL's N, M, X; CRED's K, R, Y, `/`).
+
+3. **The distance field:** the exact signed distance from each 8× sample to that outline, in
+   units (sample spacing 1/8 × 0.6/8 for CRED, 1/8 × 1.2/8 for ENDSCRL), inside negative, and
+   clamped to ±2 units.
    - It is stored as `R16Float` texel bits at the 8× resolution in one `srr_text::Atlas` per
      font, with a per-character `Cell` table (texel rect, padded size and origin in units).
    - srr-text's pad rule: `⌈2/pixel⌉ + 1` source pixels a side, so ≥ 2 units of field surround
@@ -587,7 +592,9 @@ does steps 2–3 with ALKU's AK6 method:
    - instanced quads, one per visible glyph, each its cell's padded quad at the glyph's ink
      origin, drawn into an output-size `R16Float` coverage target
      cleared to 0, with blend `Max`;
-   - each fragment writes α = clamp(0.5 − d/fwidth(d), 0, 1).
+   - each fragment writes α = clamp(0.5 − d/s, 0, 1), d one bilinear sample of the field and s
+     the units per output pixel from the view (ALKU's AK-S1; round 3 dropped AK-S2's 0.3-unit
+     disc average with the Catmull-Rom field it smoothed).
    - Instances are static per part, built once in `prepare`. Per draw a uniform carries the
      motion: CRED's rise and screen, ENDSCRL's s, v and H. The CPU picks the instance range: the
      screen's glyphs, or the lines whose rows can be visible, by binary search over line starts.

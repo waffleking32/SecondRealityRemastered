@@ -3,7 +3,8 @@
 //
 // 1. The intro (ticks < 282): full screen, the column u in [68, 253) at full height in
 //    `misc.z`, the sides in `misc.w`, 6-bit display units (spec §4.2). Classic tests the pixel
-//    centre.
+//    centre. Smooth lays the column out in the frame's strip layout (`strip`): in a portrait
+//    frame it is a band across the frame.
 // 2. Smooth's world (spec §4.6, ruling U6): full screen, the view ray from the pixel through the
 //    inverse of the §4.1 projection and the camera; the road plane at world z = -152 with depth
 //    512 / Z_cam, and the night sky with depth 0. Smooth's fade is min(63, c + 4n) on every
@@ -22,6 +23,10 @@ struct Params {
     cam0: vec4<f32>,
     cam1: vec4<f32>,
     cam2: vec4<f32>,
+    // Smooth's intro, in the frame's strip layout (srr-core's `StripLayout`): the layout's
+    // reference u to NDC x, ndc = u * x + y; z: 1 = the layout is the frame on its side, shown
+    // a quarter turn clockwise, so u runs down the output.
+    strip: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> params: Params;
@@ -71,11 +76,18 @@ fn fs_intro_classic(in: FullOut) -> @location(0) vec4<f32> {
 }
 
 // Smooth: the column fades in and its edges are exact coverage of the pixel's width, blended in
-// linear light.
+// linear light. The column stands in the frame's strip layout (review round 3): the output
+// itself, or for a portrait frame the frame on its side, turned a quarter turn clockwise
+// (`StripLayout::place`), where the layout's x is the output's y: a band across the frame, the
+// layout's left side at the top.
 @fragment
 fn fs_intro_smooth(in: FullOut) -> @location(0) vec4<f32> {
-    let u0 = ((in.pos.x - 0.5) / params.size.x * 2.0 - 1.0 - params.xform.z) / params.xform.x;
-    let u1 = ((in.pos.x + 0.5) / params.size.x * 2.0 - 1.0 - params.xform.z) / params.xform.x;
+    let turned = params.strip.z > 0.5;
+    // The pixel's position along the layout's x, and the layout's width, in pixels.
+    let x = select(in.pos.x, in.pos.y, turned);
+    let width = select(params.size.x, params.size.y, turned);
+    let u0 = ((x - 0.5) / width * 2.0 - 1.0 - params.strip.y) / params.strip.x;
+    let u1 = ((x + 0.5) / width * 2.0 - 1.0 - params.strip.y) / params.strip.x;
     let cover = clamp((min(u1, 253.0) - max(u0, 68.0)) / (u1 - u0), 0.0, 1.0);
     let column = decode6(vec3<f32>(params.misc.z));
     let sides = decode6(vec3<f32>(params.misc.w));

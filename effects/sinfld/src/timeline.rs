@@ -8,7 +8,7 @@ use srr_core::{Framing, Style};
 
 use crate::replay::{LAST_SHOWN, SHOTS, Shot, replay, shown};
 use crate::tables::Waves;
-use crate::world::{Camera, STEP_BYTES, averaged, from_pq, shift};
+use crate::world::{Camera, STEP_BYTES, averaged, from_pq, shift, slopes};
 
 /// The part's length in ticks (28.75 s); its last frame (black) holds after.
 pub const DURATION_TICKS: f64 = 2015.0;
@@ -45,11 +45,13 @@ pub struct SinfldState {
     pub sr: f64,
 }
 
-/// The replay, the tables and smooth's averaged heights.
+/// The replay, the tables, smooth's averaged heights and their slopes under
+/// its light.
 pub struct Timeline {
     shots: Vec<Shot>,
     waves: Waves,
     heights: [Vec<f32>; 2],
+    slopes: [Vec<f32>; 2],
 }
 
 impl Default for Timeline {
@@ -63,10 +65,12 @@ impl Timeline {
     pub fn new() -> Timeline {
         let waves = Waves::load();
         let heights = averaged(&waves);
+        let slopes = slopes(&heights);
         Timeline {
             shots: replay(),
             waves,
             heights,
+            slopes,
         }
     }
 
@@ -144,6 +148,11 @@ impl Timeline {
     pub fn heights(&self) -> &[Vec<f32>; 2] {
         &self.heights
     }
+
+    /// [`slopes`] of the heights: the light's slope per word, a word.
+    pub fn slopes(&self) -> &[Vec<f32>; 2] {
+        &self.slopes
+    }
 }
 
 #[cfg(test)]
@@ -186,6 +195,7 @@ mod tests {
         assert_eq!(t.shots().len(), 1006);
         assert_eq!(t.waves().w1.len(), 32_768);
         assert_eq!(t.heights()[1].len(), 32_768);
+        assert_eq!(t.slopes()[1].len(), 32_768);
     }
 
     #[test]

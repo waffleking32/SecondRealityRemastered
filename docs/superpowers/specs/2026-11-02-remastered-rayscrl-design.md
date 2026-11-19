@@ -60,7 +60,7 @@ The foundation's binding decisions apply unchanged:
   the same scene model, one sample per reference pixel, dithered between the picture's own palette
   entries (ruling candidate RS6). `BKG.CLX` has no margins of its own to keep.
 - **Smooth's liberties** (ruling candidates RS3–RS5, RS7, RS8): physical reflections of the strip,
-  the strip also reflected in the water, the ripples moving slowly outward, a bicubic strip, and
+  the strip also reflected in the water, the ripples moving slowly outward, a sharp-pixel strip (RS7, review round 3), and
   continuous fades and scroll. Classic keeps none of these.
 
 ### Success criteria
@@ -519,15 +519,20 @@ Smooth renders the model of §4.4 at every output pixel, with 4 rotated-grid sam
   16,752 of the 17,334 direct pixels, and is within one at all of them; `⌊v⌋` equals its band at
   17,188, within one at all. (s = 0 would give 12,255 exact.)
 - **The strip's colour** is `MIEKKA.SCI`'s palette for its index, a 6-bit display value. Smooth
-  samples it with a premultiplied Catmull-Rom filter over the 400 × 34 texels (each tap decoded
-  to linear, alpha 1 for a non-zero index and 0 for 0, columns outside 0..399 and rows outside
-  0..33 transparent), and turns the filtered alpha into a crisp, antialiased edge: coverage
-  `smoothstep(0.5 − w, 0.5 + w, α)`. No `fwidth`/`dpdx` inside the per-segment ray loop (naga's
-  uniformity analysis rejects it, and it is undefined across object edges): w comes from an
-  analytic footprint, the spread of the strip coordinates (u, v) across the pixel's 4 samples
-  for the same path, converted to alpha units by the filter's slope; at least 0.02 and at most
-  0.5. (A ray differential carried through the reflections is an acceptable alternative.) The window's two ends fade over one column (w from −0.5 to 0.5 and from
-  156.5 to 157.5). The strip is not fogged and not lit: it shows its palette colours, as the
+  (since review round 3, superseding the premultiplied Catmull-Rom with a `smoothstep` edge)
+  decodes the strip once through srr-picture's `Enhancer` (`MaskRule::IndexIsNot(0)`, cutout:
+  linear colour premultiplied by the mask, alpha the mask, 400 × 34 with mips) and samples it
+  with the sharp-pixel sampler `picture_pixels` (sharp-pixels spec §2): every strip texel a crisp
+  block, its edges ramping over one output pixel, handing over to the filtered mips where a pixel
+  covers more than one texel. The map is perspective and, in the reflections, curved, and the
+  path branches per sample, so no `dpdx`: the footprint per axis is the spread of the strip
+  coordinates (u, v) across the pixel's 4 samples on the same path over the samples' extent
+  (0.75 px; sharp-pixels §2.4 rule 2, the derivative of the continuous position). Each sample
+  takes a quarter of it: the samples sit a quarter pixel apart on each axis, so four quarter-pixel
+  boxes sum to the one-pixel box. The pixel's own footprint sets the hand-over level. Nothing
+  past the strip's 400 × 34 is sampled: its edges, and the window's two ends (w = −0.5 and
+  157.5), are the coverage of the footprint inside them (`picture_cover`), a hard edge
+  anti-aliased over one output pixel, the JPLOGO edge of the round-3 border ruling. The strip is not fogged and not lit: it shows its palette colours, as the
   original's blit does.
 - **Compositing.** A segment that crosses the strip with coverage c returns
   `c·S + (1 − c)·C_rest`, where S is the strip colour (display units) and `C_rest` the segment's
@@ -589,7 +594,7 @@ TECHNO's), recording and submitting its own encoder.
 |---|---|---|
 | time | whole ticks: the three-map interleave, one shift every 3 ticks | continuous scroll, N_s = (t − 656)/3 |
 | picture | `BKG.CLX` inside the frame; the model dithered between its 190 entries outside (RS-M1) | the ray-traced scene everywhere, 4 samples a pixel |
-| strip | the lists inside, nearest texels; the model with the fog shift outside | a textured plane, Catmull-Rom with a crisp edge |
+| strip | the lists inside, nearest texels; the model with the fog shift outside | a textured plane, sharp pixels (`picture_pixels`) |
 | reflections | the spheres', as listed (shifted up to ≈ 10 columns by fog) | physical: spheres and water, with ripples |
 | water | still | rings moving outward, 5 units/s |
 | fades | the palette's, with the 62 hold and the jump at 1988 | continuous, per channel, no 62 hold |
@@ -679,6 +684,8 @@ Each is a choice this spec makes; the cost if wrong is stated.
 - **RS7 — smooth's strip filter**: premultiplied Catmull-Rom with a crisp antialiased edge, so the
   near sword's big blocks become smooth shapes; unfogged and unlit, as the original's blit. Cost
   if wrong: the blocky pixel-art character near the camera is lost (classic keeps it).
+  *Superseded in review round 3* ("Sword has bicubic filtering still. That at least should be
+  removed."): smooth's strip is sharp pixels (§4.7), unfogged and unlit as before.
 - **RS8 — smooth's continuous fades and scroll** drop the 62 hold, the fade-out's first-tick
   jump and the `scp < 390` stop (invisible: the strip's last 40 columns are empty). Cost if wrong:
   none visible beyond one 6-bit step of the seven blue-63 and two green-63 entries during the

@@ -132,9 +132,11 @@ fn classic_cells_equal_the_reference() {
 }
 
 /// Smooth at t = 261 (frame 15 exactly, α = 0, no wash), 320 × 180: where the
-/// frame's 3 × 3 neighbourhood of the pixel's cell is one index (inside the
-/// band, so the canvas is the background page there), base + the frame − the
-/// background is the frame's colour, as classic shows it, within 2/255.
+/// frame's 5 × 5 neighbourhood of the pixel's cell is one index (inside the
+/// band, so the canvas is the background page there, and no star's light
+/// reaches: smooth's stars are about 2 px across at this size, review round
+/// 3), base + the frame − the background is the frame's colour, as classic
+/// shows it, within 2/255.
 #[test]
 fn smooth_at_a_whole_frame_is_the_frame() {
     let Some(gpu) = require_adapter() else { return };
@@ -148,14 +150,14 @@ fn smooth_at_a_whole_frame_is_the_frame() {
     let (mut checked, mut bad) = (0, 0);
     for y in 0..h {
         let fy = frame_row(y, w, h).floor() as usize;
-        if !(26..=173).contains(&fy) {
+        if !(27..=172).contains(&fy) {
             continue;
         }
-        for x in 1..w - 1 {
+        for x in 2..w - 2 {
             let fx = x as usize;
             let centre = frame[fy * 320 + fx];
-            let uniform = (fy - 1..=fy + 1)
-                .all(|yy| (fx - 1..=fx + 1).all(|xx| frame[yy * 320 + xx] == centre));
+            let uniform = (fy - 2..=fy + 2)
+                .all(|yy| (fx - 2..=fx + 2).all(|xx| frame[yy * 320 + xx] == centre));
             if !uniform {
                 continue;
             }
@@ -170,74 +172,145 @@ fn smooth_at_a_whole_frame_is_the_frame() {
         }
     }
     eprintln!("{checked} uniform pixels checked");
-    assert!(checked > 20_000, "only {checked} uniform pixels");
+    assert!(checked > 12_000, "only {checked} uniform pixels");
     assert_eq!(bad, 0, "{bad} of {checked} pixels differ");
 }
 
-/// Sharp pixels (sharp-pixels spec §4.10): smooth at t = 261 (frame 15
-/// exactly, α = 0, no wash) at 1280 × 720 (4 px a column, 4.8 a row). Every
-/// output pixel whose footprint lies inside one frame pixel is that pixel's
-/// colour, as classic shows it (classic is the port's picture there,
-/// `classic_cells_equal_the_reference`), within 2/255: edges included, not
-/// only flat areas.
-#[test]
-fn smooth_at_a_whole_frame_is_the_frames_pixels() {
-    let Some(gpu) = require_adapter() else { return };
-    let (w, h) = (1280u32, 720u32);
-    let t = 261.0;
-    assert_eq!(timeline::phi(t), 15.0);
-    assert_eq!(pam::wash::smooth_wash(t), 0.0);
-    let smooth = render(&gpu, &mut Pam::new(Style::Smooth), t, w, h);
-    let classic = render(&gpu, &mut Pam::new(Style::Classic), t, w, h);
-    let frame = &anim::drawn()[15];
-    let (fx, fy) = (0.25f64, 0.25 / 1.2);
-    let interior = |s: f64, f: f64| {
-        let fr = s - s.floor();
-        fr >= f / 2.0 + 0.02 && fr <= 1.0 - f / 2.0 - 0.02
+/// The measuring size of the fireball tests: 1920 × 1080, 6 output pixels a
+/// frame column and 7.2 a frame row, so a block of one frame pixel would be
+/// several output pixels across.
+const FINE: (u32, u32) = (1920, 1080);
+
+/// The fireball's output pixels at `FINE`: every pixel whose frame position
+/// (scale 1) lies in a frame pixel that, with its 5 × 5 neighbourhood,
+/// differs from the background page in every one of `frames` (so a layer's
+/// in-between scale, at most a few frame pixels at the cloud's rim, keeps
+/// inside the cloud).
+fn fireball(frames: &[usize]) -> Vec<(u32, u32)> {
+    let (w, h) = FINE;
+    let page = pam::grade::background();
+    let drawn = anim::drawn();
+    let inside = |cx: i64, cy: i64| {
+        frames.iter().all(|&k| {
+            (cy - 2..=cy + 2).all(|y| {
+                (cx - 2..=cx + 2).all(|x| {
+                    (0..320).contains(&x) && (0..200).contains(&y) && {
+                        let i = (y * 320 + x) as usize;
+                        drawn[k][i] != page[i]
+                    }
+                })
+            })
+        })
     };
-    let (mut area, mut checked, mut edges, mut bad) = (0, 0, 0, 0);
+    let mut pixels = Vec::new();
     for y in 0..h {
-        let sy = frame_row(y, w, h);
-        if !(26.0..174.0).contains(&sy) {
-            continue;
-        }
+        let sy = frame_row(y, w, h).floor() as i64;
         for x in 0..w {
-            let sx = (f64::from(x) + 0.5) / 4.0;
-            area += 1;
-            if !interior(sx, fx) || !interior(sy, fy) {
-                continue;
-            }
-            checked += 1;
-            let (cx, cy) = (sx as usize, sy as usize);
-            let own = frame[cy * 320 + cx];
-            if cx > 0 && frame[cy * 320 + cx - 1] != own || frame[(cy - 1) * 320 + cx] != own {
-                edges += 1;
-            }
-            let (s, c) = (pixel(&smooth, w, x, y), pixel(&classic, w, x, y));
-            if (0..3).any(|i| s[i].abs_diff(c[i]) > 2) {
-                if bad < 10 {
-                    eprintln!("({x}, {y}) frame ({sx:.3}, {sy:.3}): smooth {s:?}, classic {c:?}");
-                }
-                bad += 1;
+            let sx = ((f64::from(x) + 0.5) * 320.0 / f64::from(w)).floor() as i64;
+            if inside(sx, sy) {
+                pixels.push((x, y));
             }
         }
     }
-    eprintln!("{checked} interior pixels of {area} checked, {edges} beside an edge");
-    assert!(checked * 10 >= area, "{checked} interior of {area}");
-    assert!(edges > 10_000, "only {edges} pixels beside an edge");
-    assert_eq!(bad, 0, "{bad} of {checked} pixels differ");
+    pixels
 }
 
-/// The seam (spec §5): at the hold both styles are U2A's last frame, its
-/// bare landscape at tick 1551, within the golden tolerance, in both shapes.
+/// Along the rows, over `pixels` (each with its two right-hand neighbours),
+/// summed over the channels in 8-bit codes: (Σ|Δ|, Σ|Δ²|), the first and
+/// second differences.
+fn differences(rgba: &[u8], w: u32, pixels: &[(u32, u32)]) -> (f64, f64) {
+    let (mut first, mut second) = (0.0, 0.0);
+    for &(x, y) in pixels {
+        if x + 2 >= w {
+            continue;
+        }
+        let [a, b, c] = [x, x + 1, x + 2].map(|x| pixel(rgba, w, x, y).map(f64::from));
+        for i in 0..3 {
+            first += (b[i] - a[i]).abs();
+            second += (c[i] - 2.0 * b[i] + a[i]).abs();
+        }
+    }
+    (first, second)
+}
+
+/// The explosion reads as one continuous picture (review round 3: "Explosion
+/// effect is very pixelated"), at key frames and in-betweens alike: inside
+/// the fireball at 1920 × 1080 the second difference along a row is small
+/// against the first, Σ|Δ²| ≤ 0.6 Σ|Δ|. A frame drawn as blocks puts its
+/// whole change into one step at each block edge, where Δ² is twice Δ, so
+/// it sits near 2; a filtered picture's ramps, sampled 6 to an original
+/// pixel, have little curvature between samples.
+#[test]
+fn the_explosion_has_no_block_edges() {
+    let Some(gpu) = require_adapter() else { return };
+    let (w, h) = FINE;
+    let region = fireball(&[15, 16]);
+    assert!(region.len() > 40_000, "{} fireball pixels", region.len());
+    let mut effect = Pam::new(Style::Smooth);
+    for t in [261.0, 262.0, 263.0, 264.3, 265.0] {
+        let rgba = render(&gpu, &mut effect, t, w, h);
+        let (first, second) = differences(&rgba, w, &region);
+        let ratio = second / first;
+        eprintln!("t {t}: Σ|Δ| {first:.0}, Σ|Δ²| {second:.0}, ratio {ratio:.3}");
+        assert!(
+            ratio <= 0.6,
+            "t {t}: Σ|Δ²| / Σ|Δ| = {ratio:.3}, block edges"
+        );
+    }
+}
+
+/// No pulse between soft and crisp (review round 3; the sharp-pixels
+/// ruling's rejected remedy was soft on in-betweens only): the fireball's
+/// mean row gradient at each in-between tick of 261–265 is within 15% of
+/// the straight line between its key frames' (t = 261, frame 15; t = 265,
+/// frame 16), and the same in the next interval, 265–269.
+#[test]
+fn key_frames_and_in_betweens_are_equally_sharp() {
+    let Some(gpu) = require_adapter() else { return };
+    let (w, h) = FINE;
+    let mut effect = Pam::new(Style::Smooth);
+    for (k, t0) in [(15usize, 261.0f64), (16, 265.0)] {
+        assert_eq!(timeline::phi(t0), k as f64);
+        let region = fireball(&[k, k + 1]);
+        let mut gradient = |t: f64| {
+            let rgba = render(&gpu, &mut effect, t, w, h);
+            differences(&rgba, w, &region).0 / region.len() as f64
+        };
+        let (a, b) = (gradient(t0), gradient(t0 + 4.0));
+        for alpha in [0.25, 0.5, 0.75] {
+            let g = gradient(t0 + 4.0 * alpha);
+            let line = a + alpha * (b - a);
+            eprintln!("frame {k} + {alpha}: gradient {g:.3}, keys {a:.3} .. {b:.3}");
+            assert!(
+                (g / line - 1.0).abs() <= 0.15,
+                "frame {k} + {alpha}: gradient {g:.3} against {line:.3}"
+            );
+        }
+    }
+}
+
+/// The seam (spec §5): at the hold's first tick both styles are U2A's last
+/// frame, its bare landscape at tick 1551, within the golden tolerance, in
+/// both shapes, and the hold holds: classic's first and last ticks are the
+/// same picture, and smooth's differ only at the stars, which twinkle on
+/// through the hold (review round 3). The stars stay where they are.
 #[test]
 fn the_hold_is_u2as_last_frame() {
+    // One landscape clock: U2A's state holds from its teardown, and PAM's
+    // clock starts there.
+    assert_eq!(
+        landscape::stars::PAM_CLOCK,
+        landscape::stars::U2A_CLOCK + u2a::timeline::TEARDOWN as f64
+    );
+    assert_eq!(pam::pass::landscape_clock(0.0), landscape::stars::PAM_CLOCK);
     let Some(gpu) = require_adapter() else { return };
+    let hoi = Panorama::decode().unwrap();
+    let stars = landscape::canvas::build(&hoi).smooth.stars;
     for (style, name) in STYLES {
         let mut pam = Pam::new(style);
         let mut u2a = U2a::new(style);
         for (w, h) in SHAPES {
-            let ours = render(&gpu, &mut pam, 100.0, w, h);
+            let ours = render(&gpu, &mut pam, 0.0, w, h);
             let theirs = render(&gpu, &mut u2a, U2A_LAST, w, h);
             let differing = golden::differing_pixels(&ours, &theirs);
             eprintln!("{name} {w}x{h}: {differing} pixels differ");
@@ -245,15 +318,45 @@ fn the_hold_is_u2as_last_frame() {
                 differing * 1000 <= (w * h) as usize * golden::PIXEL_SHARE_PER_MILLE,
                 "{name} {w}x{h}: {differing} pixels differ from U2A's last frame"
             );
-            // The hold holds: its first and last ticks are the same picture.
-            assert!(
-                render(&gpu, &mut pam, 0.0, w, h) == ours,
-                "{name} {w}x{h}: tick 0"
-            );
-            assert!(
-                render(&gpu, &mut pam, 195.9, w, h) == ours,
-                "{name} {w}x{h}: tick 195.9"
-            );
+            let xform = landscape::band_transform(&Framing {
+                width: w,
+                height: h,
+            });
+            let on = landscape::stars::on_screen(&stars, xform, w, h, 320.0);
+            let near_a_star = |x: u32, y: u32| {
+                on.iter().any(|&(_, sx, sy)| {
+                    let (dx, dy) = (x as f32 + 0.5 - sx, y as f32 + 0.5 - sy);
+                    dx * dx + dy * dy <= 16.0
+                })
+            };
+            for tick in [100.0, 195.9] {
+                let later = render(&gpu, &mut pam, tick, w, h);
+                if style == Style::Classic {
+                    assert!(later == ours, "{name} {w}x{h}: tick {tick}");
+                    continue;
+                }
+                let (mut off, mut twinkled) = (0, 0);
+                for y in 0..h {
+                    for x in 0..w {
+                        if pixel(&later, w, x, y) == pixel(&ours, w, x, y) {
+                            continue;
+                        }
+                        if near_a_star(x, y) {
+                            twinkled += 1;
+                        } else {
+                            off += 1;
+                        }
+                    }
+                }
+                eprintln!(
+                    "{name} {w}x{h} tick {tick}: {twinkled} star pixels changed, {off} others"
+                );
+                assert_eq!(
+                    off, 0,
+                    "{name} {w}x{h} tick {tick}: pixels off the stars changed"
+                );
+                assert!(twinkled > 100, "{name} {w}x{h} tick {tick}: no twinkle");
+            }
         }
     }
 }
@@ -296,6 +399,11 @@ fn rendering_is_a_pure_function_of_time() {
         }
     }
     for (w, h) in SHAPES {
+        // An in-between (t = 263: frames 15 and 16 at α = ½) twice alike.
+        let mut smooth = Pam::new(Style::Smooth);
+        let a = render(&gpu, &mut smooth, 263.0, w, h);
+        let b = render(&gpu, &mut Pam::new(Style::Smooth), 263.0, w, h);
+        assert!(a == b, "smooth {w}x{h}: the in-between at 263 differs");
         let mut pass = PamPass::new(&gpu).unwrap();
         let first = draw(&gpu, &mut pass, 300.0, Style::Smooth, w, h);
         draw(&gpu, &mut pass, 300.0, Style::Classic, w, h);
@@ -419,5 +527,151 @@ fn golden_frames() {
                 golden::check(&format!("pam-{tick}-{name}-{w}x{h}"), w, h, &rgba);
             }
         }
+    }
+}
+
+/// Smooth's background page is B without the landscape's stars (review
+/// round 3): it differs from B exactly at the band's star texels in columns
+/// 320-639, and there it is the grade of the sky the canvas fills them with.
+#[test]
+fn the_starless_page_is_b_without_the_stars() {
+    let hoi = Panorama::decode().unwrap();
+    let canvas = landscape::canvas::build(&hoi);
+    let b = pam::grade::background();
+    let page = pam::pass::starless_page(&canvas);
+    let mut want = 0;
+    for star in &canvas.smooth.stars {
+        for &(x, y) in &star.texels {
+            let (x, y) = (usize::from(x), usize::from(y));
+            if y < landscape::canvas::EXTEND || x < 320 {
+                continue;
+            }
+            let row = y - landscape::canvas::EXTEND;
+            let i = (row + 25) * 320 + x - 320;
+            assert_eq!(
+                b[i],
+                pam::grade::LUT[usize::from(hoi.at(x, row))],
+                "B at ({x}, {row})"
+            );
+            assert_eq!(
+                page[i],
+                pam::grade::LUT[usize::from(canvas.smooth.band()[row * 640 + x])]
+            );
+            want += 1;
+        }
+    }
+    let changed = b.iter().zip(&page).filter(|(p, q)| p != q).count();
+    eprintln!("{changed} of {want} star texels changed");
+    assert!(want > 500, "{want}");
+    // A dim star's grade may equal the sky's: a texel can stay.
+    assert!(
+        changed <= want && changed * 10 >= want * 9,
+        "{changed} of {want}"
+    );
+}
+
+/// Smooth's frames are the frames with the stars out (review round 3, after
+/// review): wherever a frame is the background page B (mask 0) its index is
+/// the starless page's, and inside its mask a star texel is the frame's
+/// nearest non-star texel of its row, so the filtered, scaled frames carry no
+/// copy of a star; every other texel is the frame's. The masks stay against B.
+#[test]
+fn smooth_frames_are_starless() {
+    let hoi = Panorama::decode().unwrap();
+    let canvas = landscape::canvas::build(&hoi);
+    let b = pam::grade::background();
+    let page = pam::pass::starless_page(&canvas);
+    let classic = pam::pass::frame_texels();
+    let smooth = pam::pass::smooth_frame_texels(&canvas, &page);
+    assert_eq!(smooth.len(), classic.len());
+    // The page's star texels: where the starless page is not B, or a star's
+    // texel the grade left at the sky's value.
+    let mut is_star = vec![false; anim::PIXELS];
+    for star in &canvas.smooth.stars {
+        for &(x, y) in &star.texels {
+            let (x, y) = (usize::from(x), usize::from(y));
+            if y >= landscape::canvas::EXTEND && x >= 320 {
+                is_star[(y - landscape::canvas::EXTEND + 25) * 320 + x - 320] = true;
+            }
+        }
+    }
+    let (mut outside, mut inside) = (0, 0);
+    for (i, (s, c)) in smooth.chunks(2).zip(classic.chunks(2)).enumerate() {
+        let p = i % anim::PIXELS;
+        assert_eq!(s[1], c[1], "texel {i}: the mask");
+        if c[1] == 0 {
+            assert_eq!(s[0], page[p], "texel {i}: outside the mask");
+            outside += usize::from(b[p] != page[p]);
+        } else if is_star[p] {
+            let (row, x) = (i - p % 320, p % 320);
+            let fill = (1..320)
+                .find_map(|d| {
+                    let l = x.checked_sub(d).filter(|&l| !is_star[p - x + l]);
+                    let r = Some(x + d).filter(|&r| r < 320 && !is_star[p - x + r]);
+                    l.or(r)
+                })
+                .unwrap();
+            assert_eq!(
+                s[0],
+                classic[2 * (row + fill)],
+                "texel {i}: a star in the mask"
+            );
+            inside += 1;
+        } else {
+            assert_eq!(s[0], c[0], "texel {i}: inside the mask");
+        }
+    }
+    eprintln!("{outside} star texels cleared outside the masks, {inside} inside");
+    assert!(outside > 40 * 300 && inside > 4000, "{outside}, {inside}");
+}
+
+/// Smooth's star visibility: 1 for every star in frame 0 (the spark covers
+/// none), on its texels and their neighbours, and 0 far from the stars; the
+/// explosion dims some stars in its last frame (33 texels under half) and
+/// leaves most shining through its dust (607), as the original draws them.
+#[test]
+fn star_visibility_is_what_each_frame_leaves_of_a_star() {
+    let hoi = Panorama::decode().unwrap();
+    let canvas = landscape::canvas::build(&hoi);
+    let page = pam::pass::starless_page(&canvas);
+    let vis = pam::pass::star_visibility(&canvas, &page);
+    assert_eq!(vis.len(), timeline::FRAMES * anim::PIXELS);
+    let mut near = vec![false; anim::PIXELS];
+    let mut centres = Vec::new();
+    for star in &canvas.smooth.stars {
+        let mut any = false;
+        for &(x, y) in &star.texels {
+            let (x, y) = (usize::from(x), usize::from(y));
+            if y < landscape::canvas::EXTEND || x < 320 {
+                continue;
+            }
+            let (px, py) = (x - 320, y - landscape::canvas::EXTEND + 25);
+            any = true;
+            for ny in py.saturating_sub(1)..=(py + 1).min(199) {
+                for nx in px.saturating_sub(1)..=(px + 1).min(319) {
+                    near[ny * 320 + nx] = true;
+                }
+            }
+            centres.push(py * 320 + px);
+        }
+        assert!(!any || !star.texels.is_empty());
+    }
+    let one = (255.0 / pam::pass::VISIBILITY_MAX).round() as u8;
+    for i in 0..anim::PIXELS {
+        assert_eq!(vis[i], if near[i] { one } else { 0 }, "frame 0 texel {i}");
+    }
+    let last = &vis[39 * anim::PIXELS..][..anim::PIXELS];
+    let dimmed = centres.iter().filter(|&&i| last[i] < one / 2).count();
+    let shining = centres.iter().filter(|&&i| last[i] >= one / 2).count();
+    let lifted = centres.iter().filter(|&&i| last[i] > one).count();
+    eprintln!(
+        "frame 39: {dimmed} star texels dimmed under half, {shining} shining, {lifted} lifted"
+    );
+    assert!(dimmed >= 20 && shining >= 300, "{dimmed}, {shining}");
+    for i in 0..anim::PIXELS {
+        assert!(
+            near[i] || last[i] == 0,
+            "frame 39 texel {i} away from the stars"
+        );
     }
 }

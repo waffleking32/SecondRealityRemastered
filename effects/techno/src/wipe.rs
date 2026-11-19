@@ -1,5 +1,7 @@
 //! The four wipes (spec §4.5, ticks 1250–1437): four columns cleared from the
-//! top on the beat, and the flash that whitens the screen between them.
+//! top on the beat, and the flash that whitens the screen between them. The
+//! pass lays the columns out in the frame's `srr_core::StripLayout`: in a
+//! portrait smooth frame they are four strips across, the first at the top.
 //!
 //! Adapted from the port: `SecondRealityRust/bins/secondreality/src/parts/techno/`
 //! `bars.rs` (`mode16`, `wipe_iteration`, `row_wait`, `wipe_flash_tick`) and

@@ -227,11 +227,12 @@ pub struct MntscrlPass {
     picture_levels: Vec<wgpu::TextureView>,
     down_binds: Vec<wgpu::BindGroup>,
     /// Smooth's picture: HILLBACK's 320×200 decoded through the tick's
-    /// palette at its own size, with mips.
+    /// picture palette at its own size, with mips (ruling MS-F1).
     enhancer: Enhancer,
     enhanced: Enhanced,
+    /// Smooth's picture indices ([`smooth::picture_index`]).
     index_view: wgpu::TextureView,
-    /// The palette the enhancer last ran with.
+    /// The picture palette the enhancer last ran with.
     last_palette: Option<[[f32; 3]; 256]>,
     runs: u32,
     composite_layout: wgpu::BindGroupLayout,
@@ -279,6 +280,15 @@ impl MntscrlPass {
             pic,
             1,
             std::slice::from_ref(&data.bg),
+        );
+        // Smooth's own indices, the fringe moved up (ruling MS-F1).
+        let smooth_index = upload(
+            gpu,
+            "mntscrl smooth index",
+            wgpu::TextureFormat::R8Uint,
+            pic,
+            1,
+            &[smooth::picture_index(data)],
         );
         let pixel_map = upload(
             gpu,
@@ -595,7 +605,7 @@ impl MntscrlPass {
             down_binds,
             enhancer,
             enhanced,
-            index_view: index.clone(),
+            index_view: smooth_index,
             last_palette: None,
             runs: 0,
             composite_layout,
@@ -608,7 +618,7 @@ impl MntscrlPass {
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("mntscrl decode"),
         });
-        pass.decode(gpu, &mut enc, &smooth::palette(data, 0.0));
+        pass.decode(gpu, &mut enc, &smooth::picture_palette(data, 0.0));
         gpu.queue.submit([enc.finish()]);
         pass
     }
@@ -716,8 +726,9 @@ impl MntscrlPass {
         }
     }
 
-    /// Decodes HILLBACK's indices through `palette` (6-bit) into smooth's
-    /// picture and rebuilds its mips.
+    /// Decodes smooth's picture indices through the picture palette `palette`
+    /// (6-bit, [`smooth::picture_palette`]) into smooth's picture and rebuilds
+    /// its mips.
     fn decode(&mut self, gpu: &Gpu, enc: &mut wgpu::CommandEncoder, palette: &[[f32; 3]; 256]) {
         self.enhancer.run(
             gpu,
@@ -813,8 +824,8 @@ impl MntscrlPass {
                 );
             }
             Style::Smooth => {
-                if self.last_palette.as_ref() != Some(&state.palette) {
-                    self.decode(gpu, enc, &state.palette);
+                if self.last_palette.as_ref() != Some(&state.picture_palette) {
+                    self.decode(gpu, enc, &state.picture_palette);
                 }
                 self.record_smooth_inputs(gpu, enc, (frame.width, frame.height));
                 let bind = &self.target.as_ref().expect("made").bind;

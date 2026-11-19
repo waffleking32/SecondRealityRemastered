@@ -390,6 +390,10 @@ troll_sampler, · / size, fw, lod, size)` with `fw = vec2(u.troll_view.x, u.trol
 clamped sample sits on a pixel centre in x (§2.4 rule 4). The art flash branch (`u.misc.w`) is
 unchanged. `pass.rs`: `SCALE` 4 → 1.
 
+> Amended in review round 3 (2026-11-19): TC6's clamped column is gone. Smooth draws the painting
+> whole, its edge by `picture_cover`, on its stage (TECHNO's spec §4.6); PANICEND's band squeezes
+> that frame (its spec §4.3).
+
 ### 4.4 PANICEND (`panicend.wgsl:101`, and `boxed`)
 
 - `bicubic(s, lod)` becomes `troll_at(s, fw, lod)` and samples with `picture_pixels`; in `band`,
@@ -436,6 +440,9 @@ size, vec2(u.view.x, u.view.y / ROW_UNITS), u.glyph.z, size)`, `size = (160, 100
 `face(q, fw, lod)` samples with `picture_pixels(picture, picture_sampler, c / size, fw, lod, size)`,
 `size = (320, 200)`. The clamp to the painted bounds stays (§2.4 rule 4), and so does the early
 return where the wipe's `mask <= 0`: `picture_pixels` takes no derivatives itself.
+
+> Amended in review round 3 (2026-11-19): the clamp to the painted bounds is gone. Smooth shows
+> the picture whole, with its black border (LNS&ZOOM's spec §4.7).
 
 `lens(r)` is restructured so the refracted position exists for every fragment:
 
@@ -514,6 +521,17 @@ blur within the first 8 reference units. Classic's branch (`picture_cr`, `sky_cr
 is untouched, as are the letters.
 
 ### 4.9 The landscape canvas (ALKU, U2A, PAM)
+
+> **Reversed for the landscape (review round 3; the user's note of 2026-11-18, "Landscape
+> background is too blocky.").** The canvas is no longer drawn as sharp pixels:
+> `landscape_canvas_at(pos, lod)` is `picture_sample` (de-ringed Catmull-Rom with mips) at every
+> magnification, for the 1× canvas and the 2× art canvas alike, and the ground keeps its level and
+> blur floor (`LANDSCAPE_GROUND_BLUR`) but loses its footprint, which only the sharp rule used
+> (SP14 is void). PAM's delta samples its background page the same way (`picture_sample`), so
+> `base − b` inside the mask stays a smooth difference. Its frames are filtered too (§4.10's note). The canvas stays 1×:
+> a 2× canvas of the same pixels would filter to the same picture. The text below is the design as
+> it was built; read `picture_pixels` there as `picture_sample` and ignore `fw`/`fwg`. Ruling
+> record: `docs/superpowers/rulings/2026-11-19-review-round3.md`, "ALKU: Landscape background".
 
 **The canvas becomes 1×**: 640 × 950, sky rows from the star indices one to one, the band the
 palette-decoded panorama, the ground rows the band's rows mirrored (`canvas::ground_source_row`) at
@@ -611,6 +629,12 @@ fn landscape_smooth(X: f32, Y: f32, lod: f32, centre: f32) -> vec3<f32> {
 
 ### 4.10 PAM frames (`pam.wgsl:90`–`:94`)
 
+> **Reversed for PAM (review round 3; the user's note of 2026-11-19, "Explosion effect is very
+> pixelated.").** `pam_delta(slot, p)` samples its slot and the background page with
+> `picture_sample(·, landscape_linear_clamp, uv, u.lod)` at every tick, key frames and in-betweens
+> alike; the footprint `fw` is gone. There is no block grid, so the grid ghost below is void, and
+> no pulse. The text below is the design as it was built for sharp pixels.
+
 `pam_delta(slot, p, fw)` samples its slot and the background with `picture_pixels(·,
 landscape_linear_clamp, uv, fw, u.lod, size)`, `size = (320, 200)`. In `pam_smooth`:
 
@@ -646,7 +670,8 @@ Task 3 Step 12), then by the user (§6.5):
 
 Classic, in every effect. Fonts and glyph passes. The JL-M2 and CR-M1 backdrops (blurred on
 purpose). PANICEND's box average in y. MNTSCRL's letters and surface pass. RAYSCRL's and GLENZ's
-classic-only pictures.
+classic-only pictures. (RAYSCRL's strip, the sword, adopted `picture_pixels` later, in review round 3: RAYSCRL spec
+§4.7.)
 
 ### 4.12 `tools/picture-review`
 
@@ -747,6 +772,10 @@ near the centre column) and the deep ground being the filtered picture alone, on
 below the edge, far from the centre column, asserts the sheared footprint of §4.9: interior
 pixels are their block's colour and a column edge is mixed over more than one pixel of the row,
 not hard.
+
+*(2026-11-19, review round 3: the landscape is filtered and its stars are procedural points. The
+star probe now pans one of those points by ⅛ px steps at 1:1 and at 4K and holds its light within
+1 %; the sheared-footprint row is removed with the footprint.)*
 
 Every existing test of each effect keeps passing; where one encodes the enhancer (LNS&ZOOM's
 "12/255: one de-banding step") it is tightened, not loosened. The no-bars tests, the purity tests,

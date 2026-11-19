@@ -259,6 +259,22 @@ with the pan, the near ground slides faster than the band, a gentle parallax.
 The star field is in panorama coordinates, so it pans with the band and U2A's sky continues it
 exactly.
 
+**Smooth's stars (review round 3, 2026-11-19).** The canvas no longer carries the stars as
+pixels. `landscape::stars::find` detects them once at load in the star field and the band (a
+near-grey, not dark texel, clustered 8-connected, at most 4 texels, surrounded only by sky; the
+field's two larger clusters split into their texels): 1131 stars in the band, 5452 in the field.
+Each star texel is filled with the nearest non-star texel of its row, so the canvas (and PAM's
+background page) is starless sky. `landscape_stars_at` draws every star as a pixel-integrated
+Gaussian point at its cluster's centre with a faint tight halo (10 % of the peak, 2.2× as wide),
+its peak texel's colour lifted toward white (luminance L drawn as L^0.5 by the HOI palette's L,
+hue kept), 0.38 of a source pixel across at half maximum (4.6 px at 4K; 1.8-6 px; size 0.85-1.35
+by brightness, up to 1.45 for clusters), 11 bright ones with a four-point glint, twinkling 20-40 %
+about 1 at 0.5-3 Hz on one landscape clock (ALKU t, U2A 5549 + t, PAM 7100 + t). One near-map
+lookup a pixel finds the stars that can reach it (`stars::near`). Classic keeps the picture's
+stars. (The first batch's 2.8 px points in the source colour left the sky nearly empty at
+viewing distance; the second pass, "After review: a rich star field", sized and lifted them.) Ruling record:
+`docs/superpowers/rulings/2026-11-19-review-round3.md`, "ALKU: Stars are too blocky".
+
 ### 4.3 The font and the texts
 
 - **The strip.** The port's `Strip::scan`: the 76 ink runs of `FONA.UH` in `FONT_ORDER`. A
@@ -338,13 +354,20 @@ One full-screen pass and integer maths, on the reference's own rules:
 - **Text** (ruling AK6), from a signed distance field per glyph:
   1. **Coverage.** Each glyph's level k becomes the brightness weight c = T_k/63 (0.159, 0.476,
      1).
-  2. **Upsampling.** The coverage is upsampled 8× in each axis with Catmull–Rom and thresholded
-     at 0.5. Measured over every glyph the texts use:
-     - the shape's area is 98.6% of Σc (per glyph 96.9–100.2%);
-     - box-filtered back to the original grid, every one of 26,825 cells is within 1/3 of its c.
-  3. **The distance field.** An exact Euclidean distance transform of that mask, in reference
-     units (a font pixel is 1 × 0.6), is clamped to ±2 and stored as `R16Float` in one atlas.
-     Steps 1–3 are `srr_text::build` (§4.7.1); ALKU supplies the coverage.
+  2. **Outline** (round 3, ruling R3-T1 of `docs/superpowers/rulings/2026-11-19-review-round3.md`,
+     superseding the Catmull–Rom upsampling cut at 0.5). The pixels of c ≥ 0.4 (levels 2 and 3)
+     are traced to closed outlines of straight lines and quadratic fillets: flat sides stay on
+     the pixel edges, staircases become the lines through their steps' middles, and each line
+     is placed by the grey levels of the pixels along it so the area is kept. Bends of 70° or
+     more with a full corner pixel stay corners, as do bends of 110° or more; gentler ones are
+     fillets. Measured over every glyph the texts use:
+     - the shape's area is 99.9% of Σc (per glyph 98.1–106.2%, v the heaviest);
+     - box-filtered back to the original grid, 26,576 of 26,825 cells are within 1/3 of their c
+       (where a diagonal meets a serif the line takes the corner pixel: a few cells flip whole).
+  3. **The distance field.** The exact signed distance from each 8× sample (a font pixel's
+     8 × 8) to that outline, in reference units (a font pixel is 1 × 0.6), clamped to ±2 and
+     stored as `R16Float` in one atlas. Steps 1–3 are `srr_text::build` (§4.7.1); ALKU supplies
+     the coverage.
   4. **The glyph pass.** Instanced quads, one per glyph of the active block, each covering its
      atlas cell's padded extent (≥ 2 units of field around the ink, §4.7.1), are drawn into an output-size `R16Float` coverage target with blend `Max`. Each fragment
      writes α = clamp(0.5 − d / s, 0, 1), where s is the reference units per output pixel,
@@ -352,11 +375,10 @@ One full-screen pass and integer maths, on the reference's own rules:
      Smooth's view is always `band_transform`, which is isotropic, so s is exact for a
      distance field, and it is the same on every GPU (ruling AK-S1; `fwidth(d)` gave a 0.635%
      Dozen↔lavapipe difference on a golden).
-     - d is the field averaged over a disc of radius 0.3 units: 9 taps, the centre and eight
-       points on the rim (ruling AK-S2). This removes the 0.28-unit notches the pixel art's
-       0.6-unit rows leave on curves after the 8× upsampling, which read as stair-steps at 4K.
-       Straight edges stay where they are, and strokes with a half-width ≥ 0.3 keep their
-       width. Cost: corners round by up to 0.3 units.
+     - d is one bilinear sample of the field (R3-T1, superseding AK-S2's 0.3-unit disc
+       average, which the traced outline no longer needs: the field is a true distance to a
+       smooth outline, linear within a texel of a straight edge). The edge is a one-pixel
+       ramp at any size, and corners stay as sharp as the outline draws them.
 - **Composite** in display units: cards are α·f; over the landscape, d′ = d + α·f_t·(1 − d).
   This is the original's `palette2` blend, T + P·(1 − T/63), in reals with T = 63·α, without
   the 63/64 dimming of its `>> 6` (ruling AK5). The result is then decoded.
@@ -376,13 +398,21 @@ coverage bitmaps into one signed-distance atlas:
 - `srr_text::build(&Font) -> Atlas`. Per glyph:
   1. **pad rule:** the bitmap is padded with zero coverage by `pad = (⌈2/pixel.x⌉ + 1, ⌈2/pixel.y⌉ + 1)`
      source pixels a side (ALKU: 3 × 5), so at least 2 units of field surround the ink;
-  2. separable Catmull–Rom upsampling ×8 at sample centres `(j + 0.5)/8 − 0.5` source pixels;
-  3. threshold at 0.5;
-  4. an exact two-pass EDT (Felzenszwalb–Huttenlocher) with spacing `pixel/8`, signed (negative
-     inside), clamped to ±2 units. A sample's distance is to the nearest sample centre on the other
-     side, minus half the finer sample spacing, so the field's zero lies exactly on an
-     axis-aligned edge; on non-square font pixels this biases the magnitude near an edge by at
-     most ½·|sx − sy| (sx, sy the sample spacings; ALKU: 0.025 units);
+  2. the ink (coverage ≥ `INK` = 0.4) traced to outlines (`srr_text::outline`, ruling R3-T1):
+     boundary loops of unit steps (diagonal neighbours joined), cut into straight pieces (a run
+     whose two turns bend the same way is a flat side of its own; the rest are regular
+     staircases, the fewest pieces); each piece's line fitted through its steps, each step
+     moved out along the piece's normal by its pixels' shares of the grey excess (coverage − 1
+     for ink, coverage for outside, shared between the steps a pixel borders; `a + b − 1` on a
+     straight anti-aliased edge) so the lines keep the area; neighbouring lines meet at their
+     intersection; bends ≥ 70° with a full (convex) or empty (concave) corner pixel, and bends
+     ≥ 110°, stay corners, unless both sides are staircases; the rest become quadratic fillets
+     over up to half of each side, and each loop then moves out by the area its fillets cut
+     (over its perimeter); holes of ≤ 2 pixels, all grey, are shading and are filled;
+  3. sampled ×8 at sample centres `(j + 0.5)/8` source pixels: inside by the non-zero winding
+     rule;
+  4. the exact distance from each sample to the outline's nearest segment (fillets flattened
+     to 8 segments), signed (negative inside), clamped to ±2 units;
   5. shelf-packed, rows of glyphs in input order, 1 texel apart, at the 8× resolution.
 - `srr_text::Atlas { width: u32, height: u32, texels: Vec<u16>, cells: [Option<Cell>; 256] }`:
   `texels` are `R16Float` bit patterns (a local f32 → f16 conversion), ready for
@@ -391,8 +421,10 @@ coverage bitmaps into one signed-distance atlas:
   A part places glyph `ch` with its ink origin at (x, y) by drawing the quad
   `[x, y] + origin .. + size` and sampling `rect` (bilinear) across it.
 - `srr_text::mask_stats(&Font) -> Stats { area_ratio, min_ratio, max_ratio, worst_cell, cells, cells_within_third }`:
-  the upsampled masks' area against Σ c, and each source cell's box-filtered round trip; the
+  the sampled outlines' area against Σ c, and each source cell's box-filtered round trip; the
   parts' measured tests use it.
+- `Atlas::field_at(ch, at)`: the field at `at` units from `ch`'s ink origin, bilinear as the GPU
+  samples it (the parts' edge tests use it).
 
 ### 4.8 The styles, side by side
 
@@ -567,8 +599,9 @@ At most 4 text lines of about 17 glyphs each: the cost is negligible at 4K and �
 - **AK5 — smooth drops the cards' one-frame flash** at each fade-out's start and the 63/64 dimming
   of the `>> 6` blend. Classic keeps both. Cost if wrong: look only.
 - **AK6 — smooth text from signed distance fields** built from the original bitmaps. The
-  bitmaps are weighted by the text palette's brightness, upsampled 8× with Catmull–Rom and cut at
-  0.5: area 98.6%, every cell within 1/3. The font keeps the original's proportions (a pixel is
+  bitmaps are weighted by the text palette's brightness and (since round 3, R3-T1) traced to
+  vector outlines: area 99.9%, 99.1% of cells within 1/3 (it was: upsampled 8× with Catmull–Rom
+  and cut at 0.5, area 98.6%, every cell within 1/3, but the edges waved). The font keeps the original's proportions (a pixel is
   1 × 0.6). The builder is the shared `crates/srr-text` (controller ruling, superseding
   CRED/ENDSCRL's CS3). Cost if wrong: the glyph shapes are reinterpretations at their edges;
   serifs and the logo's 1-pixel strokes are the risk, which the round-trip test bounds.
@@ -602,7 +635,8 @@ At most 4 text lines of about 17 glyphs each: the cost is negligible at 4K and �
   and lavapipe, over the 0.5% rule. Cost if wrong: none for smooth's isotropic view.
 - **AK-S2 — the glyph field is averaged over a 0.3-unit disc** (9 taps, Task 6), removing the
   0.28-unit row notches that read as stair-steps at 4K. Cost if wrong: corners round slightly
-  (by up to 0.3 units).
+  (by up to 0.3 units). *Superseded in round 3 by R3-T1: the traced outline has no notches, and
+  the field is sampled once.*
 - **AK-S3 — `landscape_smooth` de-rings its Catmull–Rom** (Task 6): each level's result is
   clamped to the range of the 2 × 2 texels it interpolates, as CRED's CR4. Without it,
   undershoot around stars clamped to black. Shared, so U2A gets it. Cost if wrong: look only.

@@ -58,6 +58,25 @@ fn fit(frame: &Framing, fit_w: f64, fit_h: f64) -> (f64, f64) {
     frame.fit_inside(fit_w, fit_h)
 }
 
+/// JPLOGO's frame in units: its fitted extent `(ew, eh)` and the unit at the
+/// output's top edge (spec §4.1).
+///
+/// - Classic: the output's bottom edge is unit 240 (row 400, the floor;
+///   ruling JL2).
+/// - Smooth (review round 3): the picture at rest, units 0–240, is centred
+///   between the top and bottom edges. In a frame no taller than it is wide
+///   the fit is 240 units tall and the two are the same frame; in a portrait
+///   frame the floor is mid-frame, as much stage below it as above the
+///   settled picture.
+fn jp_frame(frame: &Framing, style: Style) -> (f64, f64, f64) {
+    let (ew, eh) = fit(frame, JP_FIT, JP_FIT);
+    let top = match style {
+        Style::Classic => REF_H - eh,
+        Style::Smooth => REF_H / 2.0 - eh / 2.0,
+    };
+    (ew, eh, top)
+}
+
 /// `[kx, ky, cx, cy]`: an output pixel position (pixels, y down) to units
 /// `(x, 0.6·row)` of the 320×400 screen, `units = p·k + c` (spec §4.1):
 ///
@@ -65,9 +84,12 @@ fn fit(frame: &Framing, fit_w: f64, fit_h: f64) -> (f64, f64) {
 /// - ENDLOGO: `fit_inside(294, 240)` over the painted columns 12–305,
 ///   centred on x 160 where the output covers them and sliding toward their
 ///   centre 159 where it does not (TECHNO's `troll_transform`), y centred;
-/// - JPLOGO: `fit_inside(240, 240)` centred on x 160, the output's bottom
-///   edge at unit 240 (row 400, the floor; ruling JL2).
-pub fn transform(kind: Kind, frame: &Framing) -> [f32; 4] {
+/// - JPLOGO: `fit_inside(240, 240)` centred on x 160; vertically
+///   [`jp_frame`]: classic's bottom edge at the floor, smooth's settled
+///   picture centred.
+///
+/// Only JPLOGO's depends on `style`.
+pub fn transform(kind: Kind, frame: &Framing, style: Style) -> [f32; 4] {
     let (fit_w, fit_h) = match kind {
         Kind::Beg => (REF_W, REF_H),
         Kind::End => (END_PAINTED.1 - END_PAINTED.0, REF_H),
@@ -82,7 +104,7 @@ pub fn transform(kind: Kind, frame: &Framing) -> [f32; 4] {
         _ => REF_W / 2.0,
     };
     let top = match kind {
-        Kind::Jp => REF_H - eh,
+        Kind::Jp => jp_frame(frame, style).2,
         _ => REF_H / 2.0 - eh / 2.0,
     };
     [
@@ -93,11 +115,14 @@ pub fn transform(kind: Kind, frame: &Framing) -> [f32; 4] {
     ]
 }
 
-/// JPLOGO's entry scale `k = max(1, H_rows / 400)`, H_rows the output's
-/// height in rows of JPLOGO's fit (ruling JL3).
-pub fn entry_scale(frame: &Framing) -> f64 {
-    let (_, eh) = fit(frame, JP_FIT, JP_FIT);
-    (eh / ROW_UNITS / HEIGHT as f64).max(1.0)
+/// JPLOGO's entry scale `k = max(1, rows / 400)`, `rows` the rows from the
+/// output's top edge down to the floor (ruling JL3): the falling picture
+/// starts just above the output and lands on the floor at tick 83 in every
+/// shape. Classic's floor is the bottom edge, so `rows` is the output's
+/// height in rows; smooth's centred frame has `(height + 400) / 2`.
+pub fn entry_scale(frame: &Framing, style: Style) -> f64 {
+    let (_, _, top) = jp_frame(frame, style);
+    ((REF_H - top) / ROW_UNITS / HEIGHT as f64).max(1.0)
 }
 
 fn fade_code(kind: FadeKind) -> f32 {
@@ -126,9 +151,15 @@ fn linear(e: [f32; 3]) -> [f32; 3] {
 }
 
 /// The uniform block for `state`.
-fn uniforms(kind: Kind, state: &LogoState<'_>, frame: &Framing, look: &Look<'_>) -> Uniforms {
+fn uniforms(
+    kind: Kind,
+    state: &LogoState<'_>,
+    frame: &Framing,
+    style: Style,
+    look: &Look<'_>,
+) -> Uniforms {
     let mut u: Uniforms = [[0.0; 4]; SLOTS];
-    u[VIEW] = transform(kind, frame);
+    u[VIEW] = transform(kind, frame, style);
     // Picture rows per output pixel, times the texture's scale. Rows are the
     // denser axis of a 320×400 picture under the isotropic fit (0.6 units a
     // row against 1 a column), so this is the hand-over's "denser axis"
@@ -152,7 +183,7 @@ fn uniforms(kind: Kind, state: &LogoState<'_>, frame: &Framing, look: &Look<'_>)
             }
         },
         LogoState::Jelly { jelly } => {
-            let k = entry_scale(frame);
+            let k = entry_scale(frame, style);
             match jelly {
                 JellyState::Entry { s } => {
                     let off = crate::jelly::scaled_offset(*s, k);
@@ -599,7 +630,7 @@ impl LogoPass {
             is_art: self.is_art,
             scale: self.picture.scale(),
         };
-        let u = uniforms(self.kind, state, frame, &look);
+        let u = uniforms(self.kind, state, frame, style, &look);
         gpu.queue
             .write_buffer(&self.params, 0, bytemuck::cast_slice(&u));
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {

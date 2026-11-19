@@ -3,16 +3,17 @@
 //!
 //! Its resources: a uniform block written per draw; a storage buffer with
 //! classic's DAC for the current tick; the troll as `srr-picture`'s
-//! `Enhanced` (smooth; re-run when the fade or flash changes, as TECHNO's
-//! hand-off frame needs) and the 233×401 `Rgba32Float` prefix sums (the
-//! squeeze); classic's current frame, `R8Uint` 320×400, rewritten only when
-//! the whole tick changes.
+//! `Enhanced` (smooth: TECHNO's painting with its border filled, re-run when
+//! the fade or flash changes, as TECHNO's hand-off frame needs), TECHNO's
+//! stage of it, and the 233×401 `Rgba32Float` prefix sums (the squeeze);
+//! classic's current frame, `R8Uint` 320×400, rewritten only when the whole
+//! tick changes.
 
 use srr_core::{Framing, Style};
 use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
-use srr_picture::{Enhanced, Enhancer, Input, MaskRule, Palette, art};
+use srr_picture::{Enhanced, Enhancer, Input, MaskRule, Palette, art, stage};
 use techno::pass::troll_transform;
-use techno::troll::{HEIGHT, Picture, WIDTH};
+use techno::troll::{self, HEIGHT, Picture, WIDTH};
 
 use crate::replay::{Frame, LAST_TICK, Replay};
 use crate::sums::{self, BOUNDARIES, COLUMNS};
@@ -72,7 +73,8 @@ pub fn classic_transform(frame: &Framing) -> [f32; 4] {
 
 /// The troll's 6-bit palette at fade `f` (0–60) and flash `w`: entry 0 is
 /// `w·63` grey, the rest `(f·63 + v·(64 − f))/64` — the shader's former
-/// `faded`, now the enhancer's palette.
+/// `faded`, now the enhancer's palette. (The painting has no index 0, and
+/// smooth's texture none at all: its border is filled.)
 pub fn faded_palette(palette: &[[u8; 3]; 256], f: f32, w: f32) -> [[f32; 3]; 256] {
     let mut out = palette.map(|c| c.map(|v| (f * 63.0 + f32::from(v) * (64.0 - f)) / 64.0));
     out[0] = [w * 63.0; 3];
@@ -175,7 +177,8 @@ pub struct PanicendPass {
     uploaded: Option<i64>,
     enhancer: Enhancer,
     troll: Enhanced,
-    /// The troll's indices (the enhancer's input).
+    /// The smooth troll's indices, its border filled as TECHNO's (the
+    /// enhancer's input).
     troll_index: wgpu::TextureView,
     palette: [[u8; 3]; 256],
     /// The (fade, flash) the enhanced troll shows; `None` for art.
@@ -185,8 +188,8 @@ pub struct PanicendPass {
 }
 
 impl PanicendPass {
-    /// Builds the pipeline and uploads the troll's indices and palette, the
-    /// prefix sums, and an empty classic frame and DAC.
+    /// Builds the pipeline and uploads the troll's indices and palette, its
+    /// stage, the prefix sums, and an empty classic frame and DAC.
     pub fn new(gpu: &Gpu, picture: &Picture, replay: &Replay) -> PanicendPass {
         let device = &gpu.device;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -209,8 +212,10 @@ impl PanicendPass {
             WIDTH as u32,
             HEIGHT as u32,
         );
-        write(gpu, &index_texture, 1, &picture.pixels);
+        write(gpu, &index_texture, 1, &troll::painted_indices(picture));
         let troll_index = index_texture.create_view(&Default::default());
+        let stage_view = troll::stage(picture).upload(gpu, "panicend troll stage");
+        let stage_sampler = stage::sampler(gpu, "panicend troll stage");
         let enhancer = Enhancer::new(gpu);
         let mut runs = 0;
         let (troll, is_art) = match art::lookup("troll") {
@@ -300,6 +305,11 @@ impl PanicendPass {
                     7,
                     wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                 ),
+                entry(8, filterable),
+                entry(
+                    9,
+                    wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                ),
             ],
         });
         let views = [&sums_texture, &frame].map(|t| t.create_view(&Default::default()));
@@ -330,6 +340,14 @@ impl PanicendPass {
                 wgpu::BindGroupEntry {
                     binding: 7,
                     resource: wgpu::BindingResource::Sampler(&troll_sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 8,
+                    resource: wgpu::BindingResource::TextureView(&stage_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 9,
+                    resource: wgpu::BindingResource::Sampler(&stage_sampler),
                 },
             ],
         });

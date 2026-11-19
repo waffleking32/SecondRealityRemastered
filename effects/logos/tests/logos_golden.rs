@@ -242,8 +242,8 @@ fn close(a: f64, b: f64) -> bool {
 }
 
 /// The output's edges in units: (left, right, top, bottom).
-fn edges(kind: Kind, w: u32, h: u32) -> (f64, f64, f64, f64) {
-    let k = transform(kind, &framing(w, h)).map(f64::from);
+fn edges(kind: Kind, w: u32, h: u32, style: Style) -> (f64, f64, f64, f64) {
+    let k = transform(kind, &framing(w, h), style).map(f64::from);
     (
         k[2],
         f64::from(w) * k[0] + k[2],
@@ -256,35 +256,179 @@ fn edges(kind: Kind, w: u32, h: u32) -> (f64, f64, f64, f64) {
 fn the_transforms() {
     // BEGLOGO at 4:3 is exactly the 320×240 units.
     for (w, h) in [(320, 240), (1600, 1200), (640, 480)] {
-        let (l, r, t, b) = edges(Kind::Beg, w, h);
+        let (l, r, t, b) = edges(Kind::Beg, w, h, Style::Smooth);
         assert!(close(l, 0.0) && close(r, 320.0), "{w}x{h}: {l} {r}");
         assert!(close(t, 0.0) && close(b, 240.0), "{w}x{h}: {t} {b}");
     }
     // ENDLOGO 9:16 spans the painted columns 12–306; 16:9 is centred on 160.
-    let (l, r, t, b) = edges(Kind::End, 180, 320);
+    let (l, r, t, b) = edges(Kind::End, 180, 320, Style::Smooth);
     assert!(close(l, 12.0) && close(r, 306.0), "{l} {r}");
     assert!(close((t + b) / 2.0, 120.0), "{t} {b}");
-    let (l, r, t, b) = edges(Kind::End, 320, 180);
+    let (l, r, t, b) = edges(Kind::End, 320, 180, Style::Smooth);
     assert!(close((l + r) / 2.0, 160.0) && close(t, 0.0) && close(b, 240.0));
-    // JPLOGO: the bottom edge is row 400 (unit 240); 9:16's top is row
-    // −311.11, 16:9's row 0; both centred on x 160.
-    let (l, r, t, b) = edges(Kind::Jp, 180, 320);
+    // JPLOGO classic: the bottom edge is row 400 (unit 240), the floor;
+    // 9:16's top is row −311.11, 16:9's row 0; both centred on x 160.
+    let (l, r, t, b) = edges(Kind::Jp, 180, 320, Style::Classic);
     assert!(close(b / 0.6, 400.0), "{b}");
     assert!(close(t / 0.6, -311.111), "{t}");
     assert!(close(l, 40.0) && close(r, 280.0), "{l} {r}");
-    let (l, r, t, b) = edges(Kind::Jp, 320, 180);
-    assert!(close(t / 0.6, 0.0) && close(b / 0.6, 400.0), "{t} {b}");
-    assert!(close((l + r) / 2.0, 160.0));
+    // JPLOGO smooth (review round 3): the picture at rest, rows 0–400, is
+    // centred. 9:16 shows rows −155.56 to 555.56, the floor mid-frame.
+    let (l, r, t, b) = edges(Kind::Jp, 180, 320, Style::Smooth);
+    assert!(
+        close(t / 0.6, -155.556) && close(b / 0.6, 555.556),
+        "{t} {b}"
+    );
+    assert!(close((t + b) / 2.0 / 0.6, 200.0));
+    assert!(close(l, 40.0) && close(r, 280.0), "{l} {r}");
+    // A frame no taller than it is wide shows rows 0–400 in both styles:
+    // centred is on the floor there, and smooth's transform is classic's.
+    for (w, h) in [(320, 180), (320, 240), (240, 240), (3840, 2160)] {
+        for style in [Style::Classic, Style::Smooth] {
+            let (l, r, t, b) = edges(Kind::Jp, w, h, style);
+            assert!(close(t / 0.6, 0.0) && close(b / 0.6, 400.0), "{t} {b}");
+            assert!(close((l + r) / 2.0, 160.0));
+            assert!(close(entry_scale(&framing(w, h), style), 1.0));
+        }
+        assert_eq!(
+            transform(Kind::Jp, &framing(w, h), Style::Smooth),
+            transform(Kind::Jp, &framing(w, h), Style::Classic)
+        );
+    }
+    // The pictures' transforms do not depend on the style.
+    for kind in [Kind::Beg, Kind::End] {
+        for (w, h) in [(320, 180), (180, 320)] {
+            assert_eq!(
+                transform(kind, &framing(w, h), Style::Smooth),
+                transform(kind, &framing(w, h), Style::Classic)
+            );
+        }
+    }
     // Square output units in every case.
     for kind in KINDS {
         for (w, h) in [(320, 180), (180, 320), (3840, 2160), (2160, 3840)] {
-            let k = transform(kind, &framing(w, h));
-            assert!((k[0] - k[1]).abs() < 1e-6, "{kind:?} {w}x{h}");
+            for style in [Style::Classic, Style::Smooth] {
+                let k = transform(kind, &framing(w, h), style);
+                assert!((k[0] - k[1]).abs() < 1e-6, "{kind:?} {w}x{h}");
+            }
         }
     }
-    assert!(close(entry_scale(&framing(320, 180)), 1.0));
-    assert!(close(entry_scale(&framing(1600, 1200)), 1.0));
-    assert!(close(entry_scale(&framing(180, 320)), 1.778));
+    // The entry's scale: the rows from the frame's top to the floor, over
+    // the picture's 400. Classic 9:16: 711.11/400. Smooth 9:16: 555.56/400.
+    assert!(close(
+        entry_scale(&framing(180, 320), Style::Classic),
+        1.778
+    ));
+    assert!(close(entry_scale(&framing(180, 320), Style::Smooth), 1.389));
+}
+
+/// The first and last output rows holding a pixel of the picture (brighter
+/// than the stage can be), and the same for columns.
+fn picture_box(rgba: &[u8], w: u32, h: u32) -> (usize, usize, usize, usize) {
+    let lit = |x: usize, y: usize| pixel(rgba, w, x, y).iter().any(|&c| c > 64);
+    let rows: Vec<usize> = (0..h as usize)
+        .filter(|&y| (0..w as usize).any(|x| lit(x, y)))
+        .collect();
+    let columns: Vec<usize> = (0..w as usize)
+        .filter(|&x| (0..h as usize).any(|y| lit(x, y)))
+        .collect();
+    (
+        rows[0],
+        *rows.last().unwrap(),
+        columns[0],
+        *columns.last().unwrap(),
+    )
+}
+
+/// Review round 3, "In 9:16 the image end up at the bottom of the screen.
+/// Would be nice if it ended up centered": once smooth's jelly has settled
+/// (from tick 464) its picture is centred in a portrait frame, as far from
+/// the top edge as from the bottom, within a pixel. Before, it sat on the
+/// frame's bottom edge with 44% of the frame empty above it.
+#[test]
+fn the_settled_picture_is_centred_in_portrait() {
+    let Some(mut rig) = Rig::new() else { return };
+    for (w, h) in [(180u32, 320u32), (360, 640), (300, 400)] {
+        for tick in [464.0, 700.0] {
+            let rgba = rig.render(Kind::Jp, tick, Style::Smooth, w, h);
+            let (top, bottom, left, right) = picture_box(&rgba, w, h);
+            let (above, below) = (top as i64, i64::from(h) - 1 - bottom as i64);
+            assert!(
+                (above - below).abs() <= 1,
+                "{w}x{h} tick {tick}: {above} rows above the picture, {below} below"
+            );
+            assert!(above > 20, "{w}x{h}: only {above} rows above");
+            // Still the whole picture at the fit's scale: 400 rows of 0.6
+            // units and 185 columns, centred on x 160.5.
+            let k = f64::from(transform(Kind::Jp, &framing(w, h), Style::Smooth)[0]);
+            let tall = (bottom - top + 1) as f64;
+            assert!((tall - 240.0 / k).abs() <= 1.5, "{w}x{h}: {tall} rows");
+            let wide = (right - left + 1) as f64;
+            assert!((wide - 185.0 / k).abs() <= 1.5, "{w}x{h}: {wide} columns");
+            let (beside_l, beside_r) = (left as i64, i64::from(w) - 1 - right as i64);
+            assert!((beside_l - beside_r).abs() <= 2, "{beside_l} {beside_r}");
+        }
+    }
+}
+
+/// Classic is left as it was (ruling JL2): at rest in 9:16 its picture
+/// stands on the frame's bottom edge.
+#[test]
+fn the_classic_picture_rests_on_the_bottom_edge() {
+    let Some(mut rig) = Rig::new() else { return };
+    let (w, h) = (180u32, 320u32);
+    let rgba = rig.render(Kind::Jp, 700.0, Style::Classic, w, h);
+    let (top, bottom, ..) = picture_box(&rgba, w, h);
+    assert_eq!(bottom, h as usize - 1);
+    assert!((139..=141).contains(&top), "top row {top}");
+}
+
+/// In a frame no taller than it is wide the settled picture fills the
+/// height in both styles, as before.
+#[test]
+fn the_settled_picture_fills_a_landscape_frame() {
+    let Some(mut rig) = Rig::new() else { return };
+    for (w, h) in [(320u32, 180u32), (320, 240), (240, 240)] {
+        for (style, _) in STYLES {
+            let rgba = rig.render(Kind::Jp, 700.0, style, w, h);
+            let (top, bottom, ..) = picture_box(&rgba, w, h);
+            assert_eq!((top, bottom), (0, h as usize - 1), "{style:?} {w}x{h}");
+        }
+    }
+}
+
+/// The portrait entry keeps its timing with the floor mid-frame: at tick 0
+/// the picture is wholly above a portrait frame, it is all inside the frame
+/// and on the floor by tick 84, and the spring then lifts its top above row
+/// 0 without leaving the frame (the top reaches row −132 at tick 175, the
+/// frame's top edge is row −155.56).
+#[test]
+fn the_portrait_entry_lands_on_the_centred_floor() {
+    let Some(mut rig) = Rig::new() else { return };
+    let (w, h) = (180u32, 320u32);
+    let rgba = rig.render(Kind::Jp, 0.0, Style::Smooth, w, h);
+    let lit = rgba.chunks(4).filter(|p| p[..3].iter().any(|&c| c > 64));
+    assert_eq!(lit.count(), 0, "the picture shows at tick 0");
+    let rest = picture_box(&rig.render(Kind::Jp, 700.0, Style::Smooth, w, h), w, h);
+    let landed = picture_box(&rig.render(Kind::Jp, 84.0, Style::Smooth, w, h), w, h);
+    assert_eq!(landed, rest, "tick 84 is the rest position");
+    let (above, below) = (landed.0 as i64, i64::from(h) - 1 - landed.1 as i64);
+    assert!(
+        (above - below).abs() <= 1,
+        "landed {above} above, {below} below"
+    );
+    // The floor holds through the bounce: the picture never passes it.
+    for tick in (84..=464).step_by(10) {
+        let (_, bottom, ..) = picture_box(
+            &rig.render(Kind::Jp, f64::from(tick), Style::Smooth, w, h),
+            w,
+            h,
+        );
+        assert!(bottom <= rest.1, "tick {tick}: bottom row {bottom}");
+    }
+    let (top, bottom, ..) = picture_box(&rig.render(Kind::Jp, 175.0, Style::Smooth, w, h), w, h);
+    assert!(top > 0 && top < rest.0 - 40, "top row {top} at tick 175");
+    assert!(bottom < rest.1 - 30, "bottom row {bottom} at tick 175");
 }
 
 /// Pixels of output row y brighter than smooth JPLOGO's ambient backdrop
@@ -296,9 +440,9 @@ fn ink(rgba: &[u8], w: u32, y: usize) -> usize {
         .count()
 }
 
-/// The output row where JPLOGO's row 0 falls in 9:16.
+/// The output row where smooth JPLOGO's row 0 falls in 9:16.
 fn row_zero(w: u32, h: u32) -> usize {
-    let k = transform(Kind::Jp, &framing(w, h));
+    let k = transform(Kind::Jp, &framing(w, h), Style::Smooth);
     (-f64::from(k[3]) / f64::from(k[1])).floor() as usize
 }
 
@@ -399,8 +543,8 @@ fn outside_the_picture_is_its_background() {
         }
         // ENDLOGO at 300: the side columns are black.
         let rgba = rig.render(Kind::End, 300.0, style, w, h);
-        let (l, _, _, _) = edges(Kind::End, w, h);
-        let k = transform(Kind::End, &framing(w, h));
+        let (l, _, _, _) = edges(Kind::End, w, h, style);
+        let k = transform(Kind::End, &framing(w, h), style);
         // Output columns left of unit 12 and right of 306.
         let left = ((12.0 - l) / f64::from(k[0])).floor() as usize;
         for y in 0..h as usize {
@@ -433,7 +577,7 @@ fn smooth_pixels_are_the_picture() {
         assert_eq!(fade::smooth_c(part, 300.0).kind, fade::Kind::Held);
         let rgba = rig.render(kind, 300.0, Style::Smooth, w, h);
         let pic = &rig.part(kind).picture;
-        let k = transform(kind, &framing(w, h)).map(f64::from);
+        let k = transform(kind, &framing(w, h), Style::Smooth).map(f64::from);
         let (fx, fy) = (k[0], k[1] / 0.6);
         let (mut area, mut checked) = (0usize, 0usize);
         for y in 0..h as usize {
@@ -490,7 +634,7 @@ fn the_jelly_shows_the_strip_pixels() {
     let t = 300.0;
     let rgba = rig.render(Kind::Jp, t, Style::Smooth, w, h);
     let frame = framing(w, h);
-    let k = transform(Kind::Jp, &frame).map(f64::from);
+    let k = transform(Kind::Jp, &frame, Style::Smooth).map(f64::from);
     let logos::timeline::LogoState::Jelly {
         jelly: logos::timeline::JellyState::Smooth(sm),
     } = rig.part(Kind::Jp).timeline.at(t, Style::Smooth)
@@ -498,7 +642,7 @@ fn the_jelly_shows_the_strip_pixels() {
         unreachable!()
     };
     // `pass.rs`'s `uniforms`: the entry's offset and xsc.
-    let off = sm.s * entry_scale(&frame);
+    let off = sm.s * entry_scale(&frame, Style::Smooth);
     let jelly = [
         sm.y1 - off,
         sm.y2 - off,

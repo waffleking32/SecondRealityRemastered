@@ -43,8 +43,9 @@ The foundation's binding decisions apply unchanged:
   screen and the music during that wait are part of the fake ending, so the effect lasts
   452 ticks (6.449 s). It ends on the tick before MNTSCRL's first frame.
 - **Smooth is a CRT switch-off over the whole output** (ruling PE4). The whole screen TECHNO
-  leaves at rest collapses toward the centre, across the full width. Above and below the band
-  is black. Smooth adds an analytic CRT glow around the band, the line and the dot (ruling PE5).
+  leaves at rest collapses toward the centre, across the full width: the painting on its stage
+  (TECHNO's spec §4.6; review round 3, 2026-11-19). Above and below the band is black. Smooth
+  adds an analytic CRT glow around the band, the line and the dot (ruling PE5).
 - **Classic is the port's frame**, placed exactly where TECHNO's troll sits. Outside it,
   clamp-to-edge applies: classic keeps the original artwork's own margins (TC6).
 
@@ -216,18 +217,26 @@ times are in ticks.
 - **Band centre `c(t) = 201 − H(t)/R`** (troll rows). It is 200 (the picture's centre) at t = 0
   and nears row 201, the centre of classic's line on rows 200–201, as the band thins.
 - **The squeeze.** An output point at troll row `y` lies in the band when `|y − c(t)| ≤ H(t)`.
-  It shows source row `200 + (y − c(t))·R/H(t)`: the whole TECHNO rest frame (TC4's clamped rows
-  included, in 9:16) compressed into the band. Columns are TECHNO's at rest, ruling TC6:
-  - left of 44 takes column 44;
-  - right of 276 takes column 276;
-  - beyond the picture the edge is clamped.
+  It shows source row `200 + (y − c(t))·R/H(t)`: the whole TECHNO rest frame compressed into
+  the band. That frame is the painting, columns 44–276 and rows 0–399, on its stage (TECHNO's
+  spec §4.6; review round 3):
+  - inside the painting's columns and rows, the painting;
+  - left and right of its columns, and in 9:16 above and below its rows, the stage
+    (`picture_stage` at the source position, with TECHNO's box and frame);
+  - the painting's edges are edges in the band too: its columns where they were
+    (`picture_cover`), its rows by the share of the pixel's source rows inside 0–400.
 
-  So the band spans the full output width in every shape. The band's top and bottom edges are
-  antialiased over one output pixel.
+  So the band spans the full output width in every shape, the painting in its middle. The
+  band's top and bottom edges are antialiased over one output pixel.
 - **Fade `f(t)`** (fade-table units, 0–60). It is interpolated linearly through (0, 0), (1, 3),
   (2, 20), and then `(k, 63 − a_k)` for k = 3..12: 31, 37, 42, 46, 49, 52, 54, 56, 58, 59. It
   reaches (13, 60) and stays 60.
-  - A texel with 6-bit value v shows `(f·63 + v·(64 − f))/64`, without truncation.
+  - A texel with 6-bit value v shows `(f·63 + v·(64 − f))/64`, without truncation. So does
+    the stage, on its 6-bit display value: it whitens with the painting, and the line is
+    near-white across the whole width.
+  - The stage also takes the flash below, `+ w·63`: it stands where the original has its
+    index-0 border, which is white for that tick. During the flash the band is the painting on
+    white, as the original's tick 1 is.
   - Index 0 stays black, as the tables' entry 0 does.
 - **Flash `w(t)`** (ruling PE-M3). This is classic's one-tick white entry 0, as a plateau
   with soft edges: `w = 1` on [1, 2], ramping linearly from 0 at 0.75 to 1 at 1, and from 1 at
@@ -251,7 +260,10 @@ times are in ticks.
     - the running count N of non-zero texels.
 
     A box's faded colour is `(N̄·f·63 + S̄·(64 − f))/64 + (1 − N̄)·w·63`, where S̄ and N̄ are its
-    averages. Rows outside 0–399 extend the edge rows (TC4).
+    averages. A box is taken over the pixel's source rows inside the painting's 0–400 (at
+    least one row); where it reads past them the edge rows extend, by at most the half row
+    that least height adds. The stage needs no box: it is the blurred painting, read at the
+    pixel's centre row.
 - **The line** (t ≥ 13) is the band at `H = 1`.
   - Its half-length shrinks toward the dot's centre, unit x 160.5. Per side it is a fraction
     `ℓ(t) = clamp((136.5 − 3(t − 14))/120.5, 0, 1)` of the distance from 160.5 to that side's
@@ -296,7 +308,9 @@ target's resolved `view`. It is prepended with `srr_gpu::srgb::with_wgsl`, as TE
   - the troll palette (256 × `vec4<i32>`, 6-bit);
   - classic's DAC for the current tick (256 × `vec4<i32>`).
 - **Textures:**
-  - `TROLL.UP`'s indices, `R8Uint` 320×400 (smooth);
+  - the troll's indices, `R8Uint` 320×400, its border filled as TECHNO's
+    (`troll::painted_indices`), decoded by `srr-picture` (smooth);
+  - TECHNO's stage of the troll, `Rgba8Unorm` 117×200 (smooth);
   - the prefix sums, `Rgba32Float` 233×401, read with `textureLoad` (smooth);
   - classic's current frame, `R8Uint` 320×400. It is rewritten with `queue.write_texture` only
     when the whole tick changes.
@@ -310,7 +324,7 @@ per pixel, at most 16 taps and 8 prefix-sum loads. That is lighter than TECHNO's
 |---|---|---|
 | time | whole ticks | continuous |
 | collapse | the port's frames: tick 0 off-centre, then 50, 32, 26 … 4 rows, then the line | log-linear `H(t)` from full output to one row, centred |
-| width | the frame's own pixels: band x 40–276 with the gap at 273–275, never cropped (PE-M2); black margins | full output width (TC6 painted-edge extension) |
+| width | the frame's own pixels: band x 40–276 with the gap at 273–275, never cropped (PE-M2); black margins | full output width: the painting on its stage (TECHNO §4.6) |
 | fade | `fadepals` steps | continuous `f(t)` |
 | flash | entry 0 white for tick 1 | white on [1, 2], 0.25-tick ramps |
 | line | erodes 3 px a tick from x 20 | continuous ends from the output edges to x 160.5 |
@@ -380,9 +394,9 @@ per pixel, at most 16 taps and 8 prefix-sum loads. That is lighter than TECHNO's
   - The port's tick-1 frame (a 400-row frame showing memory rows 0–399, from the engine's
     sizing order) is kept as the port draws it.
 - **PE4.** Recomposition.
-  - Smooth: the CRT collapse covers the whole output. The band spans the full width through
-    TC6's painted-edge extension. In 9:16 it squeezes TECHNO's whole rest frame, TC4's
-    extension included. The line runs from the output edges in to x 160.5.
+  - Smooth: the CRT collapse covers the whole output. The band spans the full width: it
+    squeezes TECHNO's whole rest frame, the painting on its stage (review round 3; before, the
+    painted-edge extension of TC4 and TC6). The line runs from the output edges in to x 160.5.
   - Classic: the port's frame at TECHNO's troll placement, with clamp-to-edge and its own black
     margins.
   - Above and below the band is black in both styles. That black is the effect's content, not

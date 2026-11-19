@@ -1,6 +1,7 @@
 //! The shared glyph distance-field builder (ALKU spec
-//! `docs/superpowers/specs/2026-11-02-remastered-alku-design.md` §4.7.1, ruling AK6, and the
-//! controller's CS3 ruling: one builder for ALKU, CRED and ENDSCRL).
+//! `docs/superpowers/specs/2026-11-02-remastered-alku-design.md` §4.7.1, ruling AK6, the
+//! controller's CS3 ruling: one builder for ALKU, CRED and ENDSCRL; and round 3's ruling
+//! R3-T1 in `docs/superpowers/rulings/2026-11-19-review-round3.md`).
 //!
 //! A part hands over its glyphs as coverage bitmaps ([`Glyph`], 0–1 per font pixel) in a
 //! [`Font`] whose `pixel` is one font pixel's size in the part's own units. [`build`] turns
@@ -8,22 +9,36 @@
 //!
 //! 1. each bitmap is padded with zero coverage by [`pad`] source pixels a side, so at least
 //!    [`FIELD_RANGE`] units of field surround the ink;
-//! 2. it is upsampled [`UPSAMPLE`]× in each axis with separable Catmull–Rom, at the sample
-//!    centres `(j + 0.5)/8 − 0.5` source pixels;
-//! 3. it is thresholded at [`THRESHOLD`];
-//! 4. an exact two-pass Euclidean distance transform (Felzenszwalb–Huttenlocher) with sample
-//!    spacing `pixel/8` gives the signed distance in units (negative inside), clamped to
-//!    ±[`FIELD_RANGE`];
+//! 2. its ink (the pixels of coverage at least [`INK`]) is traced to closed outlines of
+//!    straight lines and round fillets ([`outline`]): flat sides stay on the pixels' edges,
+//!    staircases become the lines through their steps' middles, gentle bends become curves
+//!    and sharp ones stay corners;
+//! 3. the outline is sampled [`UPSAMPLE`]× per source pixel in each axis, at the sample
+//!    centres `(j + 0.5)/8` source pixels: inside by the non-zero winding rule;
+//! 4. each sample's signed distance to the outline is exact (negative inside), in units,
+//!    clamped to ±[`FIELD_RANGE`];
 //! 5. the cells are shelf-packed in input order, one texel apart, as `R16Float` bits.
+//!
+//! The field is a true distance to a smooth outline, so one bilinear sample of it gives the
+//! edge to well under a screen pixel at any size: the parts draw it with a one-pixel ramp
+//! and nothing else. (Before round 3 the outline was a Catmull–Rom upsampling of the
+//! coverage thresholded at ½: its ringing swelled every stroke end and its iso-line
+//! followed the pixel art's notches and grey levels, so the letters' edges waved.)
 //!
 //! [`mask_stats`] measures steps 2–3 against the coverage: the parts' tests use it.
 //!
-//! The crate is GPU-free and has no dependencies.
+//! The crate is GPU-free and has no dependencies beyond `srr-gpu`'s f16 helpers.
+
+pub mod outline;
 
 /// The upsampling factor in each axis.
 pub const UPSAMPLE: usize = 8;
-/// The coverage threshold of the upsampled mask.
-pub const THRESHOLD: f64 = 0.5;
+/// A source pixel of at least this coverage is ink. Ink is a pixel the art draws more
+/// than faintly: ALKU's level 2 (30/63 = 0.476), CRED's 4/9 and up, ENDSCRL's 2/3 and up;
+/// not ALKU's 10/63, CRED's 3/9 or ENDSCRL's 1/3. At ½ CRED's 4/9 would be out, and the
+/// one-pixel 4/9 slit that opens the counter of its A would be cut as a black notch. The
+/// lines' grey-level shift ([`outline`]) then puts every edge back where the coverage says.
+pub const INK: f64 = 0.4;
 /// The field is clamped to ±this many units, and at least this much surrounds the ink.
 pub const FIELD_RANGE: f32 = 2.0;
 /// The widest atlas [`build`] packs: shelves wrap before this many texels.
@@ -70,6 +85,29 @@ pub struct Atlas {
     pub cells: [Option<Cell>; 256],
 }
 
+impl Atlas {
+    /// The field of `ch` at `at` units from its ink's top-left, sampled as the GPU's linear
+    /// sampler does (bilinear between texel centres, clamped to the cell); `None` for a
+    /// character without a cell.
+    pub fn field_at(&self, ch: u8, at: [f32; 2]) -> Option<f32> {
+        let cell = self.cells[usize::from(ch)]?;
+        let [cx, cy, w, h] = cell.rect;
+        let t = |i: usize| -> f32 {
+            let (u, v) = ((at[i] - cell.origin[i]) / cell.size[i], [w, h][i] as f32);
+            (u * v - 0.5).clamp(0.0, v - 1.0)
+        };
+        let (tx, ty) = (t(0), t(1));
+        let (x0, y0) = (tx.floor() as u32, ty.floor() as u32);
+        let (x1, y1) = ((x0 + 1).min(w - 1), (y0 + 1).min(h - 1));
+        let (fx, fy) = (tx - x0 as f32, ty - y0 as f32);
+        let texel =
+            |x: u32, y: u32| f16_to_f32(self.texels[((cy + y) * self.width + cx + x) as usize]);
+        let top = texel(x0, y0) * (1.0 - fx) + texel(x1, y0) * fx;
+        let bottom = texel(x0, y1) * (1.0 - fx) + texel(x1, y1) * fx;
+        Some(top * (1.0 - fy) + bottom * fy)
+    }
+}
+
 impl std::fmt::Debug for Atlas {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Atlas")
@@ -107,75 +145,119 @@ pub fn pad(pixel: [f32; 2]) -> [usize; 2] {
     [side(pixel[0]), side(pixel[1])]
 }
 
-/// A glyph's thresholded 8× mask over its padded extent.
+/// A glyph's traced shape sampled over its padded extent at [`UPSAMPLE`]× per axis: which
+/// sample centres are ink, and each one's signed distance to the outline.
 struct Mask {
     pad: [usize; 2],
     width: usize,
     height: usize,
     inside: Vec<bool>,
+    field: Vec<f32>,
 }
 
-/// The Catmull–Rom taps of the `n`-sample upsampling of `len` source pixels: per sample,
-/// the first tap's source index and the four weights.
-fn taps(len: usize) -> Vec<(isize, [f64; 4])> {
-    (0..len * UPSAMPLE)
-        .map(|j| {
-            let s = (j as f64 + 0.5) / UPSAMPLE as f64 - 0.5;
-            let i = s.floor();
-            let t = s - i;
-            let (t2, t3) = (t * t, t * t * t);
-            let w = [
-                0.5 * (-t + 2.0 * t2 - t3),
-                0.5 * (2.0 - 5.0 * t2 + 3.0 * t3),
-                0.5 * (t + 4.0 * t2 - 3.0 * t3),
-                0.5 * (-t2 + t3),
-            ];
-            (i as isize - 1, w)
-        })
-        .collect()
+/// The distance from `p` to the segment `a`–`b`, squared.
+fn segment_distance2(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
+    let (ex, ey) = (b[0] - a[0], b[1] - a[1]);
+    let (px, py) = (p[0] - a[0], p[1] - a[1]);
+    let len2 = ex * ex + ey * ey;
+    let t = if len2 > 0.0 {
+        ((px * ex + py * ey) / len2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let (dx, dy) = (px - t * ex, py - t * ey);
+    dx * dx + dy * dy
 }
 
-/// Steps 1–3: pad, upsample with separable Catmull–Rom, threshold.
-fn mask(glyph: &Glyph, pad: [usize; 2]) -> Mask {
+/// Steps 1–3: pad, trace the ink ([`outline`]), and sample the outline: inside by the
+/// non-zero winding rule, the exact distance to the nearest edge, clamped to
+/// ±[`FIELD_RANGE`].
+fn mask(glyph: &Glyph, pad: [usize; 2], pixel: [f32; 2]) -> Mask {
     assert_eq!(
         glyph.coverage.len(),
         glyph.width * glyph.rows,
         "glyph {:#04x}: coverage is not width × rows",
         glyph.ch
     );
-    let (pw, ph) = (glyph.width + 2 * pad[0], glyph.rows + 2 * pad[1]);
-    let source = |x: isize, y: isize| -> f64 {
-        let (gx, gy) = (x - pad[0] as isize, y - pad[1] as isize);
-        if gx < 0 || gy < 0 || gx >= glyph.width as isize || gy >= glyph.rows as isize {
-            0.0
+    let cover = |x: i32, y: i32| {
+        if x >= 0 && y >= 0 && (x as usize) < glyph.width && (y as usize) < glyph.rows {
+            f64::from(glyph.coverage[y as usize * glyph.width + x as usize])
         } else {
-            f64::from(glyph.coverage[gy as usize * glyph.width + gx as usize])
+            0.0
         }
     };
-    let (tx, ty) = (taps(pw), taps(ph));
-    let (width, height) = (tx.len(), ty.len());
-    // Horizontal pass, per source row.
-    let mut rows = vec![0.0f64; width * ph];
-    for y in 0..ph {
-        for (j, &(first, w)) in tx.iter().enumerate() {
-            rows[y * width + j] = (0..4)
-                .map(|k| w[k] * source(first + k as isize, y as isize))
-                .sum();
+    let unit = [f64::from(pixel[0]), f64::from(pixel[1])];
+    let polys = outline::polygons(&cover, INK, glyph.width as i32, glyph.rows as i32, unit);
+    let (width, height) = (
+        (glyph.width + 2 * pad[0]) * UPSAMPLE,
+        (glyph.rows + 2 * pad[1]) * UPSAMPLE,
+    );
+    // Sample centres in units, relative to the ink's top-left.
+    let at =
+        |j: usize, pad: usize, unit: f64| ((j as f64 + 0.5) / UPSAMPLE as f64 - pad as f64) * unit;
+    let xs: Vec<f64> = (0..width).map(|j| at(j, pad[0], unit[0])).collect();
+    let ys: Vec<f64> = (0..height).map(|i| at(i, pad[1], unit[1])).collect();
+    let edges: Vec<([f64; 2], [f64; 2])> = polys
+        .iter()
+        .flat_map(|p| (0..p.len()).map(move |i| (p[i], p[(i + 1) % p.len()])))
+        .collect();
+    // Inside: per sample row, the edges' crossings and their winding.
+    let mut inside = vec![false; width * height];
+    let mut crossings: Vec<(f64, i32)> = Vec::new();
+    for (i, &y) in ys.iter().enumerate() {
+        crossings.clear();
+        for &(a, b) in &edges {
+            let (lo, hi, w) = if a[1] < b[1] { (a, b, 1) } else { (b, a, -1) };
+            if lo[1] <= y && y < hi[1] {
+                let x = lo[0] + (y - lo[1]) / (hi[1] - lo[1]) * (hi[0] - lo[0]);
+                crossings.push((x, w));
+            }
+        }
+        crossings.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let (mut winding, mut c) = (0, 0);
+        for (j, &x) in xs.iter().enumerate() {
+            while c < crossings.len() && crossings[c].0 <= x {
+                winding += crossings[c].1;
+                c += 1;
+            }
+            inside[i * width + j] = winding != 0;
         }
     }
-    // Vertical pass and the threshold.
-    let row = |y: isize, j: usize| -> f64 {
-        if y < 0 || y >= ph as isize {
-            0.0
-        } else {
-            rows[y as usize * width + j]
+    // Distance: the edges bucketed into one-unit cells, each edge in every cell within
+    // FIELD_RANGE of its bounding box.
+    let range = f64::from(FIELD_RANGE);
+    let (x0, y0) = (xs[0], ys[0]);
+    let (bw, bh) = (
+        ((xs[width - 1] - x0) as usize) + 1,
+        ((ys[height - 1] - y0) as usize) + 1,
+    );
+    let mut buckets: Vec<Vec<usize>> = vec![Vec::new(); bw * bh];
+    let cell = |v: f64, origin: f64, n: usize| ((v - origin).floor().max(0.0) as usize).min(n - 1);
+    for (k, &(a, b)) in edges.iter().enumerate() {
+        let (cx0, cx1) = (
+            cell(a[0].min(b[0]) - range, x0, bw),
+            cell(a[0].max(b[0]) + range, x0, bw),
+        );
+        let (cy0, cy1) = (
+            cell(a[1].min(b[1]) - range, y0, bh),
+            cell(a[1].max(b[1]) + range, y0, bh),
+        );
+        for cy in cy0..=cy1 {
+            for cx in cx0..=cx1 {
+                buckets[cy * bw + cx].push(k);
+            }
         }
-    };
-    let mut inside = vec![false; width * height];
-    for (i, &(first, w)) in ty.iter().enumerate() {
-        for j in 0..width {
-            let v: f64 = (0..4).map(|k| w[k] * row(first + k as isize, j)).sum();
-            inside[i * width + j] = v >= THRESHOLD;
+    }
+    let mut field = vec![FIELD_RANGE; width * height];
+    for (i, &y) in ys.iter().enumerate() {
+        for (j, &x) in xs.iter().enumerate() {
+            let bucket = &buckets[cell(y, y0, bh) * bw + cell(x, x0, bw)];
+            let d2 = bucket
+                .iter()
+                .map(|&k| segment_distance2([x, y], edges[k].0, edges[k].1))
+                .fold(range * range, f64::min);
+            let d = d2.sqrt().min(range);
+            field[i * width + j] = (if inside[i * width + j] { -d } else { d }) as f32;
         }
     }
     Mask {
@@ -183,109 +265,8 @@ fn mask(glyph: &Glyph, pad: [usize; 2]) -> Mask {
         width,
         height,
         inside,
+        field,
     }
-}
-
-/// Felzenszwalb–Huttenlocher's 1-D squared distance transform with sample spacing `s`:
-/// `out[p] = min_q (s·(p − q))² + f[q]`. Infinite entries are no parabola; with none
-/// finite the output is infinite.
-fn edt_1d(f: &[f64], s: f64, out: &mut [f64], v: &mut [usize], z: &mut [f64]) {
-    let n = f.len();
-    let s2 = s * s;
-    let mut k: isize = -1;
-    for q in 0..n {
-        if !f[q].is_finite() {
-            continue;
-        }
-        loop {
-            if k < 0 {
-                k = 0;
-                v[0] = q;
-                z[0] = f64::NEG_INFINITY;
-                z[1] = f64::INFINITY;
-                break;
-            }
-            let p = v[k as usize];
-            let (qf, pf) = (q as f64, p as f64);
-            let x = ((f[q] + s2 * qf * qf) - (f[p] + s2 * pf * pf)) / (2.0 * s2 * (qf - pf));
-            if x <= z[k as usize] {
-                k -= 1;
-                continue;
-            }
-            k += 1;
-            v[k as usize] = q;
-            z[k as usize] = x;
-            z[k as usize + 1] = f64::INFINITY;
-            break;
-        }
-    }
-    if k < 0 {
-        out.fill(f64::INFINITY);
-        return;
-    }
-    let mut k = 0usize;
-    for (p, o) in out.iter_mut().enumerate() {
-        while z[k + 1] < p as f64 {
-            k += 1;
-        }
-        let d = p as f64 - v[k] as f64;
-        *o = s2 * d * d + f[v[k]];
-    }
-}
-
-/// The exact 2-D squared Euclidean distance, in units², from each sample to the nearest
-/// sample where `target` holds: columns first (spacing `sy`), then rows (spacing `sx`).
-fn edt_2d(target: &[bool], width: usize, height: usize, sx: f64, sy: f64) -> Vec<f64> {
-    let mut grid: Vec<f64> = target
-        .iter()
-        .map(|&t| if t { 0.0 } else { f64::INFINITY })
-        .collect();
-    let n = width.max(height);
-    let (mut f, mut out) = (vec![0.0; n], vec![0.0; n]);
-    let (mut v, mut z) = (vec![0usize; n], vec![0.0f64; n + 1]);
-    for x in 0..width {
-        for y in 0..height {
-            f[y] = grid[y * width + x];
-        }
-        edt_1d(&f[..height], sy, &mut out[..height], &mut v, &mut z);
-        for y in 0..height {
-            grid[y * width + x] = out[y];
-        }
-    }
-    for y in 0..height {
-        let row = &mut grid[y * width..(y + 1) * width];
-        f[..width].copy_from_slice(row);
-        edt_1d(&f[..width], sx, &mut out[..width], &mut v, &mut z);
-        row.copy_from_slice(&out[..width]);
-    }
-    grid
-}
-
-/// Step 4: the signed field over a mask, in units, clamped to ±[`FIELD_RANGE`].
-///
-/// A sample's distance is to the nearest sample centre of the other side, less half the
-/// finer sample spacing: an axis-aligned edge lies halfway between two samples, so the
-/// field's zero is on it, and with square samples (pixel x = y) its value is exact there.
-fn field(mask: &Mask, pixel: [f32; 2]) -> Vec<f32> {
-    let sx = f64::from(pixel[0]) / UPSAMPLE as f64;
-    let sy = f64::from(pixel[1]) / UPSAMPLE as f64;
-    let half = 0.5 * sx.min(sy);
-    let outside: Vec<bool> = mask.inside.iter().map(|&i| !i).collect();
-    let to_inside = edt_2d(&mask.inside, mask.width, mask.height, sx, sy);
-    let to_outside = edt_2d(&outside, mask.width, mask.height, sx, sy);
-    let range = f64::from(FIELD_RANGE);
-    mask.inside
-        .iter()
-        .zip(to_inside.iter().zip(&to_outside))
-        .map(|(&inside, (&di, &dout))| {
-            let d = if inside {
-                -(dout.sqrt() - half)
-            } else {
-                di.sqrt() - half
-            };
-            d.clamp(-range, range) as f32
-        })
-        .collect()
 }
 
 /// Build the atlas: steps 1–5 for every glyph of `font`, in order.
@@ -307,7 +288,7 @@ pub fn build(font: &Font) -> Atlas {
             "glyph {:#04x} is in the font twice",
             glyph.ch
         );
-        let mask = mask(glyph, pad);
+        let mask = mask(glyph, pad, font.pixel);
         let (w, h) = (mask.width as u32, mask.height as u32);
         assert!(
             w <= MAX_ATLAS_WIDTH,
@@ -330,7 +311,7 @@ pub fn build(font: &Font) -> Atlas {
                 -(mask.pad[1] as f32) * font.pixel[1],
             ],
         });
-        fields.push(([x, y, w, h], field(&mask, font.pixel)));
+        fields.push(([x, y, w, h], mask.field));
         used_width = used_width.max(x + w);
         shelf = shelf.max(h);
         x += w + 1;
@@ -370,7 +351,7 @@ pub fn mask_stats(font: &Font) -> Stats {
     let (mut min_ratio, mut max_ratio) = (f64::INFINITY, f64::NEG_INFINITY);
     let (mut worst_cell, mut cells, mut cells_within_third) = (0.0f64, 0usize, 0usize);
     for glyph in &font.glyphs {
-        let mask = mask(glyph, pad);
+        let mask = mask(glyph, pad, font.pixel);
         let area = mask.inside.iter().filter(|&&i| i).count() as f64 / samples;
         let coverage: f64 = glyph.coverage.iter().map(|&c| f64::from(c)).sum();
         if coverage > 0.0 {
@@ -461,26 +442,18 @@ mod tests {
                 let d = f64::from(at(&atlas, &cell, x, y));
                 let inside = (0.0..4.0).contains(&ux) && (0.0..4.0).contains(&uy);
                 if inside {
-                    // Catmull–Rom rounds the corners (a separable product of two
-                    // edge ramps falls below 0.5 there): within a unit of a corner the
-                    // nearest edge is not the field's.
-                    let ex = ux.min(4.0 - ux);
-                    let ey = uy.min(4.0 - uy);
-                    let edge = ex.min(ey);
-                    if ex.max(ey) < 1.0 {
-                        // Rounded, but never by more than 0.2 (measured worst: +0.177).
-                        assert!(
-                            -edge - 1.0 / 16.0 <= d && d <= -edge + 0.2,
-                            "({x}, {y}) near a corner: {d} vs −{edge}"
-                        );
-                        continue;
-                    }
-                    assert!((d + edge).abs() <= 1.0 / 16.0, "({x}, {y}): {d} vs −{edge}");
+                    // The traced square is the pixels' own square, corners and all: the
+                    // field is the distance to its nearest side, to f16's precision.
+                    let edge = ux.min(4.0 - ux).min(uy).min(4.0 - uy);
+                    assert!((d + edge).abs() <= 2e-3, "({x}, {y}): {d} vs −{edge}");
                 } else {
                     let dx = (-ux).max(ux - 4.0).max(0.0);
                     let dy = (-uy).max(uy - 4.0).max(0.0);
                     let out = (dx * dx + dy * dy).sqrt();
                     assert!(d > 0.0, "({x}, {y}) is outside: {d}");
+                    if out < 2.0 {
+                        assert!((d - out).abs() <= 2e-3, "({x}, {y}): {d} vs {out}");
+                    }
                     if out >= 3.0 {
                         assert_eq!(d, 2.0, "({x}, {y}) is {out} out");
                     }
@@ -490,6 +463,40 @@ mod tests {
         // The cell's edges are three units out: the field is clamped there.
         assert_eq!(at(&atlas, &cell, 0, 0), 2.0);
         assert_eq!(at(&atlas, &cell, w - 1, h / 2), 2.0);
+    }
+
+    /// A straight anti-aliased edge lands where its grey says: a 6 × 6 block whose right
+    /// column is 0.25 covered has its right side 0.25 past the full columns (x = 5.25), as
+    /// a straight line.
+    #[test]
+    fn a_grey_edge_is_placed_by_its_coverage() {
+        let coverage = (0..36)
+            .map(|i| if i % 6 == 5 { 0.25 } else { 1.0 })
+            .collect();
+        // The grey column is not ink: below INK, it moves the edge out from x = 5.
+        let atlas = build(&Font {
+            pixel: [1.0, 1.0],
+            glyphs: vec![Glyph {
+                ch: b'#',
+                width: 6,
+                rows: 6,
+                coverage,
+            }],
+        });
+        for k in 0..=20 {
+            let y = 1.5 + 3.0 * k as f32 / 20.0;
+            // Bisect the field's zero along the row.
+            let (mut lo, mut hi) = (4.0f32, 6.0f32);
+            for _ in 0..30 {
+                let mid = 0.5 * (lo + hi);
+                if atlas.field_at(b'#', [mid, y]).unwrap() < 0.0 {
+                    lo = mid
+                } else {
+                    hi = mid
+                }
+            }
+            assert!((lo - 5.25).abs() < 0.01, "row {y}: the edge is at {lo}");
+        }
     }
 
     #[test]

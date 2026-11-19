@@ -123,6 +123,193 @@ fn classic_rings_are_the_cpu_model() {
     }
 }
 
+/// The shader's rotated-grid sample offsets, in output pixels.
+const RGSS: [[f64; 2]; 4] = [
+    [-0.125, -0.375],
+    [0.375, -0.125],
+    [0.125, 0.375],
+    [-0.375, 0.125],
+];
+
+/// Smooth's rings are the CPU model (`rings::smooth_point`), four samples a
+/// pixel averaged in linear light: the first pass with whole entries, the
+/// second pass and its flash with the tables read as continuous ramps
+/// (review round 3). At 4:3 a reference cell is 5 × 6 output pixels. Pixels
+/// with a sample within 0.02 of a band of a hard edge are left out: there
+/// f32 and f64 may put the sample on different sides.
+#[test]
+fn smooth_rings_are_the_cpu_model() {
+    let Some(mut rig) = Rig::new() else { return };
+    let (w, h) = (1600u32, 1200u32);
+    for tick in [100.5, 350.43, 1000.0, 1248.0] {
+        let rgba = rig.render(tick, Style::Smooth, w, h);
+        let p = rings::params(tick, Style::Smooth);
+        let (mut checked, mut all) = (0usize, 0usize);
+        for py in (1..h as usize).step_by(3) {
+            for px in (1..w as usize).step_by(3) {
+                all += 1;
+                let mut linear = [0.0f32; 3];
+                let mut margin = f64::MAX;
+                for [ox, oy] in RGSS {
+                    let q = [
+                        (px as f64 + 0.5 + ox) / 5.0 - 0.5,
+                        (py as f64 + 0.5 + oy) / 6.0 - 0.5,
+                    ];
+                    let point = rings::smooth_point(&p, q);
+                    margin = margin.min(point.margin);
+                    for (sum, v) in linear.iter_mut().zip(point.colour) {
+                        *sum += srgb::decode(v.clamp(0.0, 63.0) / 63.0) / 4.0;
+                    }
+                }
+                if margin < 0.02 {
+                    continue;
+                }
+                checked += 1;
+                let got = pixel(&rgba, w, px, py);
+                for c in 0..3 {
+                    let want = (255.0 * srgb::encode(linear[c])).round();
+                    assert!(
+                        (f32::from(got[c]) - want).abs() <= 2.0,
+                        "tick {tick} ({px}, {py}): {got:?}, want {want} in channel {c}"
+                    );
+                }
+            }
+        }
+        assert!(checked * 10 >= all * 7, "tick {tick}: {checked} of {all}");
+    }
+}
+
+/// Review round 3, "Maybe smoother color gradients in the first part": the
+/// interference's bands were flat, eight levels a ring, 40 8-bit codes
+/// apart (two steps of 121 at the ring's edge). Read as ramps, no band is
+/// flat: along every eighth row of a 1280×720 frame at tick 350.43, fewer
+/// than one neighbouring pair of pixels in 20 is equal. Before, 68% were.
+#[test]
+fn the_second_pass_has_no_flat_bands() {
+    let Some(mut rig) = Rig::new() else { return };
+    let (w, h) = (1280u32, 720u32);
+    let rgba = rig.render(350.43, Style::Smooth, w, h);
+    let (mut flat, mut pairs) = (0usize, 0usize);
+    for y in (4..h as usize).step_by(8) {
+        for x in 0..w as usize - 1 {
+            pairs += 1;
+            flat += usize::from(pixel(&rgba, w, x, y) == pixel(&rgba, w, x + 1, y));
+        }
+    }
+    assert!(
+        flat * 20 < pairs,
+        "{flat} of {pairs} neighbouring pixels are equal: flat bands"
+    );
+}
+
+/// The wipe's page colour with no flash (index 15); the cleared part is black.
+const PAGE: [u8; 3] = [45, 52, 60];
+
+/// Checks every pixel of a wipe frame with no flash: the strips before
+/// `strip` are cleared, `strip` is cleared over `share` of its length, and
+/// the rest is the page.
+///
+/// - Upright: four columns, the first at the left, each cleared from the top.
+/// - `turned`: four strips across the frame, the first at the top, each
+///   cleared from the right edge.
+///
+/// The one line of pixels the clearing edge crosses is a blend and is left
+/// out.
+fn assert_wipe(
+    rgba: &[u8],
+    (w, h): (u32, u32),
+    turned: bool,
+    strip: usize,
+    share: f64,
+    what: &str,
+) {
+    let (mut cleared, mut page) = (0usize, 0usize);
+    for y in 0..h as usize {
+        for x in 0..w as usize {
+            // The pixel's strip, and its centre's depth into the strip from
+            // the strip's start, in pixels.
+            let (s, depth, length) = if turned {
+                (4 * y / h as usize, f64::from(w) - (x as f64 + 0.5), w)
+            } else {
+                (4 * x / w as usize, y as f64 + 0.5, h)
+            };
+            let edge = share * f64::from(length);
+            if s == strip && (depth - edge).abs() < 0.5 {
+                continue;
+            }
+            let clear = s < strip || (s == strip && depth < edge);
+            let want = if clear { [0; 3] } else { PAGE };
+            assert_colour(pixel(rgba, w, x, y), want, &format!("{what} ({x}, {y})"));
+            cleared += usize::from(clear);
+            page += usize::from(!clear);
+        }
+    }
+    assert!(
+        cleared > 0 && page > 0,
+        "{what}: {cleared} cleared, {page} page"
+    );
+}
+
+/// The wipe frames the layout tests read: (tick, the strip being cleared,
+/// its cleared share). At 1312 the first band's n is 10, 55 of 200 rows; at
+/// 1350 the first band is clear and the second's n is 12, 78 rows. The
+/// flash is 0 at both.
+const WIPE_FRAMES: [(f64, usize, f64); 2] = [(1312.0, 0, 55.0 / 200.0), (1350.0, 1, 78.0 / 200.0)];
+
+/// Review round 3, "rotate the effect 90 degrees and start the animation
+/// with a strip at the top of the screen": in a portrait frame smooth lays
+/// the four wipes out on the frame's side (`srr_core::StripLayout`), four
+/// strips across the frame, the first at the top, each cleared from the
+/// right edge toward the left. Before, they were four columns a quarter of
+/// the width each.
+#[test]
+fn the_portrait_wipe_starts_with_a_strip_at_the_top() {
+    let Some(mut rig) = Rig::new() else { return };
+    for (w, h) in [(180, 320), (240, 320), (240, 244)] {
+        for (tick, strip, share) in WIPE_FRAMES {
+            let rgba = rig.render(tick, Style::Smooth, w, h);
+            let what = format!("smooth {w}x{h} tick {tick}");
+            assert_wipe(&rgba, (w, h), true, strip, share, &what);
+        }
+    }
+}
+
+/// Landscape, 4:3 and square frames keep the four columns, each cleared
+/// from the top, and so does classic in every shape.
+#[test]
+fn landscape_and_classic_wipes_keep_their_columns() {
+    let Some(mut rig) = Rig::new() else { return };
+    let shapes = [(320, 180), (320, 240), (240, 240), (180, 320)];
+    for (style, shapes) in [(Style::Smooth, &shapes[..3]), (Style::Classic, &shapes[..])] {
+        for &(w, h) in shapes {
+            for (tick, strip, share) in WIPE_FRAMES {
+                let rgba = rig.render(tick, style, w, h);
+                let what = format!("{style:?} {w}x{h} tick {tick}");
+                assert_wipe(&rgba, (w, h), false, strip, share, &what);
+            }
+        }
+    }
+}
+
+/// The turned wipe ends as the upright one: all four strips clear (black,
+/// tick 1425) and then the white page (1436), the same frame as classic's.
+#[test]
+fn the_portrait_wipe_ends_as_before() {
+    let Some(mut rig) = Rig::new() else { return };
+    let (w, h) = (180, 320);
+    for (tick, value) in [(1425.0, 0u8), (1436.0, 255)] {
+        let smooth = rig.render(tick, Style::Smooth, w, h);
+        assert!(
+            smooth.chunks(4).all(|p| p[..3] == [value; 3]),
+            "tick {tick}: not all {value}"
+        );
+        assert!(
+            smooth == rig.render(tick, Style::Classic, w, h),
+            "tick {tick}"
+        );
+    }
+}
+
 /// At 4:3 a troll pixel is 5 × 3 output pixels, its palette colour.
 #[test]
 fn classic_troll_is_its_palette() {
@@ -189,13 +376,11 @@ fn classic_9_16_troll_has_no_black_side_columns() {
     assert!(rows > 150, "{rows} rows within the picture");
 }
 
-/// Ruling TC4: in 9:16 the rows above the picture repeat its top row (no
-/// flat band). Ruling TC6: at rest, smooth extends the painted columns 44 and
-/// 276 over the asset's index-0 margins in every shape, 4:3 included;
-/// classic keeps the original's black margins. Smooth's margins are checked
-/// against the pixel at the painted edge columns.
+/// Classic keeps the original's picture and rulings TC4 and TC6 as they
+/// were: in 9:16 the rows above the picture repeat its top row, and 16:9 at
+/// rest shows the asset's black border, clamped beyond the frame.
 #[test]
-fn the_troll_extends_its_edges_at_rest() {
+fn the_classic_troll_keeps_the_originals_margins() {
     let Some(mut rig) = Rig::new() else { return };
     let picture = rig.timeline.picture().clone();
     let colour = |x: i64, y: i64| {
@@ -212,7 +397,6 @@ fn the_troll_extends_its_edges_at_rest() {
     );
     assert_colour(pixel(&rgba, w, 90, 0), colour(tx, 0), "9:16 top row");
 
-    // Classic 16:9 at rest: the original's black margins, clamped beyond.
     let (w, h) = (320, 180);
     let rgba = rig.render(3600.0, Style::Classic, w, h);
     let (tx, ty) = texel(w, h, 0, 90);
@@ -228,57 +412,176 @@ fn the_troll_extends_its_edges_at_rest() {
         [0; 3],
         "classic 16:9 right column"
     );
+    let rgba = rig.render(3480.0, Style::Classic, w, h);
+    assert_eq!(pixel(&rgba, w, 0, 90), [0; 3], "classic 16:9 mid-pan");
+}
 
-    // Smooth at 4:3: the margins carry columns 44 and 276 on every row
-    // (the margin is compared with the pixel at the painted edge).
-    let (w, h) = (1600, 1200);
-    let rgba = rig.render(3600.0, Style::Smooth, w, h);
-    let close = |got: [u8; 3], want: [u8; 3], what: &str| {
-        for c in 0..3 {
-            assert!(got[c].abs_diff(want[c]) <= 1, "{what}: {got:?} vs {want:?}");
-        }
+/// The painting's box in the troll's units (x, 0.6·row): columns 44–276,
+/// rows 0–399.
+const BOX_LO: [f64; 2] = [44.0, 0.0];
+const BOX_HI: [f64; 2] = [277.0, 240.0];
+
+/// What a smooth troll frame must show (review round 3, "Leave the black
+/// border on the image", drawn the JPLOGO way): the painting whole, nothing
+/// of it extended past its edge, and around it the stage.
+///
+/// - A pixel wholly outside the painting's box is the stage's display value
+///   (`Stage::display`, the CPU twin of `picture_stage`) times `shown`, plus
+///   the flash's 6-bit `fade`; so it is at most a fifth of full brightness
+///   when there is no flash.
+/// - A pixel whose footprint lies inside one painted pixel is that pixel's
+///   palette colour plus `fade`.
+///
+/// The painting's edge is the pixels between the two, at most one a row or
+/// column: pixels within two of it on either side are among those checked.
+/// `slide` moves the picture right, in units. Every `step`th row is read.
+fn assert_troll_on_its_stage(
+    rgba: &[u8],
+    (w, h): (u32, u32),
+    picture: &techno::troll::Picture,
+    (slide, fade, shown): (f64, f64, f64),
+    step: usize,
+    what: &str,
+) {
+    let stage = techno::troll::stage(picture);
+    let k = troll_transform(&Framing {
+        width: w,
+        height: h,
+    })
+    .map(f64::from);
+    let lo = [k[2], k[3]];
+    let hi = [f64::from(w) * k[0] + k[2], f64::from(h) * k[1] + k[3]];
+    let centre = [160.5 + slide, 120.0];
+    let interior = |s: f64, f: f64| {
+        let fr = s - s.floor();
+        fr >= f / 2.0 + 0.02 && fr <= 1.0 - f / 2.0 - 0.02
     };
-    for y in 20..380usize {
-        let py = 3 * y + 1;
-        let left = pixel(&rgba, w, 5 * 44 + 2, py);
-        let right = pixel(&rgba, w, 5 * 276 + 2, py);
-        close(
-            pixel(&rgba, w, 5 * 20 + 2, py),
-            left,
-            &format!("left ({y})"),
-        );
-        close(
-            pixel(&rgba, w, 5 * 300 + 2, py),
-            right,
-            &format!("right ({y})"),
-        );
-    }
-
-    // Smooth fades the extension in over 3497–3505: at 3497 (no fade, at
-    // rest) the margins are still black.
-    let rgba = rig.render(3497.0, Style::Smooth, w, h);
-    for y in [100usize, 200, 300] {
-        for x in [0usize, 10, 319] {
-            assert_eq!(
-                pixel(&rgba, w, 5 * x + 2, 3 * y + 1),
-                [0; 3],
-                "smooth 3497 ({x}, {y})"
-            );
+    let six = |v: f64| 255.0 * (v + fade).min(63.0) / 63.0;
+    let (mut outside, mut inside, mut beside_out, mut beside_in) = (0usize, 0usize, 0, 0);
+    for py in (0..h as usize).step_by(step) {
+        for px in 0..w as usize {
+            let r = [
+                (px as f64 + 0.5) * k[0] + k[2],
+                (py as f64 + 0.5) * k[1] + k[3],
+            ];
+            // The pixel's footprint against the box, with a small margin.
+            let x = [r[0] - slide - 0.51 * k[0], r[0] - slide + 0.51 * k[0]];
+            let y = [r[1] - 0.51 * k[1], r[1] + 0.51 * k[1]];
+            let out =
+                x[1] <= BOX_LO[0] || x[0] >= BOX_HI[0] || y[1] <= BOX_LO[1] || y[0] >= BOX_HI[1];
+            let within =
+                x[0] >= BOX_LO[0] && x[1] <= BOX_HI[0] && y[0] >= BOX_LO[1] && y[1] <= BOX_HI[1];
+            // Within two and a half pixels of the painting's left or right
+            // edge: the two pixels on either side of the one it crosses.
+            let beside = (r[0] - slide - BOX_LO[0]).abs() < 2.5 * k[0]
+                || (r[0] - slide - BOX_HI[0]).abs() < 2.5 * k[0];
+            let got = pixel(rgba, w, px, py);
+            if out {
+                let d = stage.display(r, centre, [116.5, 120.0], lo, hi);
+                for c in 0..3 {
+                    let want = six(d[c] * shown * 63.0);
+                    assert!(
+                        (f64::from(got[c]) - want).abs() <= 2.0,
+                        "{what} ({px}, {py}): {got:?} outside the painting, stage {want:.1} in {c}"
+                    );
+                    assert!(
+                        fade > 0.0 || got[c] <= 52,
+                        "{what} ({px}, {py}): {got:?} is brighter than a stage"
+                    );
+                }
+                outside += 1;
+                beside_out += usize::from(beside);
+            } else if within {
+                let (sx, sy) = (r[0] - slide, r[1] / 0.6);
+                if !interior(sx, k[0]) || !interior(sy, k[1] / 0.6) {
+                    continue;
+                }
+                let index = picture.pixels[sy as usize * 320 + sx as usize];
+                let entry = picture.palette[usize::from(index)];
+                for c in 0..3 {
+                    let want = six(f64::from(entry[c]));
+                    assert!(
+                        (f64::from(got[c]) - want).abs() <= 2.0,
+                        "{what} ({px}, {py}) source ({sx:.3}, {sy:.3}): {got:?}, want {want:.1} in {c}"
+                    );
+                }
+                inside += 1;
+                beside_in += usize::from(beside);
+            }
         }
     }
-
-    // During the pan the sides stay the picture's own (black) edge.
-    let (w, h) = (320, 180);
-    for style in [Style::Classic, Style::Smooth] {
-        let rgba = rig.render(3480.0, style, w, h);
-        assert_eq!(pixel(&rgba, w, 0, 90), [0; 3], "{style:?} 16:9 mid-pan");
+    assert!(inside > 1000, "{what}: {inside} painted pixels checked");
+    if lo[0] < BOX_LO[0] - 2.0 * k[0] || lo[1] < BOX_LO[1] - 2.0 * k[1] {
+        assert!(outside > 1000, "{what}: {outside} stage pixels checked");
     }
+    if lo[0] < BOX_LO[0] - 2.0 * k[0] {
+        assert!(
+            beside_out > 0 && beside_in > 0,
+            "{what}: {beside_out} stage and {beside_in} painted pixels at the edge"
+        );
+    }
+}
+
+/// Review round 3, "Leave the black border on the image. Same for all
+/// static images": smooth showed the troll's painted edge columns smeared
+/// over the picture's black border and on to the frame's edge (rulings TC4
+/// and TC6), and its top and bottom rows smeared up and down a portrait
+/// frame. Now the painting is whole and its edge is an edge, in every
+/// shape, and what the original shows black is the stage.
+#[test]
+fn the_smooth_troll_keeps_its_border() {
+    let Some(mut rig) = Rig::new() else { return };
+    let picture = rig.timeline.picture().clone();
+    for (w, h) in [(1600, 900), (1200, 900), (900, 900), (900, 1600)] {
+        let rgba = rig.render(3600.0, Style::Smooth, w, h);
+        let what = format!("{w}x{h} at rest");
+        assert_troll_on_its_stage(&rgba, (w, h), &picture, (0.0, 0.0, 1.0), 7, &what);
+    }
+}
+
+/// The border flashes with the picture, as the original's black border
+/// does (its index 0 takes the fade's offset too): at 3498 every colour is
+/// 45 six-bit units up.
+#[test]
+fn the_smooth_trolls_border_flashes_with_it() {
+    let Some(mut rig) = Rig::new() else { return };
+    let picture = rig.timeline.picture().clone();
+    let (w, h) = (1600, 900);
+    let rgba = rig.render(3498.0, Style::Smooth, w, h);
+    assert_troll_on_its_stage(&rgba, (w, h), &picture, (0.0, 45.0, 1.0), 7, "the flash");
+}
+
+/// During the pan the painting slides in whole, its left edge an edge, and
+/// the stage comes up with the square root of the share of the painting
+/// that is inside the frame (JPLOGO's entry rule). At 3480 `xpos` is 144.
+#[test]
+fn the_smooth_troll_slides_in_on_its_stage() {
+    let Some(mut rig) = Rig::new() else { return };
+    let picture = rig.timeline.picture().clone();
+    let (w, h) = (1600, 900);
+    let k = troll_transform(&Framing {
+        width: w,
+        height: h,
+    })
+    .map(f64::from);
+    let right = f64::from(w) * k[0] + k[2];
+    let slide = (320.0 - 144.0) / 320.0 * right;
+    let shown = ((right - (44.0 + slide)) / 233.0).clamp(0.0, 1.0).sqrt();
+    assert!(shown > 0.3 && shown < 0.9, "{shown}");
+    let rgba = rig.render(3480.0, Style::Smooth, w, h);
+    assert_troll_on_its_stage(&rgba, (w, h), &picture, (slide, 0.0, shown), 7, "the pan");
+    // Before the painting reaches the frame the stage is dark.
+    let rgba = rig.render(3450.0, Style::Smooth, w, h);
+    assert!(
+        rgba.chunks(4).all(|p| p[..3] == [0; 3]),
+        "3450 is not black"
+    );
 }
 
 /// Sharp pixels (sharp-pixels spec §4.3): at rest at 1500×1125 (4.6875 px a
 /// column, 2.8125 a row) every output pixel whose footprint lies inside one
-/// troll pixel is that pixel's palette colour. Columns 45..=275 only: outside
-/// them ruling TC6 extends the painted columns on purpose.
+/// troll pixel is that pixel's palette colour. Columns 45..=275 only: the
+/// painting's edge columns are `the_smooth_troll_keeps_its_border`'s.
 #[test]
 fn the_smooth_troll_is_its_pixels() {
     let Some(mut rig) = Rig::new() else { return };

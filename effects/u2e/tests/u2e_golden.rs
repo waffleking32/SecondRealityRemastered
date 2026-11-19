@@ -370,6 +370,74 @@ fn smooth_fades_the_column_in() {
     assert_eq!(at(253, 90), [0, 0, 0]);
 }
 
+/// Review round 3, "a similar transition at the beginning of U2E": in a
+/// portrait frame smooth lays the intro out on the frame's side
+/// (`srr_core::StripLayout`). The column is a band across the frame, the
+/// layout's left side at the top: u ∈ [68, 253) runs down the frame, rows 68
+/// to 252 of 320, in 9:16 and in 3:4. Before, it was a column 58% of the
+/// width. Tick 40: the band is white on black; tick 85: the strips above and
+/// below it are at 36; from 99 the frame is white, as it was.
+#[test]
+fn the_portrait_intro_is_a_band_across_the_frame() {
+    let Some(gpu) = require_adapter() else { return };
+    let tl = Timeline::new();
+    let mut pass = U2ePass::new(&gpu);
+    for (w, h) in [(180u32, 320u32), (240, 320)] {
+        for (tick, sides) in [(40.0, 0u8), (85.0, 36), (99.0, 63), (200.0, 63)] {
+            let rgba = render_style(&gpu, &mut pass, &tl, tick, w, h, Style::Smooth);
+            let sides = display8([sides; 3]);
+            for y in 0..h {
+                let want = if (68..253).contains(&y) {
+                    [255; 3]
+                } else {
+                    sides
+                };
+                for x in 0..w {
+                    let at = ((y * w + x) * 4) as usize;
+                    assert_eq!(rgba[at..at + 3], want, "{w}x{h} tick {tick} ({x}, {y})");
+                }
+            }
+        }
+    }
+}
+
+/// Landscape, 4:3 and square frames keep the upright column in smooth, and
+/// classic keeps it in every shape. Each of these views is 320 units wide,
+/// so pixel x spans u ∈ [x, x + 1)·320/w; smooth's pixels the column's edge
+/// crosses are blends and are left out, classic tests the pixel's centre.
+#[test]
+fn landscape_and_classic_intros_keep_their_column() {
+    let Some(gpu) = require_adapter() else { return };
+    let tl = Timeline::new();
+    let mut pass = U2ePass::new(&gpu);
+    let shapes = [(320u32, 180u32), (320, 240), (240, 240), (180, 320)];
+    for (style, shapes) in [(Style::Smooth, &shapes[..3]), (Style::Classic, &shapes[..])] {
+        for &(w, h) in shapes {
+            // Tick 60: the column is 63 and the sides 0 in both styles.
+            let rgba = render_style(&gpu, &mut pass, &tl, 60.0, w, h, style);
+            let k = 320.0 / f64::from(w);
+            let (mut white, mut black) = (0, 0);
+            for x in 0..w {
+                let (u0, u1) = (f64::from(x) * k, f64::from(x + 1) * k);
+                let want = match style {
+                    Style::Classic => (68.0..253.0).contains(&((u0 + u1) / 2.0)),
+                    Style::Smooth if u0 >= 68.0 && u1 <= 253.0 => true,
+                    Style::Smooth if u1 <= 68.0 || u0 >= 253.0 => false,
+                    Style::Smooth => continue,
+                };
+                white += u32::from(want);
+                black += u32::from(!want);
+                let want = if want { [255; 3] } else { [0; 3] };
+                for y in 0..h {
+                    let at = ((y * w + x) * 4) as usize;
+                    assert_eq!(rgba[at..at + 3], want, "{style:?} {w}x{h} ({x}, {y})");
+                }
+            }
+            assert!(white > w / 2 && black > w / 3, "{style:?} {w}x{h}");
+        }
+    }
+}
+
 /// Smooth's column edges are exact coverage. At 331 × 180 the view is 331
 /// units wide, u = x − 5.5 at a pixel's left edge, so pixels 73 and 258 are
 /// half covered by the column u ∈ [68, 253).

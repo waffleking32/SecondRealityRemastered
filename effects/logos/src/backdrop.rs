@@ -4,30 +4,29 @@
 //! desaturated, behind the jelly's silhouette.
 //!
 //! Smooth JPLOGO's palette is constant (the strip's own, no fade), so the
-//! blurred picture is constant too and is built once here, on the CPU: the
-//! strip's colours in linear light, box-reduced to mip level
-//! [`BACKDROP_LEVEL`], then a separable Gaussian of [`BACKDROP_SIGMA`]
-//! level-0 texels (clamp-to-edge), stored sRGB-encoded as `Rgba8Unorm`.
-//! What makes it track the jelly (its rows, bulge and entry) is the mapping
-//! in `logos.wgsl` (`backdrop`), per pixel.
+//! blurred picture is constant too and is built once, on the CPU, by
+//! `srr_picture::stage::build` (which this module's builder became in review
+//! round 3, when the troll took the same stage): the strip's colours in
+//! linear light, box-reduced to mip level [`BACKDROP_LEVEL`], then a
+//! separable Gaussian of [`BACKDROP_SIGMA`] level-0 texels (clamp-to-edge),
+//! stored sRGB-encoded as `Rgba8Unorm`. What makes it track the jelly (its
+//! rows, bulge and entry) is the mapping in `logos.wgsl` (`backdrop`), per
+//! pixel.
 
 use srr_gpu::srgb;
+use srr_picture::stage;
 
 use crate::picture::Picture;
 
 /// The mip level the blur runs at: 2× box reduction per level.
-pub const BACKDROP_LEVEL: u32 = 1;
+pub const BACKDROP_LEVEL: u32 = stage::LEVEL;
 /// The Gaussian's standard deviation in level-0 strip texels (the strip is
 /// 185 × 400): about 9% of its width.
-pub const BACKDROP_SIGMA: f64 = 16.0;
+pub const BACKDROP_SIGMA: f64 = stage::SIGMA;
 
 /// The blurred picture: `width × height` RGBA8 texels, sRGB-encoded. Texel
 /// `(i, j)` covers strip texels `[i·2^L, (i+1)·2^L)` × `[j·2^L, (j+1)·2^L)`.
-pub struct Backdrop {
-    pub width: usize,
-    pub height: usize,
-    pub rgba: Vec<u8>,
-}
+pub type Backdrop = stage::Stage;
 
 /// The strip's colour at an index, linear (the shader's `colour` with the
 /// fade held).
@@ -37,70 +36,32 @@ fn linear(p: &Picture, index: u8) -> [f64; 3] {
 
 /// Builds the backdrop of `strip` (JPLOGO's 185×400 strip).
 pub fn build(strip: &Picture) -> Backdrop {
-    let step = 1usize << BACKDROP_LEVEL;
-    let (w, h) = (strip.width.div_ceil(step), strip.height.div_ceil(step));
-    // The box reduction, clamping at the strip's right and bottom edges.
-    let mut img = vec![[0.0f64; 3]; w * h];
-    for j in 0..h {
-        for i in 0..w {
-            let mut sum = [0.0; 3];
-            for dy in 0..step {
-                for dx in 0..step {
-                    let x = (i * step + dx).min(strip.width - 1);
-                    let y = (j * step + dy).min(strip.height - 1);
-                    let c = linear(strip, strip.pixels[y * strip.width + x]);
-                    (0..3).for_each(|k| sum[k] += c[k]);
-                }
-            }
-            img[j * w + i] = sum.map(|v| v / (step * step) as f64);
-        }
-    }
-    let sigma = BACKDROP_SIGMA / step as f64;
-    let radius = (3.0 * sigma).ceil() as isize;
-    let kernel: Vec<f64> = (-radius..=radius)
-        .map(|d| (-(d * d) as f64 / (2.0 * sigma * sigma)).exp())
-        .collect();
-    let total: f64 = kernel.iter().sum();
-    let kernel: Vec<f64> = kernel.iter().map(|k| k / total).collect();
-    let blur = |src: &[[f64; 3]], horizontal: bool| -> Vec<[f64; 3]> {
-        let mut out = vec![[0.0; 3]; w * h];
-        for j in 0..h {
-            for i in 0..w {
-                let mut sum = [0.0; 3];
-                for (n, k) in kernel.iter().enumerate() {
-                    let d = n as isize - radius;
-                    let (x, y) = if horizontal {
-                        ((i as isize + d).clamp(0, w as isize - 1) as usize, j)
-                    } else {
-                        (i, (j as isize + d).clamp(0, h as isize - 1) as usize)
-                    };
-                    let c = src[y * w + x];
-                    (0..3).for_each(|ch| sum[ch] += k * c[ch]);
-                }
-                out[j * w + i] = sum;
-            }
-        }
-        out
-    };
-    let img = blur(&blur(&img, true), false);
-    let rgba = img
-        .iter()
-        .flat_map(|c| {
-            let e = c.map(|v| (255.0 * srgb::encode(v as f32)).round().clamp(0.0, 255.0) as u8);
-            [e[0], e[1], e[2], 255]
-        })
-        .collect();
-    Backdrop {
-        width: w,
-        height: h,
-        rgba,
-    }
+    stage::build(strip.width, strip.height, |x, y| {
+        linear(strip, strip.pixels[y * strip.width + x])
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::picture;
+    use sha2::{Digest, Sha256};
+
+    /// The shared builder is this module's own, moved: the backdrop's bytes
+    /// are what they were before review round 3.
+    #[test]
+    fn the_backdrop_is_what_it_was() {
+        let b = build(&picture::jplogo_strip().unwrap());
+        let hash: String = Sha256::digest(&b.rgba)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(
+            hash,
+            "8db8dd92dd238e2f68c65f0a1c3d6120dff711a96ca32e8ceb78b6e27a43610a"
+        );
+        assert_eq!((BACKDROP_LEVEL, BACKDROP_SIGMA), (1, 16.0));
+    }
 
     #[test]
     fn the_backdrop_is_a_smooth_bright_field() {

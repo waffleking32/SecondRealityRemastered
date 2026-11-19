@@ -13,11 +13,20 @@
 //!   from the 1× star indices, the band and the ground gains, and
 //!   `srr-picture`'s mip pass boxes it down.
 //!
+//! - the stars (review round 3): the near map, `R32Uint` 640 × 550 (the
+//!   sky grid of [`crate::stars`]: each texel's offset and count into the
+//!   near entries, [`stars::near`]), the near entries and the stars' records
+//!   ([`GpuStar`]) in storage buffers, and the landscape clock, a uniform a
+//!   part sets with [`LandscapeGpu::set_clock`] before it draws;
+//!
 //! and makes two samplers: the canvas's (mirror-repeat in u, clamp in v,
 //! linear with linear mips) and a linear clamp-to-edge one, which a part may
 //! use for its own textures through `landscape_linear_clamp`.
 //!
-//! The WGSL declares all five in `@group(LANDSCAPE_GROUP)`: a part builds its
+//! The canvas is composed from the sky and the band without their stars
+//! ([`Canvas::smooth`]); classic's index panorama keeps them.
+//!
+//! The WGSL declares all nine in `@group(LANDSCAPE_GROUP)`: a part builds its
 //! pipeline layout with [`LandscapeGpu::layout`] at that index and binds
 //! [`LandscapeGpu::bind_group`] there.
 
@@ -26,6 +35,7 @@ use srr_picture::{Enhanced, Enhancer, Input, MaskRule, Palette, art};
 
 use crate::canvas::{ART_SCALE, Canvas, EXTEND};
 use crate::panorama::{BAND_ROWS, PALETTE_ENTRIES, Panorama, WIDTH};
+use crate::stars::{self, Star};
 
 /// `canvas.wgsl`: `fs_canvas`, which composes the canvas.
 const CANVAS_WGSL: &str = include_str!("canvas.wgsl");
@@ -33,9 +43,45 @@ const CANVAS_WGSL: &str = include_str!("canvas.wgsl");
 /// The bind group index [`crate::WGSL`] declares its bindings in.
 pub const LANDSCAPE_GROUP: u32 = 1;
 
+/// One star as `landscape.wgsl`'s `LandscapeStar` reads it.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct GpuStar {
+    /// The centre on the 1× canvas (column, row positions), the size
+    /// ([`Star::size`]), 1 with a glint else 0.
+    pub a: [f32; 4],
+    /// The peak's colour, linear, through this landscape's palette, lifted
+    /// ([`stars::lift`]); the twinkle's depth.
+    pub b: [f32; 4],
+    /// The twinkle's rate (cycles a tick) and phase (cycles), unused, unused.
+    pub c: [f32; 4],
+}
+
+impl GpuStar {
+    /// `star` through `palette` (6-bit).
+    pub fn new(star: &Star, palette: &[[u8; 3]; PALETTE_ENTRIES]) -> GpuStar {
+        let [r, g, b] = stars::lift(
+            palette[usize::from(star.peak)].map(|v| srgb::decode(f32::from(v) / 63.0)),
+            star.peak_luminance,
+        );
+        let (rate, phase, depth) = star.twinkle();
+        GpuStar {
+            a: [
+                star.x,
+                star.y,
+                star.size(),
+                f32::from(u8::from(star.glint())),
+            ],
+            b: [r, g, b, depth],
+            c: [rate, phase, 0.0, 0.0],
+        }
+    }
+}
+
 /// The landscape's textures, palette, samplers and their bind group.
 pub struct LandscapeGpu {
     layout: wgpu::BindGroupLayout,
+    clock: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
     canvas_sampler: wgpu::Sampler,
     linear_clamp: wgpu::Sampler,
@@ -141,11 +187,41 @@ impl LandscapeGpu {
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("landscape canvas"),
         });
+        assert_eq!(
+            canvas.smooth.band().len(),
+            WIDTH * BAND_ROWS,
+            "the starless band"
+        );
+        let starless = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("landscape band without its stars"),
+            size: extent(pw, ph),
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::R8Uint,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        gpu.queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &starless,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            canvas.smooth.band(),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(pw),
+                rows_per_image: Some(ph),
+            },
+            extent(pw, ph),
+        );
         let band = match band {
             Some(band) => band,
             None => {
                 let band = Enhanced::new(gpu, (pw, ph));
-                let index = indices.create_view(&Default::default());
+                let index = starless.create_view(&Default::default());
                 enhancer.run(
                     gpu,
                     &mut enc,
@@ -207,7 +283,7 @@ impl LandscapeGpu {
                 origin: wgpu::Origin3d::ZERO,
                 aspect: wgpu::TextureAspect::All,
             },
-            &canvas.sky,
+            canvas.smooth.field(),
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(sw),
@@ -256,6 +332,8 @@ impl LandscapeGpu {
                 ..Default::default()
             })
         };
+        let (star_map, star_buffer, near_buffer, clock) =
+            upload_stars(gpu, &canvas.smooth.stars, &panorama.palette);
         let canvas_sampler = sampler("landscape canvas", wgpu::AddressMode::MirrorRepeat);
         let linear_clamp = sampler("landscape linear clamp", wgpu::AddressMode::ClampToEdge);
 
@@ -295,8 +373,41 @@ impl LandscapeGpu {
                 ),
                 entry(3, filtering),
                 entry(4, filtering),
+                entry(
+                    5,
+                    wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Uint,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                ),
+                entry(
+                    6,
+                    wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                ),
+                entry(
+                    7,
+                    wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                ),
+                entry(
+                    8,
+                    wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                ),
             ],
         });
+        let star_map_view = star_map.create_view(&Default::default());
         let indices_view = indices.create_view(&Default::default());
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("landscape"),
@@ -322,10 +433,27 @@ impl LandscapeGpu {
                     binding: 4,
                     resource: wgpu::BindingResource::Sampler(&linear_clamp),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::TextureView(&star_map_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: star_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 7,
+                    resource: clock.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 8,
+                    resource: near_buffer.as_entire_binding(),
+                },
             ],
         });
         LandscapeGpu {
             layout,
+            clock,
             bind_group,
             canvas_sampler,
             linear_clamp,
@@ -333,6 +461,18 @@ impl LandscapeGpu {
             canvas: canvas_tex,
             enhancer,
         }
+    }
+
+    /// Sets the landscape clock the stars twinkle on, in ticks: the part's
+    /// tick plus its start on the clock ([`stars::ALKU_CLOCK`],
+    /// [`stars::U2A_CLOCK`], [`stars::PAM_CLOCK`]). Written with the queue,
+    /// like a part's own uniforms: once per submitted encoder.
+    pub fn set_clock(&self, gpu: &Gpu, ticks: f64) {
+        gpu.queue.write_buffer(
+            &self.clock,
+            0,
+            bytemuck::cast_slice(&[ticks as f32, 0.0, 0.0, 0.0]),
+        );
     }
 
     /// The bind group layout, for a pipeline layout's [`LANDSCAPE_GROUP`] slot.
@@ -371,6 +511,76 @@ impl LandscapeGpu {
     pub fn enhancer(&self) -> &Enhancer {
         &self.enhancer
     }
+}
+
+/// The near map, the stars' records (through `palette`), the near entries
+/// and the clock uniform (0).
+fn upload_stars(
+    gpu: &Gpu,
+    list: &[Star],
+    palette: &[[u8; 3]; PALETTE_ENTRIES],
+) -> (wgpu::Texture, wgpu::Buffer, wgpu::Buffer, wgpu::Buffer) {
+    let device = &gpu.device;
+    let (w, h) = (WIDTH as u32, stars::ROWS as u32);
+    let stars::Near { map, mut entries } = stars::near(list);
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("landscape near map"),
+        size: extent(w, h),
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::R32Uint,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    gpu.queue.write_texture(
+        wgpu::TexelCopyTextureInfo {
+            texture: &texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        bytemuck::cast_slice(&map),
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(4 * w),
+            rows_per_image: Some(h),
+        },
+        extent(w, h),
+    );
+    let mut records: Vec<GpuStar> = list.iter().map(|s| GpuStar::new(s, palette)).collect();
+    if records.is_empty() {
+        // A storage binding is never empty; the near map points at none.
+        records.push(GpuStar::default());
+    }
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("landscape stars"),
+        size: std::mem::size_of_val(records.as_slice()) as u64,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    gpu.queue
+        .write_buffer(&buffer, 0, bytemuck::cast_slice(&records));
+    if entries.is_empty() {
+        entries.push(0);
+    }
+    let near = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("landscape near stars"),
+        size: std::mem::size_of_val(entries.as_slice()) as u64,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    gpu.queue
+        .write_buffer(&near, 0, bytemuck::cast_slice(&entries));
+    let clock = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("landscape clock"),
+        size: 16,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    gpu.queue
+        .write_buffer(&clock, 0, bytemuck::cast_slice(&[0.0f32; 4]));
+    (texture, buffer, near, clock)
 }
 
 /// `fs_canvas` into `target` (the canvas's level 0), over group 0's

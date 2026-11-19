@@ -147,14 +147,14 @@ mod tests {
         let font = cred_font(credits(), cred_chars(credits()));
         assert_eq!(font.glyphs.len(), 47);
         let stats = srr_text::mask_stats(&font);
-        near(stats.area_ratio, 1.0007, 0.002, "Σ area / Σ c");
+        near(stats.area_ratio, 1.0091, 0.002, "Σ area / Σ c");
         assert!(
-            stats.min_ratio >= 0.80 && stats.max_ratio <= 1.02,
+            stats.min_ratio >= 0.93 && stats.max_ratio <= 1.06,
             "per glyph {}–{}",
             stats.min_ratio,
             stats.max_ratio
         );
-        near(stats.worst_cell, 0.444, 0.01, "worst cell");
+        near(stats.worst_cell, 0.842, 0.01, "worst cell");
     }
 
     #[test]
@@ -164,18 +164,27 @@ mod tests {
         let stats = srr_text::mask_stats(&font);
         near(stats.area_ratio, 1.0028, 0.002, "Σ area / Σ c");
         assert!(
-            stats.min_ratio >= 0.94 && stats.max_ratio <= 1.03,
+            stats.min_ratio >= 0.97 && stats.max_ratio <= 1.05,
             "per glyph {}–{}",
             stats.min_ratio,
             stats.max_ratio
         );
-        near(stats.worst_cell, 0.333, 0.01, "worst cell");
+        near(stats.worst_cell, 0.9375, 0.01, "worst cell");
     }
 
-    /// The field at the centre of the first texel block of a full-ink font pixel.
+    /// The field at the centre of a full-ink font pixel is inside the ink, but for a few
+    /// junctions. Round 3's traced outlines (ruling R3-T1) put a staircase's line through
+    /// the middle of its steps, so where a diagonal leaves a flat the line takes part of
+    /// the corner pixel (ENDSCRL's N and M at their top serifs: +0.46 and +0.28 units of
+    /// a 1.2-unit pixel), and the foot of a diagonal cut by CRED's last row takes a fillet
+    /// through its last full pixel (K, R, Y, /: up to +0.13). Measured: 8 pixels of CRED's
+    /// and 6 of ENDSCRL's within 0.05 of the edge or past it, the worst +0.46. The bound
+    /// is 8 per font and +0.5 units (under half of ENDSCRL's pixel). Returns the pixels
+    /// checked.
     fn full_ink_field(atlas: &srr_text::Atlas, font: &srr_text::Font, full: f32) -> usize {
         let pad = srr_text::pad(font.pixel);
         let mut checked = 0;
+        let mut marginal = Vec::new();
         for glyph in &font.glyphs {
             let cell = atlas.cells[usize::from(glyph.ch)].expect("a cell");
             let [cx, cy, w, h] = cell.rect;
@@ -196,11 +205,15 @@ mod tests {
                     let tx = cx as usize + (gx + pad[0]) * srr_text::UPSAMPLE + half;
                     let ty = cy as usize + (gy + pad[1]) * srr_text::UPSAMPLE + half;
                     let d = srr_text::f16_to_f32(atlas.texels[ty * atlas.width as usize + tx]);
-                    assert!(d < -0.2, "{:#04x} ({gx}, {gy}): field {d}", glyph.ch);
+                    assert!(d < 0.5, "{:#04x} ({gx}, {gy}): field {d}", glyph.ch);
+                    if d >= -0.05 {
+                        marginal.push((glyph.ch, gx, gy, d));
+                    }
                     checked += 1;
                 }
             }
         }
+        assert!(marginal.len() <= 8, "near the edge: {marginal:?}");
         checked
     }
 

@@ -12,13 +12,14 @@
 //! the ground rows' gains ([`Canvas`]). `LandscapeGpu` decodes the band
 //! through `srr-picture` and draws the canvas in one pass, `canvas.wgsl`'s
 //! `fs_canvas`; `srr-picture`'s mip pass builds its chain. The canvas is 1×
-//! (640 × 950: every texel an original, star-field or gained ground pixel,
-//! drawn as sharp pixels) unless the band is replacement art, when it is
-//! [`ART_SCALE`]× (1280 × 1900) and filtered.
+//! (640 × 950: every texel an original, star-field or gained ground pixel)
+//! unless the band is replacement art, when it is [`ART_SCALE`]× (1280 ×
+//! 1900). Either is drawn filtered (`picture_sample`) at every magnification.
 
 use srr_gpu::srgb;
 
 use crate::panorama::{BAND_ROWS, PALETTE_ENTRIES, Panorama, WIDTH};
+use crate::stars::{self, Sky};
 
 /// The rows of sky above the band, and of ground below it.
 pub const EXTEND: usize = 400;
@@ -129,14 +130,18 @@ pub fn ground_gains(p: &Panorama) -> Vec<[f32; 3]> {
 }
 
 /// Smooth's canvas, as the CPU keeps it (ruling A4): the 1× star indices of
-/// the sky and the ground rows' gains. `LandscapeGpu` composes the canvas
-/// from them and the band.
+/// the sky, the ground rows' gains, and the stars found in the sky and the
+/// band (review round 3). `LandscapeGpu` composes the canvas from the sky and
+/// the band without their stars and draws the stars on their own.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Canvas {
     /// [`EXTEND`] rows of [`WIDTH`] star indices, row-major, from [`sky_index`].
     pub sky: Vec<u8>,
     /// [`EXTEND`] ground rows' gains, from [`ground_gains`].
     pub gains: Vec<[f32; 3]>,
+    /// The stars of the sky and the band, and both without them
+    /// ([`stars::find`]).
+    pub smooth: Sky,
 }
 
 /// The palette's 64 entries in linear light: v/63, sRGB-decoded; alpha 1.
@@ -192,15 +197,25 @@ pub fn sky_index(col: usize, row: usize) -> u8 {
     SKY
 }
 
-/// The canvas's CPU half: the star-field sky above the band (1×) and the
-/// ground's per-row gains.
+/// The canvas's CPU half: the star-field sky above the band (1×), the
+/// ground's per-row gains, and the stars, found through `p`'s palette.
 pub fn build(p: &Panorama) -> Canvas {
-    let sky = (0..EXTEND)
+    build_graded(p, p)
+}
+
+/// [`build`] for a re-graded panorama `p` (PAM's): the gains are `p`'s, the
+/// stars are found through `detect`'s palette (HOI's), whose pixels are the
+/// same, so both landscapes have the same stars.
+pub fn build_graded(p: &Panorama, detect: &Panorama) -> Canvas {
+    assert!(p.pixels == detect.pixels, "a re-grade keeps the pixels");
+    let sky: Vec<u8> = (0..EXTEND)
         .flat_map(|row| (0..WIDTH).map(move |x| sky_index(x, row)))
         .collect();
+    let smooth = stars::find(&sky, detect);
     Canvas {
         sky,
         gains: ground_gains(p),
+        smooth,
     }
 }
 

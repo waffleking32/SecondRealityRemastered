@@ -1,15 +1,17 @@
 //! TECHNO's GPU side (spec §4.1, §4.7): one full-screen pass, drawn
 //! single-sample into the target's resolved `view`, with a branch per scene
-//! (black, rings, wipe, bars, troll).
+//! (black, rings, wipe, bars, troll). Smooth lays the wipes out in the
+//! frame's [`StripLayout`]: on its side in a portrait frame.
 //!
 //! Its resources: a uniform block written per draw; a storage buffer with
 //! `SIN1024` (i32) and the troll's 6-bit palette; the classic rings' 512×512
 //! `R8Uint` d² lookup ([`rings::lut`]) and `TROLL.UP`'s 320×400 `R8Uint`
-//! indices.
+//! indices; for smooth, the troll decoded with its border filled
+//! ([`troll::painted_indices`]) and its stage ([`troll::stage`]).
 
-use srr_core::{Framing, Style};
+use srr_core::{Framing, StripLayout, Style};
 use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
-use srr_picture::{Enhanced, Enhancer, Input, MaskRule, Palette, art};
+use srr_picture::{Enhanced, Enhancer, Input, MaskRule, Palette, art, stage};
 
 use crate::rings::{self, LUT_SIDE, Pass};
 use crate::sin1024::SIN1024;
@@ -100,6 +102,8 @@ fn uniforms(scene: &Scene, frame: &Framing, style: Style, is_art: bool, scale: u
     u[TROLL_VIEW] = tview;
     let classic = if style == Style::Classic { 1.0 } else { 0.0 };
     let (w, h) = (frame.width as f32, frame.height as f32);
+    // Whether the wipes are laid out on the frame's side.
+    let mut turned = false;
     let code = match scene {
         Scene::Black => BLACK,
         Scene::Rings(p) => {
@@ -112,6 +116,7 @@ fn uniforms(scene: &Scene, frame: &Framing, style: Style, is_art: bool, scale: u
             RINGS
         }
         Scene::Wipe(wp) => {
+            turned = StripLayout::of(frame, style).turned;
             u[WIPE_CLEARED] = wp.cleared.map(|z| (z / 200.0) as f32);
             let (zero, page) = wipe::colours(wp.flash, style);
             u[WIPE_ZERO] = rgb(zero);
@@ -122,7 +127,7 @@ fn uniforms(scene: &Scene, frame: &Framing, style: Style, is_art: bool, scale: u
             bars_uniforms(&mut u, b, view, w);
             BARS
         }
-        Scene::Troll { slide, fade, rest } => {
+        Scene::Troll { slide, fade } => {
             let out_right = w * tview[0] + tview[2];
             // The picture's x 0 at rest is unit 0.
             // `w`: the texture level for picture rows per output pixel. Rows
@@ -135,7 +140,13 @@ fn uniforms(scene: &Scene, frame: &Framing, style: Style, is_art: bool, scale: u
             } else {
                 (scale as f32 * tview[1] / 0.6).log2().max(0.0)
             };
-            u[TROLL] = [*slide as f32 * out_right, *fade as f32, *rest as f32, lod];
+            let slide = *slide as f32 * out_right;
+            // The stage's light, by how much of the painting has entered.
+            let shown = troll::stage_shown(
+                troll::PAINTED.0 as f64 + f64::from(slide),
+                f64::from(out_right),
+            );
+            u[TROLL] = [slide, *fade as f32, shown as f32, lod];
             TROLL_SCENE
         }
     };
@@ -146,7 +157,7 @@ fn uniforms(scene: &Scene, frame: &Framing, style: Style, is_art: bool, scale: u
         if second { 1.0 } else { 0.0 },
         if is_art { 1.0 } else { 0.0 },
     ];
-    u[SIZE] = [w, h, 0.0, 0.0];
+    u[SIZE] = [w, h, if turned { 1.0 } else { 0.0 }, 0.0];
     u
 }
 
@@ -179,7 +190,7 @@ pub struct TechnoPass {
     enhancer: Enhancer,
     /// The smooth troll: 320×400, decoded at its own size (or art).
     troll: Enhanced,
-    /// The troll's indices (the enhancer's input, and the classic texture).
+    /// The smooth troll's indices, its border filled (the enhancer's input).
     troll_index: wgpu::TextureView,
     palette: [[u8; 3]; 256],
     /// The flash offset `troll` was last built under.
@@ -189,8 +200,9 @@ pub struct TechnoPass {
 }
 
 impl TechnoPass {
-    /// Builds the pipeline and uploads the lookup, the troll's indices, and
-    /// `SIN1024` with the troll's palette.
+    /// Builds the pipeline and uploads the lookup, the troll's indices (the
+    /// picture for classic, the painting with its border filled for smooth's
+    /// decode), its stage, and `SIN1024` with the troll's palette.
     pub fn new(gpu: &Gpu, picture: &Picture) -> TechnoPass {
         let device = &gpu.device;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -218,13 +230,22 @@ impl TechnoPass {
         gpu.queue
             .write_buffer(&tables_buffer, 0, bytemuck::cast_slice(&tables));
         let lut = upload_u8(gpu, "techno d² lookup", LUT_SIDE, LUT_SIDE, &rings::lut());
-        let troll_index = upload_u8(
+        let troll_pic = upload_u8(
             gpu,
             "techno TROLL.UP",
             troll::WIDTH as u32,
             troll::HEIGHT as u32,
             &picture.pixels,
         );
+        let troll_index = upload_u8(
+            gpu,
+            "techno troll painted",
+            troll::WIDTH as u32,
+            troll::HEIGHT as u32,
+            &troll::painted_indices(picture),
+        );
+        let stage_view = troll::stage(picture).upload(gpu, "techno troll stage");
+        let stage_sampler = stage::sampler(gpu, "techno troll stage");
 
         let enhancer = Enhancer::new(gpu);
         let mut runs = 0;
@@ -305,6 +326,18 @@ impl TechnoPass {
                     5,
                     wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                 ),
+                entry(
+                    6,
+                    wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                ),
+                entry(
+                    7,
+                    wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                ),
             ],
         });
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -325,7 +358,7 @@ impl TechnoPass {
                 },
                 wgpu::BindGroupEntry {
                     binding: 3,
-                    resource: wgpu::BindingResource::TextureView(&troll_index),
+                    resource: wgpu::BindingResource::TextureView(&troll_pic),
                 },
                 wgpu::BindGroupEntry {
                     binding: 4,
@@ -334,6 +367,14 @@ impl TechnoPass {
                 wgpu::BindGroupEntry {
                     binding: 5,
                     resource: wgpu::BindingResource::Sampler(&troll_sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: wgpu::BindingResource::TextureView(&stage_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 7,
+                    resource: wgpu::BindingResource::Sampler(&stage_sampler),
                 },
             ],
         });
@@ -549,6 +590,26 @@ mod tests {
         assert_eq!(u[RINGS_A], [116.0, 53.0, 223.0, 91.0]);
         let u = uniforms(&t.at(3505.0, Style::Classic), &f, Style::Classic, false, 1);
         assert_eq!(u[TROLL], [5.0, 24.0, 1.0, 0.0]);
+    }
+
+    /// The wipes are laid out on the frame's side in a portrait smooth
+    /// frame only (`StripLayout`), and no other scene is.
+    #[test]
+    fn the_wipes_take_the_strip_layout() {
+        let t = crate::timeline::Timeline::new().unwrap();
+        let turned = |tick: f64, w: u32, h: u32, style: Style| {
+            let u = uniforms(&t.at(tick, style), &frame(w, h), style, false, 1);
+            assert_eq!(u[SIZE][..2], [w as f32, h as f32]);
+            u[SIZE][2]
+        };
+        assert_eq!(turned(1320.0, 180, 320, Style::Smooth), 1.0);
+        assert_eq!(turned(1320.0, 180, 320, Style::Classic), 0.0);
+        for (w, h) in [(320, 180), (320, 240), (240, 240)] {
+            assert_eq!(turned(1320.0, w, h, Style::Smooth), 0.0, "{w}x{h}");
+        }
+        for tick in [1000.0, 1480.0, 3600.0] {
+            assert_eq!(turned(tick, 180, 320, Style::Smooth), 0.0, "tick {tick}");
+        }
     }
 
     fn t_block(t: &crate::timeline::Timeline) -> f64 {

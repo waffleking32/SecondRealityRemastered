@@ -56,12 +56,14 @@ pub enum AlkuState {
     /// The landscape at pan `o` (whole in classic), picture fade step `k` (0–128,
     /// from ⌊t⌋ in both styles) and `fade` (k/128 in classic, linear in smooth).
     /// `text` is the visible batch: (n, j from ⌊t⌋, f_t: j/64 in classic, linear in
-    /// smooth).
+    /// smooth). `clock` is the landscape clock smooth's stars twinkle on, in
+    /// ticks (`landscape::stars::ALKU_CLOCK` + t).
     Landscape {
         o: f32,
         k: u32,
         fade: f32,
         text: Option<(usize, u32, f32)>,
+        clock: f64,
     },
 }
 
@@ -159,7 +161,13 @@ pub fn at(ticks: f64, style: Style) -> AlkuState {
         Some((n, j, f_t))
     });
 
-    AlkuState::Landscape { o, k, fade, text }
+    AlkuState::Landscape {
+        o,
+        k,
+        fade,
+        text,
+        clock: landscape::stars::ALKU_CLOCK + t,
+    }
 }
 
 #[cfg(test)]
@@ -180,7 +188,9 @@ mod tests {
 
     fn land(t: f64, style: Style) -> (f32, u32, f32, Option<(usize, u32, f32)>) {
         match at(t, style) {
-            AlkuState::Landscape { o, k, fade, text } => (o, k, fade, text),
+            AlkuState::Landscape {
+                o, k, fade, text, ..
+            } => (o, k, fade, text),
             other => panic!("{t}: {other:?}"),
         }
     }

@@ -1,6 +1,6 @@
 # Second Reality Remastered: 3DSINFLD
 
-Date: 2026-11-02. Status: implemented (branch `remaster-3dsinfld`, 2026-11-02; approved by controller under the user's autonomy grant). Builds on the foundation spec
+Date: 2026-11-02. Status: implemented (branch `remaster-3dsinfld`, 2026-11-02; approved by controller under the user's autonomy grant); smooth's palette (§4.7) and the light's slope (§4.6) revised 2026-11-19, review round 3. Builds on the foundation spec
 `docs/superpowers/specs/2026-11-01-remastered-plzpart-design.md` (§1 intent and decisions, §2 the
 `Effect` interface, §3 time, music and output, §5 testing, §6 rules). Nothing here changes the
 foundation. The only change outside the new effect is a new constant, `srr_music::SINFLD_START`.
@@ -317,11 +317,24 @@ continuous, not `>> 3`), the cursors and `sr`.
   W2s[1000] 2.3828125.
 - **The colour**, per fragment at its world point: `v = h + zwave(j) − 240 + 140 − j/8`
   (continuous `zwave` and `j`), index `min((v + 256)/2, 127)`, interpolated between neighbouring
-  palette entries.
+  entries of smooth's real-valued palette (§4.7).
 - **Light.** Normal from the tables' gradient (`∇h = W1'·(1, 0) + W2'·(−sin φ, cos φ)` per byte,
   scaled by 15.36). L points toward a light up, to the left and behind the viewer:
   `normalize(−0.4·right + 0.8·up − 0.45·forward)`. The colour is multiplied by
   `0.6 + 0.4·max(0, n·L)/L_up`, so flat ground keeps the palette's value; clamped at 63.
+- **The light's slope** (review round 3). `W1'` and `W2'` at word i are the averaged table's mean
+  slope over the 256 words around it, `(Ws[i + 128] − Ws[i − 128])/256`, interpolated linearly
+  between words like the heights (`world::slopes`; the shader reads a (height, slope) pair a
+  word). Until round 3 the slope was the difference of the two words a point lies between: one
+  value a word, and as rough as the raw table, because neighbouring words of an averaged table
+  differ by `(W[i + 128] − W[i − 128])/256`. It jumped by up to 8/256 from one word to the next in
+  W1 and 2/256 in W2, 5% of the light (8 codes at display value 160), which showed as streaks
+  along the corrugations. The mean slope moves by at most 15/65,536 a word (12 in W2); it is the
+  heights' own central difference a window wide, so the waves keep their slope (the steepest is
+  0.84 of the plain difference's in W1, which is mostly roughness, 0.96 in W2).
+- **Nothing on smooth's colour path is quantised**: real heights, a real index, real palette
+  entries, a continuous slope, a linear `Rgba16Float` target. What reaches the screen is cut to 8
+  (or 10) bits once, by the final pass, with the window's dither.
 - **The far edge.** The original stops at step 192 with a hard, stair-stepped edge against the
   black sky. Smooth fades to black over j 168–192 (`smoothstep(192, 168, j)`) and discards beyond
   192. The LOD's double stride past step 64 is not reproduced.
@@ -352,6 +365,32 @@ bar writes 255..232 with `((a − 4).max(0)/2, 0, 0)` for a = 0..23; entry 0 is 
 1–7 and 224–231 black. The port's `.rgb` dumps are `round(v·255/63)` of these (checked at tick
 1000).
 
+**Smooth's palette is the same construction in real arithmetic** (`palette::smooth_palette`,
+entries 0–127; review round 3). The integer formula has five truncating divisions, and they leave
+its ramps as stairs: over entries 14–127, 91, 84 and 73 of the 113 neighbouring pairs (R, G, B)
+are equal, and the others step by up to 2, 3 and 2. Smooth interpolates between entries, so a
+stair is drawn as a flat band and then a steep one: the contour bands of the first smooth build
+(the user: "the same color banding issues that were fixed in PLZPART"). As PLZPART's `ease` does,
+each division is made real and centred on what its truncation dropped on average, so the entries
+stay on the original's:
+
+- entry e is written last by the largest integer a below `(224 − e)·26/22`, on average
+  `a = (224 − e)·26/22 − ½`;
+- R is `(40 − min(|a − 220|, 40))/3`, B `(255 − a)/3`, G `(230 − a)/4 + T(8·sin(2πa/256))`, where
+  `T` shrinks its argument toward zero by 31/64 (the mean of what `sin1024[4a]/32`, truncating
+  toward zero from either side, drops) and is zero within it;
+- then `·9/6 − L`, clamped to 0..63, with L the mean of what the channel's first division and the
+  `*9/6` drop together: `9/6·⅓ + ¼ = ¾` for R and B, `9/6·⅜ + ¼ = 13/16` for G;
+- entries 0–7, which the loop never writes, stay black.
+
+Against the classic entries 8–127, in 6-bit units: within 0.87 (R), 1.76 (G, whose stairs are the
+tallest) and 1.0 (B); mean difference 0.00, −0.11 and −0.04; rms 0.35, 0.57 and 0.47. The only
+equal neighbours left are the constant runs (R = 0 from entry 70, G = 0 to 55, B = 63 from 116);
+a step is at most 0.59, 0.79 and 0.59 and bends by at most 0.68 (R's peak at entry 37). Distinct
+levels over entries 14–127: 57, 73 and 103, where the classic has 14, 28 and 41. Examples:
+8 (1.864, 0, 0), 37 (19, 0, 16.5), 70 (0, 6.498, 36), 100 (0, 26.254, 53.727),
+127 (0, 45.915, 63).
+
 All values are 6-bit display values: divide by 63, then decode sRGB to linear (PLZPART ruling
 R12), with `srr_gpu::srgb::with_wgsl` in WGSL and `srr_gpu::srgb::decode` on the CPU. There are
 no fades: the part's palette is constant.
@@ -365,8 +404,9 @@ no fades: the part's palette is constant.
   changes, recreated when the grid's size changes), the palette entry, `/63`, decode.
 - **smooth**: the sky (SF8), then the terrain patches, into the target's `msaa_view` (or `view`
   with 1 sample) with `depth_view`, cleared to black, resolved into `view`. The heights live in two read-only storage
-  buffers of 32,768 `f32` (the averaged tables), shared by the vertex and fragment stages. The
-  palette's first 128 entries are in the uniform block.
+  buffers of 32,768 `vec2<f32>` (the averaged tables: a height and the light's slope a word, §4.6),
+  shared by the vertex and fragment stages. The palette's first 128 entries are in the uniform
+  block: the integers for classic, the real-valued entries for smooth, written with each draw.
 
 Per frame the CPU writes one uniform block (style, the reference-to-output transform, the eye's
 (P, Q) and heading, `shift`, the grid origin and size) and, in smooth, the patch instance list.
@@ -381,8 +421,9 @@ The cost is small at 4K and ≥ 120 fps: 2,048 triangles a patch (32 × 32 quads
 | heights | the raw tables, with their noise | the tables averaged over 256 words |
 | heading | `rot >> 3`, steps of 1/1,024 turn | `rot/8`, continuous |
 | colour | `(v & 0xFF) >> 1`, integer, the crest wrap kept in the original region (SF7) | `min((v + 256)/2, 127)`, interpolated |
+| palette | the port's 6-bit integers | the same formula in real arithmetic, centred on the integers (§4.7) |
 | geometry | the march: pinhole plus the drop `d(n)` of one unit a label | the same pinhole and `d(n)`, continuous |
-| lighting | none (height and distance only) | relief light, flat ground unchanged |
+| lighting | none (height and distance only) | relief light, flat ground unchanged; the slope is the mean over 256 words, interpolated |
 | far edge | hard cut at step 192; double stride past 64 | faded over steps 168–192 |
 | sky | black | a dim night-sky gradient, near-black to deep blue at the horizon (SF8) |
 | rise and sink | integer `shift`, whole rows | continuous `shift` |
@@ -407,7 +448,13 @@ The cost is small at 4K and ≥ 120 fps: 2,048 triangles a patch (32 × 32 quads
   - the grids at 16:9, 9:16 and 4:3; extended grids' original-region cells equal original mode;
     the black-from and first-ink ticks of §4.2;
   - smooth: the world basis against `(xa, ya)` (within 2.0 bytes), the projection check of §4.5,
-    the averaged tables' values, κ(t) and the interpolated `sr`.
+    the averaged tables' values, κ(t) and the interpolated `sr`;
+  - smooth's palette (§4.7): the flat pairs, largest steps and bends and the distinct levels of
+    the classic and of the smooth entries, side by side; the smooth entries' distance from the
+    classic's (worst, mean, rms) and five entries' values;
+  - the light's slope (§4.6): its definition at four words (two across the wrap), the largest
+    move from one word to the next (15 and 12 in 1/65,536, against 2,048 and 512 for the plain
+    difference), and the gradient against the heights' central difference over the window.
 - **Music** (`srr-music`): the §3.1 anchors, the `musplus` facts and the ring-capacity check.
 - **Golden images:** ticks 100, 500, 1046 and 1880, at 320×180 and 180×320, both styles: 16
   PNGs. Golden-free assertions:
@@ -419,6 +466,10 @@ The cost is small at 4K and ≥ 120 fps: 2,048 triangles a patch (32 × 32 quads
   - smooth's sky (SF8), 180×320 at tick 500: the top rows are not all black but stay within 6-bit 3
     a channel; the rows just above the horizon are brighter than the top rows; classic's top rows
     are black.
+  - smooth has no bands (review round 3): at tick 700.86, 1280×720, down column 800 (rows
+    400–559) and along row 480 (columns 720–1019), all on one hillside, green and blue each cross
+    39 to 104 8-bit codes with no step back and no step of more than one code, so every code
+    between the ends appears. (Before: 18 to 68 steps back a line, steps of up to 6 codes.)
   - Every blessed PNG is looked at and compared by eye with the port's frame at the same tick.
 - **Export:** the registry entry exports like any other; no new export test.
 - **By hand:** live smoothness at 120 Hz and above, on a native desktop.

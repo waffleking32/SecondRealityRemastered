@@ -295,6 +295,21 @@ The CPU reference and the GPU pass compute the same thing:
   (rendered over black) brightens the canvas's sky and ground. Inside rows 25–174 the canvas is the
   Catmull–Rom of the grade page, so base + D is the Catmull–Rom of the original frame (linear
   filtering commutes with the sum).
+- **The stars under the explosion** (review round 3, 2026-11-19). The canvas draws the
+  landscape's stars as sharp points (`landscape_stars_at`), and the background page B the delta
+  subtracts has them taken out (`starless_page`). The frames are taken out the same way before
+  they are decoded (`smooth_frame_texels`): outside its mask a frame texel is the starless page's,
+  and inside it a star texel is the frame's own nearest non-star texel of its row. The original's
+  frames keep each star at its place in the sky while the explosion's dust passes over it; the
+  pinned scales move a frame's star texel off that place, and filtered at 12× it came back as a
+  soft blob, twice where two frames blend, and as a halo next to a mask edge. Each frame instead
+  records how much of each star it leaves (`star_visibility`: the star's linear-luminance contrast
+  over the sky that frame fills it with, over its contrast in B, clamped to [0, 8], on the star's
+  texels and their 8 neighbours), and the composite is
+  `base − a·(1 − v)·stars + (1 − α)·D_k + α·D_k+1`, with v read at the unscaled frame position
+  (the sky does not move) and blended as the frames are. Where the dust dims a star it fades;
+  where the explosion's light lifts it (most stars of the late frames, by up to 7×) it brightens,
+  as the original's star pixels do, but as a point in its place.
 - One sample (full-screen pass, no geometry), into `view`.
 
 ### 4.6 The styles, side by side

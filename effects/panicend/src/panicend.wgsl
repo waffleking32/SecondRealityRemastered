@@ -6,6 +6,9 @@
 // troll's units (x, 0.6·row) of its 320×400 picture. "Rows"
 // below are troll rows. Every colour is a 6-bit display value, decoded to
 // linear here.
+//
+// Smooth collapses the screen TECHNO leaves (`techno.wgsl`'s `troll_smooth`
+// at rest): the painting, columns 44–276 of every row, on its stage.
 
 // The analytic CRT glow (ruling PE5): `colour·k·exp(−(d/σ)²)` outside each
 // shape, d in units. The band's and line's k is BAND_GLOW_K·f/60, and fades
@@ -23,6 +26,13 @@ const DOT_RADIUS: f32 = 0.6;
 const MIDDLE: f32 = 200.0;
 // One troll row in units.
 const ROW_UNITS: f32 = 0.6;
+// The painting in the troll's picture, as `techno.wgsl` has it: its columns
+// and rows, and its box in units.
+const PAINTED_LO: vec2<f32> = vec2<f32>(44.0, 0.0);
+const PAINTED_HI: vec2<f32> = vec2<f32>(277.0, 400.0);
+const PAINTED_SIZE: vec2<f32> = vec2<f32>(233.0, 400.0);
+const PAINTED_CENTRE: vec2<f32> = vec2<f32>(160.5, 120.0);
+const PAINTED_HALF: vec2<f32> = vec2<f32>(116.5, 120.0);
 // TECHNO's tie nudge for classic's cell lookups (`techno.wgsl`).
 const TIE_BIAS: f32 = 1.0 / 256.0;
 
@@ -52,6 +62,9 @@ struct U {
 // it was run with (`pass.rs`); the hand-off frame equals TECHNO's.
 @group(0) @binding(6) var troll_tex: texture_2d<f32>;
 @group(0) @binding(7) var troll_sampler: sampler;
+// TECHNO's stage of the troll (`techno::troll::stage`) and its sampler.
+@group(0) @binding(8) var stage_tex: texture_2d<f32>;
+@group(0) @binding(9) var stage_sampler: sampler;
 
 @vertex
 fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
@@ -92,15 +105,16 @@ fn catmull_rom(t: f32) -> vec4<f32> {
     );
 }
 
-// TECHNO's smooth troll at source (x, row), for an output pixel's footprint
-// `fw` (source pixels) at level `lod`, as `techno.wgsl`'s `troll`: its own
-// pixels, sharp (sharp-pixels spec §4.4); columns clamp to the painted
-// 44.5–276.5 (TC6 at full weight), rows to the picture (the sampler).
-// Replacement art has no palette to fade, so it is mixed toward white in
-// linear light (and has no index 0 to flash).
+// TECHNO's painting at source (x, row), for an output pixel's footprint
+// `fw` (source pixels) at level `lod`, as `techno.wgsl`'s `troll_smooth`:
+// its own pixels, sharp (sharp-pixels spec §4.4). The position stays half a
+// footprint inside the painting's columns; its rows clamp (the sampler).
+// The caller draws the painting's edge. Replacement art has no palette to
+// fade, so it is mixed toward white in linear light.
 fn troll_at(s: vec2<f32>, fw: vec2<f32>, lod: f32) -> vec3<f32> {
     let size = vec2<f32>(320.0, 400.0);
-    let e = vec2<f32>(clamp(s.x, 44.5, 276.5), s.y) / size;
+    let inset = 0.5 * min(fw.x, 1.0);
+    let e = vec2<f32>(clamp(s.x, PAINTED_LO.x + inset, PAINTED_HI.x - inset), s.y) / size;
     var c = picture_pixels(troll_tex, troll_sampler, e, fw, lod, size).rgb;
     if (u.phase.w > 0.5) {
         c = mix(vec3<f32>(1.0), c, (64.0 - u.curves.x) / 64.0);
@@ -108,9 +122,34 @@ fn troll_at(s: vec2<f32>, fw: vec2<f32>, lod: f32) -> vec3<f32> {
     return clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
+// TECHNO's stage at source (x, row) of the rest frame, under the fade and
+// the flash. Its 6-bit display value fades toward white as a painted
+// texel's does, so the band whitens across the whole width; and it takes
+// the flash as the original's border does (index 0, white for a tick), so
+// during the flash the band is the painting on white. The frame is the
+// output's, in units: `size.zw` its left and right edges.
+fn stage_at(s: vec2<f32>) -> vec3<f32> {
+    let lo = vec2<f32>(u.size.z, u.view.w);
+    let hi = vec2<f32>(u.size.w, u.size.y * u.view.y + u.view.w);
+    let r = vec2<f32>(s.x, s.y * ROW_UNITS);
+    let d = picture_stage(
+        stage_tex,
+        stage_sampler,
+        r,
+        PAINTED_CENTRE,
+        PAINTED_HALF,
+        lo,
+        hi,
+        PAINTED_SIZE,
+    );
+    let f = u.curves.x;
+    return decode6((f * 63.0 + 63.0 * d * (64.0 - f)) / 64.0 + u.curves.y * 63.0);
+}
+
 // The running sums (S.rgb, N) of painted column `col` (0–232) at row
-// boundary z, continuous: linear between boundaries, and extending the edge
-// rows beyond 0–400 (TC4).
+// boundary z, continuous: linear between boundaries. (Beyond 0–400 the edge
+// rows extend; `band` keeps a box inside the painting's rows, give or take
+// the half row its least height adds.)
 fn prefix(col: i32, z: f32) -> vec4<f32> {
     if (z <= 0.0) {
         return z * textureLoad(sums, vec2<i32>(col, 1), 0);
@@ -175,7 +214,10 @@ fn glow(d: f32, k: f32, sigma: f32) -> f32 {
 }
 
 // The band, or (from 13) the line: the squeezed rest frame between rows
-// c ± H, from unit x xl to xr, over the flash, with its glow.
+// c ± H, from unit x xl to xr, over the flash, with its glow. The rest
+// frame is the painting on its stage: the painting's edges are edges in the
+// band too, its columns where they were and its rows squeezed with the
+// rest.
 fn band(p: vec2<f32>) -> vec3<f32> {
     let r = p * u.view.xy + u.view.zw;
     let y = r.y / ROW_UNITS;
@@ -202,24 +244,33 @@ fn band(p: vec2<f32>) -> vec3<f32> {
     var inside = vec3<f32>(0.0);
     if (cov > 0.0) {
         let scale = rr / h;
-        var cr = vec3<f32>(0.0);
-        var bx = vec3<f32>(0.0);
-        if (m < 1.0) {
-            let s = MIDDLE + (clamp(y, c - h, c + h) - c) * scale;
-            // Level: the base plus the squeeze's source rows per pixel.
-            let lod = max(u.phase.z + log2(max(scale, 1.0)), 0.0);
-            cr = troll_at(vec2<f32>(r.x, s), vec2<f32>(dx, dy * scale), lod);
+        let s = MIDDLE + (clamp(y, c - h, c + h) - c) * scale;
+        inside = stage_at(vec2<f32>(r.x, s));
+        // The source rows under the pixel's part of the band, and the
+        // painting's share of them and of the pixel's columns.
+        let s_top = MIDDLE + (top - c) * scale;
+        let s_bottom = MIDDLE + (bottom - c) * scale;
+        var a = max(s_top, PAINTED_LO.y);
+        var b = min(s_bottom, PAINTED_HI.y);
+        let painted = picture_cover(r.x, dx, PAINTED_LO.x, PAINTED_HI.x)
+            * clamp((b - a) / max(s_bottom - s_top, 1e-6), 0.0, 1.0);
+        if (painted > 0.0) {
+            var cr = vec3<f32>(0.0);
+            var bx = vec3<f32>(0.0);
+            if (m < 1.0) {
+                // Level: the base plus the squeeze's source rows per pixel.
+                let lod = max(u.phase.z + log2(max(scale, 1.0)), 0.0);
+                cr = troll_at(vec2<f32>(r.x, s), vec2<f32>(dx, dy * scale), lod);
+            }
+            if (m > 0.0) {
+                let mid = 0.5 * (a + b);
+                let half_rows = max(0.5 * (b - a), 0.5);
+                a = mid - half_rows;
+                b = mid + half_rows;
+                bx = boxed(r.x, a, b, dx);
+            }
+            inside = mix(inside, mix(cr, bx, m), painted);
         }
-        if (m > 0.0) {
-            var a = MIDDLE + (top - c) * scale;
-            var b = MIDDLE + (bottom - c) * scale;
-            let mid = 0.5 * (a + b);
-            let half_rows = max(0.5 * (b - a), 0.5);
-            a = mid - half_rows;
-            b = mid + half_rows;
-            bx = boxed(r.x, a, b, dx);
-        }
-        inside = mix(cr, bx, m);
     }
     var col = mix(outside, inside, cov);
 

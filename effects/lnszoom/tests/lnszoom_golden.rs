@@ -258,11 +258,89 @@ fn smooth_frames_are_pure_around_a_classic_draw() {
     }
 }
 
-/// The painted edge reaches above the picture in 9:16, constant up each
-/// column, in both styles (rulings LZ8, LZ9): smooth's filtered, classic's
-/// row 6's cells through the palette.
+/// The picture's painted bounds in picture pixels: columns 47–282, rows
+/// 6–189. Everything else of the 320×200 picture is index 0, its own black
+/// border.
+const PAINTED: ([f64; 2], [f64; 2]) = ([47.0, 6.0], [283.0, 190.0]);
+
+/// Review round 3, "Leave the black border on the image. Same for all
+/// static images": smooth smeared the painted edge over the picture's own
+/// black border and on to the frame's edge (rulings LZ7, LZ8): the stones on
+/// columns 47 and 282 became pipes to the sides, and row 189's neck two bars
+/// down a portrait frame. Now the face is the picture: every output pixel
+/// outside the painted bounds is black, the border's index 0 and the same
+/// black beyond the picture, in every shape; in the wipe as well, and around
+/// the ball.
 #[test]
-fn smooth_extends_the_painted_edge_in_9_16() {
+fn the_smooth_face_keeps_its_black_border() {
+    let Some(gpu) = require_adapter() else { return };
+    let mut pass = LnszoomPass::new(&gpu);
+    let d = lnszoom::data::data();
+    assert_eq!(d.palette[0], [0, 0, 0], "index 0 is black");
+    for (y, row) in d.picture.chunks(320).take(200).enumerate() {
+        for (x, &i) in row.iter().enumerate() {
+            let inside = (47..=282).contains(&x) && (6..=189).contains(&y);
+            assert!(inside || i == 0, "({x}, {y}) is painted outside the bounds");
+        }
+    }
+    for (w, h) in [(1600u32, 900u32), (1600, 1200), (900, 900), (900, 1600)] {
+        let frame = framing(w, h);
+        let upp = f64::from(view_transform(&frame).units_per_px);
+        // The frame's top-left corner in units: `fit_inside(320, 240)`
+        // centred on (160, 120).
+        let left = 160.0 - upp * f64::from(w) / 2.0;
+        let top = 120.0 - upp * f64::from(h) / 2.0;
+        for tick in [20i64, 300, 1000] {
+            let u = smooth_uniforms(tick as f64, &frame, pass.face_scale());
+            let ball = (u.fade_in > 0.0).then_some(u.centre.map(f64::from));
+            let rgba = render(&gpu, &mut pass, tick, Style::Smooth, w, h);
+            let (mut border, mut painted) = (0usize, 0usize);
+            for py in 0..h as usize {
+                for px in 0..w as usize {
+                    let r = [
+                        left + (px as f64 + 0.5) * upp,
+                        top + (py as f64 + 0.5) * upp,
+                    ];
+                    if ball.is_some_and(|c| (r[0] - c[0]).hypot(r[1] - c[1]) < 62.0) {
+                        continue;
+                    }
+                    // The pixel's footprint in picture pixels, with a margin.
+                    let x = [r[0] - 0.51 * upp, r[0] + 0.51 * upp];
+                    let y = [(r[1] - 0.51 * upp) / 1.2, (r[1] + 0.51 * upp) / 1.2];
+                    let outside = x[1] <= PAINTED.0[0]
+                        || x[0] >= PAINTED.1[0]
+                        || y[1] <= PAINTED.0[1]
+                        || y[0] >= PAINTED.1[1];
+                    if outside {
+                        border += 1;
+                        assert_eq!(
+                            pixel(&rgba, w, px, py),
+                            [0; 3],
+                            "{w}x{h} tick {tick} ({px}, {py}) = picture ({:.1}, {:.1})",
+                            r[0],
+                            r[1] / 1.2
+                        );
+                    } else {
+                        painted += usize::from(pixel(&rgba, w, px, py) != [0; 3]);
+                    }
+                }
+            }
+            assert!(
+                border > 100_000,
+                "{w}x{h} tick {tick}: {border} border pixels"
+            );
+            assert!(
+                painted > 50_000,
+                "{w}x{h} tick {tick}: {painted} lit pixels"
+            );
+        }
+    }
+}
+
+/// Classic is unchanged: the painted edge reaches above the picture in 9:16,
+/// constant up each column (ruling LZ9): row 6's cells through the palette.
+#[test]
+fn classic_extends_the_painted_edge_in_9_16() {
     let Some(gpu) = require_adapter() else { return };
     let mut pass = LnszoomPass::new(&gpu);
     let (w, h) = (180u32, 320u32);
@@ -271,9 +349,6 @@ fn smooth_extends_the_painted_edge_in_9_16() {
     let upp = f64::from(v.units_per_px);
     let top = 120.0 - upp * f64::from(h) / 2.0;
     let row_of = |j: u32| (top + (f64::from(j) + 0.5) * upp) / 1.2;
-    // The last output row still at painted row 6.5 or above: the clamp holds
-    // every row above it to its colour.
-    let edge = (0..h).rev().find(|&j| row_of(j) <= 6.5).unwrap();
     // Classic's cell column under output column i, and row 6's colour there.
     let picture = &lnszoom::data::data().picture;
     let pal = classic_palette(300);
@@ -284,15 +359,9 @@ fn smooth_extends_the_painted_edge_in_9_16() {
     };
     let above: Vec<u32> = (0..h).filter(|&j| row_of(j) < 0.0).collect();
     assert!(above.len() > 50, "{} rows above the picture", above.len());
-    let smooth = render(&gpu, &mut pass, 300, Style::Smooth, w, h);
     let classic = render(&gpu, &mut pass, 300, Style::Classic, w, h);
     for &j in &above {
         for i in 0..w as usize {
-            let (got, want) = (
-                pixel(&smooth, w, i, j as usize),
-                pixel(&smooth, w, i, edge as usize),
-            );
-            assert!(within(got, want, 3), "({i}, {j}): {got:?} against {want:?}");
             // Skip a pixel whose centre is on a cell's edge.
             if (cell_x(i).fract() - 0.5).abs() < 0.49 && row_of(j) < -0.01 {
                 let (got, want) = (pixel(&classic, w, i, j as usize), row6(i));
@@ -305,9 +374,6 @@ fn smooth_extends_the_painted_edge_in_9_16() {
     }
     // Row 6's stone, picture x 266-276: output columns over it.
     let column = |x: f64| (x / upp) as usize;
-    let lit =
-        (column(266.0)..=column(277.0)).any(|i| pixel(&smooth, w, i, above[0] as usize) != [0; 3]);
-    assert!(lit, "the stone does not reach the top");
     let lit =
         (column(266.0)..=column(277.0)).any(|i| pixel(&classic, w, i, above[0] as usize) != [0; 3]);
     assert!(lit, "classic's stone does not reach the top");

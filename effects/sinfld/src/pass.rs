@@ -8,8 +8,10 @@
 //!   when the grid's size changes;
 //! - smooth: the instanced terrain patches ([`world::patches_into`]), depth
 //!   tested against the target's `depth_view`, into its `msaa_view` resolved
-//!   into `view` (or `view` with one sample). The averaged height tables live
-//!   in two read-only storage buffers, uploaded once. Before the terrain,
+//!   into `view` (or `view` with one sample). The averaged height tables and
+//!   the light's slopes live in two read-only storage buffers, a (height,
+//!   slope) pair a word, uploaded once. The palette is the real-valued
+//!   [`smooth_palette`]; classic's is the port's integers. Before the terrain,
 //!   in the same pass, a full-screen night sky (ruling SF8): near-black at
 //!   the top rising to a faint deep-blue glow at the horizon row, scaled by
 //!   [`sky_fade`] so it is black whenever the risen terrain is.
@@ -21,7 +23,7 @@ use bytemuck::{Pod, Zeroable};
 use srr_core::{Framing, Style};
 use srr_gpu::{COLOR_FORMAT, DEPTH_FORMAT, Gpu, Target, srgb};
 
-use crate::palette::palette;
+use crate::palette::{DRAWN, palette, smooth_palette};
 use crate::raster::{self, Grid};
 use crate::timeline::{SinfldState, Timeline};
 use crate::world::{self, MAX_PATCHES, PATCH_QUADS};
@@ -36,7 +38,7 @@ const PATCH_SIDE: u32 = PATCH_QUADS + 1;
 /// Two triangles a quad.
 const PATCH_INDICES: u32 = PATCH_QUADS * PATCH_QUADS * 6;
 /// The palette entries the march can reach (`dl >> 1`).
-const ENTRIES: usize = 128;
+const ENTRIES: usize = DRAWN;
 /// The light, in (right, forward, up) before normalising (spec §4.6).
 const LIGHT: [f64; 3] = [-0.4, -0.45, 0.8];
 /// The `startrise` at and above which smooth's sky is black: the screen is
@@ -131,12 +133,17 @@ pub struct SinfldPass {
     grid: Option<GridTexture>,
     grid_builds: u32,
     uniforms: Box<Uniforms>,
+    /// The uniform block's palette slots for classic (the port's integers)
+    /// and for smooth (the same construction in real arithmetic).
+    classic_palette: Box<[[f32; 4]; ENTRIES]>,
+    smooth_palette: Box<[[f32; 4]; ENTRIES]>,
     patch_list: Vec<[f32; 2]>,
     patch_data: Vec<PatchInstance>,
 }
 
 impl SinfldPass {
-    /// Builds the pipelines and uploads `timeline`'s averaged tables once.
+    /// Builds the pipelines and uploads `timeline`'s averaged tables and
+    /// their slopes once.
     pub fn new(gpu: &Gpu, timeline: &Timeline) -> SinfldPass {
         let device = &gpu.device;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -159,15 +166,23 @@ impl SinfldPass {
             gpu.queue.write_buffer(&buffer, 0, contents);
             buffer
         };
-        let heights = timeline.heights();
+        // A word is (height, the light's slope per word): `vec2<f32>`.
+        let (heights, slopes) = (timeline.heights(), timeline.slopes());
+        let words = |t: usize| -> Vec<[f32; 2]> {
+            heights[t]
+                .iter()
+                .zip(&slopes[t])
+                .map(|(&h, &d)| [h, d])
+                .collect()
+        };
         let w1 = init(
             "sinfld w1",
-            bytemuck::cast_slice(&heights[0]),
+            bytemuck::cast_slice(&words(0)),
             wgpu::BufferUsages::STORAGE,
         );
         let w2 = init(
             "sinfld w2",
-            bytemuck::cast_slice(&heights[1]),
+            bytemuck::cast_slice(&words(1)),
             wgpu::BufferUsages::STORAGE,
         );
         let quads: Vec<u16> = (0..PATCH_QUADS)
@@ -303,18 +318,23 @@ impl SinfldPass {
             grid: None,
             grid_builds: 0,
             uniforms: Box::new([[0.0; 4]; SLOTS]),
+            classic_palette: Box::new([[0.0; 4]; ENTRIES]),
+            smooth_palette: Box::new([[0.0; 4]; ENTRIES]),
             patch_list: Vec::with_capacity(MAX_PATCHES),
             patch_data: Vec::with_capacity(MAX_PATCHES),
         };
         // The player's and export's sample count, built up front.
         pass.terrain_pipeline(gpu, srr_gpu::SAMPLES);
-        for (slot, entry) in pass.uniforms[PAL..].iter_mut().zip(palette()) {
+        for (slot, entry) in pass.classic_palette.iter_mut().zip(palette()) {
             *slot = [
                 f32::from(entry[0]),
                 f32::from(entry[1]),
                 f32::from(entry[2]),
                 0.0,
             ];
+        }
+        for (slot, [r, g, b]) in pass.smooth_palette.iter_mut().zip(smooth_palette()) {
+            *slot = [r, g, b, 0.0];
         }
         pass
     }
@@ -448,6 +468,7 @@ impl SinfldPass {
         frame: &Framing,
     ) {
         let grid = Grid::for_framing(frame);
+        self.uniforms[PAL..].copy_from_slice(&self.classic_palette[..]);
         self.uniforms[GRID] = [
             grid.a0 as f32,
             grid.row0 as f32,
@@ -506,6 +527,7 @@ impl SinfldPass {
         let fade = sky_fade(state.sr);
         self.uniforms[MISC] = [cam.shift as f32, fade as f32, 0.0, 0.0];
         self.uniforms[LIGHT_SLOT] = light(cam.psi);
+        self.uniforms[PAL..].copy_from_slice(&self.smooth_palette[..]);
         gpu.queue
             .write_buffer(&self.params, 0, bytemuck::cast_slice(&self.uniforms[..]));
         world::patches_into(&cam, frame, &mut self.patch_list);
