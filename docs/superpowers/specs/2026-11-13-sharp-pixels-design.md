@@ -522,6 +522,17 @@ is untouched, as are the letters.
 
 ### 4.9 The landscape canvas (ALKU, U2A, PAM)
 
+> **Reversed for the landscape (review round 3; the user's note of 2026-11-18, "Landscape
+> background is too blocky.").** The canvas is no longer drawn as sharp pixels:
+> `landscape_canvas_at(pos, lod)` is `picture_sample` (de-ringed Catmull-Rom with mips) at every
+> magnification, for the 1× canvas and the 2× art canvas alike, and the ground keeps its level and
+> blur floor (`LANDSCAPE_GROUND_BLUR`) but loses its footprint, which only the sharp rule used
+> (SP14 is void). PAM's delta samples its background page the same way (`picture_sample`), so
+> `base − b` inside the mask stays a smooth difference; its frames stay sharp. The canvas stays 1×:
+> a 2× canvas of the same pixels would filter to the same picture. The text below is the design as
+> it was built; read `picture_pixels` there as `picture_sample` and ignore `fw`/`fwg`. Ruling
+> record: `docs/superpowers/rulings/2026-11-19-review-round3.md`, "ALKU: Landscape background".
+
 **The canvas becomes 1×**: 640 × 950, sky rows from the star indices one to one, the band the
 palette-decoded panorama, the ground rows the band's rows mirrored (`canvas::ground_source_row`) at
 the per-row gains. It is composed on the GPU by the same one pass as today (ruling A4 stands) and

@@ -24,7 +24,7 @@ use srr_core::Framing;
 /// nudged off cell ties by `LANDSCAPE_TIE_BIAS`) and `landscape_classic_index`,
 /// `landscape_palette`, and smooth's `landscape_view` and `landscape_smooth`.
 /// ALKU and U2A both look up through these, so the hand-over between them
-/// matches pixel for pixel. It calls `srr_picture`'s `picture_pixels`: build a
+/// matches pixel for pixel. It calls `srr_picture`'s `picture_sample`: build a
 /// part's shader with [`shader`].
 pub const WGSL: &str = include_str!("landscape.wgsl");
 

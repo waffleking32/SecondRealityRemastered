@@ -657,3 +657,55 @@ exact distance to it. The parts sample it once.
   - diagonals that meet serifs (M, N, X) are cut on the slope, a pixel shorter at the corner.
 - Bowls are drawn from a few straight pieces joined by fillets, which can read faintly faceted at
   4K: the o, and the bowls of CRED's 6 and 9.
+
+## ALKU: "Landscape background is too blocky."
+
+Applies to the landscape canvas (`effects/landscape`), which ALKU, U2A and PAM share.
+
+### Found
+
+- Since the sharp-pixels work (spec 2026-11-13 §4.9, ruling SP5), smooth drew the 1× canvas
+  (640 × 950: the star-field sky, the 640 × 150 `HOI.U` band, the mirrored ground) through
+  `picture_pixels` at `effects/landscape/src/landscape.wgsl:74-77` (before): every original pixel
+  a crisp block, 12 × 14.4 output pixels at 3840 × 2160 and 6.75 × 8.1 at 2160 × 3840. The rock,
+  the purple dither of the horizon glow and the stars all read as blocks.
+- The ground was already blurred toward the viewer (`LANDSCAPE_GROUND_BLUR`, ruling AK-M2), but its
+  first rows below the band edge were the same blocks, with a sheared footprint (SP14) to keep their
+  edges one pixel wide.
+- Pinned by the new test `the_smooth_landscape_is_the_filtered_canvas`
+  (`effects/landscape/tests/landscape_gpu.rs`): on the old shader it failed at 4K magnification
+  ("band, lod -3.58, pixel 1361": a block's flat colour against the filtered value).
+
+### Changed
+
+- `landscape_canvas_at(pos, lod)` is `picture_sample` (de-ringed Catmull-Rom over the canvas's
+  mips) at every magnification, for the 1× canvas and for the 2× canvas of `hoi` art alike. The
+  hand-over of the sharp sampler is not forced: the landscape no longer calls it. The canvas stays
+  1×: a 2× canvas of doubled pixels filters to the same picture.
+- The ground keeps its level and blur floor (`l = max(own − magnified, BLUR·magnified)`). Its
+  footprint `fwg` and the shear term were only for the sharp rule and are removed (SP14 void).
+- PAM: the delta `s.a·(s − b)` now samples the background page `b` with `picture_sample` too
+  (`effects/pam/src/pam.wgsl`, `pam_delta`). Without that, the filtered base minus a sharp `b`
+  would have drawn full-contrast slivers of the landscape's block edges inside the explosion. The
+  explosion frames `s` stay sharp (the PAM note is a separate item).
+- Tests: `the_smooth_landscape_is_the_panorama_pixels` (the sharp rule) became
+  `the_smooth_landscape_is_the_filtered_canvas`. Part 3 of `the_ground_runs_on_from_the_band`
+  (the sheared footprint) and its helpers `interior`/`canvas_texels` were deleted.
+  `smooth_at_a_whole_frame_is_the_frames_pixels` (PAM) now checks the frame's pixels only inside the
+  explosion: 12,440 interior pixels, 0 off by more than 2/255. Outside the explosion smooth shows
+  the filtered landscape.
+- Specs: sharp-pixels §4.9 carries a reversal note; rulings SP5 and SP14 are annotated (the user
+  reversed this for the landscape on 2026-11-18).
+
+### Deliberately not changed
+
+- Classic: it reads the index panorama and never touches the canvas. No classic golden moved.
+- `picture_pixels` and its hand-over stay for every other picture that uses them, PAM's explosion
+  frames included.
+- The canvas's star field. Item B below replaces the stars.
+
+### Left to the user's eye
+
+- The rock and the horizon dither are now soft at 4K, as they were before sharp pixels. They are
+  not upscaled. An upscaled `hoi` (replacement art, the 2× path) would be the next step if the
+  filtered 1× picture reads too soft.

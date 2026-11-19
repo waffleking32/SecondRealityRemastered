@@ -375,19 +375,6 @@ fn apart(a: [f32; 3], b: [f32; 3]) -> f32 {
     (0..3).map(|k| (a[k] - b[k]).abs()).fold(0.0, f32::max)
 }
 
-/// The interior rule (sharp-pixels spec §6.3): a source position whose
-/// footprint `f` lies inside one source pixel.
-fn interior(s: f64, f: f64) -> bool {
-    let fr = s - s.floor();
-    fr >= f / 2.0 + 0.02 && fr <= 1.0 - f / 2.0 - 0.02
-}
-
-/// The canvas's level 0 as linear rgb, with its size.
-fn canvas_texels(gpu: &Gpu, land: &LandscapeGpu) -> (u32, u32, Vec<[f32; 3]>) {
-    let (w, h, texels) = read_f16(gpu, land.canvas_texture(), 0);
-    (w, h, texels.chunks(4).map(|t| [t[0], t[1], t[2]]).collect())
-}
-
 /// Ruling A4 on the 1× canvas (sharp-pixels spec §4.9): 640 × 950, the star
 /// indices one to one, the decoded band at rows 400–549, and below it the
 /// band's rows mirrored at the gains, continuing the band's last row without
@@ -575,65 +562,62 @@ fn the_art_canvas_is_two_times_and_filtered() {
     }
 }
 
-/// Sharp pixels (sharp-pixels spec §4.9): at four output pixels a column,
-/// every output pixel whose footprint lies inside one canvas pixel is that
-/// pixel's colour: the panorama's in the band, the star field's in the sky.
+/// The user reversed sharp pixels for the landscape (review round 3,
+/// 2026-11-18: "Landscape background is too blocky."): at every
+/// magnification the sky and the band are the filtered canvas,
+/// `picture_sample`'s de-ringed Catmull-Rom at the view's level (clamped at
+/// 0), never blocks. Magnified 12 times (a 4K frame), 4 times, 1:1 and
+/// minified.
 #[test]
-fn the_smooth_landscape_is_the_panorama_pixels() {
+fn the_smooth_landscape_is_the_filtered_canvas() {
     let Some(gpu) = require_adapter() else { return };
     let panorama = Panorama::decode().unwrap();
     let c = canvas::build(&panorama);
     let land = LandscapeGpu::new(&gpu, &panorama, &c);
-    let (w, h) = (1280u32, 720u32);
-    let (fx, fy) = (0.25f64, 0.25 / 1.2);
-    for (y0, what) in [(0.0f32, "band"), (-150.0, "sky")] {
-        let v = View {
-            x0: 300.0,
-            dx: 0.25,
-            y0,
-            dy: 1.0 / 4.8,
-            lod: -2.0,
-            centre: 460.0,
-            mode: 0,
-            level: 0.0,
-        };
-        let got = probe(&gpu, &land, w, h, &v);
-        let (mut checked, mut colours) = (0usize, std::collections::HashSet::new());
-        for j in 0..h {
-            for i in 0..w {
-                let (x, y) = v.at(i, j);
-                if !interior(x, fx) || !interior(y, fy) {
-                    continue;
-                }
-                checked += 1;
-                let (col, row) = (x.floor() as usize, y.floor() as i64);
-                let index = if row >= 0 {
-                    panorama.at(col, row as usize)
-                } else {
-                    c.sky[(row + canvas::EXTEND as i64) as usize * WIDTH + col]
-                };
-                colours.insert(index);
-                let want = panorama.palette[usize::from(index)].map(|v| f32::from(to_8bit(v)));
-                let p = levels8(got[(j * w + i) as usize]);
+    // The band's window starts on the skyline at the panorama's left end (rock
+    // at rows 63-67 in columns 0-13); at lod 1.3, 40 rows are 82 band rows, so
+    // the probe stays above the ground.
+    let (pw, ph) = (160, 40);
+    for lod in [-(12.0f32.log2()), -2.0, 0.0, 1.3] {
+        let step = lod.exp2();
+        for (y0, what) in [(62.0f32, "band"), (-150.0, "sky")] {
+            let v = View {
+                x0: 2.0,
+                dx: step,
+                y0,
+                dy: step / 1.2,
+                lod,
+                centre: 460.0,
+                mode: 0,
+                level: 0.0,
+            };
+            let got = probe(&gpu, &land, pw, ph, &v);
+            let want = probe(
+                &gpu,
+                &land,
+                pw,
+                ph,
+                &View {
+                    mode: 1,
+                    level: lod.max(0.0),
+                    ..v
+                },
+            );
+            for (i, (a, b)) in got.iter().zip(&want).enumerate() {
                 assert!(
-                    apart(p, want) <= 2.0,
-                    "{what} ({i}, {j}) at ({x:.3}, {y:.3}): {p:?}, want {want:?}"
+                    apart(levels8(*a), levels8(*b)) <= 1.0,
+                    "{what}, lod {lod}, pixel {i}: {a:?} against {b:?}"
                 );
             }
+            if what == "band" {
+                assert!(got.iter().any(|p| *p != got[0]), "{what}, lod {lod}: flat");
+            }
         }
-        assert!(
-            checked * 10 >= (w * h) as usize,
-            "{what}: {checked} interior"
-        );
-        assert!(colours.len() >= 4, "{what}: {} indices", colours.len());
     }
 }
 
-/// Ruling AK-M2 under sharp pixels (sharp-pixels spec §4.9): the band runs on
-/// into the ground with no line; deep ground is the filtered picture alone;
-/// and just below the band's edge, off the centre column, the ground's
-/// footprint is the sheared one, so its fanned column edges ramp over one
-/// output pixel across the edge (more than one along the row).
+/// Ruling AK-M2: the band runs on into the ground with no line, and deep
+/// ground is the filtered picture alone, at the ground's level.
 #[test]
 fn the_ground_runs_on_from_the_band() {
     let Some(gpu) = require_adapter() else { return };
@@ -694,130 +678,6 @@ fn the_ground_runs_on_from_the_band() {
         }
         assert!(got.iter().any(|p| *p != got[0]), "flat deep ground");
     }
-
-    // 3. The sheared footprint, on one row of 256 output pixels just below
-    // the edge (the middle of a canvas row), 118 to 182 columns from the
-    // centre column. The row and the centre column are searched for the
-    // strongest column edge: the ice is dark, and no edge of canvas row 551
-    // (1.52 band rows down) reaches 16/255.
-    let (cw, _, texels) = canvas_texels(&gpu, &land);
-    let texel = |col: i64, row: i64| levels8(texels[(row * i64::from(cw) + col) as usize]);
-    let linear = |col: i64, row: i64| texels[(row * i64::from(cw) + col) as usize];
-    let depth = 60.0f64;
-    // Output pixel i's canvas column position and footprint, s rows down.
-    let pixels = |centre: f32, s: f64| -> Vec<(f64, f64)> {
-        let rho = 1.0 / (1.0 + s / depth);
-        (0..256)
-            .map(|i| {
-                let off = 118.0 + (f64::from(i) + 0.5) * 0.25;
-                let shear = off * rho / (1.2 * depth);
-                (
-                    f64::from(centre) + off * rho,
-                    0.25 * rho * (1.0 + shear * shear).sqrt(),
-                )
-            })
-            .collect()
-    };
-    // (contrast, edge column, centre, s, canvas row)
-    let mut best = (0.0f32, 0i64, 0.0f32, 0.0f64, 0i64);
-    for ground_row in 0..6 {
-        // The s whose canvas ground row g is the middle of `ground_row`.
-        let s = depth * (((f64::from(ground_row) + 0.5) / depth).exp() - 1.0);
-        let row = 550 + i64::from(ground_row);
-        for centre in (150..=400).step_by(10).map(|c| c as f32) {
-            let px = pixels(centre, s);
-            // At least four pixels of the row on each side of the edge.
-            let (first, last) = (px[4].0.ceil() as i64, px[251].0.floor() as i64);
-            for e in first..=last {
-                let contrast = apart(texel(e - 1, row), texel(e, row));
-                if contrast > best.0 {
-                    best = (contrast, e, centre, s, row);
-                }
-            }
-        }
-    }
-    let (contrast, e, centre, s, row) = best;
-    eprintln!(
-        "the sheared edge: contrast {contrast}/255 at column {e}, row {row}, centre {centre}"
-    );
-    assert!(contrast >= 16.0, "no column edge of 16/255: {best:?}");
-    let rho = 1.0 / (1.0 + s / depth);
-    let g = depth * (1.0 + s / depth).ln();
-    assert_eq!((550.0 + g).floor() as i64, row);
-    let v = View {
-        x0: centre + 118.0,
-        dx: 0.25,
-        y0: 150.0 + s as f32,
-        dy: 0.0,
-        lod: -2.0,
-        centre,
-        mode: 0,
-        level: 0.0,
-    };
-    let px = pixels(centre, s);
-    assert!(
-        (px[100].0 - (f64::from(centre) + (v.at(100, 0).0 - f64::from(centre)) * rho)).abs() < 1e-3
-    );
-    // The footprint there is more than two output pixels of the row.
-    assert!((px[128].1 - 0.55).abs() < 0.03, "fwg.x {}", px[128].1);
-    let got = probe(&gpu, &land, 256, 1, &v);
-
-    // Interior pixels are their canvas texel's colour.
-    let mut interiors = 0;
-    for (i, &(xs, fw)) in px.iter().enumerate() {
-        if !interior(xs, fw) {
-            continue;
-        }
-        interiors += 1;
-        let col = xs.floor() as i64;
-        let own = texel(col, row);
-        let mut around = 0.0f32;
-        for dy in -1..=1 {
-            for dx in -1..=1 {
-                around = around.max(apart(own, texel(col + dx, row + dy)));
-            }
-        }
-        let p = levels8(got[i]);
-        assert!(
-            apart(p, own) <= 3.0 + 0.05 * around,
-            "pixel {i} at column {xs:.3}: {p:?}, want {own:?}"
-        );
-    }
-    assert!(interiors >= 26, "{interiors} interior pixels");
-
-    // The edge is the coverage of the sheared footprint: mixed over more than
-    // one pixel of the row.
-    let (a_lin, b_lin) = (linear(e - 1, row), linear(e, row));
-    let (a8, b8) = (levels8(a_lin), levels8(b_lin));
-    let two_pixels = 2.0 * 0.25 * rho;
-    let (mut near, mut run, mut longest) = (0, 0, 0);
-    for (i, &(xs, fw)) in px.iter().enumerate() {
-        if (xs - e as f64).abs() > two_pixels {
-            continue;
-        }
-        near += 1;
-        let share = ((xs + fw / 2.0 - e as f64) / fw).clamp(0.0, 1.0) as f32;
-        let want = levels8(std::array::from_fn(|k| {
-            a_lin[k] + (b_lin[k] - a_lin[k]) * share
-        }));
-        let p = levels8(got[i]);
-        assert!(
-            apart(p, want) <= contrast / 16.0,
-            "edge {e}, pixel {i} at {xs:.3} (share {share:.3}): {p:?}, want {want:?} \
-             between {a8:?} and {b8:?}"
-        );
-        let mixed = share > 0.05
-            && share < 0.95
-            && apart(p, a8) > contrast / 32.0
-            && apart(p, b8) > contrast / 32.0;
-        run = if mixed { run + 1 } else { 0 };
-        longest = longest.max(run);
-    }
-    assert!(near >= 4, "{near} pixels near the edge");
-    assert!(
-        longest >= 2,
-        "edge {e}: {longest} mixed pixels in a row: the edge is hard"
-    );
 }
 
 /// No shimmer on the real path (sharp-pixels spec §6.3): a patch of the star

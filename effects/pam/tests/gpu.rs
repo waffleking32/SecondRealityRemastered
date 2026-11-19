@@ -175,11 +175,13 @@ fn smooth_at_a_whole_frame_is_the_frame() {
 }
 
 /// Sharp pixels (sharp-pixels spec §4.10): smooth at t = 261 (frame 15
-/// exactly, α = 0, no wash) at 1280 × 720 (4 px a column, 4.8 a row). Every
-/// output pixel whose footprint lies inside one frame pixel is that pixel's
-/// colour, as classic shows it (classic is the port's picture there,
-/// `classic_cells_equal_the_reference`), within 2/255: edges included, not
-/// only flat areas.
+/// exactly, α = 0, no wash) at 1280 × 720 (4 px a column, 4.8 a row). Inside
+/// the explosion (a frame pixel that differs from the background page, and
+/// so do its eight neighbours), every output pixel whose footprint lies
+/// inside one frame pixel is that pixel's colour, as classic shows it
+/// (classic is the port's picture there, `classic_cells_equal_the_reference`),
+/// within 2/255: edges included, not only flat areas. Outside it smooth shows
+/// the landscape, which is filtered (review round 3).
 #[test]
 fn smooth_at_a_whole_frame_is_the_frames_pixels() {
     let Some(gpu) = require_adapter() else { return };
@@ -190,6 +192,12 @@ fn smooth_at_a_whole_frame_is_the_frames_pixels() {
     let smooth = render(&gpu, &mut Pam::new(Style::Smooth), t, w, h);
     let classic = render(&gpu, &mut Pam::new(Style::Classic), t, w, h);
     let frame = &anim::drawn()[15];
+    let page = pam::grade::background();
+    let explosion = |cx: usize, cy: usize| {
+        (cy - 1..=cy + 1).all(|y| {
+            (cx.max(1) - 1..=(cx + 1).min(319)).all(|x| frame[y * 320 + x] != page[y * 320 + x])
+        })
+    };
     let (fx, fy) = (0.25f64, 0.25 / 1.2);
     let interior = |s: f64, f: f64| {
         let fr = s - s.floor();
@@ -203,12 +211,15 @@ fn smooth_at_a_whole_frame_is_the_frames_pixels() {
         }
         for x in 0..w {
             let sx = (f64::from(x) + 0.5) / 4.0;
+            let (cx, cy) = (sx as usize, sy as usize);
+            if !explosion(cx, cy) {
+                continue;
+            }
             area += 1;
             if !interior(sx, fx) || !interior(sy, fy) {
                 continue;
             }
             checked += 1;
-            let (cx, cy) = (sx as usize, sy as usize);
             let own = frame[cy * 320 + cx];
             if cx > 0 && frame[cy * 320 + cx - 1] != own || frame[(cy - 1) * 320 + cx] != own {
                 edges += 1;

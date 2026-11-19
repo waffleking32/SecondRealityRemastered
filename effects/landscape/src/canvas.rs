@@ -12,9 +12,9 @@
 //! the ground rows' gains ([`Canvas`]). `LandscapeGpu` decodes the band
 //! through `srr-picture` and draws the canvas in one pass, `canvas.wgsl`'s
 //! `fs_canvas`; `srr-picture`'s mip pass builds its chain. The canvas is 1×
-//! (640 × 950: every texel an original, star-field or gained ground pixel,
-//! drawn as sharp pixels) unless the band is replacement art, when it is
-//! [`ART_SCALE`]× (1280 × 1900) and filtered.
+//! (640 × 950: every texel an original, star-field or gained ground pixel)
+//! unless the band is replacement art, when it is [`ART_SCALE`]× (1280 ×
+//! 1900). Either is drawn filtered (`picture_sample`) at every magnification.
 
 use srr_gpu::srgb;
 

@@ -81,10 +81,12 @@ fn pam_classic(r: vec2<f32>) -> vec3<f32> {
 
 // D at continuous frame position `p` from the frame in `slot`: the frame minus the
 // background page, weighted by the frame's mask coverage (B where the frame is B, so D is
-// zero there). Both are their own pixels, sharp (`picture_pixels`, clamp-to-edge through
-// `landscape_linear_clamp`), at the same position with the same footprint `fw` (frame
-// pixels per output pixel, per axis) and at `u.lod`, handing over to the mip-mapped
-// filtered picture when minified (spec §4.7 as amended, ruling A3).
+// zero there). The frame is its own pixels, sharp (`picture_pixels`, clamp-to-edge through
+// `landscape_linear_clamp`), with the footprint `fw` (frame pixels per output pixel, per
+// axis) at `u.lod`, handing over to the mip-mapped filtered picture when minified (spec §4.7
+// as amended, ruling A3). The background page is sampled as the base is, filtered
+// (`picture_sample`, review round 3: the landscape is no longer sharp), so inside the mask
+// `base − b` stays the small smooth difference it was before sharp pixels, not slivers.
 fn pam_delta(slot: i32, p: vec2<f32>, fw: vec2<f32>) -> vec3<f32> {
     let size = vec2<f32>(f32(PAM_WIDTH), f32(PAM_HEIGHT));
     let uv = p / size;
@@ -94,7 +96,7 @@ fn pam_delta(slot: i32, p: vec2<f32>, fw: vec2<f32>) -> vec3<f32> {
     } else {
         s = picture_pixels(pam_slot1, landscape_linear_clamp, uv, fw, u.lod, size);
     }
-    let b = picture_pixels(pam_bg, landscape_linear_clamp, uv, fw, u.lod, size);
+    let b = picture_sample(pam_bg, landscape_linear_clamp, uv, u.lod);
     return s.a * (s.rgb - b.rgb);
 }
 
