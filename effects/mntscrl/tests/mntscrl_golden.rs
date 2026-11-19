@@ -12,7 +12,7 @@
 use mntscrl::Timeline;
 use mntscrl::classic;
 use mntscrl::data::{HEIGHT, WIDTH};
-use mntscrl::pass::{MntscrlPass, view_transform};
+use mntscrl::pass::{MntscrlPass, view_transform_centred};
 use mntscrl::smooth::{self, LEAF_INDEX};
 use mntscrl::surface::{MESH_U_MAX, MESH_U_MIN, V_MAX};
 use srr_core::{Framing, Style};
@@ -285,7 +285,7 @@ fn the_nearer_surface_wins() {
 fn the_smooth_picture_is_its_pixels() {
     let Some(mut rig) = Rig::index() else { return };
     let (w, h) = (1500u32, 1125u32);
-    let k = view_transform(&framing(w, h)).map(f64::from);
+    let k = view_transform_centred(&framing(w, h)).map(f64::from);
     // The whole output is the 4:3 frame: the extension's blur and darkening
     // cannot enter.
     assert_eq!((k[2], k[3]), (0.0, 0.0));
@@ -362,7 +362,7 @@ fn leaf_edges_show_only_the_leaf_and_the_visible_sky() {
 
 fn leaf_edges(rig: &mut Rig) {
     let (w, h) = (1500u32, 1125u32);
-    let k = view_transform(&framing(w, h)).map(f64::from);
+    let k = view_transform_centred(&framing(w, h)).map(f64::from);
     assert_eq!((k[2], k[3]), (0.0, 0.0));
     let (fx, fy) = (k[0], k[1] / 1.2);
     let timeline = Timeline::new().expect("timeline");
@@ -636,4 +636,102 @@ fn the_art_path_is_the_index_path() {
             assert!(edge_worst <= 16, "tick {t}: edges worst {edge_worst}");
         }
     }
+}
+
+/// The luminance of pixel (x, y), 8-bit display units (Rec. 709 weights on
+/// the encoded values: a measure of the step the eye sees).
+fn luma(rgba: &[u8], w: u32, x: usize, y: usize) -> f32 {
+    let [r, g, b] = pixel(rgba, w, x, y);
+    0.2126 * f32::from(r) + 0.7152 * f32::from(g) + 0.0722 * f32::from(b)
+}
+
+/// The portrait ticks: the opening (leaves only), the sky fading in, the
+/// scroll with the lettering high in the frame and leaving it upward, the
+/// hold, and the fade-out.
+const PORTRAIT_TICKS: [f64; 6] = [100.0, 300.0, 681.0, 1281.5, 1881.0, 2010.0];
+
+/// Both smooth picture paths: the bundled art, then the decoded indices.
+fn both_paths(mut check: impl FnMut(&mut Rig, &str)) {
+    let Some(mut rig) = Rig::new() else { return };
+    assert!(rig.pass.has_art(), "the bundled art is present");
+    check(&mut rig, "art");
+    rig.use_art(None);
+    check(&mut rig, "index");
+}
+
+/// Ruling MS-P1: at 9:16 smooth's 4:3 frame stands on the bottom of the
+/// screen at full width. At 360×640 the bottom 270 rows are the 360×270 (4:3)
+/// frame, pixel for pixel within the golden tolerance: the picture's bottom
+/// row is the screen's bottom row, and there is no mirrored copy below it.
+#[test]
+fn smooth_portrait_frame_stands_on_the_bottom() {
+    both_paths(|rig, path| {
+        let (w, h, fh) = (360u32, 640u32, 270u32);
+        for t in PORTRAIT_TICKS {
+            let tall = rig.render(t, Style::Smooth, w, h);
+            let frame = rig.render(t, Style::Smooth, w, fh);
+            let bottom = &tall[((h - fh) * w * 4) as usize..];
+            let (share, worst) = differ(bottom, &frame, 3, |_| true);
+            eprintln!(
+                "{path} tick {t}: bottom {fh} rows vs 4:3, {:.4} % off by more than 3, worst {worst}",
+                100.0 * share
+            );
+            assert!(share <= 0.005, "{path} tick {t}: {share}");
+        }
+    });
+}
+
+/// Ruling MS-P1: above the frame the night sky goes on. At 1080×1920 (9:16)
+/// and 1080×1440 (3:4), the frame's top edge 810 rows above the bottom, over
+/// the columns left of
+/// the top-right tree (x < 270 units):
+///
+/// - the join leaves no seam: the luminance step across the frame's top
+///   edge is at most 1.5 (8-bit units) on average and at most 4 at 95 % of
+///   the columns;
+/// - the sky darkens upward monotonically: the median luminance of each row
+///   from the edge to the top never rises, and the top row's is below the
+///   edge's where the sky is lit.
+#[test]
+fn smooth_portrait_sky_continues_and_darkens() {
+    both_paths(|rig, path| {
+        let w = 1080u32;
+        let cols = (270.0 * 3.375) as usize;
+        for (h, t) in [1920u32, 1440]
+            .into_iter()
+            .flat_map(|h| PORTRAIT_TICKS.map(|t| (h, t)))
+        {
+            let edge = (h - 810) as usize;
+            let rgba = rig.render(t, Style::Smooth, w, h);
+            let mut steps: Vec<f32> = (0..cols)
+                .map(|x| (luma(&rgba, w, x, edge) - luma(&rgba, w, x, edge - 1)).abs())
+                .collect();
+            steps.sort_by(f32::total_cmp);
+            let mean = steps.iter().sum::<f32>() / steps.len() as f32;
+            let p95 = steps[steps.len() * 95 / 100];
+            let median = |y: usize| {
+                let mut v: Vec<f32> = (0..cols).map(|x| luma(&rgba, w, x, y)).collect();
+                v.sort_by(f32::total_cmp);
+                v[v.len() / 2]
+            };
+            let (mut last, mut rises) = (median(edge - 1), Vec::new());
+            for y in (0..edge - 1).rev() {
+                let m = median(y);
+                if m > last {
+                    rises.push((y, last, m));
+                }
+                last = m;
+            }
+            let (at_edge, at_top) = (median(edge), median(0));
+            eprintln!(
+                "{path} {w}x{h} tick {t}: join step mean {mean:.3}, 95th {p95:.3}; \
+                 median luma at the edge {at_edge:.2}, at the top {at_top:.2}; rises {rises:?}"
+            );
+            assert!(mean <= 1.5 && p95 <= 4.0, "{path} tick {t}: {mean} {p95}");
+            assert!(rises.is_empty(), "{path} tick {t}: rises {rises:?}");
+            if at_edge >= 4.0 {
+                assert!(at_top < at_edge, "{path} tick {t}: {at_top} {at_edge}");
+            }
+        }
+    });
 }

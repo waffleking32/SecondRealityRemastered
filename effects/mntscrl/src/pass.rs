@@ -73,31 +73,71 @@ impl Params {
         } else {
             [0.0; 4]
         };
+        let anchor = if classic {
+            0.0
+        } else {
+            portrait_anchor(frame) as f32
+        };
         Params {
-            view: view_transform(frame),
+            view: view_transform(frame, style),
             misc: [
                 state.tick as f32,
                 if classic { 1.0 } else { 0.0 },
                 if state.text_on { 1.0 } else { 0.0 },
                 offset as f32,
             ],
-            size: [frame.width as f32, frame.height as f32, 0.0, 0.0],
+            size: [frame.width as f32, frame.height as f32, anchor, 0.0],
             fade,
             palette: state.palette.map(|c| [c[0], c[1], c[2], 0.0]),
         }
     }
 }
 
+/// The height-to-width ratio from which smooth's portrait layout is whole:
+/// 3:4, so a tablet held upright and every phone get all of it, and only
+/// shapes near square are a mix.
+const PORTRAIT_FULL: f64 = 4.0 / 3.0;
+
+/// Smooth's portrait anchor a ∈ [0, 1] (review round 4, ruling MS-P1): 0 up
+/// to 1:1, 1 from 3:4 on, a smoothstep of the height-to-width ratio
+/// between. It moves the 4:3 frame from the centre (0) to the bottom of the
+/// screen (1), and above the frame it blends the mirrored extension (0)
+/// into the continued night sky (1), so every shape between 1:1 and 9:16
+/// is a continuous mix and nothing up to 1:1 changes.
+pub fn portrait_anchor(frame: &Framing) -> f64 {
+    if frame.width == 0 {
+        return 0.0;
+    }
+    let ratio = f64::from(frame.height) / f64::from(frame.width);
+    let t = ((ratio - 1.0) / (PORTRAIT_FULL - 1.0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
 /// `[kx, ky, cx, cy]`: an output pixel position (pixels, y down) to
 /// reference units `(x, 1.2·row)`, `ref = p · k + c`, through
 /// `fit_inside(320, 240)` centred on (160, row 100) (as TECHNO).
-pub fn view_transform(frame: &Framing) -> [f32; 4] {
+pub fn view_transform_centred(frame: &Framing) -> [f32; 4] {
+    view_with_anchor(frame, 0.0)
+}
+
+/// The view `style` draws `frame` with: classic's is always centred
+/// ([`view_transform_centred`]); smooth's moves the frame down by the
+/// [`portrait_anchor`] share of the extra height, so at 9:16 the frame's
+/// bottom edge is the screen's (ruling MS-P1).
+pub fn view_transform(frame: &Framing, style: Style) -> [f32; 4] {
+    match style {
+        Style::Classic => view_transform_centred(frame),
+        Style::Smooth => view_with_anchor(frame, portrait_anchor(frame)),
+    }
+}
+
+fn view_with_anchor(frame: &Framing, anchor: f64) -> [f32; 4] {
     let (ew, eh) = frame.fit_inside(REF_W, REF_H);
     [
         (ew / f64::from(frame.width)) as f32,
         (eh / f64::from(frame.height)) as f32,
         (REF_W / 2.0 - ew / 2.0) as f32,
-        (REF_H / 2.0 - eh / 2.0) as f32,
+        (REF_H / 2.0 - eh / 2.0 - anchor * (eh - REF_H) / 2.0) as f32,
     ]
 }
 
@@ -1009,18 +1049,80 @@ mod tests {
 
     #[test]
     fn the_view_is_the_4_3_frame_centred() {
-        let k = view_transform(&frame(1600, 1200));
+        let k = view_transform_centred(&frame(1600, 1200));
         assert_eq!(apply(k, 0.0, 0.0), (0.0, 0.0));
         let (x, y) = apply(k, 1600.0, 1200.0);
         assert!(near(x, 320.0) && near(y, 240.0));
         // 16:9 gains 53.3 units at each side, 9:16 rows −137 to 337.
-        let (l, _) = apply(view_transform(&frame(320, 180)), 0.0, 0.0);
+        let (l, _) = apply(view_transform_centred(&frame(320, 180)), 0.0, 0.0);
         assert!(near(l, 160.0 - 240.0 * 16.0 / 9.0 / 2.0), "{l}");
-        let tall = view_transform(&frame(180, 320));
+        let tall = view_transform_centred(&frame(180, 320));
         let (_, top) = apply(tall, 0.0, 0.0);
         let (_, bottom) = apply(tall, 180.0, 320.0);
         assert!((top / 1.2 + 137.0).abs() < 0.3, "{}", top / 1.2);
         assert!((bottom / 1.2 - 337.0).abs() < 0.3, "{}", bottom / 1.2);
+    }
+
+    /// Portrait layout (review round 4, ruling MS-P1): the anchor is 0 up to
+    /// 1:1 (4:3, 16:9 and 1:1 unchanged), 1 from 3:4 on, and rises
+    /// continuously and monotonically between.
+    #[test]
+    fn the_portrait_anchor_ramps_from_square_to_3_4() {
+        for (w, h) in [(3840, 2160), (1600, 1200), (320, 180), (1000, 1000)] {
+            assert_eq!(portrait_anchor(&frame(w, h)), 0.0, "{w}x{h}");
+        }
+        for (w, h) in [(2160, 3840), (180, 320), (1000, 4000), (1199, 1600)] {
+            assert_eq!(portrait_anchor(&frame(w, h)), 1.0, "{w}x{h}");
+        }
+        let mut last = 0.0;
+        for h in 1001..1333 {
+            let a = portrait_anchor(&frame(1000, h));
+            assert!(a >= last && a - last < 0.006 && a < 1.0, "{h}: {a}");
+            last = a;
+        }
+    }
+
+    /// Smooth's portrait frame stands on the bottom of the screen (ruling
+    /// MS-P1); classic and every frame up to 1:1 keep the centred view.
+    #[test]
+    fn smooth_portrait_stands_on_the_bottom() {
+        let tall = frame(2160, 3840);
+        let k = view_transform(&tall, Style::Smooth);
+        let (x0, top) = apply(k, 0.0, 0.0);
+        let (x1, bottom) = apply(k, 2160.0, 3840.0);
+        assert!(near(x0, 0.0) && near(x1, 320.0), "{x0} {x1}");
+        assert!(near(bottom, 240.0), "{bottom}");
+        assert!((top - (240.0 - 320.0 * 16.0 / 9.0)).abs() < 1e-3, "{top}");
+        assert_eq!(
+            view_transform(&tall, Style::Classic),
+            view_transform_centred(&tall)
+        );
+        for (w, h) in [(3840, 2160), (1600, 1200), (1000, 1000), (320, 180)] {
+            let f = frame(w, h);
+            assert_eq!(
+                view_transform(&f, Style::Smooth),
+                view_transform_centred(&f)
+            );
+            assert_eq!(
+                view_transform(&f, Style::Classic),
+                view_transform_centred(&f)
+            );
+        }
+    }
+
+    /// The shader's night sky (ruling MS-P1) carries palette entry 1 and the
+    /// sky level 1 up from the picture's top row: every sky pixel of rows
+    /// 0..=9 is index 1 (the top-right tree's leaves aside; row 10 has the
+    /// first index 2).
+    #[test]
+    fn the_top_rows_sky_is_entry_1() {
+        let data = crate::data::Data::new().expect("data");
+        for y in 0..10 {
+            for x in 0..WIDTH {
+                let i = data.bg[y * WIDTH + x];
+                assert!(i == 1 || i >= LEAF_INDEX, "({x}, {y}): {i}");
+            }
+        }
     }
 
     /// The depth rule (spec §5): the mesh's u range maps onto [0, 1] in

@@ -367,6 +367,11 @@ mod tests {
         let (_, s) = fitted();
         let wide = view(3840, 2160);
         let tall = view(2160, 3840);
+        // Smooth's 9:16 and 3:4 stand the frame on the bottom (ruling MS-P1).
+        let grounded = |width: u32, height: u32| {
+            let (x, y) = view(width, height);
+            (x, [200.0 - (y[1] - y[0]), 200.0])
+        };
         assert!((wide.0[0] + 53.33).abs() < 0.01 && (wide.1[1] - 200.0).abs() < 1e-9);
         assert!((tall.1[0] + 137.04).abs() < 0.01 && (tall.0[1] - 320.0).abs() < 1e-9);
         let (x0, y0) = s.map(MESH_U_MIN, 0.0);
@@ -377,7 +382,12 @@ mod tests {
         for iv in 0..MESH_NV {
             let v = iv as f64 * MESH_STEP;
             let (x, y) = s.map(MESH_U_MIN, v);
-            for (name, ([xa, xb], [ya, yb])) in [("16:9", wide), ("9:16", tall)] {
+            for (name, ([xa, xb], [ya, yb])) in [
+                ("16:9", wide),
+                ("9:16", tall),
+                ("9:16 smooth", grounded(2160, 3840)),
+                ("3:4 smooth", grounded(1536, 2048)),
+            ] {
                 let inside = (xa..=xb).contains(&x) && (ya..=yb).contains(&y);
                 assert!(
                     !inside,

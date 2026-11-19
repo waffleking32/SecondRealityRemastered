@@ -16,6 +16,8 @@
 //   surface (`vs_surface`/`fs_surface`: the mesh's (u, v) into an
 //   `Rgba32Float` target, the nearer u winning by depth), and the composite
 //   (`fs_composite`): picture, leaves, sky level and letters (§4.5, §4.6).
+//   In portrait (`size.z`, the anchor, > 0) the frame stands on the bottom
+//   of the screen and the night sky goes on above it (ruling MS-P1).
 
 struct U {
     // Output pixel → reference units: ref = p · view.xy + view.zw.
@@ -23,7 +25,8 @@ struct U {
     // x: classic's whole tick T; y: 1 = classic; z: 1 = the lettering is on
     // (τ ≥ 136); w: smooth's strip offset, s = u + w (`smooth::strip_coord`).
     misc: vec4<f32>,
-    // x, y: the output's width and height in pixels.
+    // x, y: the output's width and height in pixels; z: smooth's portrait
+    // anchor (`pass::portrait_anchor`, ruling MS-P1), 0 in classic.
     size: vec4<f32>,
     // Smooth with replacement art (review round 4; `smooth::group_fade`):
     // x: the leaves' level, y: the sky's level, z: the fade-out's
@@ -398,6 +401,46 @@ fn continued_at(r: vec2<f32>) -> Picture {
     return pic;
 }
 
+// Smooth's portrait layout (review round 4, ruling MS-P1): above the frame
+// the night sky goes on. The flat sky of the picture's top rows (palette
+// entry 1, fading with the sky as the palette does) carried up and darkened
+// by 1 − SKY_DARK·smoothstep(0, SKY_DARK_RANGE, d); within TREE_FADE units
+// of the top edge the mirrored, blurred picture (the top-right tree cut by
+// the edge) fades into it, out of focus. At d = 0 it is the picture's top
+// row, so the edge leaves no seam.
+const SKY_ENTRY: u32 = 1u;
+// b̃ of the top rows' sky (entry 1's index).
+const SKY_TOP_LEVEL: f32 = 1.0;
+const TREE_FADE: f32 = 16.0;
+const TREE_BLUR: f32 = 4.0;
+const SKY_DARK: f32 = 0.6;
+const SKY_DARK_RANGE: f32 = 200.0;
+
+fn night_sky_at(r: vec2<f32>) -> Picture {
+    let pos = vec2<f32>(r.x, r.y / ROW);
+    let d = length(max(max(-r, r - FRAME), vec2<f32>(0.0)));
+    var pic = picture_at(pos, log2(1.0 + d / TREE_BLUR));
+    let w = 1.0 - smoothstep(0.0, TREE_FADE, d);
+    let top = decode6(u.palette[SKY_ENTRY].rgb);
+    let dark = 1.0 - SKY_DARK * smoothstep(0.0, SKY_DARK_RANGE, d);
+    pic.bl = vec4<f32>(mix(top, pic.bl.rgb, w) * dark, pic.bl.a * w);
+    pic.sky = mix(SKY_TOP_LEVEL, pic.sky, w);
+    return pic;
+}
+
+// Smooth's picture at `r`: the extension of §4.6, except above the frame in
+// portrait (`size.z`, the anchor, > 0), where it blends into the night sky.
+fn smooth_continued_at(r: vec2<f32>) -> Picture {
+    var pic = continued_at(r);
+    let a = u.size.z;
+    if (a > 0.0 && r.y < 0.0) {
+        let sky = night_sky_at(r);
+        pic.bl = mix(pic.bl, sky.bl, a);
+        pic.sky = mix(pic.sky, sky.sky, a);
+    }
+    return pic;
+}
+
 // Classic's outside (ruling MS-M3): the darkened B, L.
 fn continued(r: vec2<f32>) -> vec4<f32> {
     let pic = continued_at(r);
@@ -407,7 +450,7 @@ fn continued(r: vec2<f32>) -> vec4<f32> {
 @fragment
 fn fs_composite(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
     let r = to_ref(frag.xy);
-    let pic = continued_at(r);
+    let pic = smooth_continued_at(r);
     let b = pic.bl.rgb;
     let leaf = clamp(pic.bl.a, 0.0, 1.0);
 
