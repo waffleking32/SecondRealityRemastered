@@ -903,3 +903,59 @@ Applies to every user of the landscape canvas: ALKU, U2A and PAM (hold and explo
   leaf edge is gone until the sky arrives. Evidence:
   `/home/ew/.cache/srr-scratch/round3/impl/mntscrl-rayscrl/A1-mnt-fringe-t105-before-after.png`
   (τ 105) and `A2-mnt-fringe-t150-before-after.png` (τ ≈ 150, sky mid-fade), 1:1 at 4K.
+
+## RAYSCRL: "Sword has bicubic filtering still. That at least should be removed. Sword is also a good candidate for upscaling."
+
+### Found
+
+- The sword is the scroll strip (`MIEKKA.SCI`, 400 × 34 indices), the only picture smooth
+  samples in the part (the background `BKG.CLX` is classic-only; smooth ray-traces the scene).
+- Cause: `strip_filter` (`effects/rayscrl/src/rayscrl.wgsl:340-368` before) was a premultiplied
+  16-tap Catmull-Rom of the palette colours, and `strip_colour` (`:376-387` before) turned its
+  alpha into a `smoothstep` edge round 0.5 (ruling RS7). Inside the sword every texel boundary was
+  a bicubic blend; the silhouette was a smoothed iso-line of the bicubic alpha, not the pixel
+  art's staircase.
+- Reproduced at 3840×2160 and 2160×3840, tick ≈ 1542, 1:1 crops (paths below).
+
+### Changed
+
+- The strip is decoded once through srr-picture's `Enhancer` (`MaskRule::IndexIsNot(0)`, cutout:
+  premultiplied, with mips; `effects/rayscrl/src/pass.rs`), bound with a linear clamping sampler,
+  and sampled by `picture_pixels` (`strip_pixels` in `rayscrl.wgsl`).
+- Footprint (sharp-pixels spec §2.4): the map is perspective, and curved in the sphere
+  reflections, and the ray path branches per sample, so screen derivatives are unusable. The
+  footprint per axis is the spread of (u, v) over the pixel's four samples on the same path,
+  divided by the samples' 0.75 px extent: the derivative of the continuous strip position. Each
+  of the four rotated-grid samples takes a quarter of it (`SAMPLE_FOOTPRINT`): the samples are a
+  quarter pixel apart on each axis, so their four quarter-pixel boxes add up to exactly the
+  one-output-pixel box of the sharp rule along either axis. The pixel's whole footprint sets the
+  hand-over to the filtered mips (`picture_pixels_lod`), so the far, minified strip and its
+  reflections are filtered, not aliased.
+- Borders, per the round-3 border ruling (the JPLOGO method): nothing past the strip's 400 × 34 is
+  sampled; its rectangle and the window's two ends (w = −0.5, 157.5; before, a ramp one strip
+  column wide) are the coverage of the footprint inside them (`picture_cover`), a hard edge
+  anti-aliased over one output pixel. The strip has no black frame of its own (index 0 is
+  transparent), so there is no black border to keep.
+- Removed: `cr_weights`, `strip_filter`, `CR_SLOPE`, `EDGE_MIN`, `EDGE_MAX`.
+- Test `the_strips_interior_pixels_are_its_texels` (1600×1200, tick 1500.5): every output pixel
+  whose four samples see the strip directly (the CPU `strip_path`, `Path::Direct`), inside the
+  window and inside one inked texel at least 0.15 texel from its edges, is that texel's palette
+  colour within 2/255. Before: 84,236 of 118,305 such pixels were off, by up to 126; after: none
+  (worst 1).
+- Specs: RAYSCRL §4.7, the styles table and RS7 (superseded); the sharp-pixels spec §4.11 note.
+
+### Deliberately not changed
+
+- Upscaled sword art: no replacement art was made. The strip is now an `Enhanced`, so the art slot
+  pattern (`Enhanced::from_art`, as CRED/TECHNO) could be wired later; that is a separate task.
+- Classic: it reads the reference grid and never the strip texture. No classic golden moved.
+- The strip stays unlit and unfogged (RS7's other half).
+
+### Left to the user's eye
+
+- The near sword is now big crisp blocks (up to about 55 output pixels a texel near the camera at 4K, measured in the hilt crop),
+  the pixel-art look RS7 had smoothed away. Its dissolving tip shows the art's scattered single
+  texels as small crisp squares where before they were soft blobs.
+- Evidence (1:1, 4K, tick ≈ 1542):
+  `/home/ew/.cache/srr-scratch/round3/impl/mntscrl-rayscrl/B1-ray-sword-far-t1542-before-after.png`,
+  `B2-ray-sword-hilt-t1542-before-after.png`, `B3-ray-sphere-reflection-t1542-before-after.png`.

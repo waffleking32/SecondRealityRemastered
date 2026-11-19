@@ -73,6 +73,10 @@ struct Palettes {
 @group(0) @binding(3) var font: texture_2d<u32>;
 @group(0) @binding(4) var grid_texel: texture_2d<u32>;
 @group(0) @binding(5) var grid_bg: texture_2d<u32>;
+// Smooth's strip: linear colour premultiplied by the mask (index ≠ 0), alpha
+// the mask, 400×34 with mips; and its linear clamping sampler.
+@group(0) @binding(6) var strip_tex: texture_2d<f32>;
+@group(0) @binding(7) var strip_sampler: sampler;
 
 const TAU: f32 = 6.283185307179586;
 // Some output pixel centres land exactly on a cell boundary (180×320 is
@@ -143,10 +147,12 @@ const LEVELS: u32 = 6u;
 const SAMPLES: u32 = 4u;
 // The samples' extent in output pixels (−3/8..3/8).
 const SAMPLE_EXTENT: f32 = 0.75;
-// The steepest slope of a Catmull-Rom step, alpha a texel.
-const CR_SLOPE: f32 = 1.25;
-const EDGE_MIN: f32 = 0.02;
-const EDGE_MAX: f32 = 0.5;
+// One sample's share of the pixel's footprint, per axis: the four samples sit
+// a quarter pixel apart on each axis (−3/8, −1/8, 1/8, 3/8), so four boxes a
+// quarter pixel wide add up to the one-output-pixel box of the sharp rule
+// (sharp-pixels spec §2.1) along either axis.
+const SAMPLE_FOOTPRINT: f32 = 0.25;
+const STRIP_SIZE: vec2<f32> = vec2<f32>(400.0, 34.0);
 
 const NONE: u32 = 0u;
 const SPHERE0: u32 = 1u;
@@ -326,45 +332,19 @@ fn strip_uvw(a: f32, b: f32) -> vec3<f32> {
     return vec3<f32>(u, v, w);
 }
 
-fn cr_weights(f: f32) -> vec4<f32> {
-    let f2 = f * f;
-    let f3 = f2 * f;
-    return vec4<f32>(
-        0.5 * (-f3 + 2.0 * f2 - f),
-        0.5 * (3.0 * f3 - 5.0 * f2 + 2.0),
-        0.5 * (-3.0 * f3 + 4.0 * f2 + f),
-        0.5 * (f3 - f2),
-    );
-}
-
-// The strip's premultiplied Catmull-Rom sample at strip position (u, v):
-// linear rgb premultiplied, and alpha. Texels outside 400 × 34 are
-// transparent.
-fn strip_filter(uv: vec2<f32>) -> vec4<f32> {
-    let q = uv - 0.5;
-    let base = vec2<i32>(floor(q));
-    let f = q - floor(q);
-    let wx = cr_weights(f.x);
-    let wy = cr_weights(f.y);
-    var acc = vec4<f32>(0.0);
-    for (var j = 0; j < 4; j++) {
-        let y = base.y - 1 + j;
-        if (y < 0 || y > 33) {
-            continue;
-        }
-        var row = vec4<f32>(0.0);
-        for (var i = 0; i < 4; i++) {
-            let x = base.x - 1 + i;
-            if (x < 0 || x > 399) {
-                continue;
-            }
-            let idx = textureLoad(font, vec2<i32>(x, y), 0).r;
-            let c = palettes.strip[idx];
-            row += wx[i] * vec4<f32>(c.rgb * c.a, c.a);
-        }
-        acc += wy[j] * row;
-    }
-    return acc;
+// The strip at strip position (u, v) as sharp pixels (review round 3; the
+// sharp-pixels spec §2): premultiplied linear rgb and coverage. `fw` is the
+// whole output pixel's footprint in strip texels per axis; each sample takes
+// its quarter of it, and the pixel's own footprint sets the hand-over to the
+// filtered mips. Nothing past the strip's 400 × 34 is sampled: its edges are
+// the coverage of the footprint inside it.
+fn strip_pixels(uv: vec2<f32>, fw: vec2<f32>) -> vec4<f32> {
+    let lod = picture_pixels_lod(strip_tex, fw, 0.0, STRIP_SIZE);
+    let c = picture_pixels(strip_tex, strip_sampler, uv / STRIP_SIZE, fw * SAMPLE_FOOTPRINT, lod, STRIP_SIZE);
+    let k = fw * SAMPLE_FOOTPRINT;
+    let rect = picture_cover(uv.x, max(k.x, PICTURE_MIN_FOOTPRINT), 0.0, STRIP_SIZE.x)
+        * picture_cover(uv.y, max(k.y, PICTURE_MIN_FOOTPRINT), 0.0, STRIP_SIZE.y);
+    return c * rect;
 }
 
 // One segment's shading is a map of the colour beyond it, per channel:
@@ -373,17 +353,17 @@ fn strip_filter(uv: vec2<f32>) -> vec4<f32> {
 // back exactly as the recursion folds back to front, with no per-level stack:
 // F = (hi, a, b), F ∘ (hk, ak, bk) = (min(hi, a + b·hk), a + b·ak, b·bk).
 
-// The strip's colour (display units) and coverage at (u, v, w), with edge
-// half-width e in alpha units.
-fn strip_colour(uvw: vec3<f32>, e: f32) -> vec4<f32> {
-    let window = clamp(uvw.z + 0.5, 0.0, 1.0) * clamp(157.5 - uvw.z, 0.0, 1.0);
-    let f = strip_filter(uvw.xy);
+// The strip's colour (display units) and coverage at (u, v, w), the output
+// pixel's footprint `fw` in strip texels per axis. The window's columns
+// [−0.5, 157.5) are a hard edge as the strip's own.
+fn strip_colour(uvw: vec3<f32>, fw: vec2<f32>) -> vec4<f32> {
+    let window = picture_cover(uvw.z, max(fw.x * SAMPLE_FOOTPRINT, PICTURE_MIN_FOOTPRINT), -0.5, 157.5);
+    let f = strip_pixels(uvw.xy, fw);
     if (window <= 0.0 || f.a <= 1e-4) {
         return vec4<f32>(0.0);
     }
-    let cov = window * smoothstep(0.5 - e, 0.5 + e, f.a);
     let lin = clamp(f.rgb / f.a, vec3<f32>(0.0), vec3<f32>(1.0));
-    return vec4<f32>(srgb_encode(lin), cov);
+    return vec4<f32>(srgb_encode(lin), window * clamp(f.a, 0.0, 1.0));
 }
 
 // Sample s's offset in output pixels: (−1/8, −3/8) turned by s quarter
@@ -453,8 +433,10 @@ fn trace(pos: vec2<f32>, s: u32) -> vec3<f32> {
             let sh = strip_box_hit(o, d);
             if (sh.x > 0.0 && sh.x < h.t) {
                 let uvw = strip_uvw(sh.y, sh.z);
-                // The edge's width: the spread of (u, v) over the pixel's
-                // samples on the same path (no screen-space derivatives).
+                // The pixel's footprint in strip texels: the spread of (u, v)
+                // over its samples on the same path, per axis, over the
+                // samples' extent (no screen-space derivatives: the path
+                // branches per sample).
                 var lo = uvw.xy;
                 var hi = lo;
                 for (var q = 0u; q < SAMPLES; q++) {
@@ -467,10 +449,7 @@ fn trace(pos: vec2<f32>, s: u32) -> vec3<f32> {
                         hi = max(hi, other.xy);
                     }
                 }
-                let spread = hi - lo;
-                let texels_a_pixel = max(spread.x, spread.y) / SAMPLE_EXTENT;
-                let e = clamp(0.5 * CR_SLOPE * texels_a_pixel, EDGE_MIN, EDGE_MAX);
-                st = strip_colour(uvw, e);
+                st = strip_colour(uvw, (hi - lo) / SAMPLE_EXTENT);
             }
         }
         let c = st.a;

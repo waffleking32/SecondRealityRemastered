@@ -670,7 +670,8 @@ Task 3 Step 12), then by the user (§6.5):
 
 Classic, in every effect. Fonts and glyph passes. The JL-M2 and CR-M1 backdrops (blurred on
 purpose). PANICEND's box average in y. MNTSCRL's letters and surface pass. RAYSCRL's and GLENZ's
-classic-only pictures.
+classic-only pictures. (RAYSCRL's strip, the sword, adopted `picture_pixels` later, in review round 3: RAYSCRL spec
+§4.7.)
 
 ### 4.12 `tools/picture-review`
 
