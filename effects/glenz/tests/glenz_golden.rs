@@ -4,6 +4,8 @@
 //! and portrait, rendered through `GlenzPass` into a 4-sample target, as the
 //! player and export create it (the pass draws into its resolved `view`).
 
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
 use glenz::geometry;
 use glenz::model::TRIANGLES;
 use glenz::pass::{GlenzPass, view_transform};
@@ -13,6 +15,17 @@ use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srg
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 const STYLES: [(Style, &str); 2] = [(Style::Smooth, "smooth"), (Style::Classic, "classic")];
+
+/// Runs this binary's GPU tests one at a time, so no other device in the process allocates while
+/// one renders. On Dozen (RTX 3090, WSL2) an identical command stream sometimes reads one wrong
+/// coverage sample in one 8-pixel run of one row (6 pixels of row 141 at tick 2700, 320×180),
+/// depending on depth textures created elsewhere, on this device or another, that nothing here
+/// touches: 10 of 250 parallel runs of this binary failed, 0 of 150 with this lock, never on
+/// lavapipe. It works around the driver; it is not a fix. See the rulings, "GLENZ flaky test".
+fn one_device_at_a_time() -> MutexGuard<'static, ()> {
+    static GPU: Mutex<()> = Mutex::new(());
+    GPU.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 fn framing(w: u32, h: u32) -> Framing {
     Framing {
@@ -59,6 +72,7 @@ fn is_black(p: &[u8]) -> bool {
 
 #[test]
 fn glenz_frames_match_their_goldens() {
+    let _serial = one_device_at_a_time();
     let Some(gpu) = require_adapter() else { return };
     let timeline = Timeline::new();
     let mut pass = GlenzPass::new(&gpu);
@@ -76,6 +90,7 @@ fn glenz_frames_match_their_goldens() {
 /// survives below the band, down to the output's bottom edge.
 #[test]
 fn the_erase_reaches_the_bottom_in_portrait() {
+    let _serial = one_device_at_a_time();
     let Some(gpu) = require_adapter() else { return };
     let timeline = Timeline::new();
     let mut pass = GlenzPass::new(&gpu);
@@ -103,6 +118,7 @@ fn the_erase_reaches_the_bottom_in_portrait() {
 
 #[test]
 fn frames_are_black_before_the_wipe_and_after_the_fade() {
+    let _serial = one_device_at_a_time();
     let Some(gpu) = require_adapter() else { return };
     let timeline = Timeline::new();
     let mut pass = GlenzPass::new(&gpu);
@@ -121,6 +137,7 @@ fn frames_are_black_before_the_wipe_and_after_the_fade() {
 
 #[test]
 fn the_plate_shows_under_the_solid() {
+    let _serial = one_device_at_a_time();
     let Some(gpu) = require_adapter() else { return };
     let timeline = Timeline::new();
     let mut pass = GlenzPass::new(&gpu);
@@ -187,6 +204,7 @@ fn one_triangle(reversed: bool) -> GlenzState {
 /// (bit 2, `backpal[4]/4` under face 17's black group).
 #[test]
 fn a_front_triangle_is_counted_as_front() {
+    let _serial = one_device_at_a_time();
     let Some(gpu) = require_adapter() else { return };
     let mut pass = GlenzPass::new(&gpu);
     let (w, h) = (320, 240);
@@ -216,6 +234,7 @@ fn a_front_triangle_is_counted_as_front() {
 
 #[test]
 fn the_coverage_texture_follows_the_target() {
+    let _serial = one_device_at_a_time();
     let Some(gpu) = require_adapter() else { return };
     let timeline = Timeline::new();
     let mut pass = GlenzPass::new(&gpu);

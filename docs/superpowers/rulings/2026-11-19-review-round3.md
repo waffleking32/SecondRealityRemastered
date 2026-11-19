@@ -1172,3 +1172,67 @@ with no depth data; a 3D scene would be new artwork, not a remaster of this pict
 - `/home/ew/.cache/srr-scratch/round3/impl/mntscrl-rayscrl/C2-mnt-916-bottom-seam-t1402-1x1.png`:
   1:1 at the frame's bottom edge: crisp leaves meeting their blurred mirror image, and a letter
   crossing the seam.
+
+## GLENZ flaky test
+
+`glenz_golden::the_coverage_texture_follows_the_target` failed now and then in full
+`cargo test --workspace` runs on Dozen (RTX 3090, WSL2) and passed on rerun.
+
+### Found
+
+- Reproduced: 4 failures in 150 runs of the whole `glenz_golden` binary alone (default threads),
+  6 in 100 while two other loops ran the workspace's other GPU test binaries. Every failure was the
+  same: smooth, the third render (320×180 after 180×320) against the first, exactly 6 pixels,
+  row 141, x 144–149, `[51, 17, 34]` where the first render (and the golden) has `[60, 38, 46]`.
+- Which sample: a near-horizontal edge of the first solid's face 8 runs from (98.88, 140.47) to
+  (155.24, 141.46) in pixels. In x 144–149 sample 0 (y 141.125) is 0.14–0.22 px above it and
+  samples 1–3 below; the good pixel is 1 sample above + 3 below, and the bad pixel equals row 142
+  (all 4 below). In x 150–151 samples 0 and 1 are both above, so a "sample 0 reads sample 1's
+  value" fault changes nothing there, and x 143 is outside the run: the fault fits one wrong
+  sample in the 8-pixel-aligned run x 144–151 of one row. The geometry puts no sample within
+  0.1 px of the edge there, so it is not a rasterization tie.
+- Not our resize path: an in-process probe rendering the same frame 300 times differed 42 times
+  with a resize between renders, with no resize at all, and with a fresh `GlenzPass` each time;
+  always the same 6 pixels, in blocks of 6 consecutive iterations every 41 (iterations 30–35,
+  71–76, 112–117, …).
+- Not a missing barrier or early readback: submitting the coverage pass on its own, and also
+  waiting for it on the device before recording the composite, gave the same failing iterations.
+- The trigger is texture creation the effect never uses. Keeping one `Target` for all iterations:
+  0 of 300 differ. Keeping it but creating, per iteration, an unused 4-sample `Rgba16Float`
+  texture: 0; an unused `Depth32Float` texture, 4-sample, 1-sample, or 8×8: 36–42 of 300, at the
+  same iterations. Keeping everything and creating 8×8 depth textures on a second device in
+  another thread: 39–42 of 300, at the same iterations. Each `Target::new` makes a depth texture
+  (`crates/srr-gpu/src/target.rs:55`) that GLENZ never binds.
+- Our code reads only what it wrote: the coverage pass clears its attachment
+  (`effects/glenz/src/pass.rs:393`), the composite clears and covers the whole target (`:415`),
+  the tonemap clears and covers its output (`crates/srr-gpu/src/tonemap.rs:234`), all of it is one
+  submit, and the readback waits for that submit before mapping (`crates/srr-gpu/src/readback.rs:119`).
+  The CPU side (`Timeline::at`) is pure.
+- lavapipe: 0 of 300 in the same probe.
+
+So the fault is in the driver stack (Dozen or the D3D12 driver below it): an identical command
+stream on an identical, fully cleared coverage texture reads one wrong sample depending on depth
+textures created elsewhere in the process. Alone, the test's own sequence lands on a good phase of
+that cycle every time (0 of 100 single-test runs); the other tests of the binary, running in
+parallel on their own devices, move the phase.
+
+### Changed
+
+- `effects/glenz/tests/glenz_golden.rs`: its six GPU tests take one process-wide lock
+  (`one_device_at_a_time`), so no other device in that binary allocates while one renders. The
+  assertion is unchanged (exact equality, no retry, no tolerance). Measured: the unlocked binary
+  failed 10 of 250 runs (150 alone, 100 under load from other test binaries); the locked one 0 of
+  150 under the same load, and the unlocked one with `--test-threads=1` or `2` 0 of 100 each.
+  The binary's wall time stays about 1.5 s.
+
+### Not changed, and what this does not prove
+
+- It is a workaround in one test binary, not a fix: the fault is outside our code. A player or
+  export that creates a depth texture while GLENZ's coverage texture lives could in principle show
+  one wrong sample in one 8-pixel run for one frame; never seen, and no product change is made.
+- Other binaries that compare two renders exactly could meet the same fault; none was seen to.
+- The lock removes the observed trigger (parallel devices in the process). It does not stop other
+  processes; under two loops of other test binaries the locked test still passed 150 of 150.
+- Probe and evidence: `/home/ew/.cache/srr-scratch/round3/impl/glenz-flake/tools/flake_probe.rs`
+  (the in-process probe, not committed), `…/glenz-flake/fails/*.txt` (the failing runs' output),
+  `…/glenz-flake/tools/diff.py` (the pixel diff), `…/glenz-flake/results.txt` (the loop counts).
