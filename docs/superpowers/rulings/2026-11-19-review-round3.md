@@ -549,3 +549,111 @@ from 3840×2160 and 2160×3840 `--frames` exports of the build before this chang
   alternatives are a drawn floor (a line or a shadow) or keeping the bottom-edge landing and
   easing the settled picture up to the centre afterwards; neither was built.
 - The top of the bounce comes within 23 rows of the top edge in 9:16 (it was 179).
+
+## ALKU: "Fonts have sharp edges but are wave and look a bit odd."
+
+Ruling **R3-T1**: the shared glyph builder traces each glyph to a vector outline and stores the
+exact distance to it. The parts sample it once.
+
+### Found
+
+- The text in all three smooth parts is drawn through one path. `crates/srr-text` builds a
+  signed-distance atlas from each font's coverage bitmap. The parts draw a one-pixel ramp of it:
+  ALKU in `effects/alku/src/glyphs.wgsl`, CRED and ENDSCRL in
+  `effects/credscrl/src/credscrl.wgsl`'s `fs_glyph`. No other part draws text through it (MNTSCRL
+  only borrows its f16 helper).
+- The edge was the 0.5 iso-line of a Catmull–Rom upsampling of the coverage
+  (`crates/srr-text/src/lib.rs:139-187`, the threshold at `:178`, before). Three faults followed
+  from that:
+  - **Ringing.** Catmull–Rom overshoots about 7% past a step. Every stroke end and serif swelled
+    into a knob, so the F's serifs and the ends of r, e and C read as dog-bones.
+  - **Wobble.** The iso-line followed the pixel art's staircases and its grey levels. These are
+    hand-placed 10/63 and 30/63 pixels, not a smooth edge, so the bowls of u, o, d and C waved and
+    bulged. The 0.5 cut ran close to ALKU's half-tone (30/63 = 0.476).
+  - **Smoothing.** The shaders' 9-tap disc average over 0.3 units (`glyphs.wgsl:31,61-74`,
+    `credscrl.wgsl:19,106-118`, before; ruling AK-S2) rounded the notches. It also rounded every
+    corner and could not remove the knobs.
+- The mechanism is pinned by a test. The new `a_bowl_turns_one_way` (`effects/alku/src/lib.rs`)
+  walks the outer edge of ALKU's o at 2° steps. Against the old builder it found the edge turning
+  back at over 30 of 180 points, the worst by 0.019 units². The new builder turns one way only.
+  `a_stem_is_straight` (the left edge of F's stem, at 12 samples per unit, which is 4K) was
+  already straight before and is kept as a guard.
+
+### Changed
+
+- **`crates/srr-text/src/outline.rs`** (new): the tracer. Steps:
+  1. The ink is the pixels of coverage at least `INK` = 0.4. That is ALKU's level 2 and up,
+     CRED's 4/9 and up, and ENDSCRL's 2/3 and up. At 0.5, CRED's 4/9 would be out, and the slit
+     that opens its A's counter became a black notch.
+  2. The boundary loops are cut into pieces. A run whose turns bend the same way is a flat side of
+     its own and stays on the pixel edge. The runs between are cut into the fewest regular
+     staircases. An end step longer than every step between it is a flat, not part of the slope
+     (otherwise ENDSCRL's X lost its foot serif).
+  3. Each piece's line is fitted through its unit steps. Each step is moved out along the
+     piece's normal by its two pixels' shares of the grey excess. That excess is coverage − 1 for
+     ink and coverage for outside, shared between the steps a pixel borders, and it is
+     `a + b − 1` for a straight anti-aliased edge. So the lines keep the glyph's area, and a run
+     leans where its greys lean (CRED's A).
+  4. Bends of 70° or more stay corners when the corner pixel is full (convex) or empty (concave).
+     Bends of 110° or more stay corners in any case: those are acute stroke ends. A bend between
+     two staircases never stays a corner: it is a bowl turning fast, and C's counter came to a
+     point without this.
+  5. Every other bend is a quadratic fillet over up to half of each side. Each loop then moves out
+     by the area its fillets cut, divided by its perimeter, so round letters keep their weight.
+  6. Holes of at most 2 pixels, all of them grey, are shading and are filled. ALKU's r has one in
+     its ball terminal, and it showed as a black dot.
+- **`crates/srr-text/src/lib.rs`**:
+  - The field is now the exact distance from each 8× sample to the outline (inside by non-zero
+    winding, segments bucketed per unit cell), clamped to ±2 as before.
+  - The atlas layout, pad rule and cells are unchanged, so the parts' passes are too.
+  - New `Atlas::field_at` samples the atlas as the GPU does, for tests.
+  - `THRESHOLD` became `INK`.
+- **Shaders**: `glyphs.wgsl` and `credscrl.wgsl` take one bilinear sample. `SMOOTH_RADIUS` and
+  the unused `per_unit` varying are removed. Fades and dissolves are untouched: they act on the
+  coverage target after this pass.
+- **Measured**, as Σ area / Σ coverage, overall and per glyph:
+
+  | font | before | after |
+  |---|---|---|
+  | ALKU | 0.986 (0.969 – 1.002) | 0.999 (0.981 – 1.062) |
+  | CRED | 1.0007 (0.80 – 1.014) | 1.009 (0.93 – 1.06) |
+  | ENDSCRL | 1.0028 (0.95 – 1.021) | 1.003 (0.97 – 1.05) |
+
+  The heaviest glyph is v, at +6%: its diagonals.
+- **Tests**:
+  - new: `a_stem_is_straight` and `a_bowl_turns_one_way` (ALKU, real font), and in srr-text
+    `a_grey_edge_is_placed_by_its_coverage` (a 0.25-grey column moves a straight edge to 5.25 ± 0.01),
+    `a_grey_pinhole_is_shading_and_an_empty_one_a_counter`, and three tracer unit tests;
+  - `a_square_has_a_signed_field` is now exact, to f16 precision, corners included;
+  - the parts' mask-statistics tests carry the new measured values.
+  - Two checks were loosened, each with its reason in the test:
+    - ALKU: "every cell within 1/3" became 99.1%. Where a diagonal meets a serif, the line takes
+      the corner pixel (M, v and the Dolby logo; a few cells flip whole).
+    - CRED and ENDSCRL: "every full-ink pixel's centre at least 0.2 inside" became "at most 8 per
+      font within 0.05 of the edge, none past +0.5". The worst is ENDSCRL's N at its top serif,
+      +0.46 units of a 1.2-unit pixel. CRED's K, R, Y and / lose a little of their last full
+      pixel to the fillet at the bottom row.
+- **Specs**: ALKU §4.7 (steps 2–4), §4.7.1, AK6 and AK-S2 (marked superseded), and CRED/ENDSCRL
+  §4.4.
+
+### Deliberately not changed
+
+- The fonts' metrics, placement and advance, and the 1 × 0.6 (1 × 1.2) pixel shape. The atlas
+  resolution (8× per font pixel) and the ±2 clamp are unchanged as well.
+- The coverage convention c = palette brightness (T/63, v/9, v/3). This is what classic shows,
+  and the weight test compares against it.
+- Classic: it draws the bitmaps and never touches this path. No classic golden moved.
+- Vector-quality fitting à la potrace (curve optimisation, corner penalties). The line-and-fillet
+  tracer is simple, deterministic and fast (both CRED/ENDSCRL atlases in under 0.5 s in a debug
+  build), and it removed the defect.
+
+### Left to the user's eye
+
+- A few interpretations of the pixel art are now visibly deliberate rather than blurred:
+  - the t's ascender is a sharp wedge;
+  - CRED's A has a narrow, flask-shaped counter (classic shows a one-pixel slit that widens in
+    grey);
+  - the d has a small knob where its bowl meets the stem at the foot;
+  - diagonals that meet serifs (M, N, X) are cut on the slope, a pixel shorter at the corner.
+- Bowls are drawn from a few straight pieces joined by fillets, which can read faintly faceted at
+  4K: the o, and the bowls of CRED's 6 and 9.
