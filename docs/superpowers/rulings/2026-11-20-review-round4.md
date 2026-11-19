@@ -172,7 +172,7 @@ classic unchanged. P2 (cover) and a 3D rebuild were not wanted.
 Evidence in `~/.cache/srr-scratch/round4/mntscrl-916/`: `opening-t98-before-after.png`,
 `scroll-t1282-before-after.png`, `fadeout-t2011-before-after.png` (2160×3840 halved, before =
 main as pushed, which also predates the art), `join-t1282-1x1.png` and `join-t98-1x1.png` (1:1 at
-the frame's top edge by the tree), `aspects-after-t1261.png` (1:1, 4:5, 2:3, 9:16).
+the frame's top edge by the tree), `aspects-after-t1261.png` (1:1, 4:5, 3:4, 9:16, τ 1261).
 
 - 58 % of a 9:16 screen is now dark, empty night sky (the known cost of P1).
 - The cut tree: over about 140 px at 4K the crisp leaves turn into soft green that fades into the
