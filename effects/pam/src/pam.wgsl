@@ -81,20 +81,20 @@ fn pam_classic(r: vec2<f32>) -> vec3<f32> {
 
 // D at continuous frame position `p` from the frame in `slot`: the frame minus the
 // background page, weighted by the frame's mask coverage (B where the frame is B, so D is
-// zero there), and the coverage itself (a). The frame is its own pixels, sharp (`picture_pixels`, clamp-to-edge through
-// `landscape_linear_clamp`), with the footprint `fw` (frame pixels per output pixel, per
-// axis) at `u.lod`, handing over to the mip-mapped filtered picture when minified (spec §4.7
-// as amended, ruling A3). The background page is sampled as the base is, filtered
-// (`picture_sample`, review round 3: the landscape is no longer sharp), so inside the mask
-// `base − b` stays the small smooth difference it was before sharp pixels, not slivers.
-fn pam_delta(slot: i32, p: vec2<f32>, fw: vec2<f32>) -> vec4<f32> {
-    let size = vec2<f32>(f32(PAM_WIDTH), f32(PAM_HEIGHT));
-    let uv = p / size;
+// zero there), and the coverage itself (a). Frame and background page are both the filtered
+// picture (`picture_sample`, de-ringed Catmull-Rom with mips, clamp-to-edge through
+// `landscape_linear_clamp`) at the same position and level, at every tick (review round 3,
+// "Explosion effect is very pixelated": no blocks, and key frames and in-betweens alike, so
+// nothing pulses), as the base under them is (the landscape is filtered too), so inside the
+// mask `base − b` stays the small smooth difference of ruling A3, and outside it the frame
+// equals the page and D is zero.
+fn pam_delta(slot: i32, p: vec2<f32>) -> vec4<f32> {
+    let uv = p / vec2<f32>(f32(PAM_WIDTH), f32(PAM_HEIGHT));
     var s: vec4<f32>;
     if (slot == 0) {
-        s = picture_pixels(pam_slot0, landscape_linear_clamp, uv, fw, u.lod, size);
+        s = picture_sample(pam_slot0, landscape_linear_clamp, uv, u.lod);
     } else {
-        s = picture_pixels(pam_slot1, landscape_linear_clamp, uv, fw, u.lod, size);
+        s = picture_sample(pam_slot1, landscape_linear_clamp, uv, u.lod);
     }
     let b = picture_sample(pam_bg, landscape_linear_clamp, uv, u.lod);
     return vec4<f32>(s.a * (s.rgb - b.rgb), s.a);
@@ -113,15 +113,10 @@ fn pam_smooth(r: vec2<f32>) -> vec3<f32> {
         return base;
     }
     let p = vec2<f32>(r.x, f32(PAM_BAND_TOP) + r.y / 1.2);
-    // An output pixel's footprint in frame pixels (a row is 1.2 units); a layer scaled up
-    // by s covers 1/s of it.
-    let px = 2.0 / (abs(u.xform.x) * u.misc.x);
-    let fw = vec2<f32>(px, px / 1.2);
     let a = u.weights.x;
-    var d = (1.0 - a)
-        * pam_delta(u.slots.x, PAM_CENTRE + (p - PAM_CENTRE) / u.scales.xy, fw / u.scales.xy);
+    var d = (1.0 - a) * pam_delta(u.slots.x, PAM_CENTRE + (p - PAM_CENTRE) / u.scales.xy);
     if (a > 0.0) {
-        d += a * pam_delta(u.slots.y, PAM_CENTRE + (p - PAM_CENTRE) / u.scales.zw, fw / u.scales.zw);
+        d += a * pam_delta(u.slots.y, PAM_CENTRE + (p - PAM_CENTRE) / u.scales.zw);
     }
     let stars = landscape_view_stars(r.x, r.y, f32(PAM_COLUMN), u.misc.z);
     let lin = clamp(base - d.a * stars + d.rgb, vec3<f32>(0.0), vec3<f32>(1.0));

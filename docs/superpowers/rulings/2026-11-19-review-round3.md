@@ -783,3 +783,64 @@ Applies to every user of the landscape canvas: ALKU, U2A and PAM (hold and explo
   faint ones (entries 1 and 4–11) are barely visible at 4K, and nearly gone in PAM, whose grade
   is darker. If the sky reads too empty, the next step is to lift the dim stars' peaks.
 - The twinkle depth (20–40%) and the glint (11 stars, 15%) are restrained guesses.
+
+## PAM: "Explosion effect is very pixelated."
+
+### Found
+
+- Since the sharp-pixels work (spec 2026-11-13 §4.10), smooth drew the 40 explosion frames through
+  `picture_pixels` at `effects/pam/src/pam.wgsl:95` and `:97` (before), with the footprint `fw`
+  of `:116-122`: every original pixel a crisp block, 12 × 14.4 output pixels at 3840 × 2160 and
+  6.75 × 8.1 at 2160 × 3840. On in-betweens the two cross-faded layers, scaled by different pinned
+  factors, laid two block grids over each other (the "grid ghost" of the sharp-pixels ruling). The
+  remedy of soft in-betweens only had been turned down because it pulsed between soft and crisp.
+- The background page `b` of the delta `s.a·(s.rgb − b.rgb)` was already filtered (the landscape
+  item above), so only the frames `s` were blocks.
+- Measured by the new test `the_explosion_has_no_block_edges` (`effects/pam/tests/gpu.rs`): inside
+  the fireball (frames 15 and 16, eroded by 2 frame pixels; 54,300 output pixels) at
+  1920 × 1080, Σ|Δ²| / Σ|Δ| along the rows was 2.000 at t = 261, the value of pure blocks.
+
+### Changed
+
+- `pam_delta` samples the frame slot with `picture_sample` (de-ringed Catmull-Rom with mips, the
+  same call, position and level as the background page) at every tick, key frames and in-betweens
+  alike. The footprint argument and its computation in `pam_smooth` are gone. The composite is
+  unchanged: `base − a·stars + (1 − α)·D_k + α·D_k+1`, D = `s.a·(s.rgb − b.rgb)`, in linear light.
+- Composition checked in the 4K export at t ≈ 263, a column through the cloud's lower edge into
+  the sky: the summed codes fall monotonically from 485 to the sky's 12, with no dip below the sky
+  and no bright step (before: the same descent in blocks of 6 rows). The mask's filtered coverage
+  times the filtered difference squares the edge ramp (as the sharp-pixels spec already noted); it
+  reads as a soft rim, not a halo. No rim was found in the 1:1 crops at 263, 301 and 339 (16:9) or
+  301 (9:16).
+- Tests: `smooth_at_a_whole_frame_is_the_frames_pixels` (the sharp rule) is deleted.
+  New: `the_explosion_has_no_block_edges` (ratio ≤ 0.6 at t = 261, 262, 263, 264.3, 265; measured
+  0.431, 0.461, 0.472, 0.471, 0.451) and `key_frames_and_in_betweens_are_equally_sharp` (the mean
+  row gradient at α = ¼, ½, ¾ of frames 15→16 and 16→17 within 15% of the line between the key
+  frames; measured 4–13% below it, see below). `rendering_is_a_pure_function_of_time` also renders
+  the in-between t = 263 twice. `smooth_at_a_whole_frame_is_the_frame` (flat 3 × 3 areas equal
+  classic within 2/255) still holds with the filter.
+- Docs: sharp-pixels spec §4.9's and §4.10's reversal notes, and the sharp-pixels ruling on the grid
+  ghost, are annotated.
+
+### Deliberately not changed
+
+- Classic: it reads the index frames and never the slots. No classic golden moved.
+- No extra improvement was kept. The brief allowed one (a wider reconstruction filter or a bloom on
+  the core) if blockiness still dominated; with the filter there is no block structure left in
+  stills at t ≈ 215, 247, 263, 283, 301, 323 and 339 (16:9) and 283 and 301 (9:16). A wider filter
+  would only blur further, and a bloom changes the artwork's look rather than its sampling, so
+  neither was built. The earlier interrupted attempt's Python mock-ups (B-spline, bloom, xBR,
+  hqx, procedural detail; `/home/ew/.cache/srr-scratch/round3/pam/proto/`) were not verified and
+  not used.
+- The cross-fade between layers and the pinned scales (ruling PM5): the in-between keeps
+  cross-fading two warped frames.
+
+### Left to the user's eye
+
+- At 4K the fireball is now soft: 320 × 200 artwork filtered to 12 output pixels a source pixel.
+  It is coherent and has no grid, but it is not detailed. An upscaled frame set (replacement art)
+  would be the next step if it reads too soft.
+- Mid-way between two key frames the row gradient is up to 13% lower than at the key frames
+  (frame 15 → 16 at α = ½: 3.64 against 4.19 and 3.90). That is the cross-fade of two different
+  frames, not the filter: both layers are equally sharp at every tick. In motion this might read as
+  a faint 17.5 Hz softening; it was judged from stills only.

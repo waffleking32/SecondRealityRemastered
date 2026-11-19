@@ -174,69 +174,117 @@ fn smooth_at_a_whole_frame_is_the_frame() {
     assert_eq!(bad, 0, "{bad} of {checked} pixels differ");
 }
 
-/// Sharp pixels (sharp-pixels spec §4.10): smooth at t = 261 (frame 15
-/// exactly, α = 0, no wash) at 1280 × 720 (4 px a column, 4.8 a row). Inside
-/// the explosion (a frame pixel that differs from the background page, and
-/// so do its eight neighbours), every output pixel whose footprint lies
-/// inside one frame pixel is that pixel's colour, as classic shows it
-/// (classic is the port's picture there, `classic_cells_equal_the_reference`),
-/// within 2/255: edges included, not only flat areas. Outside it smooth shows
-/// the landscape, which is filtered (review round 3).
-#[test]
-fn smooth_at_a_whole_frame_is_the_frames_pixels() {
-    let Some(gpu) = require_adapter() else { return };
-    let (w, h) = (1280u32, 720u32);
-    let t = 261.0;
-    assert_eq!(timeline::phi(t), 15.0);
-    assert_eq!(pam::wash::smooth_wash(t), 0.0);
-    let smooth = render(&gpu, &mut Pam::new(Style::Smooth), t, w, h);
-    let classic = render(&gpu, &mut Pam::new(Style::Classic), t, w, h);
-    let frame = &anim::drawn()[15];
+/// The measuring size of the fireball tests: 1920 × 1080, 6 output pixels a
+/// frame column and 7.2 a frame row, so a block of one frame pixel would be
+/// several output pixels across.
+const FINE: (u32, u32) = (1920, 1080);
+
+/// The fireball's output pixels at `FINE`: every pixel whose frame position
+/// (scale 1) lies in a frame pixel that, with its 5 × 5 neighbourhood,
+/// differs from the background page in every one of `frames` (so a layer's
+/// in-between scale, at most a few frame pixels at the cloud's rim, keeps
+/// inside the cloud).
+fn fireball(frames: &[usize]) -> Vec<(u32, u32)> {
+    let (w, h) = FINE;
     let page = pam::grade::background();
-    let explosion = |cx: usize, cy: usize| {
-        (cy - 1..=cy + 1).all(|y| {
-            (cx.max(1) - 1..=(cx + 1).min(319)).all(|x| frame[y * 320 + x] != page[y * 320 + x])
+    let drawn = anim::drawn();
+    let inside = |cx: i64, cy: i64| {
+        frames.iter().all(|&k| {
+            (cy - 2..=cy + 2).all(|y| {
+                (cx - 2..=cx + 2).all(|x| {
+                    (0..320).contains(&x) && (0..200).contains(&y) && {
+                        let i = (y * 320 + x) as usize;
+                        drawn[k][i] != page[i]
+                    }
+                })
+            })
         })
     };
-    let (fx, fy) = (0.25f64, 0.25 / 1.2);
-    let interior = |s: f64, f: f64| {
-        let fr = s - s.floor();
-        fr >= f / 2.0 + 0.02 && fr <= 1.0 - f / 2.0 - 0.02
-    };
-    let (mut area, mut checked, mut edges, mut bad) = (0, 0, 0, 0);
+    let mut pixels = Vec::new();
     for y in 0..h {
-        let sy = frame_row(y, w, h);
-        if !(26.0..174.0).contains(&sy) {
-            continue;
-        }
+        let sy = frame_row(y, w, h).floor() as i64;
         for x in 0..w {
-            let sx = (f64::from(x) + 0.5) / 4.0;
-            let (cx, cy) = (sx as usize, sy as usize);
-            if !explosion(cx, cy) {
-                continue;
-            }
-            area += 1;
-            if !interior(sx, fx) || !interior(sy, fy) {
-                continue;
-            }
-            checked += 1;
-            let own = frame[cy * 320 + cx];
-            if cx > 0 && frame[cy * 320 + cx - 1] != own || frame[(cy - 1) * 320 + cx] != own {
-                edges += 1;
-            }
-            let (s, c) = (pixel(&smooth, w, x, y), pixel(&classic, w, x, y));
-            if (0..3).any(|i| s[i].abs_diff(c[i]) > 2) {
-                if bad < 10 {
-                    eprintln!("({x}, {y}) frame ({sx:.3}, {sy:.3}): smooth {s:?}, classic {c:?}");
-                }
-                bad += 1;
+            let sx = ((f64::from(x) + 0.5) * 320.0 / f64::from(w)).floor() as i64;
+            if inside(sx, sy) {
+                pixels.push((x, y));
             }
         }
     }
-    eprintln!("{checked} interior pixels of {area} checked, {edges} beside an edge");
-    assert!(checked * 10 >= area, "{checked} interior of {area}");
-    assert!(edges > 10_000, "only {edges} pixels beside an edge");
-    assert_eq!(bad, 0, "{bad} of {checked} pixels differ");
+    pixels
+}
+
+/// Along the rows, over `pixels` (each with its two right-hand neighbours),
+/// summed over the channels in 8-bit codes: (Σ|Δ|, Σ|Δ²|), the first and
+/// second differences.
+fn differences(rgba: &[u8], w: u32, pixels: &[(u32, u32)]) -> (f64, f64) {
+    let (mut first, mut second) = (0.0, 0.0);
+    for &(x, y) in pixels {
+        if x + 2 >= w {
+            continue;
+        }
+        let [a, b, c] = [x, x + 1, x + 2].map(|x| pixel(rgba, w, x, y).map(f64::from));
+        for i in 0..3 {
+            first += (b[i] - a[i]).abs();
+            second += (c[i] - 2.0 * b[i] + a[i]).abs();
+        }
+    }
+    (first, second)
+}
+
+/// The explosion reads as one continuous picture (review round 3: "Explosion
+/// effect is very pixelated"), at key frames and in-betweens alike: inside
+/// the fireball at 1920 × 1080 the second difference along a row is small
+/// against the first, Σ|Δ²| ≤ 0.6 Σ|Δ|. A frame drawn as blocks puts its
+/// whole change into one step at each block edge, where Δ² is twice Δ, so
+/// it sits near 2; a filtered picture's ramps, sampled 6 to an original
+/// pixel, have little curvature between samples.
+#[test]
+fn the_explosion_has_no_block_edges() {
+    let Some(gpu) = require_adapter() else { return };
+    let (w, h) = FINE;
+    let region = fireball(&[15, 16]);
+    assert!(region.len() > 40_000, "{} fireball pixels", region.len());
+    let mut effect = Pam::new(Style::Smooth);
+    for t in [261.0, 262.0, 263.0, 264.3, 265.0] {
+        let rgba = render(&gpu, &mut effect, t, w, h);
+        let (first, second) = differences(&rgba, w, &region);
+        let ratio = second / first;
+        eprintln!("t {t}: Σ|Δ| {first:.0}, Σ|Δ²| {second:.0}, ratio {ratio:.3}");
+        assert!(
+            ratio <= 0.6,
+            "t {t}: Σ|Δ²| / Σ|Δ| = {ratio:.3}, block edges"
+        );
+    }
+}
+
+/// No pulse between soft and crisp (review round 3; the sharp-pixels
+/// ruling's rejected remedy was soft on in-betweens only): the fireball's
+/// mean row gradient at each in-between tick of 261–265 is within 15% of
+/// the straight line between its key frames' (t = 261, frame 15; t = 265,
+/// frame 16), and the same in the next interval, 265–269.
+#[test]
+fn key_frames_and_in_betweens_are_equally_sharp() {
+    let Some(gpu) = require_adapter() else { return };
+    let (w, h) = FINE;
+    let mut effect = Pam::new(Style::Smooth);
+    for (k, t0) in [(15usize, 261.0f64), (16, 265.0)] {
+        assert_eq!(timeline::phi(t0), k as f64);
+        let region = fireball(&[k, k + 1]);
+        let mut gradient = |t: f64| {
+            let rgba = render(&gpu, &mut effect, t, w, h);
+            differences(&rgba, w, &region).0 / region.len() as f64
+        };
+        let (a, b) = (gradient(t0), gradient(t0 + 4.0));
+        for alpha in [0.25, 0.5, 0.75] {
+            let g = gradient(t0 + 4.0 * alpha);
+            let line = a + alpha * (b - a);
+            eprintln!("frame {k} + {alpha}: gradient {g:.3}, keys {a:.3} .. {b:.3}");
+            assert!(
+                (g / line - 1.0).abs() <= 0.15,
+                "frame {k} + {alpha}: gradient {g:.3} against {line:.3}"
+            );
+        }
+    }
 }
 
 /// The seam (spec §5): at the hold's first tick both styles are U2A's last
@@ -349,6 +397,11 @@ fn rendering_is_a_pure_function_of_time() {
         }
     }
     for (w, h) in SHAPES {
+        // An in-between (t = 263: frames 15 and 16 at α = ½) twice alike.
+        let mut smooth = Pam::new(Style::Smooth);
+        let a = render(&gpu, &mut smooth, 263.0, w, h);
+        let b = render(&gpu, &mut Pam::new(Style::Smooth), 263.0, w, h);
+        assert!(a == b, "smooth {w}x{h}: the in-between at 263 differs");
         let mut pass = PamPass::new(&gpu).unwrap();
         let first = draw(&gpu, &mut pass, 300.0, Style::Smooth, w, h);
         draw(&gpu, &mut pass, 300.0, Style::Classic, w, h);

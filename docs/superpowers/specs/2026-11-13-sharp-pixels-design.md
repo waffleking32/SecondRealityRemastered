@@ -528,7 +528,7 @@ is untouched, as are the letters.
 > magnification, for the 1× canvas and the 2× art canvas alike, and the ground keeps its level and
 > blur floor (`LANDSCAPE_GROUND_BLUR`) but loses its footprint, which only the sharp rule used
 > (SP14 is void). PAM's delta samples its background page the same way (`picture_sample`), so
-> `base − b` inside the mask stays a smooth difference; its frames stay sharp. The canvas stays 1×:
+> `base − b` inside the mask stays a smooth difference. Its frames are filtered too (§4.10's note). The canvas stays 1×:
 > a 2× canvas of the same pixels would filter to the same picture. The text below is the design as
 > it was built; read `picture_pixels` there as `picture_sample` and ignore `fw`/`fwg`. Ruling
 > record: `docs/superpowers/rulings/2026-11-19-review-round3.md`, "ALKU: Landscape background".
@@ -628,6 +628,12 @@ fn landscape_smooth(X: f32, Y: f32, lod: f32, centre: f32) -> vec3<f32> {
 - PAM's and U2A's use of the canvas needs no change beyond the above.
 
 ### 4.10 PAM frames (`pam.wgsl:90`–`:94`)
+
+> **Reversed for PAM (review round 3; the user's note of 2026-11-19, "Explosion effect is very
+> pixelated.").** `pam_delta(slot, p)` samples its slot and the background page with
+> `picture_sample(·, landscape_linear_clamp, uv, u.lod)` at every tick, key frames and in-betweens
+> alike; the footprint `fw` is gone. There is no block grid, so the grid ghost below is void, and
+> no pulse. The text below is the design as it was built for sharp pixels.
 
 `pam_delta(slot, p, fw)` samples its slot and the background with `picture_pixels(·,
 landscape_linear_clamp, uv, fw, u.lod, size)`, `size = (320, 200)`. In `pam_smooth`:

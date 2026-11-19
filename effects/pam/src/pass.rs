@@ -7,7 +7,8 @@
 //! ([`frame_texels`]: r the index, classic's; g the mask F_k ≠ B, smooth's);
 //! and the background page B through `srr-picture` (spec §4.7 as amended,
 //! ruling A3). Smooth's delta D_k is frame k minus B, masked, both decoded
-//! at their own size and drawn as sharp pixels: two [`Slot`]s hold the two
+//! at their own size and drawn filtered (`picture_sample`, review round 3)
+//! at every tick: two [`Slot`]s hold the two
 //! frames a draw blends, each decoded when a draw first wants it. Per draw it writes the
 //! uniforms ([`Params`]) and the classic copy with the queue, and binds
 //! exactly one landscape at [`LANDSCAPE_GROUP`]: HOI's before the gate, the
