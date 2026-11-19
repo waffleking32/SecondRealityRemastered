@@ -79,3 +79,94 @@ says otherwise. Measurements are of `--frames` exports (never dithered) on Dozen
 - Whether the darker, sparser tunnel that fine points give reads right in motion, and whether the
   far wall around the mouth, now thin spokes of faint points where classic has a grey haze, is
   enough.
+
+## 3DSINFLD: "This seems to have the same color banding issues that were fixed in PLZPART."
+
+### Found
+
+The window already dithers the final 8 (or 10) bits (`crates/srr-gpu/src/tonemap.wgsl`), so these
+bands were made inside the effect. Smooth's colour path, end to end (`fs_terrain`,
+`effects/sinfld/src/sinfld.wgsl:171-196` before): real heights (the tables averaged over 256
+words, interpolated), a real palette index, two neighbouring palette entries interpolated by it,
+a relief light from the tables' slope, a far fade, an sRGB decode into the linear `Rgba16Float`
+target. Two of those steps were quantised:
+
+- **The palette entries were the port's 6-bit integers** (`effects/sinfld/src/pass.rs:311-318`
+  before, uploading `palette()`). The formula (`COMAN/MAIN.C:127-149`) has five truncating integer
+  divisions, and they leave its ramps as stairs: over entries 14–127, 91 (R), 84 (G) and 73 (B) of
+  the 113 neighbouring pairs are equal and the others step by up to 2, 3 and 2 six-bit units
+  (green around entry 100: 27, 27, 27, 30, 30, 30, 30, 33). Interpolating between such entries
+  draws each stair as a flat band and then a ramp of up to 12 8-bit codes: the contour bands.
+- **The light's slope was one value a table word** (`sinfld.wgsl:106-122` before:
+  `vec2(a + f·(b − a), b − a)`), and a rough one: neighbouring words of an averaged table differ
+  by `(W[i + 128] − W[i − 128])/256`, the difference of two raw words. From one word to the next
+  it jumped by up to 8/256 in W1 and 2/256 in W2, which moves the light by up to 5% (8 codes at
+  display value 160; 1.5 codes rms): fine streaks along the corrugations.
+- Not quantised, checked: the heights (multiples of 1/256, 1/512 of a palette step), the index
+  (no nearest entry), `zwave`, the depth `j`, the fade; no 8-bit intermediate (the target is
+  float); no nearest-sampled lookup other than the slope.
+
+Measured on frame 20 of `--part 3dsinfld --frames … --fps 2` (tick 700.86), one hillside:
+
+| line | before | after |
+|---|---|---|
+| 3840×2160, column 2400, rows 1200–1679, green 145→40 | 57 steps back, steps to 3 codes, 100 of 106 codes | none back, steps of 1, 105 of 105 |
+| same, blue 255→172 | 105 steps back, steps to 5, 81 of 84 codes | none back, steps of 1, 85 of 85 |
+| 3840×2160, row 1440, columns 2160–3059, blue 190→231 (after: 194→233) | 92 steps back, steps to 6 | none back, steps of 1, 40 of 40 |
+| 1280×720, column 800, rows 400–559, green 144→40 | 18 steps back, steps to 4, 67 of 105 codes | none back, steps of 1, 105 of 105 |
+
+Over a whole 3840×2160 frame (every 16th row and column), pixels whose second difference is 2
+codes or more, per channel: 2.0%, 5.3%, 18.3% before; 0.10%, 0.19%, 0.22% after (the hills'
+outlines). The same on frames 10, 35 and 50 and at 2160×3840.
+
+### Changed
+
+- Ruling: smooth draws `palette::smooth_palette()`, the same construction in real arithmetic,
+  every division centred on the mean of what its truncation dropped (PLZPART's rule for `ease`,
+  rulings of 2026-11-13): `a = (224 − e)·26/22 − ½`; R and B less ¾ after the `·9/6`, G less 13/16
+  with its sine term shrunk toward zero by 31/64 (it truncates toward zero from either side);
+  zero stays zero, 63 the ceiling, entries 0–7 black. Against the classic entries 8–127: within
+  0.87, 1.76 and 1.0 six-bit units, mean 0.00, −0.11 and −0.04, rms 0.35, 0.57 and 0.47. Equal
+  neighbours 91/84/73 → 57/41/11 (the constant runs only); largest step 2/3/2 → 0.59/0.79/0.59;
+  distinct levels 14/28/41 → 57/73/103 — cost if wrong: the tone moves by under 2 six-bit units
+  somewhere.
+- Tried first: one constant for green too (13/16, no shrinking of the sine). It left green 0.92
+  below the classic over entries 56–114 and 0.57 above it from 115, because the sine term is
+  negative below entry 115 and its truncation toward zero raises it there. Shrinking it toward
+  zero follows the truncation on both sides (mean −0.22 and −0.05).
+- Ruling: the light's slope at word i is the averaged table's mean slope over the 256 words around
+  it, `(Ws[i + 128] − Ws[i − 128])/256` (`world::slopes`), interpolated between words like the
+  heights; the storage buffers hold a (height, slope) pair a word. It moves by at most 15/65,536
+  a word (12 in W2). It is the heights' own central difference a window wide, so nothing new is
+  filtered into the picture: the steepest slope is 0.84 of the plain difference's in W1 (whose
+  largest values were its roughness) and 0.96 in W2 — cost if wrong: the relief light is a
+  little softer on the shortest waves.
+- The palette is written into the uniform block with each draw, by style; classic's values are
+  what they were.
+- Tests: `the_smooth_palette_has_ramps_where_the_classic_has_stairs`,
+  `the_smooth_palette_stays_on_the_classic`, `the_lights_slope_is_continuous`, and on the GPU
+  `smooth_gradients_have_no_bands` (the 1280×720 lines above: no step back, no step over one
+  8-bit code, every code present; it failed before on "column green: steps back").
+- Re-blessed: the eight `3dsinfld-*-smooth-*` goldens. Against the old ones the mean moves by at
+  most 0.43 of an 8-bit code in any channel (green, −0.12 to −0.43); 4% to 12% of the pixels move
+  by more than 3 codes, at most 12. Classic: the 58 frames of a 2 fps, 29 s export are
+  byte-identical before and after at 3840×2160 and at 2160×3840.
+
+### Deliberately not changed
+
+- The heights. They stay the tables averaged once over 256 words; only the light's slope takes
+  the mean over the window again.
+- The palette's real kinks: red's peak at entry 37, the entries where red and green reach zero
+  and blue reaches 63. They are the original formula's own clamps.
+- The clamp of the lit colour at 63 (blue is already 63 from entry 116, so the light cannot
+  brighten it further there).
+- The sky's gradient, the far fade, the mesh, the timing and classic.
+- Exports and `--frames` stay undithered 8 bits (ruling of 2026-11-13): a slow gradient there
+  still shows its 8-bit steps, one code at a time. The sky is the slowest: 6-bit (0, 0.25, 1) to
+  (2, 3, 10) over half the frame.
+
+### Left to the user's eye
+
+- Whether any banding is still seen in the live window at 4K, where the dither covers the last
+  bit; the dim night sky is the place to look.
+- Whether the slightly softer relief light (no streaks) is the look wanted.

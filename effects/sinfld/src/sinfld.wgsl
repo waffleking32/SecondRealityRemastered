@@ -9,6 +9,8 @@
 //   the march's pinhole; `fs_terrain` evaluates the colour formula, the relief light and the far
 //   fade at the fragment's world point. Before it, `fs_sky` paints the night sky (ruling SF8)
 //   full-screen into the same samples, below the terrain (no depth test or write).
+//   Nothing on smooth's colour path is quantised (review round 3): the palette entries are real
+//   and interpolated by the real index, and the light's slope is interpolated between words.
 
 struct U {
     // Reference units to NDC: `ndc = ref · view.xy + view.zw`.
@@ -23,7 +25,7 @@ struct U {
     misc: vec4<f32>,
     // The light in world (X, Y, up), unit length; w is 1 / its up component.
     light: vec4<f32>,
-    // Palette entries 0..127, 6-bit units.
+    // Palette entries 0..127, 6-bit units: classic's integers, or smooth's reals.
     pal: array<vec4<f32>, 128>,
 }
 
@@ -67,9 +69,10 @@ fn fs_classic(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
 
 // ---- smooth ----
 
-// The averaged tables (spec §4.6), 32,768 words each.
-@group(1) @binding(0) var<storage, read> w1: array<f32>;
-@group(1) @binding(1) var<storage, read> w2: array<f32>;
+// The averaged tables (spec §4.6), 32,768 words each: (height, the light's slope per word, which
+// is the table's mean slope over the 256 words around the word).
+@group(1) @binding(0) var<storage, read> w1: array<vec2<f32>>;
+@group(1) @binding(1) var<storage, read> w2: array<vec2<f32>>;
 
 const WORDS: f32 = 32768.0;
 const PI: f32 = 3.14159265358979;
@@ -102,14 +105,14 @@ fn drop_units(j: f32) -> f32 {
     return select(64.0 + (j - 64.0) * 0.5, j, j <= 64.0);
 }
 
-// One averaged table at word `w` (linear between words, wrapping): (value, slope per word).
+// One averaged table at word `w`: (value, slope per word), both linear between words, wrapping.
 fn sample_w1(w: f32) -> vec2<f32> {
     let x = w - floor(w / WORDS) * WORDS;
     let i = min(u32(x), 32767u);
     let f = x - f32(i);
     let a = w1[i];
     let b = w1[(i + 1u) & 32767u];
-    return vec2<f32>(a + f * (b - a), b - a);
+    return a + f * (b - a);
 }
 
 fn sample_w2(w: f32) -> vec2<f32> {
@@ -118,7 +121,7 @@ fn sample_w2(w: f32) -> vec2<f32> {
     let f = x - f32(i);
     let a = w2[i];
     let b = w2[(i + 1u) & 32767u];
-    return vec2<f32>(a + f * (b - a), b - a);
+    return a + f * (b - a);
 }
 
 // Table (P, Q) of the eye-relative world offset `d` (bytes).

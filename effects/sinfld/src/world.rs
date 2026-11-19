@@ -87,27 +87,53 @@ pub fn averaged(waves: &Waves) -> [Vec<f32>; 2] {
     [one(&waves.w1), one(&waves.w2)]
 }
 
-/// A table at word `u`, linear between words, wrapping at 32,768; and its
-/// slope per word.
-fn sample(table: &[f32], u: f64) -> (f64, f64) {
+/// The slope under smooth's light (review round 3): for each of
+/// [`averaged`]'s tables, at each word, the table's mean slope per word over
+/// the 256 words around it, `(t[i + 128] − t[i − 128]) / 256`, circular.
+///
+/// The light used to take the difference of the two words a point lies
+/// between, one value a word. An averaged table moves in steps of 1/256, and
+/// its neighbouring differences are the difference of two raw words 256
+/// apart, as rough as the raw table: that slope jumped by up to 8/256 from
+/// one word to the next in W1 (2/256 in W2), 5% of the light. The mean over
+/// the averaging window is the same central difference a window wide; it
+/// moves by at most 15/65,536 a word, and [`sample`] interpolates it between
+/// words, so the light is continuous. The waves lose under 2% of their
+/// slope (W1's shortest is 2,341 words long).
+pub fn slopes(tables: &[Vec<f32>; 2]) -> [Vec<f32>; 2] {
+    let half = AVERAGE_WORDS / 2;
+    let one = |t: &[f32]| -> Vec<f32> {
+        assert_eq!(t.len(), WORDS);
+        // Multiples of 1/256 less than 2^7: the difference and the division
+        // are exact in f32.
+        (0..WORDS)
+            .map(|i| (t[(i + half) % WORDS] - t[(i + WORDS - half) % WORDS]) / AVERAGE_WORDS as f32)
+            .collect()
+    };
+    [one(&tables[0]), one(&tables[1])]
+}
+
+/// A table at word `u`, linear between words, wrapping at 32,768.
+fn sample(table: &[f32], u: f64) -> f64 {
     let u = u.rem_euclid(WORDS as f64);
     let i = (u.floor() as usize).min(WORDS - 1);
     let f = u - i as f64;
     let a = f64::from(table[i]);
     let b = f64::from(table[(i + 1) % WORDS]);
-    (a + f * (b - a), b - a)
+    a + f * (b - a)
 }
 
 /// `h = W1s(P/2) + W2s(Q/2)` at table point `pq`.
 pub fn height(tables: &[Vec<f32>; 2], pq: [f64; 2]) -> f64 {
-    sample(&tables[0], pq[0] / 2.0).0 + sample(&tables[1], pq[1] / 2.0).0
+    sample(&tables[0], pq[0] / 2.0) + sample(&tables[1], pq[1] / 2.0)
 }
 
-/// `∇h` per byte in world X and Y at table point `pq`:
-/// `W1'·(1, 0) + W2'·(−sin φ, cos φ)`, the slopes per byte.
-pub fn gradient(tables: &[Vec<f32>; 2], pq: [f64; 2]) -> [f64; 2] {
-    let d1 = sample(&tables[0], pq[0] / 2.0).1 / 2.0;
-    let d2 = sample(&tables[1], pq[1] / 2.0).1 / 2.0;
+/// The light's `∇h` per byte in world X and Y at table point `pq`, from
+/// [`slopes`]' tables: `W1'·(1, 0) + W2'·(−sin φ, cos φ)`, the slopes per
+/// byte.
+pub fn gradient(slopes: &[Vec<f32>; 2], pq: [f64; 2]) -> [f64; 2] {
+    let d1 = sample(&slopes[0], pq[0] / 2.0) / 2.0;
+    let d2 = sample(&slopes[1], pq[1] / 2.0) / 2.0;
     [d1 - PHI.sin() * d2, PHI.cos() * d2]
 }
 
@@ -367,16 +393,60 @@ mod tests {
         assert!((h(2000.0 + 65_536.0, -65_536.0) - want).abs() < 1e-9);
         let wrap = 0.5 * f64::from(s[0][32_767] + s[0][0]) + f64::from(s[1][0]);
         assert!((h(65_535.0, 0.0) - wrap).abs() < 1e-6);
-        // The gradient, per byte in X and Y, against central differences.
-        for xy in [[1234.5, -987.25], [40_000.3, 7_777.7]] {
-            let g = gradient(&s, to_pq(xy));
-            let e = 1e-3;
-            let at = |dx: f64, dy: f64| height(&s, to_pq([xy[0] + dx, xy[1] + dy]));
-            let gx = (at(e, 0.0) - at(-e, 0.0)) / (2.0 * e);
-            let gy = (at(0.0, e) - at(0.0, -e)) / (2.0 * e);
+    }
+
+    #[test]
+    fn the_lights_slope_is_continuous() {
+        let s = averaged(&Waves::load());
+        let d = slopes(&s);
+        // The mean slope per word over the 256 words around a word, wrapping.
+        for (t, i, want) in [
+            (0, 1000, (s[0][1128] - s[0][872]) / 256.0),
+            (1, 1000, (s[1][1128] - s[1][872]) / 256.0),
+            (0, 5, (s[0][133] - s[0][32_645]) / 256.0),
+            (1, 32_700, (s[1][60] - s[1][32_572]) / 256.0),
+        ] {
+            assert_eq!(d[t][i], want, "table {t} word {i}");
+        }
+        assert_eq!(f64::from(d[0][1000]), 219.0 / 65_536.0);
+        assert_eq!(f64::from(d[1][1000]), 416.0 / 65_536.0);
+        // From one word to the next, in 1/65,536: the plain difference of
+        // neighbouring words, which the light used, jumps by up to 2,048 in
+        // W1 and 512 in W2; this slope moves by at most 15 and 12.
+        let jump = |v: &dyn Fn(usize) -> f32| {
+            (0..32_768)
+                .map(|i| ((v((i + 1) % 32_768) - v(i)) * 65_536.0).abs() as i32)
+                .max()
+                .unwrap()
+        };
+        let plain = |t: usize| jump(&|i| s[t][(i + 1) % 32_768] - s[t][i]);
+        assert_eq!([plain(0), plain(1)], [2048, 512]);
+        assert_eq!([jump(&|i| d[0][i]), jump(&|i| d[1][i])], [15, 12]);
+        // The gradient per byte in X and Y is the height's central
+        // difference over the same window, 256 bytes each way along each
+        // table's axis: exact between words too.
+        for xy in [[1234.5, -987.25], [40_000.3, 7_777.7], [65_535.0, 3.0]] {
+            let [p, q] = to_pq(xy);
+            let g = gradient(&d, [p, q]);
+            let span = AVERAGE_WORDS as f64;
+            let d1 = (height(&s, [p + span, q]) - height(&s, [p - span, q])) / (2.0 * span);
+            let d2 = (height(&s, [p, q + span]) - height(&s, [p, q - span])) / (2.0 * span);
+            let want = [d1 - PHI.sin() * d2, PHI.cos() * d2];
             assert!(
-                (g[0] - gx).abs() < 1e-4 && (g[1] - gy).abs() < 1e-4,
-                "{g:?}"
+                (g[0] - want[0]).abs() < 1e-9 && (g[1] - want[1]).abs() < 1e-9,
+                "{g:?} not {want:?}"
+            );
+        }
+        // The waves keep their slope: the steepest is 0.84 (W1, whose
+        // plain difference is mostly its roughness) and 0.96 (W2) of the
+        // plain difference's steepest.
+        for (t, kept) in [(0, 0.83), (1, 0.95)] {
+            let plain = (0..32_768).map(|i| (s[t][(i + 1) % 32_768] - s[t][i]).abs());
+            let mean = d[t].iter().map(|v| v.abs());
+            let (plain, mean) = (plain.fold(0.0, f32::max), mean.fold(0.0, f32::max));
+            assert!(
+                mean <= plain && mean > kept * plain,
+                "table {t}: {mean} of {plain}"
             );
         }
     }

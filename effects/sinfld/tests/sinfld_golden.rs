@@ -251,3 +251,67 @@ fn smooth_has_a_dim_night_sky_classic_stays_black() {
         );
     }
 }
+
+/// What a line of pixels does in one channel, in 8-bit codes: its ends, how
+/// many steps go against its overall direction, its largest step, and how
+/// many different codes it takes.
+struct Line {
+    first: u8,
+    last: u8,
+    backward: usize,
+    step: i32,
+    levels: usize,
+}
+
+fn line_of(values: &[u8]) -> Line {
+    let v: Vec<i32> = values.iter().map(|&c| i32::from(c)).collect();
+    let steps: Vec<i32> = v.windows(2).map(|p| p[1] - p[0]).collect();
+    let overall = (v[v.len() - 1] - v[0]).signum();
+    let mut levels = values.to_vec();
+    levels.sort_unstable();
+    levels.dedup();
+    Line {
+        first: values[0],
+        last: values[values.len() - 1],
+        backward: steps.iter().filter(|&&d| d * overall < 0).count(),
+        step: steps.iter().map(|d| d.abs()).max().unwrap_or(0),
+        levels: levels.len(),
+    }
+}
+
+/// Review round 3, "the same color banding issues that were fixed in
+/// PLZPART": smooth's colour has no quantisation of its own. Down one
+/// column and along one row of a single hillside at tick 700.86, 1280×720
+/// (found in a 3840×2160 export, frame 20 at 2 fps), green and blue each
+/// cross 39 to 104 codes: never a step back, never a step of more than one
+/// 8-bit code, so every code between the ends is there.
+///
+/// Before, with 6-bit integer palette entries and one slope a word under the
+/// light, the same four lines stepped back 18, 28, 39 and 68 times, by up to
+/// 6 codes at a time, and took 67 of 105, 63 of 85, 52 of 53 and 43 of 43
+/// codes.
+#[test]
+fn smooth_gradients_have_no_bands() {
+    let Some(gpu) = require_adapter() else { return };
+    let mut pass = SinfldPass::new(&gpu, timeline());
+    let (w, h) = (1280usize, 720usize);
+    let rgba = render(&gpu, &mut pass, 700.86, Style::Smooth, w as u32, h as u32);
+    let at = |x: usize, y: usize, c: usize| rgba[(y * w + x) * 4 + c];
+    let column = |c: usize| -> Vec<u8> { (400..560).map(|y| at(800, y, c)).collect() };
+    let row = |c: usize| -> Vec<u8> { (720..1020).map(|x| at(x, 480, c)).collect() };
+    for (name, line) in [
+        ("column green", column(1)),
+        ("column blue", column(2)),
+        ("row green", row(1)),
+        ("row blue", row(2)),
+    ] {
+        let l = line_of(&line);
+        let span = (i32::from(l.last) - i32::from(l.first)).unsigned_abs() as usize;
+        assert!(span >= 35, "{name}: only {span} codes, not the hillside");
+        assert_eq!(l.backward, 0, "{name}: steps back");
+        assert_eq!(l.step, 1, "{name}: a step of {} codes", l.step);
+        assert_eq!(l.levels, span + 1, "{name}: codes skipped");
+    }
+    // No red on this hillside.
+    assert!((400..560).all(|y| at(800, y, 0) == 0));
+}
