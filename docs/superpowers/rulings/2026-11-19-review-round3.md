@@ -478,3 +478,74 @@ from 3840×2160 and 2160×3840 `--frames` exports of the build before this chang
   frame; before, the band's sides were the smear, in its colours.
 - Classic still shows the smears outside the 4:3 frame in LNS&ZOOM and TECHNO (9:16). If the
   note was meant for classic too, they are rulings LZ9 and TC4.
+
+## JPLOGO: "In 9:16 the image end up at the bottom of the screen. Would be nice if it ended up centered."
+
+### Found
+
+- JPLOGO's frame was anchored at the floor in every shape: `transform` put the output's bottom
+  edge at unit 240, row 400 (`Kind::Jp => REF_H - eh`, `effects/logos/src/pass.rs:85` before;
+  ruling JL2). The fit is `fit_inside(240, 240)`, so a frame no taller than it is wide is 240
+  units tall and the picture's 400 rows fill it; a portrait frame is taller than the picture,
+  and all the spare height was above it.
+- Measured on the 2160×3840 export at rest (frame 40 at 4 fps, tick 701): the picture is rows
+  1680–3839, 2,160 tall: 1,680 rows of stage above it (43.8% of the frame), none below.
+  Classic is the same.
+- The spring never passes the floor: `y2` is at most 400 (`spring_tables`,
+  `effects/logos/src/jelly.rs:92-98`), and `y1` reaches −132 at counter 91 (tick 175).
+- The entry's scale `k` was the output's height in rows over 400 (`entry_scale`,
+  `pass.rs:98-101` before; ruling JL3), 1.778 in 9:16, so the falling picture started just
+  above the frame and landed on the bottom edge at tick 83.
+
+### Changed
+
+- Ruling: in smooth the settled picture, rows 0–400, is centred between the frame's top and
+  bottom edges (`jp_frame`, `effects/logos/src/pass.rs`). In a portrait frame the floor is
+  mid-frame, with as much stage below it as above the settled picture; the picture drops onto
+  it, squashes, bounces and settles there. The spring, the bounce, the squash, the widths and
+  every tick are what they were: only the frame around them moved — cost if wrong: one line,
+  the `Style::Smooth` arm of `jp_frame`.
+- What follows from it: the entry's scale is the rows from the frame's top edge to the floor
+  over 400, `(height + 400) / 800` for smooth: 1.389 in 9:16 (it was 1.778). The picture still
+  starts just above the frame at tick 0 and lands at tick 83; it falls 556 rows instead of
+  711, so a little slower, nearer the original's 400. The backdrop follows the jelly as
+  before, and now lights the stage below the floor too.
+- 9:16 shows rows −155.6 to 555.6, so the top's flight to row −132 is still inside the frame,
+  23 rows (2.9% of the height) from the top edge.
+- Measured after, same frame: the picture is rows 840–2999, with 840 rows above and 840
+  below.
+- Landscape, 4:3 and square frames are unchanged, to the byte: there the fit is 240 units
+  tall, so centred and floor-anchored are the same frame. Checked on `--frames` exports, 45
+  frames at 4 fps each: smooth 3840×2160, 1600×1200 and 1200×1200; classic 3840×2160 and
+  2160×3840.
+- Tests: `the_settled_picture_is_centred_in_portrait` (180×320, 360×640, 300×400 at ticks 464
+  and 700; it failed before with "140 rows above the picture, 0 below"),
+  `the_portrait_entry_lands_on_the_centred_floor`,
+  `the_classic_picture_rests_on_the_bottom_edge`,
+  `the_settled_picture_fills_a_landscape_frame`, and `the_transforms` (both styles' frames and
+  entry scales).
+- Re-blessed (5): `jplogo-{40,100,235,300,635}-smooth-180x320`. Every landscape golden and
+  every classic golden holds.
+
+### Deliberately not changed
+
+- Classic. It has the same off-centre rest position in portrait (ruling JL2) and keeps it,
+  byte for byte.
+- The floor's height in the animation: the jelly still lands on row 400 and never passes it.
+  No floor is drawn; in landscape it is the frame's edge, in portrait now only the place
+  where the picture stops.
+- The fit: the picture is the same size in every shape.
+- Portrait frames less tall than 1 : 1.66. A portrait frame of width w and height h now shows
+  `200·(h/w − 1)` rows above row 0, and the flight needs 132. 9:16 has 155.6; 3:4 has 66.7, so
+  there the top 65 rows of the jelly leave the frame at the peak of the bounce (tick 175),
+  where classic's floor-anchored frame shows them. That is the price of a centred rest
+  position at a fixed size, and it is what landscape has always done (all 132 rows, ruling
+  JL-M3); no rule that keeps the flight in such a frame also centres the settled picture.
+
+### Left to the user's eye
+
+- The landing in portrait. The picture now stops and squashes on a floor that is not a screen
+  edge, three quarters of the way down the frame. If that reads as landing on nothing, the
+  alternatives are a drawn floor (a line or a shadow) or keeping the bottom-edge landing and
+  easing the settled picture up to the centre afterwards; neither was built.
+- The top of the bounce comes within 23 rows of the top edge in 9:16 (it was 179).
