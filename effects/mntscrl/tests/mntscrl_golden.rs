@@ -41,6 +41,7 @@ struct Rig {
 }
 
 impl Rig {
+    /// The pass as the player builds it: the bundled art in smooth.
     fn new() -> Option<Rig> {
         let gpu = require_adapter()?;
         let timeline = Timeline::new().expect("timeline");
@@ -50,6 +51,20 @@ impl Rig {
             timeline,
             pass,
         })
+    }
+
+    /// The pass with smooth's picture decoded from HILLBACK's indices (the
+    /// path without art).
+    fn index() -> Option<Rig> {
+        let mut rig = Rig::new()?;
+        rig.use_art(None);
+        Some(rig)
+    }
+
+    /// Swaps in a pass with smooth's picture from `(leaves, sky)`, or decoded
+    /// when `None`, on the same device.
+    fn use_art(&mut self, art: Option<(&[u8], &[u8])>) {
+        self.pass = MntscrlPass::with_art(&self.gpu, &self.timeline, art);
     }
 
     fn render(&mut self, tick: f64, style: Style, w: u32, h: u32) -> Vec<u8> {
@@ -268,7 +283,7 @@ fn the_nearer_surface_wins() {
 /// they are at full contrast.
 #[test]
 fn the_smooth_picture_is_its_pixels() {
-    let Some(mut rig) = Rig::new() else { return };
+    let Some(mut rig) = Rig::index() else { return };
     let (w, h) = (1500u32, 1125u32);
     let k = view_transform(&framing(w, h)).map(f64::from);
     // The whole output is the 4:3 frame: the extension's blur and darkening
@@ -328,10 +343,24 @@ fn the_smooth_picture_is_its_pixels() {
 /// every output pixel whose footprint holds a blue leaf texel next to the sky
 /// may show no more blue than the leaf texels of its footprint that are not
 /// blue, or the brightest blue the sky shows at that tick: none at 100, the
-/// sky's own level mid-fade at 150 and 170.
+/// sky's own level mid-fade at 150 and 170. With the bundled art (review
+/// round 4) the fringe is transparent, but the art is filtered and its edges
+/// are xBRZ's, so a pixel shows leaf colour from beyond its own texels and the
+/// rule above does not apply (measured: 3,056 of 33,047 edge pixels at 100,
+/// all green leaf). There no edge pixel may be bluer than its own red and
+/// green by more than 8 codes beyond the sky's blue (measured 6, where an
+/// interior blue leaf pixel's filtered colour reaches the edge; a blue fringe
+/// is far bluer).
 #[test]
 fn leaf_edges_show_only_the_leaf_and_the_visible_sky() {
+    let Some(mut rig) = Rig::index() else { return };
+    leaf_edges(&mut rig);
+    // The bundled art (review round 4): the fringe is transparent there.
     let Some(mut rig) = Rig::new() else { return };
+    leaf_edges(&mut rig);
+}
+
+fn leaf_edges(rig: &mut Rig) {
     let (w, h) = (1500u32, 1125u32);
     let k = view_transform(&framing(w, h)).map(f64::from);
     assert_eq!((k[2], k[3]), (0.0, 0.0));
@@ -360,7 +389,8 @@ fn leaf_edges_show_only_the_leaf_and_the_visible_sky() {
             .fold(0.0f32, f32::max);
         let code = |v: f32| (255.0 * srgb::encode(srgb::decode(v / 63.0))).round();
         let rgba = rig.render(tick, Style::Smooth, w, h);
-        let (mut edges, mut worst) = (0usize, (f32::MIN, 0usize, 0usize));
+        let (mut edges, mut worst, mut overs) = (0usize, (f32::MIN, 0usize, 0usize), 0usize);
+        let mut bluish = f32::MIN;
         for py in 0..h as usize {
             for px in 0..w as usize {
                 let sx = (px as f64 + 0.5) * k[0] + k[2];
@@ -385,28 +415,47 @@ fn leaf_edges_show_only_the_leaf_and_the_visible_sky() {
                     continue;
                 }
                 edges += 1;
-                let over = f32::from(pixel(&rgba, w, px, py)[2]) - code(bound);
+                let got = pixel(&rgba, w, px, py);
+                let over = f32::from(got[2]) - code(bound);
+                let bluer = f32::from(got[2]) - f32::from(got[0].max(got[1])) - code(sky_blue);
+                overs += usize::from(over > 2.0);
+                bluish = bluish.max(bluer);
                 if over > worst.0 {
                     worst = (over, px, py);
                 }
             }
         }
         assert!(edges > 10_000, "tick {tick}: {edges} edge pixels");
-        assert!(
-            worst.0 <= 2.0,
-            "tick {tick}: ({}, {}) shows {} codes more blue than the leaf or the sky",
-            worst.1,
-            worst.2,
-            worst.0
+        eprintln!(
+            "art {}, tick {tick}: {overs} of {edges} edge pixels bluer than their texels, \
+             worst {:?}; blue over red and green and the sky {bluish}",
+            rig.pass.has_art(),
+            worst
         );
+        if rig.pass.has_art() {
+            assert!(
+                bluish <= 8.0,
+                "art, tick {tick}: an edge pixel is {bluish} codes bluer than its red and green \
+                 beyond the sky"
+            );
+        } else {
+            assert!(
+                worst.0 <= 2.0,
+                "tick {tick}: ({}, {}) shows {} codes more blue than the leaf or the sky",
+                worst.1,
+                worst.2,
+                worst.0
+            );
+        }
     }
 }
 
-/// The enhancer runs at construction (the tick-0 palette), then only when
-/// smooth's palette changes; classic draws never run it.
+/// Without art, the enhancer runs at construction (the tick-0 palette), then
+/// only when smooth's palette changes; classic draws never run it. With art
+/// it never runs.
 #[test]
 fn the_enhancer_reruns_only_on_palette_change() {
-    let Some(mut rig) = Rig::new() else { return };
+    let Some(mut rig) = Rig::index() else { return };
     assert_eq!(rig.pass.runs(), 1, "new runs once");
     let mut last = rig.timeline.at(0.0, Style::Smooth).palette;
     let mut expected = 1;
@@ -427,6 +476,12 @@ fn the_enhancer_reruns_only_on_palette_change() {
     assert_eq!(expected, 3);
     rig.render(1500.0, Style::Classic, 320, 180);
     assert_eq!(rig.pass.runs(), expected, "classic does not run it");
+    let Some(mut rig) = Rig::new() else { return };
+    assert!(rig.pass.has_art(), "the bundled art");
+    for tick in [0.0, 100.0, 300.0, 2000.0] {
+        rig.render(tick, Style::Smooth, 320, 180);
+    }
+    assert_eq!(rig.pass.runs(), 0, "with art");
 }
 
 /// A classic draw between two smooth draws of one tick leaves the second
@@ -434,8 +489,151 @@ fn the_enhancer_reruns_only_on_palette_change() {
 #[test]
 fn a_classic_draw_between_smooth_draws_changes_nothing() {
     let Some(mut rig) = Rig::new() else { return };
-    let before = rig.render(900.0, Style::Smooth, 320, 180);
-    rig.render(1500.0, Style::Classic, 320, 180);
-    let after = rig.render(900.0, Style::Smooth, 320, 180);
-    assert!(before == after);
+    for art in [true, false] {
+        if !art {
+            rig.use_art(None);
+        }
+        let before = rig.render(900.0, Style::Smooth, 320, 180);
+        rig.render(1500.0, Style::Classic, 320, 180);
+        let after = rig.render(900.0, Style::Smooth, 320, 180);
+        assert!(before == after, "art {art}");
+    }
+}
+
+/// `rgba` (`w`×`h`) box-reduced by `kx`×`ky` blocks, in 8-bit display units.
+fn reduce(rgba: &[u8], w: u32, h: u32, kx: u32, ky: u32) -> Vec<u8> {
+    let (rw, rh) = (w / kx, h / ky);
+    let mut out = Vec::with_capacity((rw * rh * 4) as usize);
+    for y in 0..rh {
+        for x in 0..rw {
+            let mut sum = [0u32; 4];
+            for dy in 0..ky {
+                for dx in 0..kx {
+                    let at = (((y * ky + dy) * w + x * kx + dx) * 4) as usize;
+                    for (c, v) in sum.iter_mut().enumerate() {
+                        *v += u32::from(rgba[at + c]);
+                    }
+                }
+            }
+            out.extend(sum.map(|v| (v as f32 / (kx * ky) as f32).round() as u8));
+        }
+    }
+    out
+}
+
+/// The share of pixels of `a` and `b` (RGBA) differing by more than `tol` in
+/// any channel, and the largest difference, over the pixels `keep` allows.
+fn differ(a: &[u8], b: &[u8], tol: u8, keep: impl Fn(usize) -> bool) -> (f64, u8) {
+    let (mut n, mut all, mut worst) = (0usize, 0usize, 0u8);
+    for (i, (p, q)) in a.chunks(4).zip(b.chunks(4)).enumerate() {
+        if !keep(i) {
+            continue;
+        }
+        let d = (0..3).map(|k| p[k].abs_diff(q[k])).max().unwrap();
+        worst = worst.max(d);
+        n += usize::from(d > tol);
+        all += 1;
+    }
+    (n as f64 / all as f64, worst)
+}
+
+/// Ticks through the leaves' fade-in (from 1), the opening before the sky,
+/// the sky's fade-in (from 137, half speed), the hold, the cue (1979) and the
+/// fade-out to black (2043).
+const FADE_TICKS: [f64; 18] = [
+    0.5, 1.5, 6.0, 12.0, 40.0, 100.0, 136.5, 140.0, 150.0, 170.0, 200.0, 263.5, 681.0, 1978.5,
+    1979.0, 1995.0, 2020.0, 2043.0,
+];
+
+/// Review round 4: the art path draws the index path's picture and fades.
+/// Art that is the picture itself (the leaves layer: each leaf pixel but the
+/// fringe, opaque; the sky layer: each sky pixel and, at a fringe pixel, that
+/// pixel's own colour, so it fades with the sky as the index path's fringe
+/// entries do; both enlarged 4x by nearest neighbour) is rendered against the
+/// decoded picture at 4:3 1600×1200 (a picture pixel is 5×6 output pixels)
+/// through the leaves' fade-in, the opening, the sky's fade-in, the hold and
+/// the fade-out, and both are reduced to 1x (one block per picture pixel).
+///
+/// - Interior pixels (the pixel and its 8 neighbours all sky, or all leaf and
+///   no fringe): at most 0.25 % differ by more than 3/255, none by more than
+///   12 (measured on Dozen ≤ 0.15 %, worst 10). This is the fade timing: the
+///   sky black to 137 then rising at half speed, the leaves from 1, the
+///   fade-out from 1979. The rest is the art being filtered (de-ringed
+///   Catmull-Rom on its texels, then faded) where the index path draws sharp
+///   pixels each already faded: a few textured leaf blocks mid-fade.
+/// - Edge pixels before the lettering (τ < 136): none differ by more than 16
+///   (measured worst 10). From 136 on they differ by design where the
+///   lettering meets the leaves: the fringe is no longer leaf, so letters pass
+///   behind the leaf's own edge, and the leaf coverage there is the filtered
+///   alpha rather than a sharp mask (measured up to 26 % of edge blocks, worst
+///   230, the letters' lilac over a former fringe pixel).
+#[test]
+fn the_art_path_is_the_index_path() {
+    let Some(mut rig) = Rig::index() else { return };
+    let (w, h) = (1600u32, 1200u32);
+    let index: Vec<Vec<u8>> = FADE_TICKS
+        .iter()
+        .map(|&t| rig.render(t, Style::Smooth, w, h))
+        .collect();
+    let owned = mntscrl::data::Data::new().unwrap();
+    let data = &owned;
+    let fringe = smooth::fringe(data);
+    let leaves = mntscrl::art::leaves(data);
+    let mut sky: Vec<[u8; 4]> = mntscrl::art::sky(data)
+        .into_iter()
+        .map(|[r, g, b]| [r, g, b, 255])
+        .collect();
+    for (p, &f) in fringe.iter().enumerate() {
+        if f {
+            let [r, g, b] =
+                data.pal[usize::from(data.bg[p])].map(|c| mntscrl::art::to8(f32::from(c)));
+            sky[p] = [r, g, b, 255];
+        }
+    }
+    let (pw, ph) = (WIDTH as u32, HEIGHT as u32);
+    let leaves = srr_picture::art::nearest_png(pw, ph, &leaves, 4);
+    let sky = srr_picture::art::nearest_png(pw, ph, &sky, 4);
+    rig.use_art(Some((&leaves, &sky)));
+    // Interior picture pixels: the pixel and its 8 neighbours all sky, or all
+    // leaf and none of them fringe. There both paths draw the same flat
+    // colour under the same lettering weight, so only the fades can differ.
+    let group = |p: usize| match (data.bg[p] < LEAF_INDEX, fringe[p]) {
+        (true, _) => 0,
+        (false, false) => 1,
+        (false, true) => 2,
+    };
+    let interior = |p: usize| {
+        let (x, y) = ((p % WIDTH) as i64, (p / WIDTH) as i64);
+        let g = group(p);
+        g != 2
+            && (-1..=1).all(|dy| {
+                (-1..=1).all(|dx| {
+                    let (xx, yy) = (x + dx, y + dy);
+                    !((0..WIDTH as i64).contains(&xx) && (0..HEIGHT as i64).contains(&yy))
+                        || group((yy * WIDTH as i64 + xx) as usize) == g
+                })
+            })
+    };
+    let kept = (0..WIDTH * HEIGHT).filter(|&p| interior(p)).count();
+    eprintln!("{kept} of {} picture pixels are interior", WIDTH * HEIGHT);
+    assert!(kept > 30_000, "{kept}");
+    for (&t, index) in FADE_TICKS.iter().zip(&index) {
+        let art = rig.render(t, Style::Smooth, w, h);
+        let (index1, art1) = (reduce(index, w, h, 5, 6), reduce(&art, w, h, 5, 6));
+        let (inner, inner_worst) = differ(&index1, &art1, 3, interior);
+        let (edge, edge_worst) = differ(&index1, &art1, 3, |p| !interior(p));
+        eprintln!(
+            "tick {t}: at 1x, interior {:.4} % off by more than 3, worst {inner_worst}; \
+             edges {:.4} %, worst {edge_worst}",
+            100.0 * inner,
+            100.0 * edge
+        );
+        assert!(
+            inner <= 0.0025 && inner_worst <= 12,
+            "tick {t}: interior {inner}, worst {inner_worst}"
+        );
+        if t < 136.0 {
+            assert!(edge_worst <= 16, "tick {t}: edges worst {edge_worst}");
+        }
+    }
 }

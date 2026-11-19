@@ -17,6 +17,11 @@
 //!   frame (level 0 from the index texture and the tick's palette,
 //!   the levels below by 2×2 boxes; classic draws it too, in its palette,
 //!   for the outside of the frame, ruling MS-M3);
+//! - smooth's replacement art when bundled (review round 4): the leaves
+//!   (`Rgba16Float`, premultiplied, alpha the leaf coverage) and the sky, each
+//!   a whole multiple of 320×200 with CPU mips ([`Enhanced::from_art`]); the
+//!   shader fades each as its palette group ([`smooth::group_fade`]), so the
+//!   picture is never re-decoded;
 //! - a linear mirror-repeat sampler, and the uniform block.
 //!
 //! Smooth's surface target, `Rgba32Float` (u, v, strip mip level, covered),
@@ -28,7 +33,7 @@
 
 use srr_core::{Framing, Style};
 use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
-use srr_picture::{Enhanced, Enhancer, Input, MaskRule, Palette};
+use srr_picture::{Enhanced, Enhancer, Input, MaskRule, Palette, art};
 
 use crate::classic;
 use crate::data::{HEIGHT, STRIP_ROWS, STRIP_WIDTH, WIDTH};
@@ -53,13 +58,21 @@ struct Params {
     view: [f32; 4],
     misc: [f32; 4],
     size: [f32; 4],
+    fade: [f32; 4],
     palette: [[f32; 4]; 256],
 }
 
 impl Params {
-    fn new(state: &MntscrlState, frame: &Framing, style: Style) -> Params {
+    /// `art`: smooth draws the replacement art's layers (review round 4).
+    fn new(state: &MntscrlState, frame: &Framing, style: Style, art: bool) -> Params {
         let classic = style == Style::Classic;
         let offset = smooth::strip_coord(0.0, state.tick);
+        let fade = if !classic && art {
+            let [leaves, sky, sub] = smooth::group_fade(state.tick);
+            [leaves, sky, sub, 1.0]
+        } else {
+            [0.0; 4]
+        };
         Params {
             view: view_transform(frame),
             misc: [
@@ -69,6 +82,7 @@ impl Params {
                 offset as f32,
             ],
             size: [frame.width as f32, frame.height as f32, 0.0, 0.0],
+            fade,
             palette: state.palette.map(|c| [c[0], c[1], c[2], 0.0]),
         }
     }
@@ -234,6 +248,10 @@ pub struct MntscrlPass {
     index_view: wgpu::TextureView,
     /// The picture palette the enhancer last ran with.
     last_palette: Option<[[f32; 3]; 256]>,
+    /// Smooth's replacement art (review round 4): the leaves and the sky
+    /// layers. When present smooth draws them, faded in the shader, and the
+    /// enhancer never runs.
+    art: Option<(Enhanced, Enhanced)>,
     runs: u32,
     composite_layout: wgpu::BindGroupLayout,
     /// Classic's group 2: the picture alone, for the outside (ruling MS-M3).
@@ -255,7 +273,32 @@ impl std::fmt::Debug for MntscrlPass {
 
 impl MntscrlPass {
     /// Builds the pipelines and uploads the static textures and the mesh.
+    /// Smooth draws the bundled `hillback-leaves` and `hillback-sky` art when
+    /// `assets/art/` holds them (review round 4).
+    ///
+    /// # Panics
+    ///
+    /// When only one of the two is bundled, or either is unusable.
     pub fn new(gpu: &Gpu, timeline: &Timeline) -> MntscrlPass {
+        let art = match (art::lookup("hillback-leaves"), art::lookup("hillback-sky")) {
+            (Some(leaves), Some(sky)) => Some((leaves, sky)),
+            (None, None) => None,
+            _ => panic!(
+                "assets/art/ must hold both hillback-leaves.png and hillback-sky.png, or neither"
+            ),
+        };
+        MntscrlPass::with_art(gpu, timeline, art)
+    }
+
+    /// [`MntscrlPass::new`] with smooth's picture from the art PNGs
+    /// `(leaves, sky)` (the leaves RGBA, alpha the leaf coverage; the sky RGB;
+    /// each a whole multiple 2..=8 of 320×200), or decoded from HILLBACK's
+    /// indices when `None`. Classic never reads them.
+    ///
+    /// # Panics
+    ///
+    /// When either PNG is unusable.
+    pub fn with_art(gpu: &Gpu, timeline: &Timeline, art: Option<(&[u8], &[u8])>) -> MntscrlPass {
         let device = &gpu.device;
         let data = &timeline.data;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -403,20 +446,31 @@ impl MntscrlPass {
         });
         let composite_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("mntscrl composite"),
-            entries: &[entry(0, tex(filterable)), entry(1, tex(unfilterable))],
+            entries: &[
+                entry(0, tex(filterable)),
+                entry(1, tex(unfilterable)),
+                entry(2, tex(filterable)),
+                entry(3, tex(filterable)),
+            ],
         });
+        // The art's two bindings are in the shader's `picture_at`, which classic
+        // reaches too (never reading them, `fade.w` 0); they hold the picture.
         let classic_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("mntscrl classic picture"),
-            entries: &[entry(0, tex(filterable))],
+            entries: &[
+                entry(0, tex(filterable)),
+                entry(2, tex(filterable)),
+                entry(3, tex(filterable)),
+            ],
         });
         let view = wgpu::BindingResource::TextureView;
         let classic_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("mntscrl classic picture"),
             layout: &classic_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
+            entries: &[0, 2, 3].map(|binding| wgpu::BindGroupEntry {
+                binding,
                 resource: view(&picture_view),
-            }],
+            }),
         });
         let statics = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("mntscrl statics"),
@@ -590,7 +644,19 @@ impl MntscrlPass {
         gpu.queue
             .write_buffer(&indices, 0, bytemuck::cast_slice(&timeline.indices));
 
-        // Smooth's picture, decoded once in the tick-0 palette.
+        // Smooth's picture: the art's layers, or decoded once in the tick-0
+        // palette (and again whenever the picture palette changes).
+        let art = art.map(|(leaves, sky)| {
+            let load = |png: &[u8], name: &str, alpha: bool| {
+                Enhanced::from_art(gpu, png, pic, alpha).unwrap_or_else(|e| {
+                    panic!("assets/art/{name}.png (bundled replacement art) is unusable: {e:#}")
+                })
+            };
+            (
+                load(leaves, "hillback-leaves", true),
+                load(sky, "hillback-sky", false),
+            )
+        });
         let enhancer = Enhancer::new(gpu);
         let enhanced = Enhanced::new(gpu, pic);
         let mut pass = MntscrlPass {
@@ -607,6 +673,7 @@ impl MntscrlPass {
             enhanced,
             index_view: smooth_index,
             last_palette: None,
+            art,
             runs: 0,
             composite_layout,
             classic_bind,
@@ -615,11 +682,13 @@ impl MntscrlPass {
             index_count: timeline.indices.len() as u32,
             target: None,
         };
-        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("mntscrl decode"),
-        });
-        pass.decode(gpu, &mut enc, &smooth::picture_palette(data, 0.0));
-        gpu.queue.submit([enc.finish()]);
+        if pass.art.is_none() {
+            let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("mntscrl decode"),
+            });
+            pass.decode(gpu, &mut enc, &smooth::picture_palette(data, 0.0));
+            gpu.queue.submit([enc.finish()]);
+        }
         pass
     }
 
@@ -649,6 +718,10 @@ impl MntscrlPass {
         let view = texture.create_view(&Default::default());
         let depth =
             make("mntscrl surface depth", DEPTH_FORMAT, attach).create_view(&Default::default());
+        let (leaves, sky) = match &self.art {
+            Some((leaves, sky)) => (leaves.view(), sky.view()),
+            None => (self.enhanced.view(), self.enhanced.view()),
+        };
         let bind = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("mntscrl composite"),
             layout: &self.composite_layout,
@@ -660,6 +733,14 @@ impl MntscrlPass {
                 wgpu::BindGroupEntry {
                     binding: 1,
                     resource: wgpu::BindingResource::TextureView(&view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(leaves),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(sky),
                 },
             ],
         });
@@ -746,7 +827,12 @@ impl MntscrlPass {
         self.runs += 1;
     }
 
-    /// How many times the picture has been decoded.
+    /// Whether smooth draws replacement art (review round 4).
+    pub fn has_art(&self) -> bool {
+        self.art.is_some()
+    }
+
+    /// How many times the picture has been decoded (never with art).
     pub fn runs(&self) -> u32 {
         self.runs
     }
@@ -809,7 +895,7 @@ impl MntscrlPass {
         if frame.width == 0 || frame.height == 0 {
             return;
         }
-        let p = Params::new(state, frame, style);
+        let p = Params::new(state, frame, style, self.art.is_some());
         gpu.queue
             .write_buffer(&self.params, 0, bytemuck::bytes_of(&p));
         match style {
@@ -824,7 +910,8 @@ impl MntscrlPass {
                 );
             }
             Style::Smooth => {
-                if self.last_palette.as_ref() != Some(&state.picture_palette) {
+                if self.art.is_none() && self.last_palette.as_ref() != Some(&state.picture_palette)
+                {
                     self.decode(gpu, enc, &state.picture_palette);
                 }
                 self.record_smooth_inputs(gpu, enc, (frame.width, frame.height));
@@ -850,7 +937,7 @@ impl MntscrlPass {
         frame: &Framing,
     ) -> Vec<[f32; 4]> {
         let (w, h) = (frame.width, frame.height);
-        let p = Params::new(state, frame, Style::Smooth);
+        let p = Params::new(state, frame, Style::Smooth, self.art.is_some());
         gpu.queue
             .write_buffer(&self.params, 0, bytemuck::bytes_of(&p));
         let mut enc = gpu

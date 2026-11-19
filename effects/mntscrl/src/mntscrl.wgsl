@@ -11,7 +11,8 @@
 //   cell, nearest, in the tick's palette; outside the frame smooth's
 //   mirrored, blurred, darkened continuation of the picture, no letters
 //   (rulings MS3, MS-M3).
-// - smooth: the picture (`fs_picture`, then `fs_down` per mip level), the
+// - smooth: the picture (`fs_picture`, then `fs_down` per mip level), or
+//   the replacement art's two layers faded per group (review round 4), the
 //   surface (`vs_surface`/`fs_surface`: the mesh's (u, v) into an
 //   `Rgba32Float` target, the nearer u winning by depth), and the composite
 //   (`fs_composite`): picture, leaves, sky level and letters (§4.5, §4.6).
@@ -24,6 +25,10 @@ struct U {
     misc: vec4<f32>,
     // x, y: the output's width and height in pixels.
     size: vec4<f32>,
+    // Smooth with replacement art (review round 4; `smooth::group_fade`):
+    // x: the leaves' level, y: the sky's level, z: the fade-out's
+    // subtraction, all 6-bit; w: 1 = the picture is the art's two layers.
+    fade: vec4<f32>,
     // The tick's palette, 6-bit.
     palette: array<vec4<f32>, 256>,
 };
@@ -47,6 +52,12 @@ struct U {
 // target (u, v, strip mip level, covered).
 @group(2) @binding(0) var picture: texture_2d<f32>;
 @group(2) @binding(1) var surface: texture_2d<f32>;
+// Smooth's replacement art (review round 4), when `fade.w` is 1: the leaves
+// (linear, premultiplied, alpha the leaf coverage) and the sky (linear,
+// opaque), each a whole multiple of 320×200 with mips. Without art both are
+// the picture, unread.
+@group(2) @binding(2) var leaves_art: texture_2d<f32>;
+@group(2) @binding(3) var sky_art: texture_2d<f32>;
 
 const PIC: vec2<f32> = vec2<f32>(320.0, 200.0);
 const FRAME: vec2<f32> = vec2<f32>(320.0, 240.0);
@@ -278,10 +289,51 @@ fn picture_at(pos: vec2<f32>, lod: f32) -> Picture {
     } else {
         let fw = vec2<f32>(u.view.x, u.view.y / ROW);
         let l = max(lod, log2(max(fw.x, fw.y)));
-        out.bl = picture_pixels(picture, mirror, pos / PIC, fw, l, PIC);
+        if (u.fade.w > 0.5) {
+            out.bl = art_at(pos, fw, lod);
+        } else {
+            out.bl = picture_pixels(picture, mirror, pos / PIC, fw, l, PIC);
+        }
         out.sky = picture_pixels(sky_tex, mirror, pos / PIC, fw, l, PIC).r;
     }
     return out;
+}
+
+// A linear colour faded as the palette fades its group (review round 4,
+// `smooth::group_fade`): per channel, its 6-bit value capped at the group's
+// `level`, less the fade-out's subtraction, decoded.
+fn group_fade(lin: vec3<f32>, level: f32) -> vec3<f32> {
+    let c = srgb_encode(clamp(lin, vec3<f32>(0.0), vec3<f32>(1.0))) * 63.0;
+    return decode6(min(c, vec3<f32>(level)) - u.fade.z);
+}
+
+// The level of an art texture at blur level `blur` (in picture levels, as
+// the extension's) and the view's footprint `fw` (picture pixels): the
+// larger of the view's level in the art's own texels and the blur's. The
+// blur's box of 2^blur picture pixels holds k·2^blur texels; it is mapped
+// to log2(1 + k·(2^blur − 1)), 0 where the picture is not blurred (inside
+// the frame) and blur + log2 k far out, so the extension stays continuous.
+fn art_lod(t: texture_2d<f32>, fw: vec2<f32>, blur: f32) -> f32 {
+    let k = picture_art_scale(t, PIC);
+    let b = log2(1.0 + k.x * (exp2(blur) - 1.0));
+    return max(b, log2(max(max(fw.x * k.x, fw.y * k.y), PICTURE_MIN_FOOTPRINT)));
+}
+
+// B and L from the replacement art (review round 4): the leaves layer over
+// the sky layer, each filtered at its own level (`picture_pixels` on art is
+// the de-ringed Catmull-Rom of `picture_sample`) and faded as its group:
+// the leaves from tick 1, the sky from 137 at half speed, then the common
+// fade-out. The leaves are premultiplied, so a leaf's edge mixes its own
+// faded colour with the faded sky in proportion to its coverage, with no
+// dark or bright rim. L is the leaves' coverage.
+fn art_at(pos: vec2<f32>, fw: vec2<f32>, blur: f32) -> vec4<f32> {
+    let uv = pos / PIC;
+    let lv = picture_pixels(leaves_art, mirror, uv, fw, art_lod(leaves_art, fw, blur), PIC);
+    let sv = picture_pixels(sky_art, mirror, uv, fw, art_lod(sky_art, fw, blur), PIC).rgb;
+    let a = clamp(lv.a, 0.0, 1.0);
+    let leaf = select(vec3<f32>(0.0), lv.rgb / max(lv.a, 1e-4), lv.a > 1e-4);
+    let b = group_fade(leaf, u.fade.x) * a + group_fade(sv, u.fade.y) * (1.0 - a);
+    return vec4<f32>(b, a);
 }
 
 // The strip's raw value at texel t of `level`; blank outside the strip.
