@@ -31,6 +31,10 @@ struct U {
 // The 40 drawn frames, 320 × 200: r the index, g the mask F_k ≠ B (`srr-picture`'s).
 @group(0) @binding(2) var pam_frames: texture_2d_array<u32>;
 // Smooth: two frames through `srr-picture` (linear, α the mask), and the background page B.
+// Smooth's star visibility per frame (`star_visibility`), on and around each star's texels,
+// over `VISIBILITY_MAX` (pass.rs).
+@group(0) @binding(3) var pam_vis: texture_2d_array<f32>;
+const PAM_VIS_MAX: f32 = 8.0;
 @group(0) @binding(4) var pam_slot0: texture_2d<f32>;
 @group(0) @binding(5) var pam_slot1: texture_2d<f32>;
 @group(0) @binding(6) var pam_bg: texture_2d<f32>;
@@ -104,9 +108,10 @@ fn pam_delta(slot: i32, p: vec2<f32>) -> vec4<f32> {
 // with HOI bound. From the gate: the same call with the grade bound, plus the
 // motion-compensated delta D(t) at frame position (x, y) (ruling PM5), clamped to
 // [0, 1]; encoded, washed d′ = w + (1 − w)·d (ruling PM6), decoded. The stars
-// (`landscape_view_stars`, review round 3) are out of the canvas and the background page,
-// so where the explosion's mask covers the sky they are taken out by its coverage, as the
-// frames cover the picture's own stars.
+// (`landscape_view_stars`, review round 3) are out of the canvas, the background page and
+// the frames (`smooth_frame_texels`), so D carries no copy of them; where the explosion's
+// mask covers a star it is shown at the share of its light the frames leave it
+// (`star_visibility`), sharp and in its place, and the rest is taken out by the coverage.
 fn pam_smooth(r: vec2<f32>) -> vec3<f32> {
     let base = landscape_view(r.x, r.y, f32(PAM_COLUMN), u.misc.z);
     if (u.state.x == 0) {
@@ -118,8 +123,16 @@ fn pam_smooth(r: vec2<f32>) -> vec3<f32> {
     if (a > 0.0) {
         d += a * pam_delta(u.slots.y, PAM_CENTRE + (p - PAM_CENTRE) / u.scales.zw);
     }
+    // The stars stay at their place in the sky (the frames are scaled, the sky is not): the
+    // visibility is read at the unscaled position, blended as the frames are.
+    var vis = 0.0;
+    let q = vec2<i32>(floor(p));
+    if (q.x >= 0 && q.x < PAM_WIDTH && q.y >= 0 && q.y < PAM_HEIGHT) {
+        vis = PAM_VIS_MAX * ((1.0 - a) * textureLoad(pam_vis, q, u.state.z, 0).r
+            + a * textureLoad(pam_vis, q, u.state.w, 0).r);
+    }
     let stars = landscape_view_stars(r.x, r.y, f32(PAM_COLUMN), u.misc.z);
-    let lin = clamp(base - d.a * stars + d.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+    let lin = clamp(base - d.a * (1.0 - vis) * stars + d.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
     let w = u.weights.y;
     return srgb_decode(w + (1.0 - w) * srgb_encode(lin));
 }

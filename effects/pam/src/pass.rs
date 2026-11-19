@@ -4,7 +4,8 @@
 //! [`PamPass::new`] uploads, once: two [`LandscapeGpu`]s, HOI's (the hold,
 //! exactly U2A's) and the PAM grade's ([`grade_panorama`], smooth's base from
 //! the gate); the 40 drawn frames as an `Rg8Uint` 320 × 200 × 40 array
-//! ([`frame_texels`]: r the index, classic's; g the mask F_k ≠ B, smooth's);
+//! ([`frame_texels`]: r the index, classic's; g the mask F_k ≠ B, smooth's),
+//! and again with the stars out for smooth ([`smooth_frame_texels`]);
 //! and the background page B through `srr-picture` (spec §4.7 as amended,
 //! ruling A3). Smooth's delta D_k is frame k minus B, masked, both decoded
 //! at their own size and drawn filtered (`picture_sample`, review round 3)
@@ -23,7 +24,7 @@ use bytemuck::{Pod, Zeroable};
 use landscape::gpu::LANDSCAPE_GROUP;
 use landscape::{LandscapeGpu, Panorama};
 use srr_core::Style;
-use srr_gpu::{COLOR_FORMAT, Gpu, Target};
+use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
 use srr_picture::{Enhanced, Enhancer, Input, MaskRule, Palette};
 
 use crate::anim::{self, HEIGHT, WIDTH};
@@ -130,8 +131,16 @@ pub struct PamPass {
     hoi: LandscapeGpu,
     grade: LandscapeGpu,
     enhancer: Enhancer,
-    /// The 40 frames, `Rg8Uint` ([`frame_texels`]).
+    /// The 40 frames, `Rg8Uint` ([`frame_texels`]): classic's; kept alive
+    /// for the bind group.
+    #[allow(dead_code)]
     frames_index: wgpu::Texture,
+    /// The 40 frames with the stars out, `Rg8Uint` ([`smooth_frame_texels`]):
+    /// what smooth's slots decode.
+    smooth_frames: wgpu::Texture,
+    /// [`star_visibility`], `R8Unorm`; kept alive for the bind group.
+    #[allow(dead_code)]
+    visibility: wgpu::Texture,
     /// B decoded, unmasked; kept alive for the bind group.
     #[allow(dead_code)]
     background: Enhanced,
@@ -154,6 +163,137 @@ pub fn frame_texels() -> Vec<u8> {
                 .collect::<Vec<u8>>()
         })
         .collect()
+}
+
+/// Smooth's frames (review round 3): [`frame_texels`] with the landscape's
+/// stars taken out, as [`starless_page`] takes them out of the background
+/// page. Outside its mask (F_k = B) a texel gets the starless page's index;
+/// inside it a star texel gets the frame's own nearest non-star texel of its
+/// row (the canvas's rule, `landscape::stars`). The frames keep the picture's
+/// stars where they are, the sky's, while smooth scales each frame to meet
+/// the next (ruling PM5): filtered and magnified, a star texel left in became
+/// a soft blob, twice where the two frames blend at different scales, and next
+/// to a mask edge a halo. The stars are drawn sharp instead, at their place,
+/// as bright as each frame leaves them ([`star_visibility`]). The masks (g)
+/// stay against B itself; classic reads [`frame_texels`].
+pub fn smooth_frame_texels(hoi: &landscape::Canvas, starless: &[u8]) -> Vec<u8> {
+    let stars = page_stars(hoi);
+    let is_star = star_texel_map(&stars);
+    let mut texels = frame_texels();
+    for frame in texels.chunks_mut(2 * anim::PIXELS) {
+        let index: Vec<u8> = frame.chunks(2).map(|t| t[0]).collect();
+        for (i, t) in frame.chunks_mut(2).enumerate() {
+            if t[1] == 0 {
+                t[0] = starless[i];
+            } else if is_star[i] {
+                t[0] = index[row_fill(&is_star, i)];
+            }
+        }
+    }
+    texels
+}
+
+/// The largest star visibility [`star_visibility`] stores (`PAM_VIS_MAX` in
+/// `pam.wgsl`).
+pub const VISIBILITY_MAX: f32 = 8.0;
+
+/// Smooth's star visibility (review round 3), `R8Unorm` texels, 320 × 200 ×
+/// 40, row-major, frame after frame: for each landscape star in the page, in
+/// each frame, its contrast over the sky that frame fills it with, over its
+/// contrast in B (linear luminance, the largest over its texels), clamped to
+/// [0, [`VISIBILITY_MAX`]], over [`VISIBILITY_MAX`], × 255, rounded; written
+/// on the star's texels and their 8 neighbours (the larger where two stars'
+/// meet), 0 elsewhere. 1 where a frame leaves the star as B has it (outside
+/// the mask), less where the explosion's dust dims it, more where its light
+/// lifts it. Where the mask covers a star the shader draws that share of the
+/// star's light, so each star shines as much as the frame's star texel does,
+/// but as a sharp point in its place.
+pub fn star_visibility(hoi: &landscape::Canvas, starless: &[u8]) -> Vec<u8> {
+    let stars = page_stars(hoi);
+    let lum: Vec<f32> = anim::palette()
+        .iter()
+        .map(|c| {
+            let [r, g, b] = c.map(|v| srgb::decode(f32::from(v) / 63.0));
+            0.2126 * r + 0.7152 * g + 0.0722 * b
+        })
+        .collect();
+    let b = background_page();
+    let smooth = smooth_frame_texels(hoi, starless);
+    let mut out = vec![0u8; FRAMES * anim::PIXELS];
+    for (k, f) in anim::drawn().iter().enumerate() {
+        let fill = &smooth[2 * k * anim::PIXELS..];
+        let vis = &mut out[k * anim::PIXELS..][..anim::PIXELS];
+        for star in &stars {
+            let contrast = |star_at: &dyn Fn(usize) -> u8, fill_at: &dyn Fn(usize) -> u8| {
+                star.iter()
+                    .map(|&i| lum[usize::from(star_at(i))] - lum[usize::from(fill_at(i))])
+                    .fold(f32::MIN, f32::max)
+            };
+            let in_b = contrast(&|i| b[i], &|i| starless[i]);
+            let in_f = contrast(&|i| f[i], &|i| fill[2 * i]);
+            let v = if in_b <= 1e-4 {
+                1.0
+            } else {
+                (in_f / in_b).clamp(0.0, VISIBILITY_MAX)
+            };
+            let v = (v / VISIBILITY_MAX * 255.0).round() as u8;
+            for &i in star {
+                let (x, y) = ((i % WIDTH) as i64, (i / WIDTH) as i64);
+                for (dx, dy) in (-1..=1).flat_map(|dy| (-1..=1).map(move |dx| (dx, dy))) {
+                    let (nx, ny) = (x + dx, y + dy);
+                    if (0..WIDTH as i64).contains(&nx) && (0..HEIGHT as i64).contains(&ny) {
+                        let n = ny as usize * WIDTH + nx as usize;
+                        vis[n] = vis[n].max(v);
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The landscape's stars that fall in the page, each as its page texels
+/// (row-major indices into a 320 × 200 page); stars with none are left out.
+fn page_stars(hoi: &landscape::Canvas) -> Vec<Vec<usize>> {
+    use landscape::canvas::EXTEND;
+    use landscape::panorama::{PAGE_BAND_TOP, PAGE_WIDTH};
+    hoi.smooth
+        .stars
+        .iter()
+        .map(|star| {
+            star.texels
+                .iter()
+                .filter_map(|&(x, y)| {
+                    let (x, y) = (usize::from(x), usize::from(y));
+                    (y >= EXTEND && x >= PAGE_WIDTH)
+                        .then(|| (y - EXTEND + PAGE_BAND_TOP) * PAGE_WIDTH + x - PAGE_WIDTH)
+                })
+                .collect::<Vec<usize>>()
+        })
+        .filter(|t| !t.is_empty())
+        .collect()
+}
+
+/// Whether each page texel is one of `stars`'.
+fn star_texel_map(stars: &[Vec<usize>]) -> Vec<bool> {
+    let mut is_star = vec![false; anim::PIXELS];
+    for &i in stars.iter().flatten() {
+        is_star[i] = true;
+    }
+    is_star
+}
+
+/// The nearest texel of page texel `i`'s row that is not a star texel, the
+/// left one first on a tie (`landscape::stars`' rule for the canvas).
+fn row_fill(is_star: &[bool], i: usize) -> usize {
+    let (x, row) = (i % WIDTH, i - i % WIDTH);
+    (1..WIDTH)
+        .find_map(|d| {
+            let left = x.checked_sub(d).filter(|&l| !is_star[row + l]);
+            let right = Some(x + d).filter(|&r| r < WIDTH && !is_star[row + r]);
+            left.or(right)
+        })
+        .map_or(i, |c| row + c)
 }
 
 /// [`background`] on the heap: the page arrays stay out of the callers'
@@ -300,13 +440,34 @@ impl PamPass {
         });
 
         let enhancer = Enhancer::new(gpu);
+        let starless = starless_page(&hoi_canvas);
+        let smooth_frames = upload(
+            gpu,
+            "pam smooth frames",
+            wgpu::TextureFormat::Rg8Uint,
+            2,
+            FRAMES as u32,
+            &smooth_frame_texels(&hoi_canvas, &starless),
+        );
+        let visibility = upload(
+            gpu,
+            "pam star visibility",
+            wgpu::TextureFormat::R8Unorm,
+            1,
+            FRAMES as u32,
+            &star_visibility(&hoi_canvas, &starless),
+        );
+        let visibility_view = visibility.create_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            ..Default::default()
+        });
         let page = upload(
             gpu,
             "pam background",
             wgpu::TextureFormat::R8Uint,
             1,
             1,
-            &starless_page(&hoi_canvas),
+            &starless,
         );
         let background = Enhanced::new(gpu, PICTURE);
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -368,6 +529,10 @@ impl PamPass {
                 entry(0, buffer),
                 entry(1, buffer),
                 entry(2, array(wgpu::TextureSampleType::Uint)),
+                entry(
+                    3,
+                    array(wgpu::TextureSampleType::Float { filterable: true }),
+                ),
                 entry(4, picture),
                 entry(5, picture),
                 entry(6, picture),
@@ -388,6 +553,10 @@ impl PamPass {
                 wgpu::BindGroupEntry {
                     binding: 2,
                     resource: wgpu::BindingResource::TextureView(&frames),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&visibility_view),
                 },
                 wgpu::BindGroupEntry {
                     binding: 4,
@@ -448,6 +617,8 @@ impl PamPass {
             grade,
             enhancer,
             frames_index,
+            smooth_frames,
+            visibility,
             background,
             slots,
             runs: 1,
@@ -465,12 +636,14 @@ impl PamPass {
     fn hold(&mut self, gpu: &Gpu, enc: &mut wgpu::CommandEncoder, want: [usize; 2]) -> [usize; 2] {
         let (slots, runs) = assign(self.slots.each_ref().map(|s| s.frame), want);
         for (s, frame) in runs {
-            let layer = self.frames_index.create_view(&wgpu::TextureViewDescriptor {
-                dimension: Some(wgpu::TextureViewDimension::D2),
-                base_array_layer: frame as u32,
-                array_layer_count: Some(1),
-                ..Default::default()
-            });
+            let layer = self
+                .smooth_frames
+                .create_view(&wgpu::TextureViewDescriptor {
+                    dimension: Some(wgpu::TextureViewDimension::D2),
+                    base_array_layer: frame as u32,
+                    array_layer_count: Some(1),
+                    ..Default::default()
+                });
             self.enhancer.run(
                 gpu,
                 enc,

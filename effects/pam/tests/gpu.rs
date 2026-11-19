@@ -567,3 +567,109 @@ fn the_starless_page_is_b_without_the_stars() {
         "{changed} of {want}"
     );
 }
+
+/// Smooth's frames are the frames with the stars out (review round 3, after
+/// review): wherever a frame is the background page B (mask 0) its index is
+/// the starless page's, and inside its mask a star texel is the frame's
+/// nearest non-star texel of its row, so the filtered, scaled frames carry no
+/// copy of a star; every other texel is the frame's. The masks stay against B.
+#[test]
+fn smooth_frames_are_starless() {
+    let hoi = Panorama::decode().unwrap();
+    let canvas = landscape::canvas::build(&hoi);
+    let b = pam::grade::background();
+    let page = pam::pass::starless_page(&canvas);
+    let classic = pam::pass::frame_texels();
+    let smooth = pam::pass::smooth_frame_texels(&canvas, &page);
+    assert_eq!(smooth.len(), classic.len());
+    // The page's star texels: where the starless page is not B, or a star's
+    // texel the grade left at the sky's value.
+    let mut is_star = vec![false; anim::PIXELS];
+    for star in &canvas.smooth.stars {
+        for &(x, y) in &star.texels {
+            let (x, y) = (usize::from(x), usize::from(y));
+            if y >= landscape::canvas::EXTEND && x >= 320 {
+                is_star[(y - landscape::canvas::EXTEND + 25) * 320 + x - 320] = true;
+            }
+        }
+    }
+    let (mut outside, mut inside) = (0, 0);
+    for (i, (s, c)) in smooth.chunks(2).zip(classic.chunks(2)).enumerate() {
+        let p = i % anim::PIXELS;
+        assert_eq!(s[1], c[1], "texel {i}: the mask");
+        if c[1] == 0 {
+            assert_eq!(s[0], page[p], "texel {i}: outside the mask");
+            outside += usize::from(b[p] != page[p]);
+        } else if is_star[p] {
+            let (row, x) = (i - p % 320, p % 320);
+            let fill = (1..320)
+                .find_map(|d| {
+                    let l = x.checked_sub(d).filter(|&l| !is_star[p - x + l]);
+                    let r = Some(x + d).filter(|&r| r < 320 && !is_star[p - x + r]);
+                    l.or(r)
+                })
+                .unwrap();
+            assert_eq!(
+                s[0],
+                classic[2 * (row + fill)],
+                "texel {i}: a star in the mask"
+            );
+            inside += 1;
+        } else {
+            assert_eq!(s[0], c[0], "texel {i}: inside the mask");
+        }
+    }
+    eprintln!("{outside} star texels cleared outside the masks, {inside} inside");
+    assert!(outside > 40 * 300 && inside > 4000, "{outside}, {inside}");
+}
+
+/// Smooth's star visibility: 1 for every star in frame 0 (the spark covers
+/// none), on its texels and their neighbours, and 0 far from the stars; the
+/// explosion dims some stars in its last frame (33 texels under half) and
+/// leaves most shining through its dust (607), as the original draws them.
+#[test]
+fn star_visibility_is_what_each_frame_leaves_of_a_star() {
+    let hoi = Panorama::decode().unwrap();
+    let canvas = landscape::canvas::build(&hoi);
+    let page = pam::pass::starless_page(&canvas);
+    let vis = pam::pass::star_visibility(&canvas, &page);
+    assert_eq!(vis.len(), timeline::FRAMES * anim::PIXELS);
+    let mut near = vec![false; anim::PIXELS];
+    let mut centres = Vec::new();
+    for star in &canvas.smooth.stars {
+        let mut any = false;
+        for &(x, y) in &star.texels {
+            let (x, y) = (usize::from(x), usize::from(y));
+            if y < landscape::canvas::EXTEND || x < 320 {
+                continue;
+            }
+            let (px, py) = (x - 320, y - landscape::canvas::EXTEND + 25);
+            any = true;
+            for ny in py.saturating_sub(1)..=(py + 1).min(199) {
+                for nx in px.saturating_sub(1)..=(px + 1).min(319) {
+                    near[ny * 320 + nx] = true;
+                }
+            }
+            centres.push(py * 320 + px);
+        }
+        assert!(!any || !star.texels.is_empty());
+    }
+    let one = (255.0 / pam::pass::VISIBILITY_MAX).round() as u8;
+    for i in 0..anim::PIXELS {
+        assert_eq!(vis[i], if near[i] { one } else { 0 }, "frame 0 texel {i}");
+    }
+    let last = &vis[39 * anim::PIXELS..][..anim::PIXELS];
+    let dimmed = centres.iter().filter(|&&i| last[i] < one / 2).count();
+    let shining = centres.iter().filter(|&&i| last[i] >= one / 2).count();
+    let lifted = centres.iter().filter(|&&i| last[i] > one).count();
+    eprintln!(
+        "frame 39: {dimmed} star texels dimmed under half, {shining} shining, {lifted} lifted"
+    );
+    assert!(dimmed >= 20 && shining >= 300, "{dimmed}, {shining}");
+    for i in 0..anim::PIXELS {
+        assert!(
+            near[i] || last[i] == 0,
+            "frame 39 texel {i} away from the stars"
+        );
+    }
+}

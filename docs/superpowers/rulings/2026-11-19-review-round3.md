@@ -80,6 +80,28 @@ says otherwise. Measurements are of `--frames` exports (never dithered) on Dozen
   far wall around the mouth, now thin spokes of faint points where classic has a grey haze, is
   enough.
 
+### After review: the size raised to 0.6
+
+- Review found the first choice overcorrected: in fresh 4K exports (frame 14 at 2 fps) the tunnel
+  had a fifth of classic's light and, seen at about 960 × 540, the far wall and the outer rings
+  faded into black. The user asked for smaller dots, not a darker tunnel.
+- `DOT_DIAMETER_FAR` (`effects/tunneli/src/dots.rs:85`) is now 0.6: 0.6 units at the far end, 1.18
+  at the camera, 5.4 to 10.6 output pixels at 3840 × 2160 and 2160 × 3840 (the old discs were 10.8
+  to 21; classic's pixel is 9 × 10.8). The gain is unchanged (it is a ratio of sizes). Each dot
+  now gives 0.91 of the original pixel's light; the frame gives 0.95 of classic's (new GPU test
+  `smooth_keeps_about_classics_light`, ticks 300, 490 and 800, 0.95 at each; it failed at 0.25
+  before). Mean linear light of 4K frame 14: classic 0.0105, smooth 0.0032 before this, 0.0100 after.
+- The tests that pinned 0.3 follow: `smooth_dots_are_fine_points` (0.6, 0.743, 1.1826),
+  `smooth_dots_measure_as_fine_points` (3.0, 3.72, 4.86 px at 1600 × 1200) and
+  `smooth_lights_fewer_pixels_than_classic` (now under three quarters of classic's lit pixels:
+  74,447 against 117,720).
+- The 1.5-pixel floor now acts only below about 1280 × 720. Re-blessed: the eight
+  `tunneli-*-smooth-*` goldens again. Classic: 31 frames of a 5 fps export byte-identical at
+  3840 × 2160 and 2160 × 3840.
+- Left to the user's eye: the dots are now about the original pixel's width near the camera and
+  half of it far away, round and anti-aliased. If they still read too big, 0.5 gives 0.66 of
+  classic's light and 0.55 gives 0.8.
+
 ## 3DSINFLD: "This seems to have the same color banding issues that were fixed in PLZPART."
 
 ### Found
@@ -844,6 +866,43 @@ Applies to every user of the landscape canvas: ALKU, U2A and PAM (hold and explo
   (frame 15 → 16 at α = ½: 3.64 against 4.19 and 3.90). That is the cross-fade of two different
   frames, not the filter: both layers are equally sharp at every tick. In motion this might read as
   a faint 17.5 Hz softening; it was judged from stills only.
+
+### After review: the stars under the explosion
+
+- Review found that the filtered frames brought the picture's star texels back as soft blobs
+  (about 15 px at 4K, sometimes two side by side) and, next to a mask edge, as a grey-white halo
+  about 30 px across. Confirmed in a 10 fps 4K export (frames 38 and 41 around x 2050, y 990) and a
+  4 fps one (frame 15, x 1900-2100, y 1180-1290).
+- Two causes, the second the larger. (1) `frame_texels` (`effects/pam/src/pass.rs:154`) uploaded
+  the frames with the picture's star indices while the background page had them taken out
+  (`starless_page`), so near a mask edge the filter mixed a star texel into `s.rgb` where `s.a` > 0:
+  the halo. (2) The original's frames themselves keep the stars, at their place in the sky, as
+  star-coloured pixels inside the mask (mask 1): in frame 39, 607 of the page's 640 star texels are
+  still at least half as bright over their sky as in B. Smooth scales each frame to meet the next
+  (ruling PM5), so those texels moved off the star, blurred at 12×, and doubled where two frames
+  blend at different scales; meanwhile `base − a·stars` took the sharp drawn star out. So clearing
+  only the mask-0 texels, as review proposed, removes the halo but leaves the blobs (checked: the
+  blob at frame 38 was unchanged).
+- Changed: `smooth_frame_texels` (`pass.rs`) takes every star texel out of every frame (outside the
+  mask the starless page's index, inside it the frame's nearest non-star texel of its row, the
+  canvas's rule); classic still reads `frame_texels`. `star_visibility` records, per frame and
+  star, how much of the star's contrast the frame leaves (0 to 8, in an `R8Unorm` array at binding
+  3), and `pam_smooth` (`pam.wgsl`) draws `base − a·(1 − v)·stars + D`, v read at the unscaled
+  position (the sky does not move) and blended as the frames are. The star stays a sharp point in
+  its place, fading where the dust covers it and brightening where the explosion's light lifts it.
+- Tests: `smooth_frames_are_starless` and `star_visibility_is_what_each_frame_leaves_of_a_star`
+  (CPU, `effects/pam/tests/gpu.rs`), and the GPU test `stars_under_the_explosion_stay_sharp_points`
+  (`effects/pam/tests/stars.rs`): at ticks 266.5, 276 and 287.3 (α between 0.2 and 0.8), 2560 ×
+  1440, 88 covered stars, the centre stands above the ring 4 px out by a median 0.0125 linear
+  luminance (85 of 88 above 0.004); with the previous code the median was 0.0002 and most
+  were negative. Re-blessed: `pam-{214,262,300,330,352}-smooth-{320x180,180x320}` (10 files).
+  Classic: 28 frames of a 5 fps export byte-identical at 3840 × 2160 and 2160 × 3840.
+- Deliberately not changed: the stars above the band (canvas rows above the page) and past the
+  page's columns are not in the frames and keep `base − a·stars`; the explosion still covers them.
+- Left to the user's eye: in the late frames most stars are lifted (by up to 7×) because the
+  original's star pixels stand out more against the lit dust than against the night sky. They read
+  as faint sharp points at 4K; whether they should be fainter still is a taste call
+  (`VISIBILITY_MAX` caps it).
 
 ## MNTSCRL: "Before the background fades in, the tree image has blue fringes."
 
