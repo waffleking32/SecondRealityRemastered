@@ -259,6 +259,18 @@ with the pan, the near ground slides faster than the band, a gentle parallax.
 The star field is in panorama coordinates, so it pans with the band and U2A's sky continues it
 exactly.
 
+**Smooth's stars (review round 3, 2026-11-19).** The canvas no longer carries the stars as
+pixels. `landscape::stars::find` detects them once at load in the star field and the band (a
+near-grey, not dark texel, clustered 8-connected, at most 4 texels, surrounded only by sky; the
+field's two larger clusters split into their texels): 1131 stars in the band, 5452 in the field.
+Each star texel is filled with the nearest non-star texel of its row, so the canvas (and PAM's
+background page) is starless sky. `landscape_stars_at` draws every star as a pixel-integrated
+Gaussian point at its cluster's centre, in its peak texel's colour, 0.8·√(output pixels a unit)
+px across at half maximum (1.5-3.2 px; size 0.8-1.2 by brightness), 11 bright ones with a faint
+four-point glint, twinkling 20-40 % at 0.5-3 Hz on one landscape clock (ALKU t, U2A 5549 + t,
+PAM 7100 + t). Classic keeps the picture's stars. Ruling record:
+`docs/superpowers/rulings/2026-11-19-review-round3.md`, "ALKU: Stars are too blocky".
+
 ### 4.3 The font and the texts
 
 - **The strip.** The port's `Strip::scan`: the 76 ink runs of `FONA.UH` in `FONT_ORDER`. A

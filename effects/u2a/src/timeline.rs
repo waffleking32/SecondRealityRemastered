@@ -45,6 +45,9 @@ pub struct U2aState {
     /// Smooth's end overlay alpha, in [0, 1]; always 0 in classic.
     pub overlay: f32,
     pub style: Style,
+    /// The landscape clock smooth's stars twinkle on, in ticks
+    /// (`landscape::stars::U2A_CLOCK` + t, t clamped as the state is).
+    pub clock: f64,
 }
 
 /// The scene and its poses (the replay, run once, and the lead-ins).
@@ -102,6 +105,7 @@ impl Timeline {
             whole: s.floor() as u32,
             overlay,
             style,
+            clock: landscape::stars::U2A_CLOCK + t,
         }
     }
 }

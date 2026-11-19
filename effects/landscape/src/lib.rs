@@ -12,6 +12,7 @@
 pub mod canvas;
 pub mod gpu;
 pub mod panorama;
+pub mod stars;
 
 pub use canvas::Canvas;
 pub use gpu::LandscapeGpu;

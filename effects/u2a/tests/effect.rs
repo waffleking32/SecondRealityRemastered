@@ -146,8 +146,13 @@ fn the_effect_draws_the_pass_goldens() {
 /// come from ALKU's sRGB round trip around its fade. Measured on Mesa Dozen,
 /// 2026-11-02: 0 pixels differ by more than 3/255 in every shape here, in
 /// both styles; classic is the same lookup, so it is held to exactly 0.
+///
+/// The stars twinkle on one landscape clock across the hand-over: ALKU's
+/// frame holds from its tick 5549 (`END`), and U2A's clock starts there.
 #[test]
 fn the_handover_is_seamless() {
+    assert_eq!(landscape::stars::U2A_CLOCK, alku::timeline::END as f64);
+    assert_eq!(landscape::stars::ALKU_CLOCK, 0.0);
     let Some(gpu) = require_adapter() else { return };
     for (style, _) in STYLES {
         for (w, h) in [(320, 180), (180, 320), (420, 180)] {

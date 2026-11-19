@@ -85,7 +85,9 @@ impl Params {
                 p.state = [CARD, card as i32, a, 0];
                 p.smooth[3] = f;
             }
-            AlkuState::Landscape { o, k, fade, text } => {
+            AlkuState::Landscape {
+                o, k, fade, text, ..
+            } => {
                 let (layer, j, f_t) =
                     text.map_or((-1, 0, 0.0), |(n, j, f_t)| (3 + n as i32, j as i32, f_t));
                 p.state = [LANDSCAPE, layer, 0, 0];
@@ -530,6 +532,9 @@ impl AlkuPass {
         p.state[3] = i32::from(text.is_some());
         gpu.queue
             .write_buffer(&self.params, 0, bytemuck::bytes_of(&p));
+        if let AlkuState::Landscape { clock, .. } = *state {
+            self.landscape.set_clock(gpu, clock);
+        }
         if let Some((block, _)) = text {
             self.ensure_coverage(gpu, size);
             let coverage = self.coverage.as_ref().expect("made");

@@ -709,3 +709,77 @@ Applies to the landscape canvas (`effects/landscape`), which ALKU, U2A and PAM s
 - The rock and the horizon dither are now soft at 4K, as they were before sharp pixels. They are
   not upscaled. An upscaled `hoi` (replacement art, the 2× path) would be the next step if the
   filtered 1× picture reads too soft.
+
+## ALKU: "Stars are too blocky. Maybe we can generate nice sharp twinkling stars?"
+
+Applies to every user of the landscape canvas: ALKU, U2A and PAM (hold and explosion).
+
+### Found
+
+- The stars were pixels of the canvas: the band's own (`HOI.U` entries 1–11 and 48–52) and the
+  star field above it (`canvas::sky_index`, entries 1–11). Under sharp pixels each was a
+  12 × 14.4 px block at 3840 × 2160; under the filtered sampler of item A each became a soft
+  12-px blob. Either way the size is the source pixel's, not a star's.
+- The star texels are unambiguous in the data: in the band they lie only above the ridge, in
+  clusters of 1–4 texels (8-connected: 1,037 single, 86 pairs, 9 triples, 2 quads), and the palette
+  gives them a near-grey colour no rock or sky entry has.
+
+### Changed
+
+- **Detection** (`effects/landscape/src/stars.rs`, `stars::find`, run at load in
+  `canvas::build`): a star texel is near-grey (channels within 3/63) and at least 6/63 bright;
+  star texels cluster 8-connected; a cluster of at most 4 texels whose every neighbour is sky
+  (entry 47, the glow 22–46, or black) is a star. The star field's two larger clusters (5 and 6
+  texels, made by the hash) are split into their texels. Result, pinned by `the_stars_are_found`:
+  **1,131 stars in the band** (1,241 of its 1,244 star texels), **5,452 in the star field**, 11 with
+  a glint. Deliberately not caught: the three single texels that touch the rock at (628, 65),
+  (376, 93) and (282, 98); they stay picture detail. The band has no horizon lights; the text is
+  never in the picture.
+- **Removal**: each star texel takes the index of the nearest non-star texel of its row (left on a
+  tie), so the canvas and PAM's background page (`pam::pass::starless_page`) are plain sky there
+  and the filtered sampler shows no ghost. Classic's index panorama and PAM's frame masks keep the
+  original pixels.
+- **Drawing** (`landscape.wgsl`, `landscape_stars_at`, inside `landscape_smooth` for the sky and
+  band): each output pixel looks up a star map (`R32Uint`, 640 × 550, a star's index at the texel
+  under its centre) in the 1–3 texels per axis a star can reach and reads the stars from a storage
+  buffer. Each star is a Gaussian integrated over the output pixel (its light is the same at every
+  sub-pixel position, so a pan does not shimmer), peak about its brightest texel's colour through
+  the landscape's own palette (HOI's or PAM's grade), full width at half maximum
+  `0.8·√(px per unit)` within 1.5–3.2 px: 2.8 px at 3840 × 2160, 2.1 at 2160 × 3840, 2.0 at
+  1920 × 1080, 1.5 at 320 × 180; per star ×0.8–1.2 by brightness and cluster size. The 11 stars of
+  at least 1.3 white texels of light get two thin arms at 15% of the peak, about 6 px long at 4K.
+  The light fades to 0 at a fixed reach (2.25 diameters) on every side.
+- **Twinkle**: brightness `1 − depth·(½ + ½ sin 2π(rate·clock + phase))`, from a hash of the star's
+  index: rate 0.5–3 Hz, any phase, depth 20–40%, never off. The clock is one landscape clock in
+  ticks, so the hand-overs stay seamless: ALKU `t` (held from 5549), U2A `5549 + t` (held from
+  1551), PAM `7100 + t` (`landscape::stars::{ALKU,U2A,PAM}_CLOCK`, checked against
+  `alku::timeline::END` and `u2a::timeline::TEARDOWN` in the hand-over tests). It is set per draw
+  with `LandscapeGpu::set_clock`; export, goldens and seeking are deterministic.
+- **In front of the stars**: ALKU's titles and fades are composited after the landscape; U2A's
+  ships are drawn after it; PAM takes the stars out by the explosion frames' mask coverage
+  (`base − a·stars + D`), as the frames cover the picture's stars.
+- **Cost**: measured on the RTX 3090 (Dozen), ALKU smooth at 3840 × 2160 with 4× MSAA: 0.49 ms a
+  frame, 0.41 ms with the stars switched off (2160 × 3840: 0.54 and 0.40 ms).
+- **Tests**: `the_stars_are_found`, `the_twinkle_is_gentle_and_varied` (unit);
+  `a_star_is_a_sharp_point_on_dark_sky` (a lone white star at 4K: peak 0.59 at its dimmest
+  twinkle, depth 0.375; from 6 px out the frame is the starless canvas, which is dark sky),
+  `a_star_twinkles_in_place` (half a period apart: light ratio 0.62496 against 1 − depth =
+  0.62494, the same shape; the same clock gives the same frame), `the_stars_do_not_shimmer_under_a_pan`
+  (rewritten for the points: within 1% at 1:1 and at 4K), `the_starless_page_is_b_without_the_stars`
+  (PAM). `the_hold_is_u2as_last_frame` now compares PAM's tick 0 with U2A's last frame and checks that
+  the hold changes only at the stars (`stars::on_screen`); U2A's tests that compare the landscape at
+  two ticks pin the clock (`smooth_at_clock`).
+- The art README: a `hoi` replacement must be painted without its stars.
+
+### Deliberately not changed
+
+- Classic: the picture's star pixels, untouched. No classic golden moved.
+- The star field's statistics and hash (`STAR_COUNTS`, `sky_index`): the stars are where they were.
+- The stars' peak brightness is the source colour. A dim star (entry 1, 10/63) stays faint.
+
+### Left to the user's eye
+
+- The sky carries much less light than with blocks: a star is now ~3 px, not 155 px of colour. The
+  faint ones (entries 1 and 4–11) are barely visible at 4K, and nearly gone in PAM, whose grade
+  is darker. If the sky reads too empty, the next step is to lift the dim stars' peaks.
+- The twinkle depth (20–40%) and the glint (11 stars, 15%) are restrained guesses.

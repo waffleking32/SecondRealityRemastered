@@ -49,6 +49,7 @@ fn whole_state(s: u32) -> U2aState {
         whole: s,
         overlay: 0.0,
         style: Style::Classic,
+        clock: 0.0,
     }
 }
 
@@ -94,6 +95,29 @@ fn render(
         pass.draw(gpu, enc, target, tl, &state, xform)
     })
 }
+
+/// Smooth at `ticks` with the landscape clock pinned to `clock`: the stars
+/// twinkle on the clock, so tests that compare the landscape at two ticks
+/// compare it at one clock.
+fn smooth_at_clock(
+    gpu: &Gpu,
+    pass: &mut U2aPass,
+    tl: &Timeline,
+    ticks: f64,
+    clock: f64,
+    w: u32,
+    h: u32,
+) -> Vec<u8> {
+    let mut state = tl.at(ticks, Style::Smooth);
+    state.clock = clock;
+    let xform = landscape::band_transform(&framing(w, h));
+    render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
+        pass.draw(gpu, enc, target, tl, &state, xform)
+    })
+}
+
+/// The landscape clock at U2A's tick 500 (the hold).
+const HOLD_CLOCK: f64 = landscape::stars::U2A_CLOCK + 500.0;
 
 /// Pixels of two RGBA frames whose RGB differs by more than `tol`.
 fn differing(a: &[u8], b: &[u8], tol: u8) -> usize {
@@ -596,7 +620,8 @@ fn u2a_smooth_frames_match_their_goldens() {
     }
 }
 
-/// Spec §4.4, §4.6: from the teardown on, smooth is the bare landscape.
+/// Spec §4.4, §4.6: from the teardown on, smooth is the bare landscape (at
+/// one landscape clock), and it holds: the clock stops at the teardown too.
 #[test]
 fn smooth_ends_on_the_landscape() {
     let Some((gpu, tl, mut pass)) = setup() else {
@@ -605,9 +630,14 @@ fn smooth_ends_on_the_landscape() {
     for (w, h) in SHAPES {
         let hold = smooth(&gpu, &mut pass, &tl, 500.0, w, h);
         for tick in [1551.0, 3000.0] {
-            let end = smooth(&gpu, &mut pass, &tl, tick, w, h);
+            let end = smooth_at_clock(&gpu, &mut pass, &tl, tick, HOLD_CLOCK, w, h);
             assert!(end == hold, "tick {tick} {w}x{h} is not the hold");
         }
+        let (a, b) = (
+            smooth(&gpu, &mut pass, &tl, 1551.0, w, h),
+            smooth(&gpu, &mut pass, &tl, 3000.0, w, h),
+        );
+        assert!(a == b, "{w}x{h}: 3000 is not 1551");
     }
 }
 
@@ -648,14 +678,17 @@ fn the_sippi_slides_in_above_the_band() {
     };
     let (w, h) = (180usize, 320usize);
     let hold = smooth(&gpu, &mut pass, &tl, 500.0, w as u32, h as u32);
-    let sippi = smooth(&gpu, &mut pass, &tl, 1060.0, w as u32, h as u32);
+    let sippi = smooth_at_clock(&gpu, &mut pass, &tl, 1060.0, HOLD_CLOCK, w as u32, h as u32);
     let fifth = h / 5 * w * 4;
     let top = differing(&hold[..fifth], &sippi[..fifth], 3);
     eprintln!("180x320 top fifth: {top} pixels differ");
     assert!(top > 0, "the top fifth is the hold's");
     for style in [Style::Classic, Style::Smooth] {
         let hold = render(&gpu, &mut pass, &tl, 500.0, 320, 180, style);
-        let sippi = render(&gpu, &mut pass, &tl, 1060.0, 320, 180, style);
+        let sippi = match style {
+            Style::Classic => render(&gpu, &mut pass, &tl, 1060.0, 320, 180, style),
+            Style::Smooth => smooth_at_clock(&gpu, &mut pass, &tl, 1060.0, HOLD_CLOCK, 320, 180),
+        };
         let count = differing(&hold, &sippi, 3);
         eprintln!(
             "{style:?} 320x180: {count} pixels ({:.3}%) differ",
@@ -675,7 +708,7 @@ fn smooth_fades_the_last_ships() {
         return;
     };
     let hold = smooth(&gpu, &mut pass, &tl, 500.0, 320, 180);
-    let last = smooth(&gpu, &mut pass, &tl, 1550.9, 320, 180);
+    let last = smooth_at_clock(&gpu, &mut pass, &tl, 1550.9, HOLD_CLOCK, 320, 180);
     let count = differing(&hold, &last, 3);
     eprintln!("{count} pixels differ by more than 3/255");
     assert!(

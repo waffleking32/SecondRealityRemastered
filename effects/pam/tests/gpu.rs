@@ -239,16 +239,28 @@ fn smooth_at_a_whole_frame_is_the_frames_pixels() {
     assert_eq!(bad, 0, "{bad} of {checked} pixels differ");
 }
 
-/// The seam (spec §5): at the hold both styles are U2A's last frame, its
-/// bare landscape at tick 1551, within the golden tolerance, in both shapes.
+/// The seam (spec §5): at the hold's first tick both styles are U2A's last
+/// frame, its bare landscape at tick 1551, within the golden tolerance, in
+/// both shapes, and the hold holds: classic's first and last ticks are the
+/// same picture, and smooth's differ only at the stars, which twinkle on
+/// through the hold (review round 3). The stars stay where they are.
 #[test]
 fn the_hold_is_u2as_last_frame() {
+    // One landscape clock: U2A's state holds from its teardown, and PAM's
+    // clock starts there.
+    assert_eq!(
+        landscape::stars::PAM_CLOCK,
+        landscape::stars::U2A_CLOCK + u2a::timeline::TEARDOWN as f64
+    );
+    assert_eq!(pam::pass::landscape_clock(0.0), landscape::stars::PAM_CLOCK);
     let Some(gpu) = require_adapter() else { return };
+    let hoi = Panorama::decode().unwrap();
+    let stars = landscape::canvas::build(&hoi).smooth.stars;
     for (style, name) in STYLES {
         let mut pam = Pam::new(style);
         let mut u2a = U2a::new(style);
         for (w, h) in SHAPES {
-            let ours = render(&gpu, &mut pam, 100.0, w, h);
+            let ours = render(&gpu, &mut pam, 0.0, w, h);
             let theirs = render(&gpu, &mut u2a, U2A_LAST, w, h);
             let differing = golden::differing_pixels(&ours, &theirs);
             eprintln!("{name} {w}x{h}: {differing} pixels differ");
@@ -256,15 +268,45 @@ fn the_hold_is_u2as_last_frame() {
                 differing * 1000 <= (w * h) as usize * golden::PIXEL_SHARE_PER_MILLE,
                 "{name} {w}x{h}: {differing} pixels differ from U2A's last frame"
             );
-            // The hold holds: its first and last ticks are the same picture.
-            assert!(
-                render(&gpu, &mut pam, 0.0, w, h) == ours,
-                "{name} {w}x{h}: tick 0"
-            );
-            assert!(
-                render(&gpu, &mut pam, 195.9, w, h) == ours,
-                "{name} {w}x{h}: tick 195.9"
-            );
+            let xform = landscape::band_transform(&Framing {
+                width: w,
+                height: h,
+            });
+            let on = landscape::stars::on_screen(&stars, xform, w, h, 320.0);
+            let near_a_star = |x: u32, y: u32| {
+                on.iter().any(|&(_, sx, sy)| {
+                    let (dx, dy) = (x as f32 + 0.5 - sx, y as f32 + 0.5 - sy);
+                    dx * dx + dy * dy <= 16.0
+                })
+            };
+            for tick in [100.0, 195.9] {
+                let later = render(&gpu, &mut pam, tick, w, h);
+                if style == Style::Classic {
+                    assert!(later == ours, "{name} {w}x{h}: tick {tick}");
+                    continue;
+                }
+                let (mut off, mut twinkled) = (0, 0);
+                for y in 0..h {
+                    for x in 0..w {
+                        if pixel(&later, w, x, y) == pixel(&ours, w, x, y) {
+                            continue;
+                        }
+                        if near_a_star(x, y) {
+                            twinkled += 1;
+                        } else {
+                            off += 1;
+                        }
+                    }
+                }
+                eprintln!(
+                    "{name} {w}x{h} tick {tick}: {twinkled} star pixels changed, {off} others"
+                );
+                assert_eq!(
+                    off, 0,
+                    "{name} {w}x{h} tick {tick}: pixels off the stars changed"
+                );
+                assert!(twinkled > 100, "{name} {w}x{h} tick {tick}: no twinkle");
+            }
         }
     }
 }
@@ -431,4 +473,44 @@ fn golden_frames() {
             }
         }
     }
+}
+
+/// Smooth's background page is B without the landscape's stars (review
+/// round 3): it differs from B exactly at the band's star texels in columns
+/// 320-639, and there it is the grade of the sky the canvas fills them with.
+#[test]
+fn the_starless_page_is_b_without_the_stars() {
+    let hoi = Panorama::decode().unwrap();
+    let canvas = landscape::canvas::build(&hoi);
+    let b = pam::grade::background();
+    let page = pam::pass::starless_page(&canvas);
+    let mut want = 0;
+    for star in &canvas.smooth.stars {
+        for &(x, y) in &star.texels {
+            let (x, y) = (usize::from(x), usize::from(y));
+            if y < landscape::canvas::EXTEND || x < 320 {
+                continue;
+            }
+            let row = y - landscape::canvas::EXTEND;
+            let i = (row + 25) * 320 + x - 320;
+            assert_eq!(
+                b[i],
+                pam::grade::LUT[usize::from(hoi.at(x, row))],
+                "B at ({x}, {row})"
+            );
+            assert_eq!(
+                page[i],
+                pam::grade::LUT[usize::from(canvas.smooth.band()[row * 640 + x])]
+            );
+            want += 1;
+        }
+    }
+    let changed = b.iter().zip(&page).filter(|(p, q)| p != q).count();
+    eprintln!("{changed} of {want} star texels changed");
+    assert!(want > 500, "{want}");
+    // A dim star's grade may equal the sky's: a texel can stay.
+    assert!(
+        changed <= want && changed * 10 >= want * 9,
+        "{changed} of {want}"
+    );
 }

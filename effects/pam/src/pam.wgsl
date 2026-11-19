@@ -81,13 +81,13 @@ fn pam_classic(r: vec2<f32>) -> vec3<f32> {
 
 // D at continuous frame position `p` from the frame in `slot`: the frame minus the
 // background page, weighted by the frame's mask coverage (B where the frame is B, so D is
-// zero there). The frame is its own pixels, sharp (`picture_pixels`, clamp-to-edge through
+// zero there), and the coverage itself (a). The frame is its own pixels, sharp (`picture_pixels`, clamp-to-edge through
 // `landscape_linear_clamp`), with the footprint `fw` (frame pixels per output pixel, per
 // axis) at `u.lod`, handing over to the mip-mapped filtered picture when minified (spec §4.7
 // as amended, ruling A3). The background page is sampled as the base is, filtered
 // (`picture_sample`, review round 3: the landscape is no longer sharp), so inside the mask
 // `base − b` stays the small smooth difference it was before sharp pixels, not slivers.
-fn pam_delta(slot: i32, p: vec2<f32>, fw: vec2<f32>) -> vec3<f32> {
+fn pam_delta(slot: i32, p: vec2<f32>, fw: vec2<f32>) -> vec4<f32> {
     let size = vec2<f32>(f32(PAM_WIDTH), f32(PAM_HEIGHT));
     let uv = p / size;
     var s: vec4<f32>;
@@ -97,13 +97,16 @@ fn pam_delta(slot: i32, p: vec2<f32>, fw: vec2<f32>) -> vec3<f32> {
         s = picture_pixels(pam_slot1, landscape_linear_clamp, uv, fw, u.lod, size);
     }
     let b = picture_sample(pam_bg, landscape_linear_clamp, uv, u.lod);
-    return s.a * (s.rgb - b.rgb);
+    return vec4<f32>(s.a * (s.rgb - b.rgb), s.a);
 }
 
 // Smooth (spec §4.5). The hold: U2A's smooth Done call, `landscape_view(u, v, 320, lod)`
 // with HOI bound. From the gate: the same call with the grade bound, plus the
 // motion-compensated delta D(t) at frame position (x, y) (ruling PM5), clamped to
-// [0, 1]; encoded, washed d′ = w + (1 − w)·d (ruling PM6), decoded.
+// [0, 1]; encoded, washed d′ = w + (1 − w)·d (ruling PM6), decoded. The stars
+// (`landscape_view_stars`, review round 3) are out of the canvas and the background page,
+// so where the explosion's mask covers the sky they are taken out by its coverage, as the
+// frames cover the picture's own stars.
 fn pam_smooth(r: vec2<f32>) -> vec3<f32> {
     let base = landscape_view(r.x, r.y, f32(PAM_COLUMN), u.misc.z);
     if (u.state.x == 0) {
@@ -120,7 +123,8 @@ fn pam_smooth(r: vec2<f32>) -> vec3<f32> {
     if (a > 0.0) {
         d += a * pam_delta(u.slots.y, PAM_CENTRE + (p - PAM_CENTRE) / u.scales.zw, fw / u.scales.zw);
     }
-    let lin = clamp(base + d, vec3<f32>(0.0), vec3<f32>(1.0));
+    let stars = landscape_view_stars(r.x, r.y, f32(PAM_COLUMN), u.misc.z);
+    let lin = clamp(base - d.a * stars + d.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
     let w = u.weights.y;
     return srgb_decode(w + (1.0 - w) * srgb_encode(lin));
 }

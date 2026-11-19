@@ -26,7 +26,7 @@ use srr_gpu::{COLOR_FORMAT, Gpu, Target};
 use srr_picture::{Enhanced, Enhancer, Input, MaskRule, Palette};
 
 use crate::anim::{self, HEIGHT, WIDTH};
-use crate::grade::{background, grade_panorama};
+use crate::grade::{LUT, background, grade_panorama};
 use crate::timeline::{FRAMES, GATE, classic_frame, phi};
 use crate::warp::SCALES;
 use crate::wash::{WHITE, classic_copy, copy, smooth_wash};
@@ -161,6 +161,34 @@ fn background_page() -> Vec<u8> {
     background().to_vec()
 }
 
+/// The landscape clock smooth's stars twinkle on at PAM's tick `t`
+/// (`landscape::stars::PAM_CLOCK` + t, t within the part): the hold goes on
+/// from U2A's last frame.
+pub fn landscape_clock(t: f64) -> f64 {
+    landscape::stars::PAM_CLOCK + t.clamp(0.0, crate::DURATION_TICKS)
+}
+
+/// Smooth's background page: B with the stars the landscape draws on its own
+/// (`landscape::stars`) set to the sky beside them, as the canvas has them, so
+/// the delta does not carry them. The frames' masks stay against B itself.
+pub fn starless_page(hoi: &landscape::Canvas) -> Vec<u8> {
+    use landscape::canvas::EXTEND;
+    use landscape::panorama::{PAGE_BAND_TOP, PAGE_WIDTH, WIDTH as PANORAMA_WIDTH};
+    let mut page = background_page();
+    for star in &hoi.smooth.stars {
+        for &(x, y) in &star.texels {
+            let (x, y) = (usize::from(x), usize::from(y));
+            if y < EXTEND || x < PAGE_WIDTH {
+                continue;
+            }
+            let row = y - EXTEND;
+            let i = (row + PAGE_BAND_TOP) * PAGE_WIDTH + x - PAGE_WIDTH;
+            page[i] = LUT[usize::from(hoi.smooth.band()[row * PANORAMA_WIDTH + x])];
+        }
+    }
+    page
+}
+
 /// Which slot each wanted frame `want` = [k, k + 1] is in, and the slots to
 /// run (slot, frame) first: a frame no slot holds goes into the slot that does
 /// not hold the other wanted frame (slot 0 for k, 1 for k + 1 when neither
@@ -248,11 +276,13 @@ impl PamPass {
         let device = &gpu.device;
         let hoi_panorama = Panorama::decode()?;
         let grade_panorama = grade_panorama(&hoi_panorama)?;
-        let hoi = LandscapeGpu::new(gpu, &hoi_panorama, &landscape::canvas::build(&hoi_panorama));
+        let hoi_canvas = landscape::canvas::build(&hoi_panorama);
+        let hoi = LandscapeGpu::new(gpu, &hoi_panorama, &hoi_canvas);
+        // The grade's stars are HOI's: the same positions, sizes and twinkles.
         let grade = LandscapeGpu::new(
             gpu,
             &grade_panorama,
-            &landscape::canvas::build(&grade_panorama),
+            &landscape::canvas::build_graded(&grade_panorama, &hoi_panorama),
         );
 
         let frames_index = upload(
@@ -275,7 +305,7 @@ impl PamPass {
             wgpu::TextureFormat::R8Uint,
             1,
             1,
-            &background_page(),
+            &starless_page(&hoi_canvas),
         );
         let background = Enhanced::new(gpu, PICTURE);
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -497,6 +527,7 @@ impl PamPass {
         } else {
             &self.grade
         };
+        landscape.set_clock(gpu, landscape_clock(t));
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("pam"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {

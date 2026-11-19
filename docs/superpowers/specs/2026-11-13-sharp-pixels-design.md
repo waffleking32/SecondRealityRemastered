@@ -766,6 +766,10 @@ below the edge, far from the centre column, asserts the sheared footprint of §4
 pixels are their block's colour and a column edge is mixed over more than one pixel of the row,
 not hard.
 
+*(2026-11-19, review round 3: the landscape is filtered and its stars are procedural points. The
+star probe now pans one of those points by ⅛ px steps at 1:1 and at 4K and holds its light within
+1 %; the sheared-footprint row is removed with the footprint.)*
+
 Every existing test of each effect keeps passing; where one encodes the enhancer (LNS&ZOOM's
 "12/255: one de-banding step") it is tightened, not loosened. The no-bars tests, the purity tests,
 PANICEND's hand-off from TECHNO and PAM's hold against U2A stay.

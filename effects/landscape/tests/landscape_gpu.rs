@@ -5,7 +5,7 @@
 
 use landscape::gpu::LANDSCAPE_GROUP;
 use landscape::panorama::{BAND_ROWS, WIDTH, to_8bit};
-use landscape::{LandscapeGpu, Panorama, canvas};
+use landscape::{LandscapeGpu, Panorama, canvas, stars};
 use srr_gpu::{COLOR_FORMAT, Gpu, read_f16, render_to_rgba, require_adapter, srgb};
 use srr_picture::Enhanced;
 
@@ -87,7 +87,7 @@ struct Probe {
 };
 @group(0) @binding(0) var<uniform> probe: Probe;
 
-// Mode 0: `landscape_smooth`. Mode 1: the filtered canvas (`picture_sample`) at the same
+// Mode 0: `landscape_smooth`; mode 3 without its stars (`landscape_smooth_canvas`). Mode 1: the filtered canvas (`picture_sample`) at the same
 // band or sky position, at level b.w. Mode 2: the filtered canvas at the ground position
 // `landscape_smooth` computes, at the ground's level for a view level b.w.
 @fragment
@@ -99,6 +99,8 @@ fn fs_probe(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
     var c = vec3<f32>(0.0);
     if (mode == 0) {
         c = landscape_smooth(X, Y, probe.b.x, probe.b.y);
+    } else if (mode == 3) {
+        c = landscape_smooth_canvas(X, Y, probe.b.x, probe.b.y);
     } else if (mode == 1) {
         let uv = vec2<f32>(X, Y + LANDSCAPE_EXTEND) / size;
         c = picture_sample(landscape_canvas, landscape_canvas_sampler, uv, probe.b.w).rgb;
@@ -404,19 +406,19 @@ fn the_canvas_is_sky_band_and_ground() {
         [r, g, b, 1.0]
     };
 
-    // The sky: texel (50, 5) is star cell (50, 5).
+    // The sky: texel (50, 5) is star cell (50, 5) without its star.
     close(
         at(50, 5),
-        palette(c.sky[5 * WIDTH + 50]),
+        palette(c.smooth.field()[5 * WIDTH + 50]),
         2e-3,
         "sky (50, 5)",
     );
 
-    // The band: panorama pixel (320, 100)'s palette colour, and the band
-    // texture's texel, unchanged.
+    // The band: panorama pixel (320, 100)'s palette colour (the band without
+    // its stars), and the band texture's texel, unchanged.
     close(
         at(320, 500),
-        palette(panorama.at(320, 100)),
+        palette(c.smooth.band()[100 * WIDTH + 320]),
         1.0 / 1024.0,
         "band (320, 500)",
     );
@@ -466,7 +468,8 @@ fn art_png(panorama: &Panorama) -> Vec<u8> {
 
 /// The art path keeps its behaviour (sharp-pixels spec §4.9, §5): a 2× band
 /// makes the 2× canvas, composed as before, and `landscape_smooth` draws it
-/// through `picture_sample` alone, one level up from the view's 1× level.
+/// through `picture_sample` alone, one level up from the view's 1× level
+/// (`landscape_smooth_canvas`: the stars are drawn on it on their own).
 #[test]
 fn the_art_canvas_is_two_times_and_filtered() {
     let Some(gpu) = require_adapter() else { return };
@@ -495,7 +498,7 @@ fn the_art_canvas_is_two_times_and_filtered() {
         }
     };
     // The sky: texel (100, 10) is star cell (50, 5).
-    let e = panorama.palette[usize::from(c.sky[5 * WIDTH + 50])];
+    let e = panorama.palette[usize::from(c.smooth.field()[5 * WIDTH + 50])];
     let [r, g, b] = e.map(|v| srgb::decode(f32::from(v) / 63.0));
     close(at(100, 10), [r, g, b, 1.0], "sky (100, 10)");
     // The band: the art's texel, unchanged, darkened texels included.
@@ -535,7 +538,7 @@ fn the_art_canvas_is_two_times_and_filtered() {
                 dy: 0.41,
                 lod,
                 centre: 320.0,
-                mode: 0,
+                mode: 3,
                 level: 0.0,
             };
             let got = probe(&gpu, &land, pw, ph, &v);
@@ -556,8 +559,11 @@ fn the_art_canvas_is_two_times_and_filtered() {
                     "lod {lod}, y0 {y0}, pixel {i}: {a:?} against {b:?}"
                 );
             }
-            // The art's checker shows at lod −2 (level 0 of the 2× canvas).
-            assert!(got.iter().any(|p| *p != got[0]), "lod {lod}: a flat probe");
+            // The art's checker shows in the band (the sky above has no stars
+            // left in the canvas: flat).
+            if y0 > 0.0 {
+                assert!(got.iter().any(|p| *p != got[0]), "lod {lod}: a flat probe");
+            }
         }
     }
 }
@@ -566,8 +572,8 @@ fn the_art_canvas_is_two_times_and_filtered() {
 /// 2026-11-18: "Landscape background is too blocky."): at every
 /// magnification the sky and the band are the filtered canvas,
 /// `picture_sample`'s de-ringed Catmull-Rom at the view's level (clamped at
-/// 0), never blocks. Magnified 12 times (a 4K frame), 4 times, 1:1 and
-/// minified.
+/// 0), never blocks (`landscape_smooth_canvas`, the canvas under the stars).
+/// Magnified 12 times (a 4K frame), 4 times, 1:1 and minified.
 #[test]
 fn the_smooth_landscape_is_the_filtered_canvas() {
     let Some(gpu) = require_adapter() else { return };
@@ -588,7 +594,7 @@ fn the_smooth_landscape_is_the_filtered_canvas() {
                 dy: step / 1.2,
                 lod,
                 centre: 460.0,
-                mode: 0,
+                mode: 3,
                 level: 0.0,
             };
             let got = probe(&gpu, &land, pw, ph, &v);
@@ -680,97 +686,173 @@ fn the_ground_runs_on_from_the_band() {
     }
 }
 
-/// No shimmer on the real path (sharp-pixels spec §6.3): a patch of the star
-/// field at four output pixels a column, panned by an eighth of an output
-/// pixel a step, keeps its light, and no pixel jumps by more than an eighth
-/// of the brightest star's contrast in a step.
+/// A lone white star of the band, single texel, no glint, with no other star
+/// within 4 texels: its record.
+fn lone_star(c: &canvas::Canvas) -> &stars::Star {
+    let all = &c.smooth.stars;
+    all.iter()
+        .find(|s| {
+            s.y >= canvas::EXTEND as f32 + 5.0
+                && s.texels.len() == 1
+                && s.peak == 3
+                && !s.glint()
+                && all
+                    .iter()
+                    .all(|o| o.id == s.id || (o.x - s.x).abs() > 4.0 || (o.y - s.y).abs() > 4.0)
+        })
+        .expect("a lone white star")
+}
+
+/// A 33 × 33 probe at 12 output pixels a column (3840 × 2160), output pixel
+/// (16, 16)'s centre on `star`'s centre, panned by `shift` output pixels.
+fn star_view(star: &stars::Star, shift: f32, mode: u32) -> View {
+    let dx = 1.0 / 12.0;
+    let dy = dx / 1.2;
+    View {
+        x0: star.x - 16.5 * dx + shift * dx,
+        dx,
+        y0: star.y - canvas::EXTEND as f32 - 16.5 * dy,
+        dy,
+        lod: -(12.0f32.log2()),
+        centre: star.x,
+        mode,
+        level: 0.0,
+    }
+}
+
+/// The landscape clock at which `star`'s twinkle is at its dimmest (sin = 1),
+/// and its half period, in ticks.
+fn dimmest(star: &stars::Star) -> (f64, f64) {
+    let (rate, phase, _) = star.twinkle();
+    let (rate, phase) = (f64::from(rate), f64::from(phase));
+    (
+        (0.25 - phase).rem_euclid(1.0) / rate + 2000.0 / rate,
+        0.5 / rate,
+    )
+}
+
+/// Review round 3 (B): a star is a small sharp point where the picture's
+/// star was, on dark sky. At 4K its peak is its colour at its twinkle's
+/// brightness, half its light is within a pixel of its centre, and from 6
+/// output pixels out the frame is the sky without stars (the filtered canvas
+/// there), so no block and no ghost of the picture's star is left.
+#[test]
+fn a_star_is_a_sharp_point_on_dark_sky() {
+    let Some(gpu) = require_adapter() else { return };
+    let panorama = Panorama::decode().unwrap();
+    let c = canvas::build(&panorama);
+    let land = LandscapeGpu::new(&gpu, &panorama, &c);
+    let star = lone_star(&c);
+    let (t, _) = dimmest(star);
+    land.set_clock(&gpu, t);
+    let got = probe(&gpu, &land, 33, 33, &star_view(star, 0.0, 0));
+    let sky = probe(&gpu, &land, 33, 33, &star_view(star, 0.0, 1));
+    let (_, _, depth) = star.twinkle();
+    let lum = |p: [f32; 3]| p[1];
+    let peak = lum(got[16 * 33 + 16]);
+    eprintln!(
+        "star {} at ({}, {}): peak {peak}, depth {depth}",
+        star.id, star.x, star.y
+    );
+    let bright = 1.0 - depth;
+    assert!(
+        peak > 0.85 * bright && peak <= 1.0 * bright + 0.01,
+        "peak {peak}, the twinkle's brightness {bright}"
+    );
+    let (mut near, mut total) = (0.0f32, 0.0f32);
+    for j in 0..33i32 {
+        for i in 0..33i32 {
+            let p = got[(j * 33 + i) as usize];
+            let q = sky[(j * 33 + i) as usize];
+            let r = (((i - 16) * (i - 16) + (j - 16) * (j - 16)) as f32).sqrt();
+            let light = lum(p) - lum(q);
+            total += light;
+            if r <= 1.5 {
+                near += light;
+            }
+            // The canvas has no star here: dark sky.
+            assert!(lum(q) < 0.002, "the canvas at ({i}, {j}) is {q:?}: a ghost");
+            if r >= 6.0 {
+                assert!(
+                    apart(p, q) < 1e-3,
+                    "({i}, {j}), {r} px out: {p:?} against the sky {q:?}"
+                );
+            }
+        }
+    }
+    assert!(near >= 0.5 * total, "{near} of {total} within 1.5 px");
+}
+
+/// The twinkle (review round 3, B): half a period apart on the landscape
+/// clock a star is at its dimmest and its brightest, by its depth, at the
+/// same position; the same clock gives the same frame.
+#[test]
+fn a_star_twinkles_in_place() {
+    let Some(gpu) = require_adapter() else { return };
+    let panorama = Panorama::decode().unwrap();
+    let c = canvas::build(&panorama);
+    let land = LandscapeGpu::new(&gpu, &panorama, &c);
+    let star = lone_star(&c);
+    let (t, half) = dimmest(star);
+    let (_, _, depth) = star.twinkle();
+    let at = |clock: f64| {
+        land.set_clock(&gpu, clock);
+        probe(&gpu, &land, 33, 33, &star_view(star, 0.0, 0))
+    };
+    let (dim, bright) = (at(t), at(t + half));
+    assert!(at(t) == dim, "the same clock, another frame");
+    let sky = probe(&gpu, &land, 33, 33, &star_view(star, 0.0, 1));
+    let light = |f: &[[f32; 3]]| -> f32 { f.iter().zip(&sky).map(|(p, q)| p[1] - q[1]).sum() };
+    let ratio = light(&dim) / light(&bright);
+    eprintln!("dim/bright {ratio}, want {}", 1.0 - depth);
+    assert!(
+        (ratio - (1.0 - depth)).abs() < 0.01,
+        "ratio {ratio}, depth {depth}"
+    );
+    // The same shape: the dim frame is the bright one scaled.
+    for (i, ((a, b), q)) in dim.iter().zip(&bright).zip(&sky).enumerate() {
+        let want = q[1] + (b[1] - q[1]) * (1.0 - depth);
+        assert!(
+            (a[1] - want).abs() < 2e-3,
+            "pixel {i}: {} against {want}",
+            a[1]
+        );
+    }
+}
+
+/// No shimmer under a pan: the star panned by an eighth of an output pixel
+/// a step keeps its light within 1%, at 4K and at 1:1 (320 × 180).
 #[test]
 fn the_stars_do_not_shimmer_under_a_pan() {
     let Some(gpu) = require_adapter() else { return };
     let panorama = Panorama::decode().unwrap();
     let c = canvas::build(&panorama);
     let land = LandscapeGpu::new(&gpu, &panorama, &c);
-    let (w, h) = (256u32, 64u32);
-    // The window: 65 columns (64 and the pan's quarter) by 14 rows of cells.
-    let (cols, rows) = (65usize, 14usize);
-    let star = |col: usize, row: usize| c.sky[row * WIDTH + col] != canvas::SKY;
-    let window = (0..canvas::EXTEND - rows)
-        .flat_map(|r0| (0..WIDTH - cols).map(move |x0| (x0, r0)))
-        .find(|&(x0, r0)| {
-            let mut stars = 0;
-            for r in 0..rows {
-                for x in 0..cols {
-                    let border = r < 2 || r >= rows - 2 || x < 2 || x >= cols - 2;
-                    match (star(x0 + x, r0 + r), border) {
-                        (true, true) => return false,
-                        (true, false) => stars += 1,
-                        _ => {}
-                    }
-                }
+    let star = lone_star(&c);
+    land.set_clock(&gpu, 100.0);
+    for scale in [1.0f32, 12.0] {
+        let view = |shift: f32, mode: u32| {
+            let v = star_view(star, 0.0, mode);
+            let dx = 1.0 / scale;
+            View {
+                x0: star.x - 16.5 * dx + shift * dx,
+                dx,
+                y0: star.y - canvas::EXTEND as f32 - 16.5 * dx / 1.2,
+                dy: dx / 1.2,
+                lod: -scale.log2(),
+                ..v
             }
-            stars >= 3
-        });
-    let (x0, r0) = window.expect("a window of the sky with stars inside and a clear border");
-    let lin = canvas::linear_palette(&panorama);
-    let background = lin[usize::from(canvas::SKY)];
-    let mut contrast = 0.0f32;
-    for r in 0..rows {
-        for x in 0..cols {
-            let t = lin[usize::from(c.sky[(r0 + r) * WIDTH + x0 + x])];
-            for k in 0..3 {
-                contrast = contrast.max(t[k] - background[k]);
-            }
-        }
-    }
-    assert!(contrast > 0.05, "contrast {contrast}");
-    let frames: Vec<Vec<[f32; 3]>> = (0..=8)
-        .map(|k| {
-            let v = View {
-                x0: x0 as f32 + k as f32 / 32.0,
-                dx: 0.25,
-                y0: r0 as f32 - canvas::EXTEND as f32,
-                dy: 1.0 / 4.8,
-                lod: -2.0,
-                centre: x0 as f32 + 32.0,
-                mode: 0,
-                level: 0.0,
-            };
-            probe(&gpu, &land, w, h, &v)
-        })
-        .collect();
-    let light = |f: &[[f32; 3]]| -> f64 {
-        f.iter()
-            .map(|p| (0..3).map(|k| f64::from(p[k] - background[k])).sum::<f64>())
-            .sum()
-    };
-    let first = light(&frames[0]);
-    assert!(first > 0.0);
-    for (k, f) in frames.iter().enumerate() {
-        let l = light(f);
-        assert!(
-            (l - first).abs() <= 0.01 * first,
-            "step {k}: the light is {l}, was {first}"
-        );
-    }
-    let limit = contrast / 8.0 + contrast / 64.0;
-    let mut moved = 0.0f32;
-    for (k, pair) in frames.windows(2).enumerate() {
-        for (i, (a, b)) in pair[0].iter().zip(&pair[1]).enumerate() {
-            let d = apart(*a, *b);
-            moved = moved.max(d);
-            assert!(d <= limit, "step {k}, pixel {i}: moved {d}, limit {limit}");
-        }
-    }
-    // The pan is seen: an edge pixel moves by about an eighth of its contrast.
-    assert!(moved > contrast / 32.0, "nothing moved: {moved}");
-    // And a full output pixel of pan is the first frame shifted by one pixel.
-    for j in 0..h as usize {
-        for i in 0..w as usize - 1 {
-            let (a, b) = (
-                frames[8][j * w as usize + i],
-                frames[0][j * w as usize + i + 1],
+        };
+        let sky = probe(&gpu, &land, 33, 33, &view(0.0, 1));
+        let light = |f: &[[f32; 3]]| -> f32 { f.iter().zip(&sky).map(|(p, q)| p[1] - q[1]).sum() };
+        let first = light(&probe(&gpu, &land, 33, 33, &view(0.0, 0)));
+        assert!(first > 0.5, "scale {scale}: light {first}");
+        for k in 1..=8 {
+            let l = light(&probe(&gpu, &land, 33, 33, &view(k as f32 / 8.0, 0)));
+            assert!(
+                (l - first).abs() <= 0.01 * first,
+                "scale {scale}, step {k}: the light is {l}, was {first}"
             );
-            assert!(apart(a, b) <= contrast / 64.0, "({i}, {j}): {a:?} {b:?}");
         }
     }
 }
