@@ -156,18 +156,35 @@ fn dist2_f(x: f32, y: f32) -> f32 {
     return dx * dx + dy * dy;
 }
 
+// A table's colour at the real position s along its eight entries (review
+// round 3; `rings::ramp`): entry e's own colour in the middle of its band,
+// s = e + 1/2, and a straight line from each entry to the next, around the
+// table, in 6-bit display units. The second pass's tables are samples of a
+// triangle wave, which this draws.
+fn ring_ramp(s: f32, under: bool) -> vec3<f32> {
+    let x = s - 0.5;
+    let i = i32(floor(x));
+    let a = u32(i & 7);
+    let b = u32((i + 1) & 7);
+    let lo = mix(u.lo[a].rgb, u.lo[b].rgb, fract(x));
+    let hi = mix(u.hi[a].rgb, u.hi[b].rgb, fract(x));
+    return decode6(select(lo, hi, under));
+}
+
 // Continuous position q in cell space (q = cell index at a cell's centre).
+// The first pass is one blue level on black and keeps its bands; the second
+// pass reads its tables as ramps, and the overlay's ring, which picks the
+// table, stays a hard edge.
 fn rings_smooth(q: vec2<f32>) -> vec3<f32> {
     let phi = pow(dist2_f(u.rings_a.x + q.x, u.rings_a.y + q.y), 0.7) / 16.0;
-    let entry = i32(floor(phi - u.rings_b.z));
-    var under = false;
-    if (u.misc.z > 0.5) {
-        let turn = fract((u.rings_b.x + 9.0 * (q.y + 1.0)) / 1024.0);
-        let dx = 32.0 * sin(TAU * turn) * u.rings_b.y / 15.0;
-        let r = sqrt(dist2_f(q.x + u.rings_a.z - 7.0 + dx, q.y + u.rings_a.w));
-        under = (i32(floor(r / 12.0)) & 1) == 1;
+    if (u.misc.z < 0.5) {
+        return ring_colour(i32(floor(phi - u.rings_b.z)), false);
     }
-    return ring_colour(entry, under);
+    let turn = fract((u.rings_b.x + 9.0 * (q.y + 1.0)) / 1024.0);
+    let dx = 32.0 * sin(TAU * turn) * u.rings_b.y / 15.0;
+    let r = sqrt(dist2_f(q.x + u.rings_a.z - 7.0 + dx, q.y + u.rings_a.w));
+    let under = (i32(floor(r / 12.0)) & 1) == 1;
+    return ring_ramp(phi - u.rings_b.z, under);
 }
 
 // ---- Wipe (spec §4.5) ----

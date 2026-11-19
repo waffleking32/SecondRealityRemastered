@@ -1,5 +1,6 @@
 //! The interference rings (spec §4.2): the two analytic pictures, their
-//! lookup table, the two passes' parameters and the classic integer model.
+//! lookup table, the two passes' parameters, the classic integer model and
+//! the smooth model with its continuous ramps.
 //!
 //! Adapted from the port: `SecondRealityRust/bins/secondreality/src/parts/techno/`
 //! `interference.rs` (`first_pass_iteration`, `second_pass_iteration`,
@@ -326,6 +327,68 @@ fn smooth_params(t: f64) -> Params {
     }
 }
 
+/// A table's colour at the real position `s` along its eight entries (review
+/// round 3): entry e's own colour in the middle of its band, at `s = e + ½`,
+/// and a straight line from each entry to the next, around the table.
+///
+/// [`PAL1`] and [`PAL2`] are eight samples of a triangle wave, so the lines
+/// meet without a corner except at its peak and its trough: `PAL1` rises 0
+/// to 60 over two bands (7½ to 9½, through entry 0's 30) and falls back over
+/// six; `PAL2` is its mirror image, six bands up and two down.
+pub fn ramp(table: &[[f32; 3]; 8], s: f64) -> [f32; 3] {
+    let x = s - 0.5;
+    let i = x.floor();
+    let f = (x - i) as f32;
+    let a = table[(i as i64).rem_euclid(8) as usize];
+    let b = table[(i as i64 + 1).rem_euclid(8) as usize];
+    std::array::from_fn(|c| a[c] + (b[c] - a[c]) * f)
+}
+
+/// Smooth's colour at one point, and how far the point is from a hard edge.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SmoothPoint {
+    /// 6-bit display units.
+    pub colour: [f32; 3],
+    /// The distance to the nearest edge the picture keeps hard, in that
+    /// edge's own bands: the overlay's ring (`r/12`) in the second pass, the
+    /// main field's phase in the first.
+    pub margin: f64,
+}
+
+/// The continuous mirrored distance²: [`dist2`] at whole X, Y.
+fn dist2_f(x: f64, y: f64) -> f64 {
+    let dx = (x - 319.5).abs() + 0.5;
+    let dy = (y - 199.5).abs() + 0.5;
+    dx * dx + dy * dy
+}
+
+/// The smooth model at the continuous cell position `q` (a cell's centre is
+/// its index): what `techno.wgsl`'s `rings_smooth` computes, in f64.
+///
+/// - The first pass keeps its bands: `PAL0` is one level on black, with
+///   nothing to interpolate, so the colour is entry `⌊φ − n⌋`.
+/// - The second pass reads its tables through [`ramp`] at `φ − k`: continuous
+///   along the field. The overlay's ring picks the table, a hard edge.
+pub fn smooth_point(p: &Params, q: [f64; 2]) -> SmoothPoint {
+    let phi = dist2_f(p.scrn[0] + q[0], p.scrn[1] + q[1]).powf(0.7) / 16.0;
+    let s = phi - p.shift;
+    let to_edge = |v: f64| (v - v.round()).abs();
+    if p.pass == Pass::First {
+        return SmoothPoint {
+            colour: p.lo[(s.floor() as i64).rem_euclid(8) as usize],
+            margin: to_edge(s),
+        };
+    }
+    let turn = (p.wobble + 9.0 * (q[1] + 1.0)) / 1024.0;
+    let dx = 32.0 * (std::f64::consts::TAU * turn).sin() * p.power / 15.0;
+    let rho = dist2_f(q[0] + p.over[0] - 7.0 + dx, q[1] + p.over[1]).sqrt() / 12.0;
+    let under = (rho.floor() as i64).rem_euclid(2) == 1;
+    SmoothPoint {
+        colour: ramp(if under { &p.hi } else { &p.lo }, s),
+        margin: to_edge(rho),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -512,5 +575,99 @@ mod tests {
         let f = params(1246.5, Style::Smooth);
         assert_eq!(f.shift, 987.0);
         assert!((f.lo[7][0] - (63.0 * 16.0 / 256.0) as f32).abs() < 1e-5);
+    }
+
+    #[test]
+    fn the_ramps_pass_through_their_entries() {
+        for table in [to_f32(PAL1), to_f32(PAL2)] {
+            for e in 0..8usize {
+                let s = e as f64 + 0.5;
+                assert_eq!(ramp(&table, s), table[e], "entry {e}");
+                // Around the table, and below zero.
+                assert_eq!(ramp(&table, s + 8.0), table[e]);
+                assert_eq!(ramp(&table, s - 992.0), table[e]);
+                // Halfway to the next entry: their mean.
+                let next = table[(e + 1) % 8];
+                let mid = ramp(&table, s + 0.5);
+                for c in 0..3 {
+                    assert_eq!(mid[c], (table[e][c] + next[c]) / 2.0, "entry {e}");
+                }
+            }
+        }
+    }
+
+    /// The tables are samples of a triangle wave: the red of `PAL1` falls
+    /// 10 a band from 60 at entry 1 to 0 at entry 7 and rises 30 a band
+    /// through entry 0; `PAL2` rises 10 a band from entry 0 to entry 6 and
+    /// falls 30 a band through entry 7.
+    #[test]
+    fn the_second_pass_tables_are_triangle_waves() {
+        let (p1, p2) = (to_f32(PAL1), to_f32(PAL2));
+        for n in 0..=96 {
+            let x = f64::from(n) / 16.0;
+            let down = ramp(&p1, 1.5 + x)[0];
+            assert!((f64::from(down) - (60.0 - 10.0 * x)).abs() < 1e-4, "{x}");
+            let up = ramp(&p2, 0.5 + x)[0];
+            assert!((f64::from(up) - 10.0 * x).abs() < 1e-4, "{x}");
+        }
+        for n in 0..=32 {
+            let x = f64::from(n) / 16.0;
+            let up = ramp(&p1, 7.5 + x)[0];
+            assert!((f64::from(up) - 30.0 * x).abs() < 1e-4, "{x}");
+            let down = ramp(&p2, 6.5 + x)[0];
+            assert!((f64::from(down) - (60.0 - 30.0 * x)).abs() < 1e-4, "{x}");
+        }
+        // No step anywhere: a 64th of a band moves a channel by at most
+        // 30/64 of a 6-bit unit.
+        for table in [p1, p2] {
+            for n in 0..512 {
+                let s = f64::from(n) / 64.0;
+                let (a, b) = (ramp(&table, s), ramp(&table, s + 1.0 / 64.0));
+                for c in 0..3 {
+                    assert!((a[c] - b[c]).abs() <= 30.0 / 64.0 + 1e-4, "s {s}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_smooth_model_keeps_the_first_pass_and_ramps_the_second() {
+        // The first pass: whole entries, as before.
+        let p = params(100.5, Style::Smooth);
+        let blue = p.lo[0];
+        let mut seen = [false; 2];
+        for n in 0..4000 {
+            let q = [f64::from(n) / 25.0, 60.0];
+            let c = smooth_point(&p, q).colour;
+            assert!(c == blue || c == [0.0; 3], "{c:?} at {q:?}");
+            seen[usize::from(c == blue)] = true;
+        }
+        assert_eq!(seen, [true; 2]);
+        // The second pass: in the middle of a band the colour is the band's
+        // entry, the colour the whole band had; between two middles it lies
+        // between their entries.
+        let p = params(600.25, Style::Smooth);
+        let mut on_knots = 0;
+        for n in 0..20_000 {
+            let q = [f64::from(n) / 50.0 - 40.0, 77.3];
+            let got = smooth_point(&p, q);
+            let s = dist2_f(p.scrn[0] + q[0], p.scrn[1] + q[1]).powf(0.7) / 16.0 - p.shift;
+            let under = ramp(&p.hi, s) == got.colour;
+            assert!(under || ramp(&p.lo, s) == got.colour, "{q:?}");
+            let table = if under { p.hi } else { p.lo };
+            let entry = |e: f64| table[(e as i64).rem_euclid(8) as usize];
+            let (a, b) = (entry((s - 0.5).floor()), entry((s - 0.5).floor() + 1.0));
+            for c in 0..3 {
+                let (lo, hi) = (a[c].min(b[c]), a[c].max(b[c]));
+                assert!((lo..=hi).contains(&got.colour[c]), "{q:?}");
+            }
+            if ((s - s.floor()) - 0.5).abs() < 1e-3 {
+                for c in 0..3 {
+                    assert!((got.colour[c] - entry(s.floor())[c]).abs() < 0.04, "{q:?}");
+                }
+                on_knots += 1;
+            }
+        }
+        assert!(on_knots > 20, "{on_knots}");
     }
 }

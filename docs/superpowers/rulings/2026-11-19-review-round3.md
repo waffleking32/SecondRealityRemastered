@@ -170,3 +170,80 @@ outlines). The same on frames 10, 35 and 50 and at 2160×3840.
 - Whether any banding is still seen in the live window at 4K, where the dither covers the last
   bit; the dim night sky is the place to look.
 - Whether the slightly softer relief light (no streaks) is the look wanted.
+
+## TECHNO: "Maybe smoother color gradients in the first part."
+
+### Found
+
+The first part is the rings: the blue ring level of the first pass (ticks 3–258) and the
+interference of the second (259–1249). The gradients are the second pass's. Smooth's colour path
+there (`rings_smooth`, `effects/techno/src/techno.wgsl:160-171` before): a real distance, a real
+phase `φ = r^1.4/16`, a real shift `k`, then **`entry = ⌊φ − k⌋`** (`techno.wgsl:162` before) and
+one of eight table colours (`ring_colour`, `techno.wgsl:132-135`), decoded into the linear
+`Rgba16Float` target. The floor is the only quantisation on the path: every ring is eight flat
+bands.
+
+- The tables (`KOEA.ASM:442-476`; `PAL1`, `PAL2` in `effects/techno/src/rings.rs:27-47`) are
+  ramps: `PAL1`'s red is 30, 60, 50, 40, 30, 20, 10, 0 and `PAL2`'s 0, 10, 20, 30, 40, 50, 60, 30.
+  Read around the table each is eight samples of a triangle wave: `PAL1` rises 0 → 30 → 60 over
+  two entries and falls 10 an entry over six; `PAL2` is its mirror image. The 30 is the midpoint
+  of the short side, not a ninth colour.
+- Measured on frame 10 of `--part techno --frames … --size 3840x2160 --fps 2` (tick 350.43), row
+  1080: 3,840 pixels in 421 runs of one colour, the longest 115 pixels; 89% of neighbouring
+  pixels equal. The bands are up to 115 pixels wide and 40 or 41 8-bit codes apart (6-bit 10:
+  0, 40, 81, 121, 162, 202, 243), with two steps of 121 and 122 at the ring's edge. The same down
+  column 1080 of the 2160×3840 frame: 509 runs, the longest 117 pixels, 87% equal.
+- Not ramps, checked:
+  - the first pass's `PAL0` (`KOEB.ASM:39-55`) is one blue entry and seven black: one level;
+  - the overlay's ring bit `⌊r/12⌋ mod 2`, which picks the table: one bit, the interference
+    itself;
+  - the bars (1438–3395): the colour is the count of the four planes that cover the pixel, 0 to
+    4, five flat colours by construction (`bars_smooth`, `techno.wgsl:230-256` before); the beat's
+    pulse is already continuous in time (`bars::colour`);
+  - the wipes: two flat colours, the flash continuous in time (`wipe::colours`).
+- No other quantisation: the fade and the flash are real in smooth (`rings::smooth_params`), the
+  wobble's power is real, there is no 8-bit intermediate and no nearest-sampled lookup.
+
+### Changed
+
+- Ruling: smooth's second pass reads its tables as ramps (`ring_ramp` in `techno.wgsl`,
+  `rings::ramp`): entry e's own colour in the middle of its band, at `φ − k = e + ½`, and a
+  straight line in 6-bit display units from each entry to the next, around the table (PLZPART's
+  rule: `mix(palette[i], palette[i + 1], fract)`). Every table colour is still drawn, where the
+  middle of its band was, so the design, the colours and the timing are the classic's; between
+  them the triangle wave is drawn instead of its eight samples. This overrules "smooth rings
+  keep crisp moving bands" of ruling TC2 (2026-11-02) for the second pass — cost if wrong: one
+  function in the shader.
+- The knots are the tables' integers. The greens are `v·8/9` and `v·7/9` truncated by the
+  assembler (26 for 26.67, 53 for 53.33), up to 0.89 of a 6-bit unit under the real product;
+  they are kept, so smooth and classic agree at every band's middle.
+- The flash (1247–1249) flashes the tables first, as before, and ramps the result.
+- Measured after, the same lines: row 1080 of 3840×2160 has 3,757 runs, the longest 10 pixels,
+  3.5% of neighbours equal; 89% of the steps are 1 to 8 codes; the 36 steps over 32 codes are
+  the overlay's ring edges. Column 1080 of 2160×3840: 3,758 runs, the longest 9, 3.1% equal.
+- Tests: `the_ramps_pass_through_their_entries`, `the_second_pass_tables_are_triangle_waves`,
+  `the_smooth_model_keeps_the_first_pass_and_ramps_the_second` (CPU), and on the GPU
+  `smooth_rings_are_the_cpu_model` (1600×1200 at ticks 100.5, 350.43, 1000 and 1248 against
+  `rings::smooth_point`, within 2 codes; it failed before at tick 350.43 with 202 for 216) and
+  `the_second_pass_has_no_flat_bands` (1280×720: under 5% of neighbours equal; 68% before).
+- Re-blessed: `techno-1000-smooth-320x180`, `techno-1000-smooth-180x320`,
+  `techno-1248-smooth-320x180`, `techno-1248-smooth-180x320`.
+
+### Deliberately not changed
+
+- The first pass. Its one blue level on black stays a crisp band (a ramp would turn it into a
+  soft pulse twice as wide): the 3840×2160 frames 0–7 of the 2 fps export (ticks 0–245) are
+  byte-identical before and after.
+- The overlay's ring edge, which stays hard: the picture keeps its hard-edged checker of two
+  tables, and only the shading inside each cell is continuous.
+- The bars' five flat colours and the wipes' two.
+- The four samples a pixel, the motion, the fade, the flash, and classic.
+
+### Left to the user's eye
+
+- The ring's leading edge. With the ramp it is a soft rise over two bands (the table's own
+  0 → 30 → 60), where the eight flat bands had two hard steps of 121 codes. A harder reading (a
+  cut from 0 to 60 in the middle of the 30 band, one straight ramp between cuts) was mocked up
+  and not done, because it drops the 30 and makes a larger step than the original has anywhere:
+  the right panel of `A_rings_t350_alternative_1to1.png`.
+- Whether the shaded-tube look this gives at 4K is the "smoother" that was meant.

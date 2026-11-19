@@ -288,9 +288,21 @@ offset 0. It differs at 60,496 pixels and is not reproduced (ruling candidate TC
 - so smooth's flash ramps across 1246→1247 and 1249→1250 (into the wipe's white) rather than
   cutting there. The spec wins over the plan's "hard cuts" list, which names both boundaries.
 
-The bands stay crisp: colour = `PAL[⌊φ − k⌋ mod 8]`. They move continuously and are
-antialiased with 4 samples. Interpolating between palette entries would blur the single blue
-level of the first pass.
+The first pass's bands stay crisp: colour = `PAL0[⌊φ − n⌋ mod 8]`. `PAL0` is one blue level on
+black, with nothing to interpolate; a ramp would blur it.
+
+The second pass reads its tables as ramps (review round 3, rulings of 2026-11-19; `rings::ramp`).
+Entry e's own colour sits in the middle of its band, at `φ − k = e + ½`, and a straight line in
+6-bit display units runs from each entry to the next, around the table:
+
+```
+x = φ − k − ½     i = ⌊x⌋     colour = mix(PAL[i mod 8], PAL[(i + 1) mod 8], x − i)
+```
+
+`PAL1` and `PAL2` are eight samples of a triangle wave, and this draws it: `PAL1` rises from 0
+to 60 over two bands, through entry 0's 30, and falls back over six; `PAL2` is its mirror image.
+The overlay's ring bit, which picks the table, stays a hard edge. Everything moves continuously
+and is antialiased with 4 samples.
 
 ### 4.3 Palettes and colour
 
@@ -491,7 +503,7 @@ that is well within the RTX 3090.
 | | classic | smooth (default) |
 |---|---|---|
 | time | whole ticks (k, n, g, j integer) | continuous |
-| rings | lookup texture; `SIN1024` integer maths; 8-step palette | analytic `r^1.4/16`, `r/12`, `sin`; continuous shift; 4× AA |
+| rings | lookup texture; `SIN1024` integer maths; 8-step palette | analytic `r^1.4/16`, `r/12`, `sin`; continuous shift; the second pass's tables read as ramps (§4.2); 4× AA |
 | wobble power | 16-frame steps | continuous ramp |
 | first-pass fade, flashes | `>> 8` integer | continuous |
 | wipes | integer rows, per-tick flash | continuous fall and flash |

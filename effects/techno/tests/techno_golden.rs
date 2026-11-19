@@ -123,6 +123,85 @@ fn classic_rings_are_the_cpu_model() {
     }
 }
 
+/// The shader's rotated-grid sample offsets, in output pixels.
+const RGSS: [[f64; 2]; 4] = [
+    [-0.125, -0.375],
+    [0.375, -0.125],
+    [0.125, 0.375],
+    [-0.375, 0.125],
+];
+
+/// Smooth's rings are the CPU model (`rings::smooth_point`), four samples a
+/// pixel averaged in linear light: the first pass with whole entries, the
+/// second pass and its flash with the tables read as continuous ramps
+/// (review round 3). At 4:3 a reference cell is 5 × 6 output pixels. Pixels
+/// with a sample within 0.02 of a band of a hard edge are left out: there
+/// f32 and f64 may put the sample on different sides.
+#[test]
+fn smooth_rings_are_the_cpu_model() {
+    let Some(mut rig) = Rig::new() else { return };
+    let (w, h) = (1600u32, 1200u32);
+    for tick in [100.5, 350.43, 1000.0, 1248.0] {
+        let rgba = rig.render(tick, Style::Smooth, w, h);
+        let p = rings::params(tick, Style::Smooth);
+        let (mut checked, mut all) = (0usize, 0usize);
+        for py in (1..h as usize).step_by(3) {
+            for px in (1..w as usize).step_by(3) {
+                all += 1;
+                let mut linear = [0.0f32; 3];
+                let mut margin = f64::MAX;
+                for [ox, oy] in RGSS {
+                    let q = [
+                        (px as f64 + 0.5 + ox) / 5.0 - 0.5,
+                        (py as f64 + 0.5 + oy) / 6.0 - 0.5,
+                    ];
+                    let point = rings::smooth_point(&p, q);
+                    margin = margin.min(point.margin);
+                    for (sum, v) in linear.iter_mut().zip(point.colour) {
+                        *sum += srgb::decode(v.clamp(0.0, 63.0) / 63.0) / 4.0;
+                    }
+                }
+                if margin < 0.02 {
+                    continue;
+                }
+                checked += 1;
+                let got = pixel(&rgba, w, px, py);
+                for c in 0..3 {
+                    let want = (255.0 * srgb::encode(linear[c])).round();
+                    assert!(
+                        (f32::from(got[c]) - want).abs() <= 2.0,
+                        "tick {tick} ({px}, {py}): {got:?}, want {want} in channel {c}"
+                    );
+                }
+            }
+        }
+        assert!(checked * 10 >= all * 7, "tick {tick}: {checked} of {all}");
+    }
+}
+
+/// Review round 3, "Maybe smoother color gradients in the first part": the
+/// interference's bands were flat, eight levels a ring, 40 8-bit codes
+/// apart (two steps of 121 at the ring's edge). Read as ramps, no band is
+/// flat: along every eighth row of a 1280×720 frame at tick 350.43, fewer
+/// than one neighbouring pair of pixels in 20 is equal. Before, 68% were.
+#[test]
+fn the_second_pass_has_no_flat_bands() {
+    let Some(mut rig) = Rig::new() else { return };
+    let (w, h) = (1280u32, 720u32);
+    let rgba = rig.render(350.43, Style::Smooth, w, h);
+    let (mut flat, mut pairs) = (0usize, 0usize);
+    for y in (4..h as usize).step_by(8) {
+        for x in 0..w as usize - 1 {
+            pairs += 1;
+            flat += usize::from(pixel(&rgba, w, x, y) == pixel(&rgba, w, x + 1, y));
+        }
+    }
+    assert!(
+        flat * 20 < pairs,
+        "{flat} of {pairs} neighbouring pixels are equal: flat bands"
+    );
+}
+
 /// At 4:3 a troll pixel is 5 × 3 output pixels, its palette colour.
 #[test]
 fn classic_troll_is_its_palette() {
