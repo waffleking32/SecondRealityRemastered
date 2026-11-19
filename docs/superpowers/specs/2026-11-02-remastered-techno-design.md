@@ -199,6 +199,10 @@ The remaster reads no music at run time. These tests tie its fixed ticks to the 
 - **Wipes** are four columns, each a quarter of the output's width. Each falls through the
   output's full height. A column's cleared fraction from the top edge is `z/200`, and the
   timing is unchanged. At 4:3 this is the original.
+  - In a portrait frame (height > width) `smooth` lays them out on the frame's side
+    (`srr_core::StripLayout`, review round 3; §4.5): four strips across the frame, each a
+    quarter of the height, the first at the top, each cleared from the right edge. `classic`
+    keeps the columns in every shape.
 - **Bars** are drawn unclipped over the whole output, about the original centre. Their long
   half-axis is 256–307 pixels, so in 9:16 an outer box's end can show near the top or bottom.
   The original shows box ends too, when the stripe is diagonal.
@@ -432,6 +436,16 @@ piecewise linear through the table's points.
 So smooth's first wipe starts falling during 1302→1303 (n runs 0 to 1), not as a cut at 1303;
 the spec wins over the plan's "hard cuts".
 
+**The strip layout** (review round 3, rulings of 2026-11-19; `srr_core::StripLayout`). A
+landscape or square frame (width ≥ height) is its own layout: the four columns. In a portrait
+frame `smooth` takes the layout of the same frame lying on its side, `height × width`, and shows
+it turned a quarter turn clockwise, as TUNNELI turns its tunnel: the layout's left edge is the
+output's top edge and its top edge the output's right edge. An output position (x, y) is the
+layout position `(y, width − x)`. So band b clears strip b, a quarter of the height, counted
+from the top, from the right edge toward the left, over `z/200` of the width. The timing, the
+flash and the colours are the same, and 9:16 is 16:9's wipe on its side. `classic` keeps the
+four columns in every shape. U2E's intro uses the same layout (its spec §4.2).
+
 ### 4.6 The troll (ticks 3396–3967)
 
 - **Picture.** `TROLL.UP`, decoded with `sr_assets::load_any`, is 320×400. It uses indices
@@ -506,7 +520,7 @@ that is well within the RTX 3090.
 | rings | lookup texture; `SIN1024` integer maths; 8-step palette | analytic `r^1.4/16`, `r/12`, `sin`; continuous shift; the second pass's tables read as ramps (§4.2); 4× AA |
 | wobble power | 16-frame steps | continuous ramp |
 | first-pass fade, flashes | `>> 8` integer | continuous |
-| wipes | integer rows, per-tick flash | continuous fall and flash |
+| wipes | integer rows, per-tick flash; four columns in every shape | continuous fall and flash; in a portrait frame four strips across, the first at the top (§4.5) |
 | bars | integer corners, cell-centre test | analytic strips, 4× AA, interpolated motion |
 | beat pulse | 16 whole blocks | continuous decay, interpolated colour |
 | doit3 scroll | integer, with the CRTC lag jitter | interpolated, no jitter |

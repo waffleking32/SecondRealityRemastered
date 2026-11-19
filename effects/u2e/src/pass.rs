@@ -3,7 +3,9 @@
 //!
 //! The intro (ticks < 282) is a full-screen pass: the column u ∈ [68, 253) at
 //! full height and the sides elsewhere (§4.2), into the target's resolved
-//! `view`; classic tests pixel centres, smooth takes exact coverage.
+//! `view`; classic tests pixel centres, smooth takes exact coverage. Smooth
+//! lays the column out in the frame's [`StripLayout`]: in a portrait frame
+//! it is a band across the frame.
 //!
 //! From tick 282 classic clears `view` to classic's DAC entry 255 (§4.5,
 //! §4.7) and the object pass draws the frame's mesh
@@ -15,7 +17,7 @@
 //! (cleared to 0); the object pass loads both, draws the same mesh with
 //! depth compare `Greater` (§4.6, §4.8) and resolves.
 
-use srr_core::Style;
+use srr_core::{Framing, StripLayout, Style};
 use srr_gpu::{COLOR_FORMAT, DEPTH_FORMAT, Gpu, SAMPLES, Target, srgb};
 pub use visu::objects::{DELTA, ORIGINAL_GRID, WINDOW_H, WINDOW_W, view_transform};
 use visu::objects::{ObjectPass, ObjectUniforms, camera_rows};
@@ -24,8 +26,26 @@ use crate::fixed;
 use crate::mesh::Vertex;
 use crate::timeline::{Phase, U2eState, fade_dac_of};
 
-/// The uniform block: xform, proj, misc, size and the camera's three rows.
-const PARAMS_BYTES: u64 = 7 * 16;
+/// The uniform block: xform, proj, misc, size, the camera's three rows and
+/// the intro's strip layout.
+const PARAMS_BYTES: u64 = 8 * 16;
+
+/// The intro's strip layout for a `width`×`height` target drawn through
+/// `xform` (`u2e.wgsl`'s `strip`): the layout's reference u to NDC x as
+/// `[scale, offset]`, and whether the layout is turned.
+///
+/// An upright layout is the target itself, through `xform`. A turned one
+/// (smooth, portrait) is the target on its side through that frame's own
+/// [`view_transform`].
+fn strip_uniform(xform: [f32; 4], width: u32, height: u32, style: Style) -> [f32; 4] {
+    let layout = StripLayout::of(&Framing { width, height }, style);
+    if layout.turned {
+        let turned = view_transform(&layout.frame);
+        [turned[0], turned[2], 1.0, 0.0]
+    } else {
+        [xform[0], xform[2], 0.0, 0.0]
+    }
+}
 
 /// The intro and world pipelines and their uniforms, and the object pass
 /// with the palette it fades.
@@ -174,7 +194,7 @@ impl U2ePass {
             4.0 * state.fade,
         );
         let [cam0, cam1, cam2] = camera_rows(&state.camera);
-        let params: [[f32; 4]; 7] = [
+        let params: [[f32; 4]; 8] = [
             xform,
             [
                 objects.mul[0],
@@ -187,6 +207,7 @@ impl U2ePass {
             cam0,
             cam1,
             cam2,
+            strip_uniform(xform, target.width(), target.height(), state.style),
         ];
         gpu.queue
             .write_buffer(&self.params, 0, bytemuck::cast_slice(&params));
@@ -297,6 +318,31 @@ mod tests {
     fn the_shader_projects_with_the_originals_multipliers() {
         let p = fixed::projection();
         assert_eq!((p.mul_x, p.mul_y, p.add_x, p.add_y), (446, 391, 159, 99));
+    }
+
+    /// Smooth's intro stands in the frame's strip layout: the target's own
+    /// transform in landscape, 4:3 and square frames and in classic; the
+    /// transform of the frame on its side, flagged, in a portrait frame.
+    #[test]
+    fn the_intro_takes_the_strip_layout() {
+        let frame = |width, height| Framing { width, height };
+        for (w, h, style) in [
+            (3840, 2160, Style::Smooth),
+            (1600, 1200, Style::Smooth),
+            (1000, 1000, Style::Smooth),
+            (2160, 3840, Style::Classic),
+        ] {
+            let x = view_transform(&frame(w, h));
+            assert_eq!(strip_uniform(x, w, h, style), [x[0], x[2], 0.0, 0.0]);
+        }
+        let x = view_transform(&frame(2160, 3840));
+        let side = view_transform(&frame(3840, 2160));
+        assert_eq!(
+            strip_uniform(x, 2160, 3840, Style::Smooth),
+            [side[0], side[2], 1.0, 0.0]
+        );
+        // 9:16 on its side is 16:9: the 320 units span the layout's width.
+        assert_eq!((side[0], side[2]), (2.0 / 320.0, -1.0));
     }
 
     #[test]

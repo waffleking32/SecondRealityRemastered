@@ -39,7 +39,8 @@ struct U {
     // x: the slide in troll units; y: the fade; z: 1 = at rest (TC6);
     // w: the troll texture's level of detail.
     troll: vec4<f32>,
-    // The output's width and height in pixels.
+    // The output's width and height in pixels; z: 1 = the wipes are laid
+    // out on the frame's side (`StripLayout`: smooth in a portrait frame).
     size: vec4<f32>,
 };
 
@@ -189,10 +190,24 @@ fn rings_smooth(q: vec2<f32>) -> vec3<f32> {
 
 // ---- Wipe (spec §4.5) ----
 
-fn wipe(p: vec2<f32>) -> vec3<f32> {
-    let col = u32(clamp(floor(4.0 * p.x / u.size.x), 0.0, 3.0));
-    let cleared = p.y < u.cleared[col] * u.size.y;
+// p is a position in a frame of `size` pixels: four columns, each cleared
+// from the top.
+fn wipe(p: vec2<f32>, size: vec2<f32>) -> vec3<f32> {
+    let col = u32(clamp(floor(4.0 * p.x / size.x), 0.0, 3.0));
+    let cleared = p.y < u.cleared[col] * size.y;
     return decode6(select(u.wipe_page.rgb, u.wipe_zero.rgb, cleared));
+}
+
+// Smooth lays the wipes out in the frame's strip layout (srr-core's
+// `StripLayout`, review round 3). A portrait frame takes the columns of the
+// same frame lying on its side and shows them a quarter turn clockwise
+// (`StripLayout::place`): four strips across the frame, the first at the
+// top, each cleared from the right edge.
+fn wipe_smooth(p: vec2<f32>) -> vec3<f32> {
+    if (u.size.z > 0.5) {
+        return wipe(vec2<f32>(p.y, u.size.x - p.x), u.size.yx);
+    }
+    return wipe(p, u.size.xy);
 }
 
 // ---- Bars (spec §4.4) ----
@@ -338,7 +353,7 @@ fn fs(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
         if (scene == 1u) {
             c = rings_classic(vec2<i32>(floor(to_cell(p) + TIE_BIAS)));
         } else if (scene == 2u) {
-            c = wipe(p);
+            c = wipe(p, u.size.xy);
         } else {
             c = bars_classic(p);
         }
@@ -348,7 +363,7 @@ fn fs(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
             if (scene == 1u) {
                 c += rings_smooth(to_cell(ps) - 0.5);
             } else if (scene == 2u) {
-                c += wipe(ps);
+                c += wipe_smooth(ps);
             } else {
                 c += bars_smooth(to_cell(ps));
             }

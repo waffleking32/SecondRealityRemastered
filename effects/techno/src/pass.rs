@@ -1,13 +1,14 @@
 //! TECHNO's GPU side (spec §4.1, §4.7): one full-screen pass, drawn
 //! single-sample into the target's resolved `view`, with a branch per scene
-//! (black, rings, wipe, bars, troll).
+//! (black, rings, wipe, bars, troll). Smooth lays the wipes out in the
+//! frame's [`StripLayout`]: on its side in a portrait frame.
 //!
 //! Its resources: a uniform block written per draw; a storage buffer with
 //! `SIN1024` (i32) and the troll's 6-bit palette; the classic rings' 512×512
 //! `R8Uint` d² lookup ([`rings::lut`]) and `TROLL.UP`'s 320×400 `R8Uint`
 //! indices.
 
-use srr_core::{Framing, Style};
+use srr_core::{Framing, StripLayout, Style};
 use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
 use srr_picture::{Enhanced, Enhancer, Input, MaskRule, Palette, art};
 
@@ -100,6 +101,8 @@ fn uniforms(scene: &Scene, frame: &Framing, style: Style, is_art: bool, scale: u
     u[TROLL_VIEW] = tview;
     let classic = if style == Style::Classic { 1.0 } else { 0.0 };
     let (w, h) = (frame.width as f32, frame.height as f32);
+    // Whether the wipes are laid out on the frame's side.
+    let mut turned = false;
     let code = match scene {
         Scene::Black => BLACK,
         Scene::Rings(p) => {
@@ -112,6 +115,7 @@ fn uniforms(scene: &Scene, frame: &Framing, style: Style, is_art: bool, scale: u
             RINGS
         }
         Scene::Wipe(wp) => {
+            turned = StripLayout::of(frame, style).turned;
             u[WIPE_CLEARED] = wp.cleared.map(|z| (z / 200.0) as f32);
             let (zero, page) = wipe::colours(wp.flash, style);
             u[WIPE_ZERO] = rgb(zero);
@@ -146,7 +150,7 @@ fn uniforms(scene: &Scene, frame: &Framing, style: Style, is_art: bool, scale: u
         if second { 1.0 } else { 0.0 },
         if is_art { 1.0 } else { 0.0 },
     ];
-    u[SIZE] = [w, h, 0.0, 0.0];
+    u[SIZE] = [w, h, if turned { 1.0 } else { 0.0 }, 0.0];
     u
 }
 
@@ -549,6 +553,26 @@ mod tests {
         assert_eq!(u[RINGS_A], [116.0, 53.0, 223.0, 91.0]);
         let u = uniforms(&t.at(3505.0, Style::Classic), &f, Style::Classic, false, 1);
         assert_eq!(u[TROLL], [5.0, 24.0, 1.0, 0.0]);
+    }
+
+    /// The wipes are laid out on the frame's side in a portrait smooth
+    /// frame only (`StripLayout`), and no other scene is.
+    #[test]
+    fn the_wipes_take_the_strip_layout() {
+        let t = crate::timeline::Timeline::new().unwrap();
+        let turned = |tick: f64, w: u32, h: u32, style: Style| {
+            let u = uniforms(&t.at(tick, style), &frame(w, h), style, false, 1);
+            assert_eq!(u[SIZE][..2], [w as f32, h as f32]);
+            u[SIZE][2]
+        };
+        assert_eq!(turned(1320.0, 180, 320, Style::Smooth), 1.0);
+        assert_eq!(turned(1320.0, 180, 320, Style::Classic), 0.0);
+        for (w, h) in [(320, 180), (320, 240), (240, 240)] {
+            assert_eq!(turned(1320.0, w, h, Style::Smooth), 0.0, "{w}x{h}");
+        }
+        for tick in [1000.0, 1480.0, 3600.0] {
+            assert_eq!(turned(tick, 180, 320, Style::Smooth), 0.0, "tick {tick}");
+        }
     }
 
     fn t_block(t: &crate::timeline::Timeline) -> f64 {

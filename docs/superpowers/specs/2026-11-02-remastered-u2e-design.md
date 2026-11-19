@@ -210,7 +210,8 @@ Also asserted: no tick before 280 publishes an order above 18. U2E reads no `mus
 The no-bars rule makes the band the whole output, so the column and the band are recomposed
 (ruling U2).
 
-- **The column** is u ∈ [68, 253) and spans the output's full height in every shape. It is
+- **The column** is u ∈ [68, 253) and spans the output's full height in every shape (smooth in a
+  portrait frame turns it into a band across the frame: the last point below). It is
   `fadeset`'s 253 cells and the column's 252 cells together; in 4:3 it is exactly the original's
   column.
 - **The sides** are everything else: `fadeset`'s 254 cells, extended to the output's edges.
@@ -230,6 +231,13 @@ Colours, in 6-bit display units:
 - `classic` evaluates at ⌊t⌋ (whole ticks, integer steps) and its column edges are aliased at pixel
   centres.
 - `smooth` evaluates at continuous t and antialiases the column's edges by exact coverage.
+- In a portrait frame (height > width) `smooth` lays the intro out on the frame's side
+  (`srr_core::StripLayout`, review round 3, rulings of 2026-11-19; TECHNO's spec §4.5): the
+  layout is the frame `height × width` under the same `fit_inside(320, 180)`, shown turned a
+  quarter turn clockwise, so u runs down the output from its top edge. The column is then a
+  band across the frame and the sides are the strips above and below it. In 9:16 the band is
+  68/320 to 253/320 of the height, 16:9's intro on its side. `classic` keeps the upright
+  column in every shape, and so does `smooth` in landscape and square frames.
 - From tick 99 to 281 the output is white in both styles. At tick 282 the city replaces it.
 
 ### 4.3 The scene and the stream replay
@@ -465,7 +473,7 @@ pixel. Tests use it to compare with the reference.
 
 | | classic | smooth (default) |
 |---|---|---|
-| intro | black to tick 48, whole-tick steps, aliased column | column fades in over 0–32, continuous, antialiased |
+| intro | black to tick 48, whole-tick steps, aliased column | column fades in over 0–32, continuous, antialiased; a band across in a portrait frame (§4.2) |
 | geometry | interpolated float poses at s | the same |
 | scene | the stream set inside the 4:3 extent, the extended set beyond it (§4.4) | the same |
 | visibility | painter: the original's sort, name hacks and lists at ⌊s⌋ | reversed-Z depth, coplanar layers |

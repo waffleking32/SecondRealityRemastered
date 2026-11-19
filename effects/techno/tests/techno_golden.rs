@@ -202,6 +202,114 @@ fn the_second_pass_has_no_flat_bands() {
     );
 }
 
+/// The wipe's page colour with no flash (index 15); the cleared part is black.
+const PAGE: [u8; 3] = [45, 52, 60];
+
+/// Checks every pixel of a wipe frame with no flash: the strips before
+/// `strip` are cleared, `strip` is cleared over `share` of its length, and
+/// the rest is the page.
+///
+/// - Upright: four columns, the first at the left, each cleared from the top.
+/// - `turned`: four strips across the frame, the first at the top, each
+///   cleared from the right edge.
+///
+/// The one line of pixels the clearing edge crosses is a blend and is left
+/// out.
+fn assert_wipe(
+    rgba: &[u8],
+    (w, h): (u32, u32),
+    turned: bool,
+    strip: usize,
+    share: f64,
+    what: &str,
+) {
+    let (mut cleared, mut page) = (0usize, 0usize);
+    for y in 0..h as usize {
+        for x in 0..w as usize {
+            // The pixel's strip, and its centre's depth into the strip from
+            // the strip's start, in pixels.
+            let (s, depth, length) = if turned {
+                (4 * y / h as usize, f64::from(w) - (x as f64 + 0.5), w)
+            } else {
+                (4 * x / w as usize, y as f64 + 0.5, h)
+            };
+            let edge = share * f64::from(length);
+            if s == strip && (depth - edge).abs() < 0.5 {
+                continue;
+            }
+            let clear = s < strip || (s == strip && depth < edge);
+            let want = if clear { [0; 3] } else { PAGE };
+            assert_colour(pixel(rgba, w, x, y), want, &format!("{what} ({x}, {y})"));
+            cleared += usize::from(clear);
+            page += usize::from(!clear);
+        }
+    }
+    assert!(
+        cleared > 0 && page > 0,
+        "{what}: {cleared} cleared, {page} page"
+    );
+}
+
+/// The wipe frames the layout tests read: (tick, the strip being cleared,
+/// its cleared share). At 1312 the first band's n is 10, 55 of 200 rows; at
+/// 1350 the first band is clear and the second's n is 12, 78 rows. The
+/// flash is 0 at both.
+const WIPE_FRAMES: [(f64, usize, f64); 2] = [(1312.0, 0, 55.0 / 200.0), (1350.0, 1, 78.0 / 200.0)];
+
+/// Review round 3, "rotate the effect 90 degrees and start the animation
+/// with a strip at the top of the screen": in a portrait frame smooth lays
+/// the four wipes out on the frame's side (`srr_core::StripLayout`), four
+/// strips across the frame, the first at the top, each cleared from the
+/// right edge toward the left. Before, they were four columns a quarter of
+/// the width each.
+#[test]
+fn the_portrait_wipe_starts_with_a_strip_at_the_top() {
+    let Some(mut rig) = Rig::new() else { return };
+    for (w, h) in [(180, 320), (240, 320), (240, 244)] {
+        for (tick, strip, share) in WIPE_FRAMES {
+            let rgba = rig.render(tick, Style::Smooth, w, h);
+            let what = format!("smooth {w}x{h} tick {tick}");
+            assert_wipe(&rgba, (w, h), true, strip, share, &what);
+        }
+    }
+}
+
+/// Landscape, 4:3 and square frames keep the four columns, each cleared
+/// from the top, and so does classic in every shape.
+#[test]
+fn landscape_and_classic_wipes_keep_their_columns() {
+    let Some(mut rig) = Rig::new() else { return };
+    let shapes = [(320, 180), (320, 240), (240, 240), (180, 320)];
+    for (style, shapes) in [(Style::Smooth, &shapes[..3]), (Style::Classic, &shapes[..])] {
+        for &(w, h) in shapes {
+            for (tick, strip, share) in WIPE_FRAMES {
+                let rgba = rig.render(tick, style, w, h);
+                let what = format!("{style:?} {w}x{h} tick {tick}");
+                assert_wipe(&rgba, (w, h), false, strip, share, &what);
+            }
+        }
+    }
+}
+
+/// The turned wipe ends as the upright one: all four strips clear (black,
+/// tick 1425) and then the white page (1436), the same frame as classic's.
+#[test]
+fn the_portrait_wipe_ends_as_before() {
+    let Some(mut rig) = Rig::new() else { return };
+    let (w, h) = (180, 320);
+    for (tick, value) in [(1425.0, 0u8), (1436.0, 255)] {
+        let smooth = rig.render(tick, Style::Smooth, w, h);
+        assert!(
+            smooth.chunks(4).all(|p| p[..3] == [value; 3]),
+            "tick {tick}: not all {value}"
+        );
+        assert!(
+            smooth == rig.render(tick, Style::Classic, w, h),
+            "tick {tick}"
+        );
+    }
+}
+
 /// At 4:3 a troll pixel is 5 × 3 output pixels, its palette colour.
 #[test]
 fn classic_troll_is_its_palette() {

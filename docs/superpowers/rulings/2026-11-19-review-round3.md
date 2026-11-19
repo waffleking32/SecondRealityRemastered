@@ -247,3 +247,84 @@ bands.
   and not done, because it drops the 30 and makes a larger step than the original has anywhere:
   the right panel of `A_rings_t350_alternative_1to1.png`.
 - Whether the shaded-tube look this gives at 4K is the "smoother" that was meant.
+
+## TECHNO and U2E: "In 9:16 aspect the transition that splits the screen in four sections weird. I think in this case we'd want to rotate the effect 90 degrees and start the animation with a strip at the top of the screen. There is a similar transition at the beginning of U2E that would also benefit from this."
+
+### Found
+
+- **TECHNO's four wipes, ticks 1303–1435** (`effects/techno/src/wipe.rs`; the white page from
+  1250, bands from 1303, 1339, 1371 and 1404, beats at 1335, 1367, 1400 and 1432, white again at
+  1436–1437, the bars from 1438). The shader split the *output's width* into four columns and
+  cleared each from the output's top over `z/200` of the output's height, in every shape
+  (`wipe`, `effects/techno/src/techno.wgsl:192-196` before; spec §4.1).
+  - 3840×2160: each column is 960 × 2160 (1 : 2.25; the original's is 80 × 200 at 4:3, 1 : 3)
+    and its edge falls 2160 pixels in 20 ticks (0.28 s).
+  - 2160×3840: each column is 540 × 3840, a sliver 1 : 7.1, and its edge falls 3840 pixels in the
+    same 20 ticks. Measured on frame 376 of a 20 fps export (tick 1317.6): column 0 is x 0–539,
+    black down to row 2491 (64.9%). The four sections run along the frame's long side, so each
+    beat drops one thin sliver the whole height: the picture reads as tall slats, not as the
+    screen going in four parts.
+- **U2E's intro, ticks 0–98** (`effects/u2e/src/u2e.wgsl:64-83` before; spec §4.2): a white
+  column u ∈ [68, 253) of 320 at full height fades in over ticks 0–31, the sides on either hand
+  brighten over 68–98, and the frame is white from 99 to 281. Three upright sections.
+  - 3840×2160: the column is 2,220 × 2,160, nearly square, the sides 816 and 804 pixels wide.
+  - 2160×3840: the column is 1,248 × 3,840 (x 459–1707), 1 : 3.1, between two slivers 459 and
+    452 pixels wide and 3,840 tall. Again the sections run along the long side.
+- Classic has no geometry of its own for either in portrait: the same columns in every shape.
+
+### Changed
+
+- Ruling: one rule for both, `srr_core::StripLayout` (`crates/srr-core/src/framing.rs`). A
+  landscape or square frame (width ≥ height) is its own layout. In a portrait frame (height >
+  width) smooth takes the layout of the same frame lying on its side, `height × width`, and
+  shows it turned a quarter turn clockwise, the way TUNNELI turns its tunnel: the layout's left
+  edge is the output's top edge, its top edge the output's right edge; output (x, y) is layout
+  `(y, width − x)`. Only the transition's geometry turns; the timing, the flash and the colours
+  are the same — cost if wrong: one function.
+- TECHNO (`wipe_smooth` in `techno.wgsl`, the flag in `size.z`): in portrait the four wipes are
+  four strips across the frame, each a quarter of the height, the first at the top, each cleared
+  from the right edge toward the left. 2160×3840 is 3840×2160's wipe on its side: strips of
+  2160 × 960, the edge travelling 2160 pixels. Measured on the same frame 376: the top strip is
+  rows 0–959, black from the right edge to x = 759 (64.9% of the width); the three strips below
+  are still the page.
+- U2E (`fs_intro_smooth` in `u2e.wgsl`, the uniform `strip`): in portrait the column is a band
+  across the frame and the sides are the strips above and below it. 2160×3840: the band is rows
+  816–3035 (2,160 × 2,220), the strips 816 pixels above and 804 below.
+- The direction is the turn's own: a clockwise quarter turn puts the first strip at the top, as
+  asked, and makes "down" in landscape "leftward" in portrait. The other turn would start at the
+  bottom.
+- Unchanged, checked byte for byte between the build before and the build after
+  (`--frames`, SHA-256 of every frame):
+  - classic, 3840×2160 and 2160×3840: TECHNO ticks 0–1444 (207 frames at 10 fps), U2E ticks
+    0–294 (43 frames at 10 fps);
+  - smooth 3840×2160, 1600×1200 and 1200×1200: TECHNO's wipes (ticks 1251–1447, 57 frames at
+    20 fps), U2E's intro (43 or 44 frames at 10 fps).
+- The end states are the same in portrait: TECHNO all black at 1425 and all white at 1436, equal
+  to classic's frames; U2E white from 99.
+- Tests: `a_portrait_smooth_frame_lays_strips_out_on_its_side` (srr-core),
+  `the_wipes_take_the_strip_layout`, `the_intro_takes_the_strip_layout`, and on the GPU
+  `the_portrait_wipe_starts_with_a_strip_at_the_top` (every pixel at ticks 1312 and 1350 in
+  180×320, 240×320 and 240×244; it failed before on pixel (0, 0)),
+  `landscape_and_classic_wipes_keep_their_columns` (smooth 320×180, 320×240, 240×240; classic
+  those and 180×320), `the_portrait_wipe_ends_as_before`,
+  `the_portrait_intro_is_a_band_across_the_frame` (rows 68–252 of 320 at ticks 40, 85, 99 and
+  200; it failed before) and `landscape_and_classic_intros_keep_their_column`.
+- Re-blessed: `techno-1320.5-smooth-180x320` and `u2e-85-smooth-180x320`, the two smooth
+  portrait goldens inside these transitions.
+
+### Deliberately not changed
+
+- Classic, in every shape: it is the original's picture recomposed, and stays byte-identical.
+- Landscape, 4:3 and square frames in smooth.
+- TECHNO's other motions in portrait: the bar field's slide off to the right (3348–3395) and the
+  troll's pan in from the right (3445–3497) carry a picture or a field that must stay upright;
+  the note is about the split into sections.
+- U2E's first city frame at 282 and its fade to white: they have no geometry to turn.
+
+### Left to the user's eye
+
+- The sweep's direction inside a strip. A true quarter turn clears each strip from the right
+  toward the left. If left to right reads better, it is one sign in `StripLayout::place` (a
+  mirror, no longer a turn).
+- Whether a frame just taller than square should already turn (it does: the rule is height >
+  width, as `Framing::is_portrait`).
