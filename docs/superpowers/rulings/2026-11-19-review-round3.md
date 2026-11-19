@@ -806,6 +806,95 @@ Applies to every user of the landscape canvas: ALKU, U2A and PAM (hold and explo
   is darker. If the sky reads too empty, the next step is to lift the dim stars' peaks.
 - The twinkle depth (20–40%) and the glint (11 stars, 15%) are restrained guesses.
 
+### After review: a rich star field
+
+The first batch over-corrected. At 1:1 the points looked right, but at viewing distance the sky
+was nearly empty: a star that had been a 12 × 14 px block kept about 5% of its light, and the dim
+grey stars vanished, in PAM's grade almost entirely. The user asked for nice sharp twinkling
+stars, not for fewer stars.
+
+**Found** (3840 × 2160 smooth, boxed down 4× in linear light to 960 × 540; "lit" = sky pixels
+whose brightest channel is more than 10/255 over the darkest of their 7 × 7 neighbourhood;
+"light" = mean linear luminance of the sky rows; original look = `main` before this round, block
+stars):
+
+| frame (sky rows at 960) | original look lit / light | first batch | now |
+|---|---|---|---|
+| ALKU 45 s (0–320) | 9,754 / 0.003812 | 935 (10%) / 0.000402 (11%) | 6,390 (66%) / 0.001746 (46%) |
+| U2A 8 s (0–210) | 5,886 / 0.005277 | 721 (12%) / 0.000465 (9%) | 5,008 (85%) / 0.002219 (42%) |
+| PAM 4 s (0–200) | 2,457 / 0.000477 | 69 (3%) / 0.000272 (57%) | 2,032 (83%) / 0.000419 (88%) |
+
+Also ALKU 45 s at 2160 × 3840 (boxed 2× to 1080 × 1920, rows 0–1000): 70% lit, 44% light; at
+1920 × 1080 (2×, rows 0–320): 66%, 46%. The stars' light is dominated by the 835 white ones
+(two thirds of it in the block picture): a white block at 4K is 168 px of full white, which no
+fine point can carry, so the light ratio is bounded by how large the white stars may grow.
+
+**Changed** (`effects/landscape/src/landscape.wgsl`, `stars.rs`, `gpu.rs`):
+
+- **Size**: the core is 0.38 of a source pixel across at half maximum (`LANDSCAPE_STAR_D`,
+  `/px` instead of `0.8·√(1/px)`): 4.6 px at 3840 × 2160, 2.6 at 2160 × 3840, 2.3 at 1920 × 1080,
+  within 1.8–6 px (floor 1.6 px for a small star). Per star `Star::size` is 0.85 (dimmest) to
+  1.35 (a white texel), up to 1.45 for the brightest clusters: bright stars a little larger.
+- **Lift**: the peak colour is the star's colour through the landscape's palette times the gain
+  that lifts its HOI luminance L to L^0.5 (`stars::lift`, `LIFT`), hue kept, no channel past 1:
+  entry 1 (10/63 grey, L 0.022) peaks at 0.15, entry 2 (30/63, 0.19) at 0.44, white stays 1;
+  the order of brightness is kept. The gain comes from HOI's luminance, so PAM's grade dims the
+  stars as it dims the picture (an L^0.5 lift of PAM's own darker colours lit 139% of the
+  original's pixels: dim stars brighter than they ever were).
+- **Halo**: a second Gaussian at 10% of the core's peak, 2.2× as wide as the core's unclamped
+  size, windowed to end smoothly at 3 of its deviations (`LANDSCAPE_HALO`, `_WIDTH`). At small
+  windows the core is held at its floor but the halo is not, so it stays inside the star's texel
+  (otherwise PAM's `smooth_at_a_whole_frame_is_the_frame` saw it 2 texels out).
+- **Twinkle**: `1 − ½·depth·sin(…)`, about 1 instead of `1 − depth·(½ + ½ sin)`, which had
+  dimmed every star by depth/2 (15% on average). Same depth, rate, phase and clock.
+- **Glint** (the same 11 stars): arms at 25% of the peak (15% before), falling off over 0.8 core
+  diameters (0.6), ending with the halo, so the brightest read as sparkles next to the larger
+  core.
+- **Lookup**: `stars::near` lists, for each texel of the sky grid, the star images (mirrored past
+  the ends) within 3 units across and 2.5 rows down of it (321,739 entries, at most 8 a texel,
+  0.91 on average); the star map texture now holds each texel's offset and count, and a new
+  storage binding (8) the entries. A pixel does one lookup instead of a window of texels. The
+  light is a round disc of the frame's reach (4.2 core diameters, at most 3 units), so nothing
+  ends in a square.
+- **Cost** (RTX 3090, Dozen, ALKU smooth at 45 s, 4× MSAA, 300 frames into one target, best of
+  5): 3840 × 2160 0.36 ms a frame (first batch 0.38 ms; with this look on the old 7 × 7 window
+  lookup it was 0.80 ms); 2160 × 3840 0.38 ms (0.51 ms).
+- **Tests**: `the_sky_is_a_rich_star_field_at_a_distance` (ALKU, 1920 × 1080 at 45 s boxed 4×:
+  smooth lights 0.753 of classic's sky pixels and carries 0.459 of its light on Dozen; bounds
+  0.6–1.3 and ≥ 0.4. 9:16 is not compared: classic letterboxes its picture there).
+  `the_near_lists_hold_the_stars_in_reach` (unit, brute force at seven texels, the ends among
+  them). The GPU star tests draw the star alone through a new probe mode
+  (`landscape_star_light`, factored out of `landscape_stars_at`) so the neighbours and the clamp
+  do not enter: `a_star_is_a_sharp_point_on_dark_sky` (lone white texel at 4K: peak 0.88 at
+  twinkle brightness 0.81, half-maximum diameter 6.86 px against the core's 6.16, round: the 2%
+  edge 17 × 17 px filling 0.83 of its box, a square would be 1; 89% of the light within the
+  FWHM; the frame is the starless sky from 20 px out, and the canvas under it is dark),
+  `a_star_twinkles_in_place` (ratio (1 − d/2)/(1 + d/2), the same shape),
+  `the_stars_do_not_shimmer_under_a_pan` (the star alone, so stars at the probe's edge no longer
+  count). PAM's `smooth_at_a_whole_frame_is_the_frame` checks pixels whose 5 × 5 frame
+  neighbourhood is uniform (3 × 3 before): smooth's stars are about 2 px across at 320 × 180 and
+  their light reaches 2 texels.
+- Specs: the ALKU spec's star note.
+
+**Kept**: the positions, the pan, scroll and wrap (mirrored images), the 11 glints, the twinkle's
+rate, phase and depth on the one landscape clock, the hand-overs ALKU → U2A → PAM (their tests
+pass unchanged), hiding behind the titles, ships and the explosion, and PAM's per-frame star
+visibility (`star_visibility`, unchanged).
+
+**By eye** (`/home/ew/.cache/srr-scratch/round3/impl/stars/evidence/`): at 960 × 540 the field
+reads as rich as the original's, the bright stars a little less dominant (the lift compresses
+the dim-to-white contrast); at 1:1 every star is a round point with a soft edge, no square
+corners, no ghost of the block, the glint stars sparkle.
+
+Re-blessed (smooth only): `tests/golden/{alku-{2730,3550,4600,5200,5420,5551},
+u2a-{500,1100,1250,1320,1400,1545},pam-{100,214,262,300,330,352}}-smooth-{320x180,180x320}.png`.
+
+**Left to the user's eye**: the lift (L^0.5) and the white stars' size (1.35 × 4.6 px at 4K) are
+the two knobs between richness and fineness; the light ratio sits at 42–46% of the blocks', just
+over the 40% asked. Under PAM's explosion, a star's visibility is stored on its texels and their
+8 neighbours: its halo past that (from about 1.5 texels, under 0.5% of its peak) is taken out by
+the coverage with the frames.
+
 ## PAM: "Explosion effect is very pixelated."
 
 ### Found

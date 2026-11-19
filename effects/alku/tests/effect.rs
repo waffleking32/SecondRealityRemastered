@@ -3,7 +3,7 @@
 
 use alku::Alku;
 use srr_core::{Effect, Framing, Style, Time};
-use srr_gpu::{Gpu, SAMPLES, render_to_rgba_samples, require_adapter};
+use srr_gpu::{Gpu, SAMPLES, render_to_rgba_samples, require_adapter, srgb};
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 const STYLES: [Style; 2] = [Style::Smooth, Style::Classic];
@@ -83,5 +83,78 @@ fn the_opening_is_black() {
             rgba.chunks(4).all(|p| p[..3] == [0, 0, 0]),
             "{style:?}: not black"
         );
+    }
+}
+
+/// The sky at viewing distance (review round 3, stars): `rgba` (`w` × `h`)
+/// boxed down 4× in linear light, then over its top `sky` rows: the pixels
+/// whose brightest channel (8-bit) is more than 10/255 over the darkest of
+/// their 7 × 7 neighbourhood (a star on the sky), and the mean linear
+/// luminance.
+fn sky_at_a_distance(rgba: &[u8], w: u32, h: u32, sky: u32) -> (usize, f64) {
+    let (sw, sh) = ((w / 4) as usize, (h / 4) as usize);
+    let mut small = vec![[0.0f64; 3]; sw * sh];
+    for y in 0..sh * 4 {
+        for x in 0..sw * 4 {
+            let p = &rgba[(y * w as usize + x) * 4..][..3];
+            let cell = &mut small[(y / 4) * sw + x / 4];
+            for k in 0..3 {
+                cell[k] += f64::from(srgb::decode(f32::from(p[k]) / 255.0)) / 16.0;
+            }
+        }
+    }
+    let level = |c: &[f64; 3]| {
+        c.iter()
+            .map(|&v| (255.0 * srgb::encode(v as f32)).round() as i32)
+            .max()
+            .unwrap()
+    };
+    let levels: Vec<i32> = small.iter().map(level).collect();
+    let rows = (sky / 4) as usize;
+    let mut lit = 0;
+    let mut light = 0.0;
+    for y in 0..rows {
+        for x in 0..sw {
+            let c = &small[y * sw + x];
+            light += 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+            let floor = (y.saturating_sub(3)..(y + 4).min(sh))
+                .flat_map(|yy| (x.saturating_sub(3)..(x + 4).min(sw)).map(move |xx| (xx, yy)))
+                .map(|(xx, yy)| levels[yy * sw + xx])
+                .min()
+                .unwrap();
+            if levels[y * sw + x] - floor > 10 {
+                lit += 1;
+            }
+        }
+    }
+    (lit, light / (rows * sw) as f64)
+}
+
+/// Review round 3 (stars): at viewing distance smooth's sky is as rich a star
+/// field as the picture's own block stars (classic): at 45 s, 1920 × 1080
+/// boxed down 4×, smooth lights 60–130% as many sky pixels over the sky as
+/// classic and carries at least 40% of its light (75% and 46% on Dozen). The
+/// first batch of points (2.8 px at 4K, the source colour) lit about 10% and
+/// carried about 10%. (9:16 has no classic sky to compare with: classic
+/// letterboxes its picture there.)
+#[test]
+fn the_sky_is_a_rich_star_field_at_a_distance() {
+    let Some(gpu) = require_adapter() else { return };
+    let tick = 45.0 * srr_core::TICK_HZ;
+    {
+        let (w, h, sky) = (1920u32, 1080u32, 640u32);
+        let smooth = render(&gpu, &mut Alku::new(Style::Smooth), tick, w, h);
+        let classic = render(&gpu, &mut Alku::new(Style::Classic), tick, w, h);
+        let (s_lit, s_light) = sky_at_a_distance(&smooth, w, h, sky);
+        let (c_lit, c_light) = sky_at_a_distance(&classic, w, h, sky);
+        let lit = s_lit as f64 / c_lit as f64;
+        let light = s_light / c_light;
+        eprintln!(
+            "{w}x{h}: lit {s_lit} against classic's {c_lit} ({lit:.3}), light {s_light:.6} \
+             against {c_light:.6} ({light:.3})"
+        );
+        assert!(c_lit > 1000, "{w}x{h}: classic lights only {c_lit}");
+        assert!((0.6..=1.3).contains(&lit), "{w}x{h}: lit {lit}");
+        assert!(light >= 0.4, "{w}x{h}: light {light}");
     }
 }

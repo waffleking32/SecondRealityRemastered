@@ -32,9 +32,11 @@
 //!
 //! Each star is drawn at its cluster's centre (the mean of its texels'
 //! centres), in the colour of its brightest texel through the landscape's own
-//! palette (HOI's or PAM's grade), sized by its brightness and its texel
-//! count ([`Star::size`]). The brightest few ([`GLINT_ENERGY`]) get a faint
-//! four-point glint.
+//! palette (HOI's or PAM's grade) lifted toward white ([`lift`]), sized by
+//! its brightness and its texel count ([`Star::size`]). The brightest few
+//! ([`GLINT_ENERGY`]) get a four-point glint. [`near`] lists, for each
+//! texel, the stars that can reach it, so the shader looks up one texel a
+//! pixel.
 
 use std::ops::RangeInclusive;
 
@@ -57,6 +59,14 @@ pub const GLOW: RangeInclusive<u8> = 22..=46;
 /// A star's energy (in white texels, [`Star::energy`]) from which it gets a
 /// glint.
 pub const GLINT_ENERGY: f32 = 1.3;
+
+/// [`Star::size`] of the dimmest star, of a white texel, and at most.
+pub const SIZE_DIM: f32 = 0.85;
+pub const SIZE_WHITE: f32 = 1.35;
+pub const SIZE_MAX: f32 = 1.45;
+/// The lift of a star's peak toward white ([`lift`]): its linear luminance
+/// L is drawn as L^LIFT.
+pub const LIFT: f32 = 0.5;
 
 /// The landscape clock (in ticks) at the start of each part over the canvas,
 /// so the stars twinkle on through ALKU, U2A and PAM without a jump at either
@@ -90,10 +100,12 @@ pub struct Star {
 
 impl Star {
     /// Its size relative to the frame's star size: brighter and larger
-    /// clusters are a little larger, 0.8 to about 1.2.
+    /// clusters are a little larger, from about 0.8 (the dimmest) to 1.2 (a
+    /// white texel) and about 1.25 (the brightest clusters).
     pub fn size(&self) -> f32 {
         let spread = (self.energy / self.peak_luminance.max(1e-6)).max(1.0);
-        (0.8 + 0.2 * self.peak_luminance.sqrt()) * spread.powf(0.25)
+        ((SIZE_DIM + (SIZE_WHITE - SIZE_DIM) * self.peak_luminance.sqrt()) * spread.powf(0.25))
+            .min(SIZE_MAX)
     }
 
     /// Whether it gets the faint four-point glint.
@@ -103,7 +115,8 @@ impl Star {
 
     /// Its twinkle: (rate in cycles a tick, phase in cycles, depth). From a
     /// hash of its index: 0.5–3 Hz, any phase, 20–40% deep. The brightness
-    /// is `1 − depth·(½ + ½·sin 2π(rate·clock + phase))`, never off.
+    /// is `1 − ½·depth·sin 2π(rate·clock + phase)`: about 1, as bright on
+    /// average as without the twinkle, never off.
     pub fn twinkle(&self) -> (f32, f32, f32) {
         let u = |k: u32| {
             f64::from(lowbias32(
@@ -118,8 +131,7 @@ impl Star {
         )
     }
 
-    /// The canvas texel that holds it in the star map: the one under its
-    /// centre.
+    /// The canvas texel under its centre (no two stars share one).
     pub fn cell(&self) -> (usize, usize) {
         (self.x.floor() as usize, self.y.floor() as usize)
     }
@@ -145,6 +157,24 @@ impl Sky {
     pub fn field(&self) -> &[u8] {
         &self.indices[..EXTEND * WIDTH]
     }
+}
+
+/// A star's peak colour (linear) as it is drawn: `c`, its colour through
+/// the landscape's palette, times the gain that lifts its luminance L in the
+/// detecting palette ([`Star::peak_luminance`]) to L^[`LIFT`], none of the
+/// channels past 1 (the hue kept). A small point carries far less light
+/// than the 12 × 14 px block a texel is at 4K, and the dim grey stars would
+/// vanish; the lift keeps them in the sky and in their order of brightness
+/// (it is monotonic, and white stays white). The gain comes from the
+/// detecting palette so a grade (PAM's) dims the stars as it dims the
+/// picture's.
+pub fn lift(c: [f32; 3], l: f32) -> [f32; 3] {
+    let top = c[0].max(c[1]).max(c[2]);
+    if l <= 0.0 || top <= 0.0 {
+        return c;
+    }
+    let k = l.powf(LIFT - 1.0).min(1.0 / top);
+    c.map(|v| v * k)
 }
 
 /// Rule 1 on a 6-bit colour.
@@ -280,6 +310,77 @@ pub fn find(field: &[u8], panorama: &Panorama) -> Sky {
     Sky { stars, indices }
 }
 
+/// How far the near lists ([`near`]) reach from a texel: in reference units
+/// across and canvas rows down. `landscape.wgsl`'s largest reach,
+/// `LANDSCAPE_STAR_MAX_REACH` (3 units, so 2.5 rows down).
+pub const NEAR_ACROSS: f32 = 3.0;
+pub const NEAR_DOWN: f32 = 2.5;
+/// A near entry's flags: the star's image mirrored about the panorama's left
+/// end (at −x) or its right end (at 1280 − x). The rest is the star's index.
+pub const NEAR_LEFT: u32 = 1 << 31;
+pub const NEAR_RIGHT: u32 = 1 << 30;
+/// The low bits of a near map texel that count its entries; the rest is the
+/// offset of its first.
+pub const NEAR_COUNT_BITS: u32 = 6;
+
+/// The stars near each texel of the sky grid, for `landscape_stars_at`: one
+/// lookup a pixel, then only the stars that can reach it, instead of a
+/// window of texels around it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Near {
+    /// [`WIDTH`] × [`ROWS`], row-major: `offset << NEAR_COUNT_BITS | count`
+    /// into [`Near::entries`].
+    pub map: Vec<u32>,
+    /// Star indices with [`NEAR_LEFT`] / [`NEAR_RIGHT`] for a mirrored image.
+    pub entries: Vec<u32>,
+}
+
+/// For each texel (c, r) of the sky grid, every image of a star (the canvas
+/// mirrors past the panorama's ends, so a star at x has images at −x and
+/// 1280 − x) whose centre lies within [`NEAR_ACROSS`] of [c, c + 1] across
+/// and [`NEAR_DOWN`] of [r, r + 1] down, in the order of the stars.
+pub fn near(stars: &[Star]) -> Near {
+    let mut lists = vec![Vec::new(); WIDTH * ROWS];
+    let w = WIDTH as f32;
+    for s in stars {
+        let images = [(s.x, 0), (-s.x, NEAR_LEFT), (2.0 * w - s.x, NEAR_RIGHT)];
+        let rows = (s.y - NEAR_DOWN - 1.0).floor().max(0.0) as usize
+            ..=((s.y + NEAR_DOWN).floor() as usize).min(ROWS - 1);
+        for (x, flag) in images {
+            if x + NEAR_ACROSS < 0.0 || x - NEAR_ACROSS > w {
+                continue;
+            }
+            let cols = (x - NEAR_ACROSS - 1.0).floor().max(0.0) as usize
+                ..=((x + NEAR_ACROSS).floor().max(0.0) as usize).min(WIDTH - 1);
+            for r in rows.clone() {
+                if interval_distance(s.y, r as f32) > NEAR_DOWN {
+                    continue;
+                }
+                for c in cols.clone() {
+                    if interval_distance(x, c as f32) <= NEAR_ACROSS {
+                        lists[r * WIDTH + c].push(s.id | flag);
+                    }
+                }
+            }
+        }
+    }
+    let mut map = Vec::with_capacity(lists.len());
+    let mut entries = Vec::new();
+    for list in lists {
+        let (offset, count) = (entries.len() as u32, list.len() as u32);
+        assert!(count < 1 << NEAR_COUNT_BITS, "{count} stars near a texel");
+        assert!(offset < 1 << (32 - NEAR_COUNT_BITS), "the near entries");
+        map.push(offset << NEAR_COUNT_BITS | count);
+        entries.extend(list);
+    }
+    Near { map, entries }
+}
+
+/// The distance from `v` to the interval [a, a + 1].
+fn interval_distance(v: f32, a: f32) -> f32 {
+    (a - v).max(v - (a + 1.0)).max(0.0)
+}
+
 /// Every on-screen copy of each star's centre, in output pixels (x right, y
 /// down, pixel (i, j) spans [i, i + 1) × [j, j + 1)), for a view `xform`
 /// (`band_transform`'s) on a `w` × `h` target panned by `pan` columns (the
@@ -407,7 +508,7 @@ mod tests {
             .filter(|&e| is_star_colour(p.palette[usize::from(e)]))
             .collect();
         assert_eq!(star_entries, (1..=11).chain(48..=52).collect::<Vec<u8>>());
-        // One star a texel in the star map.
+        // One star a texel.
         let cells: std::collections::HashSet<_> = sky.stars.iter().map(Star::cell).collect();
         assert_eq!(cells.len(), sky.stars.len());
     }
@@ -427,5 +528,53 @@ mod tests {
         let mean = rates.iter().sum::<f64>() / rates.len() as f64;
         assert!((mean - 1.75).abs() < 0.1, "mean rate {mean}");
         assert_ne!(sky.stars[0].twinkle(), sky.stars[1].twinkle());
+    }
+
+    /// The near lists hold, for every texel, exactly the star images within
+    /// the reach of some point of it, and each list is short.
+    #[test]
+    fn the_near_lists_hold_the_stars_in_reach() {
+        let (_, _, sky) = sky();
+        let near = near(&sky.stars);
+        let counts: Vec<u32> = near
+            .map
+            .iter()
+            .map(|m| m & ((1 << NEAR_COUNT_BITS) - 1))
+            .collect();
+        let most = *counts.iter().max().unwrap();
+        let mean = counts.iter().map(|&c| f64::from(c)).sum::<f64>() / counts.len() as f64;
+        eprintln!(
+            "near: {} entries, at most {most} a texel, {mean:.2} on average",
+            near.entries.len()
+        );
+        assert!(most <= 12, "{most}");
+        // Brute force over a few texels, the ends among them.
+        for (c, r) in [
+            (0usize, 10usize),
+            (1, 300),
+            (320, 200),
+            (638, 50),
+            (639, 549),
+            (100, 0),
+            (500, 420),
+        ] {
+            let m = near.map[r * WIDTH + c];
+            let (o, n) = (
+                (m >> NEAR_COUNT_BITS) as usize,
+                (m & ((1 << NEAR_COUNT_BITS) - 1)) as usize,
+            );
+            let got: Vec<u32> = near.entries[o..o + n].to_vec();
+            let mut want = Vec::new();
+            for s in &sky.stars {
+                for (x, flag) in [(s.x, 0), (-s.x, NEAR_LEFT), (1280.0 - s.x, NEAR_RIGHT)] {
+                    if interval_distance(x, c as f32) <= NEAR_ACROSS
+                        && interval_distance(s.y, r as f32) <= NEAR_DOWN
+                    {
+                        want.push(s.id | flag);
+                    }
+                }
+            }
+            assert_eq!(got, want, "texel ({c}, {r})");
+        }
     }
 }

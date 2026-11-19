@@ -265,10 +265,14 @@ near-grey, not dark texel, clustered 8-connected, at most 4 texels, surrounded o
 field's two larger clusters split into their texels): 1131 stars in the band, 5452 in the field.
 Each star texel is filled with the nearest non-star texel of its row, so the canvas (and PAM's
 background page) is starless sky. `landscape_stars_at` draws every star as a pixel-integrated
-Gaussian point at its cluster's centre, in its peak texel's colour, 0.8·√(output pixels a unit)
-px across at half maximum (1.5-3.2 px; size 0.8-1.2 by brightness), 11 bright ones with a faint
-four-point glint, twinkling 20-40 % at 0.5-3 Hz on one landscape clock (ALKU t, U2A 5549 + t,
-PAM 7100 + t). Classic keeps the picture's stars. Ruling record:
+Gaussian point at its cluster's centre with a faint tight halo (10 % of the peak, 2.2× as wide),
+its peak texel's colour lifted toward white (luminance L drawn as L^0.5 by the HOI palette's L,
+hue kept), 0.38 of a source pixel across at half maximum (4.6 px at 4K; 1.8-6 px; size 0.85-1.35
+by brightness, up to 1.45 for clusters), 11 bright ones with a four-point glint, twinkling 20-40 %
+about 1 at 0.5-3 Hz on one landscape clock (ALKU t, U2A 5549 + t, PAM 7100 + t). One near-map
+lookup a pixel finds the stars that can reach it (`stars::near`). Classic keeps the picture's
+stars. (The first batch's 2.8 px points in the source colour left the sky nearly empty at
+viewing distance; the second pass, "After review: a rich star field", sized and lifted them.) Ruling record:
 `docs/superpowers/rulings/2026-11-19-review-round3.md`, "ALKU: Stars are too blocky".
 
 ### 4.3 The font and the texts

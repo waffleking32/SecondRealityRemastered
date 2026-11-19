@@ -87,7 +87,8 @@ struct Probe {
 };
 @group(0) @binding(0) var<uniform> probe: Probe;
 
-// Mode 0: `landscape_smooth`; mode 3 without its stars (`landscape_smooth_canvas`). Mode 1: the filtered canvas (`picture_sample`) at the same
+// Mode 0: `landscape_smooth`; mode 3 without its stars (`landscape_smooth_canvas`); mode 4 one
+// star alone, its index b.w (`landscape_star_light`). Mode 1: the filtered canvas (`picture_sample`) at the same
 // band or sky position, at level b.w. Mode 2: the filtered canvas at the ground position
 // `landscape_smooth` computes, at the ground's level for a view level b.w.
 @fragment
@@ -101,6 +102,14 @@ fn fs_probe(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
         c = landscape_smooth(X, Y, probe.b.x, probe.b.y);
     } else if (mode == 3) {
         c = landscape_smooth_canvas(X, Y, probe.b.x, probe.b.y);
+    } else if (mode == 4) {
+        // One star alone (`landscape_star_light`), its index b.w, unclamped.
+        let s = landscape_stars[u32(probe.b.w)];
+        let px = exp2(probe.b.x);
+        let d = landscape_star_diameter(px);
+        let reach = min(LANDSCAPE_STAR_REACH * d * px, LANDSCAPE_STAR_MAX_REACH) / px;
+        let dy = (Y + LANDSCAPE_EXTEND - s.a.y) * 1.2 / px;
+        c = landscape_star_light(s, (X - s.a.x) / px, dy, px, d, reach);
     } else if (mode == 1) {
         let uv = vec2<f32>(X, Y + LANDSCAPE_EXTEND) / size;
         c = picture_sample(landscape_canvas, landscape_canvas_sampler, uv, probe.b.w).rgb;
@@ -703,21 +712,33 @@ fn lone_star(c: &canvas::Canvas) -> &stars::Star {
         .expect("a lone white star")
 }
 
-/// A 33 × 33 probe at 12 output pixels a column (3840 × 2160), output pixel
-/// (16, 16)'s centre on `star`'s centre, panned by `shift` output pixels.
-fn star_view(star: &stars::Star, shift: f32, mode: u32) -> View {
-    let dx = 1.0 / 12.0;
+/// The probe's side for one star: past the star's reach at 4K (about 19 px).
+const STAR_PROBE: u32 = 49;
+/// Its centre pixel.
+const STAR_MID: i32 = (STAR_PROBE / 2) as i32;
+
+/// A `STAR_PROBE`-square probe at `scale` output pixels a column (12:
+/// 3840 × 2160), output pixel (`STAR_MID`, `STAR_MID`)'s centre on `star`'s
+/// centre, panned by `shift` output pixels. Mode 4 draws `star` alone.
+fn star_view_at(star: &stars::Star, scale: f32, shift: f32, mode: u32) -> View {
+    let dx = 1.0 / scale;
     let dy = dx / 1.2;
+    let half = STAR_MID as f32 + 0.5;
     View {
-        x0: star.x - 16.5 * dx + shift * dx,
+        x0: star.x - half * dx + shift * dx,
         dx,
-        y0: star.y - canvas::EXTEND as f32 - 16.5 * dy,
+        y0: star.y - canvas::EXTEND as f32 - half * dy,
         dy,
-        lod: -(12.0f32.log2()),
+        lod: -scale.log2(),
         centre: star.x,
         mode,
-        level: 0.0,
+        level: if mode == 4 { star.id as f32 } else { 0.0 },
     }
+}
+
+/// [`star_view_at`] at 4K.
+fn star_view(star: &stars::Star, shift: f32, mode: u32) -> View {
+    star_view_at(star, 12.0, shift, mode)
 }
 
 /// The landscape clock at which `star`'s twinkle is at its dimmest (sin = 1),
@@ -731,11 +752,17 @@ fn dimmest(star: &stars::Star) -> (f64, f64) {
     )
 }
 
-/// Review round 3 (B): a star is a small sharp point where the picture's
-/// star was, on dark sky. At 4K its peak is its colour at its twinkle's
-/// brightness, half its light is within a pixel of its centre, and from 6
-/// output pixels out the frame is the sky without stars (the filtered canvas
-/// there), so no block and no ghost of the picture's star is left.
+/// Review round 3 (stars): a star is a fine, sharp, round point of light
+/// where the picture's star was, on dark sky. At 4K, for a lone white texel
+/// (size `SIZE_WHITE`): its peak is about its colour at its twinkle's
+/// brightness (the core and the faint halo); it is `LANDSCAPE_STAR_D` (0.38)
+/// of a source pixel times its size across at half its peak (6.2 px, 6.9
+/// with the halo); it is
+/// round (as tall as wide, and its faint edge, at 2% of the peak, a disc
+/// rather than a square); most of its light is within that diameter of its
+/// centre, so no blob; past its reach (19 px) the frame is the sky without
+/// stars, and the canvas under it is dark sky, so no block and no ghost of
+/// the picture's star is left.
 #[test]
 fn a_star_is_a_sharp_point_on_dark_sky() {
     let Some(gpu) = require_adapter() else { return };
@@ -745,34 +772,70 @@ fn a_star_is_a_sharp_point_on_dark_sky() {
     let star = lone_star(&c);
     let (t, _) = dimmest(star);
     land.set_clock(&gpu, t);
-    let got = probe(&gpu, &land, 33, 33, &star_view(star, 0.0, 0));
-    let sky = probe(&gpu, &land, 33, 33, &star_view(star, 0.0, 1));
+    let n = STAR_PROBE;
+    let got = probe(&gpu, &land, n, n, &star_view(star, 0.0, 0));
+    let sky = probe(&gpu, &land, n, n, &star_view(star, 0.0, 3));
+    let alone = probe(&gpu, &land, n, n, &star_view(star, 0.0, 4));
     let (_, _, depth) = star.twinkle();
     let lum = |p: [f32; 3]| p[1];
-    let peak = lum(got[16 * 33 + 16]);
-    eprintln!(
-        "star {} at ({}, {}): peak {peak}, depth {depth}",
-        star.id, star.x, star.y
-    );
-    let bright = 1.0 - depth;
-    assert!(
-        peak > 0.85 * bright && peak <= 1.0 * bright + 0.01,
-        "peak {peak}, the twinkle's brightness {bright}"
-    );
+    let at = |i: i32, j: i32| (j * n as i32 + i) as usize;
+    let peak = lum(alone[at(STAR_MID, STAR_MID)]);
+    let bright = 1.0 - 0.5 * depth;
+    // Half maximum: the equivalent diameter of the pixels at half the peak or more.
+    let half = alone.iter().filter(|p| lum(**p) >= 0.5 * peak).count() as f32;
+    let fwhm = 2.0 * (half / std::f32::consts::PI).sqrt();
+    let want = 0.38 * 12.0 * star.size();
+    // The faint edge: its extent across and down, and how much of its box it fills.
+    let faint: Vec<(i32, i32)> = (0..n as i32)
+        .flat_map(|j| (0..n as i32).map(move |i| (i, j)))
+        .filter(|&(i, j)| lum(alone[at(i, j)]) >= 0.02 * peak)
+        .collect();
+    let span = |f: &dyn Fn(&(i32, i32)) -> i32| {
+        faint.iter().map(f).max().unwrap() - faint.iter().map(f).min().unwrap() + 1
+    };
+    let (wide, tall) = (span(&|p| p.0), span(&|p| p.1));
+    let fill = faint.len() as f32 / (wide * tall) as f32;
     let (mut near, mut total) = (0.0f32, 0.0f32);
-    for j in 0..33i32 {
-        for i in 0..33i32 {
-            let p = got[(j * 33 + i) as usize];
-            let q = sky[(j * 33 + i) as usize];
-            let r = (((i - 16) * (i - 16) + (j - 16) * (j - 16)) as f32).sqrt();
-            let light = lum(p) - lum(q);
+    for j in 0..n as i32 {
+        for i in 0..n as i32 {
+            let r = (((i - STAR_MID).pow(2) + (j - STAR_MID).pow(2)) as f32).sqrt();
+            let light = lum(alone[at(i, j)]);
             total += light;
-            if r <= 1.5 {
+            if r <= fwhm {
                 near += light;
             }
+        }
+    }
+    eprintln!(
+        "star {} at ({}, {}), size {}: peak {peak} at brightness {bright}, FWHM {fwhm} px \
+         (want {want}), faint edge {wide} x {tall} filling {fill}, {near} of {total} within the FWHM",
+        star.id,
+        star.x,
+        star.y,
+        star.size()
+    );
+    assert!(
+        peak > 0.95 * bright && peak <= 1.15 * bright,
+        "peak {peak}, the twinkle's brightness {bright}"
+    );
+    // The core's; the halo and the pixel's box widen it a little.
+    assert!(
+        fwhm >= want && fwhm <= 1.2 * want,
+        "FWHM {fwhm}, want {want}"
+    );
+    assert!((wide - tall).abs() <= 1, "{wide} x {tall}");
+    assert!(
+        (0.7..=0.86).contains(&fill),
+        "the faint edge fills {fill} of its box"
+    );
+    assert!(near >= 0.7 * total, "{near} of {total} within {fwhm} px");
+    for j in 0..n as i32 {
+        for i in 0..n as i32 {
+            let (p, q) = (got[at(i, j)], sky[at(i, j)]);
+            let r = (((i - STAR_MID).pow(2) + (j - STAR_MID).pow(2)) as f32).sqrt();
             // The canvas has no star here: dark sky.
             assert!(lum(q) < 0.002, "the canvas at ({i}, {j}) is {q:?}: a ghost");
-            if r >= 6.0 {
+            if r >= 20.0 {
                 assert!(
                     apart(p, q) < 1e-3,
                     "({i}, {j}), {r} px out: {p:?} against the sky {q:?}"
@@ -780,12 +843,12 @@ fn a_star_is_a_sharp_point_on_dark_sky() {
             }
         }
     }
-    assert!(near >= 0.5 * total, "{near} of {total} within 1.5 px");
 }
 
-/// The twinkle (review round 3, B): half a period apart on the landscape
-/// clock a star is at its dimmest and its brightest, by its depth, at the
-/// same position; the same clock gives the same frame.
+/// The twinkle (review round 3): half a period apart on the landscape clock
+/// a star is at its dimmest and its brightest, 1 ∓ depth/2 (as bright on
+/// average as without it), at the same position and in the same shape; the
+/// same clock gives the same frame.
 #[test]
 fn a_star_twinkles_in_place() {
     let Some(gpu) = require_adapter() else { return };
@@ -795,29 +858,41 @@ fn a_star_twinkles_in_place() {
     let star = lone_star(&c);
     let (t, half) = dimmest(star);
     let (_, _, depth) = star.twinkle();
+    let n = STAR_PROBE;
     let at = |clock: f64| {
         land.set_clock(&gpu, clock);
-        probe(&gpu, &land, 33, 33, &star_view(star, 0.0, 0))
+        probe(&gpu, &land, n, n, &star_view(star, 0.0, 4))
     };
     let (dim, bright) = (at(t), at(t + half));
     assert!(at(t) == dim, "the same clock, another frame");
-    let sky = probe(&gpu, &land, 33, 33, &star_view(star, 0.0, 1));
-    let light = |f: &[[f32; 3]]| -> f32 { f.iter().zip(&sky).map(|(p, q)| p[1] - q[1]).sum() };
+    let light = |f: &[[f32; 3]]| -> f32 { f.iter().map(|p| p[1]).sum() };
     let ratio = light(&dim) / light(&bright);
-    eprintln!("dim/bright {ratio}, want {}", 1.0 - depth);
-    assert!(
-        (ratio - (1.0 - depth)).abs() < 0.01,
-        "ratio {ratio}, depth {depth}"
-    );
+    let want = (1.0 - 0.5 * depth) / (1.0 + 0.5 * depth);
+    eprintln!("dim/bright {ratio}, want {want}");
+    assert!((ratio - want).abs() < 0.01, "ratio {ratio}, depth {depth}");
     // The same shape: the dim frame is the bright one scaled.
-    for (i, ((a, b), q)) in dim.iter().zip(&bright).zip(&sky).enumerate() {
-        let want = q[1] + (b[1] - q[1]) * (1.0 - depth);
+    let peak = bright.iter().map(|p| p[1]).fold(0.0, f32::max);
+    for (i, (a, b)) in dim.iter().zip(&bright).enumerate() {
+        let want = b[1] * ratio;
         assert!(
-            (a[1] - want).abs() < 2e-3,
+            (a[1] - want).abs() < 2e-3 * peak,
             "pixel {i}: {} against {want}",
             a[1]
         );
     }
+    // In the frame too: the star (and nothing else) changes between the two.
+    land.set_clock(&gpu, t);
+    let frame_dim = probe(&gpu, &land, n, n, &star_view(star, 0.0, 0));
+    land.set_clock(&gpu, t + half);
+    let frame_bright = probe(&gpu, &land, n, n, &star_view(star, 0.0, 0));
+    let sky = probe(&gpu, &land, n, n, &star_view(star, 0.0, 3));
+    let frame_light =
+        |f: &[[f32; 3]]| -> f32 { f.iter().zip(&sky).map(|(p, q)| p[1] - q[1]).sum() };
+    let frame_ratio = frame_light(&frame_dim) / frame_light(&frame_bright);
+    assert!(
+        frame_ratio < 1.0 - 0.5 * depth,
+        "the frame's star twinkles {frame_ratio}"
+    );
 }
 
 /// No shimmer under a pan: the star panned by an eighth of an output pixel
@@ -830,25 +905,18 @@ fn the_stars_do_not_shimmer_under_a_pan() {
     let land = LandscapeGpu::new(&gpu, &panorama, &c);
     let star = lone_star(&c);
     land.set_clock(&gpu, 100.0);
+    let n = STAR_PROBE;
     for scale in [1.0f32, 12.0] {
-        let view = |shift: f32, mode: u32| {
-            let v = star_view(star, 0.0, mode);
-            let dx = 1.0 / scale;
-            View {
-                x0: star.x - 16.5 * dx + shift * dx,
-                dx,
-                y0: star.y - canvas::EXTEND as f32 - 16.5 * dx / 1.2,
-                dy: dx / 1.2,
-                lod: -scale.log2(),
-                ..v
-            }
+        let light = |shift: f32| -> f32 {
+            probe(&gpu, &land, n, n, &star_view_at(star, scale, shift, 4))
+                .iter()
+                .map(|p| p[1])
+                .sum()
         };
-        let sky = probe(&gpu, &land, 33, 33, &view(0.0, 1));
-        let light = |f: &[[f32; 3]]| -> f32 { f.iter().zip(&sky).map(|(p, q)| p[1] - q[1]).sum() };
-        let first = light(&probe(&gpu, &land, 33, 33, &view(0.0, 0)));
-        assert!(first > 0.5, "scale {scale}: light {first}");
+        let first = light(0.0);
+        assert!(first > 1.0, "scale {scale}: light {first}");
         for k in 1..=8 {
-            let l = light(&probe(&gpu, &land, 33, 33, &view(k as f32 / 8.0, 0)));
+            let l = light(k as f32 / 8.0);
             assert!(
                 (l - first).abs() <= 0.01 * first,
                 "scale {scale}, step {k}: the light is {l}, was {first}"

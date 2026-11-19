@@ -132,9 +132,11 @@ fn classic_cells_equal_the_reference() {
 }
 
 /// Smooth at t = 261 (frame 15 exactly, α = 0, no wash), 320 × 180: where the
-/// frame's 3 × 3 neighbourhood of the pixel's cell is one index (inside the
-/// band, so the canvas is the background page there), base + the frame − the
-/// background is the frame's colour, as classic shows it, within 2/255.
+/// frame's 5 × 5 neighbourhood of the pixel's cell is one index (inside the
+/// band, so the canvas is the background page there, and no star's light
+/// reaches: smooth's stars are about 2 px across at this size, review round
+/// 3), base + the frame − the background is the frame's colour, as classic
+/// shows it, within 2/255.
 #[test]
 fn smooth_at_a_whole_frame_is_the_frame() {
     let Some(gpu) = require_adapter() else { return };
@@ -148,14 +150,14 @@ fn smooth_at_a_whole_frame_is_the_frame() {
     let (mut checked, mut bad) = (0, 0);
     for y in 0..h {
         let fy = frame_row(y, w, h).floor() as usize;
-        if !(26..=173).contains(&fy) {
+        if !(27..=172).contains(&fy) {
             continue;
         }
-        for x in 1..w - 1 {
+        for x in 2..w - 2 {
             let fx = x as usize;
             let centre = frame[fy * 320 + fx];
-            let uniform = (fy - 1..=fy + 1)
-                .all(|yy| (fx - 1..=fx + 1).all(|xx| frame[yy * 320 + xx] == centre));
+            let uniform = (fy - 2..=fy + 2)
+                .all(|yy| (fx - 2..=fx + 2).all(|xx| frame[yy * 320 + xx] == centre));
             if !uniform {
                 continue;
             }
@@ -170,7 +172,7 @@ fn smooth_at_a_whole_frame_is_the_frame() {
         }
     }
     eprintln!("{checked} uniform pixels checked");
-    assert!(checked > 20_000, "only {checked} uniform pixels");
+    assert!(checked > 12_000, "only {checked} uniform pixels");
     assert_eq!(bad, 0, "{bad} of {checked} pixels differ");
 }
 

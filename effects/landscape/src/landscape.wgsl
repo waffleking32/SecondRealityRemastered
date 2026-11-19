@@ -15,8 +15,9 @@
 @group(1) @binding(2) var landscape_canvas: texture_2d<f32>;
 @group(1) @binding(3) var landscape_canvas_sampler: sampler;
 @group(1) @binding(4) var landscape_linear_clamp: sampler;
-// Smooth's stars (`landscape::stars`): the star map over the canvas's sky grid (640 x 550, a
-// star's index + 1 at the texel under its centre), the stars, and the landscape clock (x, ticks).
+// Smooth's stars (`landscape::stars`): the near map over the canvas's sky grid (640 x 550, each
+// texel's first near entry << LANDSCAPE_NEAR_COUNT_BITS | their count), the stars, the landscape
+// clock (x, ticks), and the near entries (a star's index, with a flag for a mirrored image).
 @group(1) @binding(5) var landscape_star_map: texture_2d<u32>;
 struct LandscapeStar {
     // Centre (1x canvas column and row positions), size, 1 with a glint.
@@ -28,6 +29,12 @@ struct LandscapeStar {
 };
 @group(1) @binding(6) var<storage, read> landscape_stars: array<LandscapeStar>;
 @group(1) @binding(7) var<uniform> landscape_clock: vec4<f32>;
+@group(1) @binding(8) var<storage, read> landscape_star_near: array<u32>;
+// `stars::NEAR_COUNT_BITS`, `NEAR_LEFT` (the image at -x), `NEAR_RIGHT` (at 1280 - x).
+const LANDSCAPE_NEAR_COUNT_BITS: u32 = 6u;
+const LANDSCAPE_NEAR_LEFT: u32 = 0x80000000u;
+const LANDSCAPE_NEAR_RIGHT: u32 = 0x40000000u;
+const LANDSCAPE_NEAR_INDEX: u32 = 0x3fffffffu;
 
 const LANDSCAPE_WIDTH: i32 = 640;
 const LANDSCAPE_ROWS: i32 = 150;
@@ -103,23 +110,34 @@ const LANDSCAPE_GROUND_BLUR: f32 = 1.0;
 
 // Smooth's stars (review round 3, `landscape::stars`): the picture's stars are out of the
 // canvas and drawn here, each a small round point at its source position, in its source
-// colour, twinkling on the landscape clock.
+// colour lifted toward white (`GpuStar::new`), twinkling on the landscape clock.
 //
-// A star is a Gaussian, integrated over the output pixel's box (so its light is the same at
-// every sub-pixel position and a pan does not make it shimmer), with a peak of about its
-// colour: full width at half maximum `landscape_star_diameter` output pixels, times its size.
-// The frame's diameter is 0.8·√(output pixels a reference unit), within 1.5-3.2 px: 2.8 px
-// at 3840 x 2160, 2.1 at 2160 x 3840 and 2.0 at 1920 x 1080.
-const LANDSCAPE_STAR_D: f32 = 0.8;
-const LANDSCAPE_STAR_MIN_D: f32 = 1.5;
-const LANDSCAPE_STAR_MAX_D: f32 = 3.2;
+// A star is a core Gaussian and a faint, tight halo (a second Gaussian, `LANDSCAPE_HALO` of the
+// core's peak, `LANDSCAPE_HALO_WIDTH` times as wide as the core's unclamped size), each
+// integrated over the output pixel's box (so its light is the same at every sub-pixel position
+// and a pan does not make it shimmer). The core's full width at half maximum is
+// `landscape_star_diameter` output pixels times the star's size (`Star::size`, 0.85-1.45):
+// `LANDSCAPE_STAR_D` of a source pixel (a reference unit), within 1.8-6 px: 4.6 px at
+// 3840 x 2160, 2.6 at 2160 x 3840 and 2.3 at 1920 x 1080. The first batch drew them 2.8 px
+// across in their source colour, and at viewing distance the sky was nearly empty (a 12 x 14 px
+// block star kept about 5% of its light; review round 3, "After review: a rich star field").
+const LANDSCAPE_STAR_D: f32 = 0.38;
+const LANDSCAPE_STAR_MIN_D: f32 = 1.8;
+const LANDSCAPE_STAR_MAX_D: f32 = 6.0;
 // No star narrower than this (px), whatever its size.
-const LANDSCAPE_STAR_FLOOR_D: f32 = 1.3;
-// The glint (the brightest few): two arms across the star, 0.45 px thin, falling off over 0.6
-// diameters, at 15% of the peak.
-const LANDSCAPE_GLINT: f32 = 0.15;
+const LANDSCAPE_STAR_FLOOR_D: f32 = 1.6;
+// The halo: its peak over the core's, and its width over the core's.
+const LANDSCAPE_HALO: f32 = 0.10;
+const LANDSCAPE_HALO_WIDTH: f32 = 2.2;
+// How far a star's light reaches, in core diameters of a size-1 star (past 3 halo deviations of
+// the largest star, size 1.45), and at most this many reference units (`stars::NEAR_ACROSS`).
+const LANDSCAPE_STAR_REACH: f32 = 4.2;
+const LANDSCAPE_STAR_MAX_REACH: f32 = 3.0;
+// The glint (the brightest few): two arms across the star, 0.45 px thin, falling off over 0.8
+// diameters, at 25% of the peak, ending with the halo.
+const LANDSCAPE_GLINT: f32 = 0.25;
 const LANDSCAPE_GLINT_THIN: f32 = 0.45;
-const LANDSCAPE_GLINT_LENGTH: f32 = 0.6;
+const LANDSCAPE_GLINT_LENGTH: f32 = 0.8;
 // The sky grid's rows and the canvas's mirror period (columns).
 const LANDSCAPE_STAR_ROWS: i32 = 550;
 const LANDSCAPE_MIRROR: i32 = 1280;
@@ -140,60 +158,80 @@ fn landscape_box(d: f32, sigma: f32) -> f32 {
 
 // The frame's star diameter in output pixels for `px` reference units an output pixel.
 fn landscape_star_diameter(px: f32) -> f32 {
-    return clamp(LANDSCAPE_STAR_D * sqrt(1.0 / px), LANDSCAPE_STAR_MIN_D, LANDSCAPE_STAR_MAX_D);
+    return clamp(LANDSCAPE_STAR_D / px, LANDSCAPE_STAR_MIN_D, LANDSCAPE_STAR_MAX_D);
+}
+
+// One star's light (linear) `dx`, `dy` output pixels from its centre, `px` reference units an
+// output pixel, for the frame's star diameter `d` and reach `reach_px` (output pixels), at the
+// landscape clock's twinkle.
+fn landscape_star_light(
+    s: LandscapeStar,
+    dx: f32,
+    dy: f32,
+    px: f32,
+    d: f32,
+    reach_px: f32,
+) -> vec3<f32> {
+    let r2 = dx * dx + dy * dy;
+    if (r2 >= reach_px * reach_px) {
+        return vec3<f32>(0.0);
+    }
+    let ds = max(d * s.a.z, LANDSCAPE_STAR_FLOOR_D);
+    let sigma = ds / 2.3548;
+    // The halo's width follows the core's unclamped size (a share of a source pixel), so at
+    // small windows, where the core is held at its floor, it stays inside the star's texel.
+    let halo = LANDSCAPE_HALO_WIDTH * LANDSCAPE_STAR_D * s.a.z / (2.3548 * px);
+    // The halo and the glint end smoothly at 3 halo deviations.
+    let end = max(1.0 - r2 / (9.0 * halo * halo), 0.0);
+    let window = end * end;
+    var v = 6.2831853 * (sigma * sigma * landscape_box(dx, sigma) * landscape_box(dy, sigma)
+        + LANDSCAPE_HALO * halo * halo * landscape_box(dx, halo) * landscape_box(dy, halo) * window);
+    if (s.a.w > 0.5) {
+        let l = LANDSCAPE_GLINT_LENGTH * ds;
+        let n = LANDSCAPE_GLINT / landscape_box(0.0, LANDSCAPE_GLINT_THIN);
+        v += window * n * (landscape_box(dy, LANDSCAPE_GLINT_THIN) * exp(-abs(dx) / l)
+            + landscape_box(dx, LANDSCAPE_GLINT_THIN) * exp(-abs(dy) / l));
+    }
+    // A guard: fade the light out toward the reach, round, so it never ends in a step (it
+    // bites only at small windows, where the reach is capped).
+    v *= clamp((1.0 - sqrt(r2) / reach_px) / 0.3, 0.0, 1.0);
+    // About 1, by the depth: as bright on average as without the twinkle.
+    let twinkle = 1.0 - 0.5 * s.b.w * sin(6.2831853 * fract(s.c.x * landscape_clock.x + s.c.y));
+    return s.b.rgb * (v * twinkle);
 }
 
 // The stars' light (linear) at canvas position (X, R): X a panorama column position, R a
 // canvas row position (0 the top, the band's row 0 at 400), `px` reference units an output
-// pixel. It looks up the star map in the texels a star there could reach (at most 7 x 7, 1-3
-// per axis at 1080p and up), mirrored past the panorama's ends as the canvas is.
+// pixel. X is folded into the panorama as the canvas mirrors past its ends; one near-map
+// lookup gives the star images that can reach the texel there (`stars::near`), and only those
+// within the frame's reach are drawn.
 fn landscape_stars_at(X: f32, R: f32, px: f32) -> vec3<f32> {
     let d = landscape_star_diameter(px);
-    // 3 deviations of the largest star (size 1.25), or 3 glint lengths.
-    let reach = 2.25 * d * px;
-    let c0 = i32(floor(X - reach));
-    let c1 = min(i32(floor(X + reach)), c0 + 6);
-    let r0 = max(i32(floor(R - reach / 1.2)), 0);
-    let r1 = min(min(i32(floor(R + reach / 1.2)), LANDSCAPE_STAR_ROWS - 1), r0 + 6);
-    let clock = landscape_clock.x;
+    let reach = min(LANDSCAPE_STAR_REACH * d * px, LANDSCAPE_STAR_MAX_REACH);
+    let reach_px = reach / px;
+    let period = f32(LANDSCAPE_MIRROR);
+    var x = X - period * floor(X / period);
+    if (x >= f32(LANDSCAPE_WIDTH)) {
+        x = period - x;
+    }
+    let texel = vec2<i32>(
+        clamp(i32(floor(x)), 0, LANDSCAPE_WIDTH - 1),
+        clamp(i32(floor(R)), 0, LANDSCAPE_STAR_ROWS - 1),
+    );
+    let cell = textureLoad(landscape_star_map, texel, 0).r;
+    let first = cell >> LANDSCAPE_NEAR_COUNT_BITS;
+    let count = cell & ((1u << LANDSCAPE_NEAR_COUNT_BITS) - 1u);
     var sum = vec3<f32>(0.0);
-    for (var row = r0; row <= r1; row++) {
-        for (var col = c0; col <= c1; col++) {
-            var m = col % LANDSCAPE_MIRROR;
-            if (m < 0) {
-                m += LANDSCAPE_MIRROR;
-            }
-            let mirrored = m >= LANDSCAPE_WIDTH;
-            if (mirrored) {
-                m = LANDSCAPE_MIRROR - 1 - m;
-            }
-            let id = textureLoad(landscape_star_map, vec2<i32>(m, row), 0).r;
-            if (id == 0u) {
-                continue;
-            }
-            let s = landscape_stars[id - 1u];
-            var f = fract(s.a.x);
-            if (mirrored) {
-                f = 1.0 - f;
-            }
-            let dx = (X - (f32(col) + f)) / px;
-            let dy = (R - s.a.y) * 1.2 / px;
-            let ds = max(d * s.a.z, LANDSCAPE_STAR_FLOOR_D);
-            let sigma = ds / 2.3548;
-            var v = 6.2831853 * sigma * sigma * landscape_box(dx, sigma) * landscape_box(dy, sigma);
-            if (s.a.w > 0.5) {
-                let l = LANDSCAPE_GLINT_LENGTH * ds;
-                let n = LANDSCAPE_GLINT / landscape_box(0.0, LANDSCAPE_GLINT_THIN);
-                v += n * (landscape_box(dy, LANDSCAPE_GLINT_THIN) * exp(-abs(dx) / l)
-                    + landscape_box(dx, LANDSCAPE_GLINT_THIN) * exp(-abs(dy) / l));
-            }
-            // Fade the light out toward the reach, the same on every side, so the lookup's
-            // texel bounds never cut it (on one side only).
-            let far = max(abs(dx), abs(dy)) / (2.25 * d);
-            v *= clamp((1.0 - far) / 0.3, 0.0, 1.0);
-            let twinkle = 1.0 - s.b.w * (0.5 + 0.5 * sin(6.2831853 * fract(s.c.x * clock + s.c.y)));
-            sum += s.b.rgb * (v * twinkle);
+    for (var k = 0u; k < count; k++) {
+        let e = landscape_star_near[first + k];
+        let s = landscape_stars[e & LANDSCAPE_NEAR_INDEX];
+        var sx = s.a.x;
+        if ((e & LANDSCAPE_NEAR_LEFT) != 0u) {
+            sx = -sx;
+        } else if ((e & LANDSCAPE_NEAR_RIGHT) != 0u) {
+            sx = period - sx;
         }
+        sum += landscape_star_light(s, (x - sx) / px, (R - s.a.y) * 1.2 / px, px, d, reach_px);
     }
     return sum;
 }

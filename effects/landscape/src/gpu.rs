@@ -13,11 +13,11 @@
 //!   from the 1× star indices, the band and the ground gains, and
 //!   `srr-picture`'s mip pass boxes it down.
 //!
-//! - the stars (review round 3): the star map, `R32Uint` 640 × 550 (the
-//!   sky grid of [`crate::stars`]: a star's index + 1 at the texel under its
-//!   centre, 0 elsewhere), the stars' records in a storage buffer
-//!   ([`GpuStar`]), and the landscape clock, a uniform a part sets with
-//!   [`LandscapeGpu::set_clock`] before it draws;
+//! - the stars (review round 3): the near map, `R32Uint` 640 × 550 (the
+//!   sky grid of [`crate::stars`]: each texel's offset and count into the
+//!   near entries, [`stars::near`]), the near entries and the stars' records
+//!   ([`GpuStar`]) in storage buffers, and the landscape clock, a uniform a
+//!   part sets with [`LandscapeGpu::set_clock`] before it draws;
 //!
 //! and makes two samplers: the canvas's (mirror-repeat in u, clamp in v,
 //! linear with linear mips) and a linear clamp-to-edge one, which a part may
@@ -26,7 +26,7 @@
 //! The canvas is composed from the sky and the band without their stars
 //! ([`Canvas::smooth`]); classic's index panorama keeps them.
 //!
-//! The WGSL declares all eight in `@group(LANDSCAPE_GROUP)`: a part builds its
+//! The WGSL declares all nine in `@group(LANDSCAPE_GROUP)`: a part builds its
 //! pipeline layout with [`LandscapeGpu::layout`] at that index and binds
 //! [`LandscapeGpu::bind_group`] there.
 
@@ -50,8 +50,8 @@ pub struct GpuStar {
     /// The centre on the 1× canvas (column, row positions), the size
     /// ([`Star::size`]), 1 with a glint else 0.
     pub a: [f32; 4],
-    /// The peak's colour, linear, through this landscape's palette; the
-    /// twinkle's depth.
+    /// The peak's colour, linear, through this landscape's palette, lifted
+    /// ([`stars::lift`]); the twinkle's depth.
     pub b: [f32; 4],
     /// The twinkle's rate (cycles a tick) and phase (cycles), unused, unused.
     pub c: [f32; 4],
@@ -60,7 +60,10 @@ pub struct GpuStar {
 impl GpuStar {
     /// `star` through `palette` (6-bit).
     pub fn new(star: &Star, palette: &[[u8; 3]; PALETTE_ENTRIES]) -> GpuStar {
-        let [r, g, b] = palette[usize::from(star.peak)].map(|v| srgb::decode(f32::from(v) / 63.0));
+        let [r, g, b] = stars::lift(
+            palette[usize::from(star.peak)].map(|v| srgb::decode(f32::from(v) / 63.0)),
+            star.peak_luminance,
+        );
         let (rate, phase, depth) = star.twinkle();
         GpuStar {
             a: [
@@ -329,7 +332,7 @@ impl LandscapeGpu {
                 ..Default::default()
             })
         };
-        let (star_map, star_buffer, clock) =
+        let (star_map, star_buffer, near_buffer, clock) =
             upload_stars(gpu, &canvas.smooth.stars, &panorama.palette);
         let canvas_sampler = sampler("landscape canvas", wgpu::AddressMode::MirrorRepeat);
         let linear_clamp = sampler("landscape linear clamp", wgpu::AddressMode::ClampToEdge);
@@ -394,6 +397,14 @@ impl LandscapeGpu {
                         min_binding_size: None,
                     },
                 ),
+                entry(
+                    8,
+                    wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                ),
             ],
         });
         let star_map_view = star_map.create_view(&Default::default());
@@ -433,6 +444,10 @@ impl LandscapeGpu {
                 wgpu::BindGroupEntry {
                     binding: 7,
                     resource: clock.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 8,
+                    resource: near_buffer.as_entire_binding(),
                 },
             ],
         });
@@ -498,24 +513,18 @@ impl LandscapeGpu {
     }
 }
 
-/// The star map, the stars' records (through `palette`) and the clock
-/// uniform (0).
+/// The near map, the stars' records (through `palette`), the near entries
+/// and the clock uniform (0).
 fn upload_stars(
     gpu: &Gpu,
     list: &[Star],
     palette: &[[u8; 3]; PALETTE_ENTRIES],
-) -> (wgpu::Texture, wgpu::Buffer, wgpu::Buffer) {
+) -> (wgpu::Texture, wgpu::Buffer, wgpu::Buffer, wgpu::Buffer) {
     let device = &gpu.device;
     let (w, h) = (WIDTH as u32, stars::ROWS as u32);
-    let mut map = vec![0u32; WIDTH * stars::ROWS];
-    for s in list {
-        let (x, y) = s.cell();
-        let i = y * WIDTH + x;
-        assert_eq!(map[i], 0, "two stars in texel ({x}, {y})");
-        map[i] = s.id + 1;
-    }
+    let stars::Near { map, mut entries } = stars::near(list);
     let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("landscape star map"),
+        label: Some("landscape near map"),
         size: extent(w, h),
         mip_level_count: 1,
         sample_count: 1,
@@ -541,7 +550,7 @@ fn upload_stars(
     );
     let mut records: Vec<GpuStar> = list.iter().map(|s| GpuStar::new(s, palette)).collect();
     if records.is_empty() {
-        // A storage binding is never empty; the map points at none.
+        // A storage binding is never empty; the near map points at none.
         records.push(GpuStar::default());
     }
     let buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -552,6 +561,17 @@ fn upload_stars(
     });
     gpu.queue
         .write_buffer(&buffer, 0, bytemuck::cast_slice(&records));
+    if entries.is_empty() {
+        entries.push(0);
+    }
+    let near = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("landscape near stars"),
+        size: std::mem::size_of_val(entries.as_slice()) as u64,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    gpu.queue
+        .write_buffer(&near, 0, bytemuck::cast_slice(&entries));
     let clock = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("landscape clock"),
         size: 16,
@@ -560,7 +580,7 @@ fn upload_stars(
     });
     gpu.queue
         .write_buffer(&clock, 0, bytemuck::cast_slice(&[0.0f32; 4]));
-    (texture, buffer, clock)
+    (texture, buffer, near, clock)
 }
 
 /// `fs_canvas` into `target` (the canvas's level 0), over group 0's
