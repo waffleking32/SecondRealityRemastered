@@ -533,6 +533,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "cred-stills"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "credscrl",
+ "png",
+ "remastered",
+ "srr-core",
+ "srr-gpu",
+ "srr-picture",
+]
+
+[[package]]
 name = "credscrl"
 version = "0.1.0"
 dependencies = [
