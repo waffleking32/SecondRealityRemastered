@@ -32,6 +32,49 @@ pub struct ArtImage {
     pub texels: Vec<[f32; 4]>,
 }
 
+impl ArtImage {
+    /// The source picture's size: the art's size over its multiple.
+    pub fn picture(&self) -> (u32, u32) {
+        (self.width / self.scale, self.height / self.scale)
+    }
+
+    /// Every mip level of the art as `Rgba16Float` bytes, ready for [`Enhanced::from_levels`]:
+    /// the CPU half of [`Enhanced::from_art`], which a caller may run off the render thread.
+    pub fn levels(&self) -> ArtLevels {
+        let levels = mips::mip_chain(&self.texels, self.width, self.height)
+            .iter()
+            .map(|data| {
+                data.iter()
+                    .flat_map(|t| t.iter().flat_map(|&v| f32_to_f16(v).to_le_bytes()))
+                    .collect()
+            })
+            .collect();
+        ArtLevels {
+            picture: self.picture(),
+            scale: self.scale,
+            levels,
+        }
+    }
+}
+
+/// Replacement art decoded and mipped on the CPU ([`ArtImage::levels`]), to upload with
+/// [`Enhanced::from_levels`].
+pub struct ArtLevels {
+    /// The source picture's size.
+    pub picture: (u32, u32),
+    /// The art's multiple of it.
+    pub scale: u32,
+    /// Level 0 first, each `Rgba16Float` texels, row-major, tightly packed.
+    pub levels: Vec<Vec<u8>>,
+}
+
+impl ArtLevels {
+    /// The bytes the texture holds (every level), which is also its GPU memory.
+    pub fn bytes(&self) -> usize {
+        self.levels.iter().map(Vec::len).sum()
+    }
+}
+
 /// Decodes and checks a replacement-art PNG without a GPU: 8-bit RGB or RGBA (after expansion),
 /// a non-empty `picture`, and a size that is a whole multiple of it with the multiple in
 /// `allowed`. Alpha is read only when `alpha`, else 1.
@@ -211,19 +254,23 @@ impl Enhanced {
         picture: (u32, u32),
         alpha: bool,
     ) -> anyhow::Result<Enhanced> {
-        let ArtImage {
-            width: w,
-            height: h,
-            scale: k,
-            texels,
-        } = validate_art(png, picture, alpha, &[2, 3, 4, 5, 6, 7, 8])?;
-        let out = Enhanced::build(gpu, picture, k);
-        for (level, data) in mips::mip_chain(&texels, w, h).iter().enumerate() {
+        let art = validate_art(png, picture, alpha, &[2, 3, 4, 5, 6, 7, 8])?;
+        Ok(Enhanced::from_levels(gpu, &art.levels()))
+    }
+
+    /// The texture of replacement art already decoded and mipped on the CPU
+    /// ([`ArtImage::levels`]): the GPU half of [`Enhanced::from_art`].
+    pub fn from_levels(gpu: &Gpu, art: &ArtLevels) -> Enhanced {
+        let out = Enhanced::build(gpu, art.picture, art.scale);
+        let (w, h) = out.size();
+        assert_eq!(
+            art.levels.len() as u32,
+            out.mip_levels(),
+            "the art's mip levels"
+        );
+        for (level, bytes) in art.levels.iter().enumerate() {
             let (lw, lh) = ((w >> level).max(1), (h >> level).max(1));
-            let bytes: Vec<u8> = data
-                .iter()
-                .flat_map(|t| t.iter().flat_map(|&v| f32_to_f16(v).to_le_bytes()))
-                .collect();
+            assert_eq!(bytes.len(), (lw * lh * 8) as usize, "level {level}");
             gpu.queue.write_texture(
                 wgpu::TexelCopyTextureInfo {
                     texture: &out.texture,
@@ -231,7 +278,7 @@ impl Enhanced {
                     origin: wgpu::Origin3d::ZERO,
                     aspect: wgpu::TextureAspect::All,
                 },
-                &bytes,
+                bytes,
                 wgpu::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(lw * 8),
@@ -244,7 +291,7 @@ impl Enhanced {
                 },
             );
         }
-        Ok(out)
+        out
     }
 
     /// The texture seen through all its mips.
@@ -275,6 +322,14 @@ impl Enhanced {
     /// Texels per source pixel: 1, or the replacement art's multiple.
     pub fn scale(&self) -> u32 {
         self.scale
+    }
+
+    /// The GPU memory of the texture, every mip level (`Rgba16Float`, 8 bytes a texel).
+    pub fn bytes(&self) -> u64 {
+        let (w, h) = self.size();
+        (0..self.mip_levels())
+            .map(|l| u64::from((w >> l).max(1)) * u64::from((h >> l).max(1)) * 8)
+            .sum()
     }
 
     /// The number of mip levels.
