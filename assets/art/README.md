@@ -6,8 +6,8 @@ from its original pixels. Classic never reads them.
 
 ## What ships
 
-Three files (review round 4, `docs/superpowers/rulings/2026-11-20-review-round4.md`), made by
-`scripts/art/make.sh`:
+Twenty-four files (review round 4, `docs/superpowers/rulings/2026-11-20-review-round4.md`).
+Three are made by `scripts/art/make.sh`:
 
 | file                  | size        | what                                                       |
 |-----------------------|-------------|------------------------------------------------------------|
@@ -17,6 +17,9 @@ Three files (review round 4, `docs/superpowers/rulings/2026-11-20-review-round4.
 
 The two `hillback-*` files go together (one without the other is refused). MNTSCRL fades each
 layer in the shader as the palette fades its group, so the art needs no palette.
+
+The other 21, `cred-00.png` ... `cred-20.png` (1280x800, 8x), are the credit pictures as stills
+of the remaster itself, made by `tools/cred-stills` (see "The credit stills" below).
 
 ## Convention
 
@@ -60,6 +63,51 @@ filter differently.
 **Licence.** xbrz-cli and the xbrz-rs library it uses are GPL-3.0-only. They are only run, offline,
 as a tool; only the images they write are shipped, as data. No xBRZ code is linked into or copied
 into this program, and none may be.
+
+## The credit stills
+
+`cargo run -p cred-stills --release` writes all 21 `cred-NN.png` here in about 15 s
+(`--only 4,5` for some, `--out DIR` elsewhere, `--frames DIR` to also keep each full render).
+For each slot in `tools/cred-stills/src/table.rs` it renders the slot's part at its tick in the
+default smooth look (no `--experiment`), 4:3 at 2560x1920, clamps it to the display range,
+reduces it by area in linear light to 1280x800 (a picture row is 1.2 units, so the 4:3 frame's
+2560x1920 maps onto 1280x800 and circles stay round on screen), applies the slot's mask, and
+writes the PNG: RGB when opaque, else RGBA with straight alpha (premultiplied on load).
+
+| slot | part | tick | mask | notes |
+|---|---|---|---|---|
+| 00 | alku | 4656 | opaque | Code/Psi/Trug/Wildfire; the original's text was edited |
+| 01 | u2a | 1330 | opaque | the original is staged; the closest pose, three ships in frame |
+| 02 | pam | 324 | opaque | |
+| 03 | beglogo | 161 | opaque | |
+| 04 | glenz | 1541 | edge black | |
+| 05 | tunneli | 745 | edge black, soft closing 16 px | the black between dense dots kept |
+| 06 | techno | 647 | opaque | smooth's circles, without the original's aliasing |
+| 07 | techno | 1506 | opaque | |
+| 08 | techno | 3748 | rectangle x 44-277 of 320 | the troll painting without its stage |
+| 09 | mntscrl | 409 | opaque | |
+| 10 | lnszoom | 597 | edge black | no pentagram (edited into the original) |
+| 11 | lnszoom | 2561 | edge black | |
+| 12 | plzpart | 719 | opaque | the full 4:3 frame (the original is letterboxed) |
+| 13 | plzpart | 3084 | edge black | |
+| 14 | minvball | 1487 | edge black | the ring out on the floor |
+| 15 | rayscrl | 1020 | opaque | |
+| 16 | 3dsinfld | 549 | glow above unit 95 | the dim night sky fades into CRED's backdrop |
+| 17 | jplogo | 262 | opaque | the jelly with its stage |
+| 18 | u2e | 1138 | opaque | the full 4:3 frame (the original is letterboxed) |
+| 19 | endlogo | 544 | edge black | |
+| 20 | cred | 7429 (screen 20, tau 169) | glow | CRED's own screen, rendered 6 times, each showing the last |
+
+Masks: *edge black* makes the near-black (every channel at most 6/255) connected to the frame's
+edge transparent, the edge soft over about a pixel, and checks that the transparent share is
+within 12 points of the original picture's background share; *soft closing* also keeps black
+where artwork is dense around it; *rectangle* keeps a rectangle; *glow* fades the alpha with
+brightness (2/255 to 24/255) so a dim, not black, surround blends into CRED's backdrop.
+
+**These are snapshots.** When a part's smooth look changes, run the tool again, look at the
+pictures, re-bless the CRED smooth goldens (`SRR_BLESS=1 cargo test -p credscrl`) and commit the
+files. On one adapter a re-run writes the same bytes; another adapter may round a value
+differently here and there, so the files are committed rather than made at build time.
 
 ## Making another
 

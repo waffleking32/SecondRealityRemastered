@@ -63,6 +63,8 @@ Exports run without a window and need `ffmpeg` (and `ffprobe` for the tests) on 
   else `libx264`. Pass `--codec libx264` if the GPU encoder still fails.
 - `--crf N`: constant rate factor.
 - `SRR_EXPORT_LIMIT=SECONDS`: export only the first seconds, for quick tests.
+- `--at TICK`: start at this tick of the part (70.086 a second) instead of its start; the
+  music starts there too.
 
 ## Notes
 
@@ -76,7 +78,10 @@ Exports run without a window and need `ffmpeg` (and `ffprobe` for the tests) on 
   dropped into `assets/art/` (see its README) and is compiled into the executable; art is drawn
   filtered, not as blocks. Two pictures ship with art (made by `scripts/art/make.sh`): the
   RAYSCRL sword and MNTSCRL's tree and sky (xBRZ 4x, the sky de-dithered first); without those
-  files they too are drawn as their pixels. `cargo run -p picture-review --release -- DIR`
+  files they too are drawn as their pixels. The 21 credit pictures ship as 1280x800 stills of
+  the remaster itself, each taken from its part at the moment the original picture shows
+  (`cargo run -p cred-stills --release`; they are snapshots, to be made again when a part's
+  smooth look changes). `cargo run -p picture-review --release -- DIR`
   dumps each picture into `DIR`: at 1× (`src/`, and `art-src/` for the art recipe), filtered
   (`bicubic/`), as smooth draws it (`sharp/`), and the two side by side (`pairs/`, `crops/`);
   `--mag M` sets the output pixels per source column.

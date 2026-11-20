@@ -207,6 +207,10 @@ Twenty-one `Enhanced` textures (160×100 at 4× = 640×400 each), one per screen
 screen. Mask rule `Green`. The slide/iris compositing reads α instead of the g channel. The
 CR-M1 backdrop is unchanged. Names `cred-00` … `cred-20`.
 
+> Amended in review round 4 (2026-11-20, ruling R4-C1): the 21 `cred-NN` files ship (1280×800
+> stills of the remaster, `tools/cred-stills`), the backdrop is built from the art where there is
+> some, and only the screen on show and the next are decoded and on the GPU at a time.
+
 ### 4.4 TECHNO
 
 The troll, mask `None`, name `troll`. The flash fade adds its 6-bit offset to the palette and

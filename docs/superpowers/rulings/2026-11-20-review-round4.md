@@ -401,3 +401,117 @@ _tick350.png`, 1:1 4K crops `crop_bore_1to1.png` (and `bore_before_after.png`),
   texture with the painting's streaks), light tuning against the painting per face (an offline
   fit of the two lights' directions and colours), and decisions 1–4 of the proposal (camera
   drift, 9:16 framing, FUTURE's bore).
+
+## The credit pictures as stills of the remaster (`cred-stills`, ruling R4-C1)
+
+### Asked
+
+"Images used here should be hi-res images pulled from the remastered version." Proposal
+`round3/proposals/cred.md`, recommendation 1 with the owner's decisions: an offline tool, k = 8
+(1280×800 a picture), the closest real remaster moment for the edited originals (00, 01, 10),
+the full 4:3 frame for 12 and 18, picture 06 as smooth draws it, 17 opaque with its stage, 20
+the recursive picture of the remaster's own credits screen; the default smooth look, rendered
+after the round's earlier tasks; the backdrop built from the art; only the current and next
+screen's picture decoded; `--at` for exports.
+
+### Built
+
+- **`--at TICK`** for `--frames` and `--export` (`bins/remastered/src/export.rs`
+  `tick_seconds`, `frame_seconds`; `cli.rs`): frame i shows tick + i·70.086/fps, the music is
+  that stretch of the part's (`srr_music::render_wav_from`). `tick / TICK_HZ` lands one ulp
+  below the tick for 2,328 of the ticks 0–59,999 (43 the first), which classic would floor to
+  the tick before, so `tick_seconds` steps up to the first `f64` whose `whole_tick` is the tick.
+  Without `--at` every frame time is `i/fps` exactly, as before.
+- **`tools/cred-stills`** (`src/table.rs` the 21 slots as data, `src/lib.rs` the image work,
+  `src/main.rs` the run; `assets/art/README.md` has the table and the recipe). Each slot's part
+  is made through the player's registry in smooth with no experiment, rendered 4:3 at 2560×1920
+  (4 samples, as the player), read back as linear floats (`read_f16`), clamped as the tonemap
+  does, reduced by area in linear light to 1280×800 (2:1 across, 2.4:1 down: the picture's rows
+  are 1.2 units, so the 4:3 frame fills the 4:3 slot and circles stay round), masked, and
+  written as 8-bit PNG: RGB when opaque, else RGBA with straight alpha (the art slot
+  premultiplies on load; the task's "premultiplied" is what the slot holds after loading).
+  The masks: *Opaque*; *EdgeBlack* (near-black ≤ 6/255 4-connected to the frame's edge cut,
+  computed at 2560×1920 so the reduction gives about one soft pixel of edge; the transparent
+  share must be within 12 points of the original picture's edge-connected black); *Rect*
+  (area coverage of a rectangle in frame units); *Glow* (new, see deviations). The whole run
+  takes about 15 s on Dozen.
+- **The 21 files** `assets/art/cred-00.png` … `cred-20.png`, 7,362,405 bytes. A second run
+  wrote byte-identical files on Dozen. Another adapter rounds floats in its own way (the
+  effects' shaders, the MSAA resolve), so its run may differ by a step in some pixels; that is
+  why the files are committed rather than made at build time.
+- **CRED** (`effects/credscrl/src/pass.rs`): `CredPass` no longer decodes all 21 pictures.
+  Smooth makes a screen resident on its first draw and keeps only it and the next. A thread
+  prepares the next (`validate_art`, the CPU mips as `Rgba16Float` bytes,
+  `ArtImage::levels`, and the backdrop) during the current screen, and the pass uploads it
+  (`Enhanced::from_levels`) on the first frame after it is ready. A seek loads on the spot.
+  `Cred::prepare` loads screen 0 in smooth, so the part's first frame does not. Classic binds a
+  1×1 stand-in picture and never decodes or reads art. `CredPass::with_art` and
+  `Cred::with_art` take the screens' art (tests, and the tool's slot 20).
+- **The backdrop from the art** (`backdrop::build_from_art`): the art boxed down to 160×100 in
+  linear light, its alpha the artwork's weight, through the same weighted blur and gain.
+- **Tests:** `export.rs` (the tick round trip for 40,000 ticks, frame times, an `--at` export
+  against direct renders and the plain export's audio, the past-the-end refusal), `cli.rs`,
+  `srr-music` `render_wav_from_is_the_whole_songs_stretch`; `credscrl`
+  `art_of_the_picture_builds_its_backdrop`, `smooth_keeps_two_screens_resident` (and the GPU
+  bytes at k = 8), `classic_never_reads_art` (junk bytes as art: classic byte-identical on all
+  21 screens, nothing loaded), `lazy_loading_is_deterministic` (a sequence across screen changes
+  equals a fresh pass per frame), `smooth_draws_the_art` (block means of the drawn picture equal
+  the art's within 3/255 on screens 0, 9 and 15), the sharp-pixel test now on the index path;
+  `cred-stills` unit tests for the reduction, the masks and the PNG, and
+  `every_slot_has_a_file_of_the_right_size` (1280×800, alpha present exactly when the mask is
+  not opaque).
+- **Goldens re-blessed (smooth only):** `cred-{50,200,330,3417}-smooth-{320x180,180x320}.png`.
+  No classic golden moved.
+
+### Numbers
+
+- **Executable** (`target/release/remastered`): 21,456,800 bytes at the start of this task,
+  28,917,912 after (+7,461,112; the PNGs are 7,362,405). Main as pushed was 20,268,672.
+- **GPU memory:** a k = 8 picture with its 11 mips is 10,922,544 bytes. CRED now holds at most
+  two, 21.8 MB, where decoding all 21 eagerly would hold 229.4 MB.
+- **Screen changes** (`measure_screen_change`, ignored test, release, 3840×2160 at 120 fps,
+  ticks 150–800, Dozen): median frame 0.48 ms; the frames at the screen changes (363, 726)
+  0.35–0.44 ms; the two frames that upload a prefetched picture 3.8 and 4.1 ms (the upload is
+  4.5 ms at most, once a screen, mid-screen, within the 8.3 ms frame); the first frame 9 ms
+  (the coverage target's first creation, as before). `prepare` 217 ms, with screen 0's decode;
+  without the preload the first frame took 83 ms.
+- **Transparent shares** (still / original): 04 66/62 %, 05 66/68, 08 27/27 (rectangle),
+  10 60/59, 11 58/52, 13 43/42, 14 48/46, 16 20/46 (glow), 19 57/56, 20 42/86 (glow).
+
+### Deviations from the proposal
+
+- **Ticks.** 01 is tick 1330, not 1327: at 1327 the big ship is cut by the top edge; at 1330
+  all three ships are in frame, closest to the staged original. 14 is 1487, not 1527: the
+  original shows the ball ring out on the floor, which 1527 no longer has (classic at 1525 has
+  not either; frames 1480–1490 do).
+- **Slot 05 (TUNNELI):** a plain EdgeBlack cut 97 % (the 1280-pixel dots no longer touch, so
+  the fill runs between them all; the 160×100 original's dots closed the tunnel). A hard
+  morphological closing gave blocky shapes, so EdgeBlack takes a *soft closing*: where the
+  blurred share of artwork (σ ≈ 16 render pixels) is from 0.02 to 0.045 the black eases to
+  opaque. Dense dots keep their black, sparse ones keep only a faint shadow; 66 % transparent.
+- **Slot 16 (3DSINFLD):** smooth's sky is a dim gradient, not black, so EdgeBlack cut only
+  11 %. Opaque failed the no-bars rule (CR-M1: 6.7 % dark rows at 9:16), so it takes a new mask,
+  *Glow*: alpha eases with the brightest channel from 2/255 to 24/255, with rows from unit 95
+  down kept opaque (the dark far ridge). The sky fades into CRED's backdrop.
+- **Slot 20 (recursive):** opaque failed the no-bars rule too (3 % dark columns at 16:9: the
+  render's margins are near-black), and EdgeBlack cut a jagged contour through the backdrop's
+  glow, so it is *Glow* without a floor. Its share settles over passes (8, 37, 41, 41.8, 42.0,
+  42.0 %), so 6 passes, not 2–3. It is the only slot exempt from the share check: its
+  composition is the remaster's screen, not the original's.
+- **Before/after GPU memory:** before this task no cred art existed, so CRED held 21 small
+  decoded 160×100 pictures; the 229 MB is what bundling k = 8 art without lazy loading would
+  have cost.
+- The proposal's "+6 MB" is 7.4 MB: the cut-outs are RGBA and slot 05's soft dots compress worse.
+
+### Left to the owner's eye
+
+Contact sheets (original | new on grey, 6 slots each) under
+`/home/ew/.cache/srr-scratch/round4/cred-stills/sheet-final-{0,1,2,3}.png`; 1:1 crops before |
+after at 3840×2160 and 2160×3840 `crop-{01,09,15}-{3840x2160,2160x3840}.png`; the four shapes
+of screens 9, 15 and 20 `full-shapes.png`.
+
+- Slot 05's soft dot shadows, and the tunnel's centre now showing CRED's backdrop.
+- Slot 19: smooth's ENDLOGO framing cuts "FU" at the top a little more than the original.
+- Slot 15: the comet is still pixelated in smooth's RAYSCRL, so it is in the still too.
+- Slot 20's look: the remaster's own screen, the nested copies fading into the backdrop.
+- Slots 06, 12 and 18 as decided (06 without the aliasing pattern; 12 and 18 unletterboxed).
