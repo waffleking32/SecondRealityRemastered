@@ -111,7 +111,9 @@ fn letters(nut: i32, face: i32, p: vec2<f32>) -> f32 {
 }
 
 // One nut in its object frame: (distance in apothems, material).
-fn nut_map(q: vec3<f32>, nut: i32) -> vec2<f32> {
+// `threaded` false: the bore a plain cylinder at the thread's root radius (the soft shadows'
+// scene, see `soft_shadow`).
+fn nut_map(q: vec3<f32>, nut: i32, threaded: bool) -> vec2<f32> {
     let half = u.cam.y;
     let ang = atan2(q.y, q.x);
     let sector = round(ang / (PI / 3.0));
@@ -135,7 +137,10 @@ fn nut_map(q: vec3<f32>, nut: i32) -> vec2<f32> {
         let pitch = u.bore.w;
         let ph = fract(q.z / pitch - ang / TAU);
         let e = abs(ph - 0.5) * pitch;
-        var rs = u.bore.y - clamp((e - pitch / 16.0) * SQRT3, 0.0, u.bore.z);
+        var rs = u.bore.y;
+        if (threaded) {
+            rs -= clamp((e - pitch / 16.0) * SQRT3, 0.0, u.bore.z);
+        }
         rs = max(rs, rim - (half - az));
         let hole = (rs - r) * 0.5;
         if (hole > d) {
@@ -164,7 +169,7 @@ fn to_object(p: vec3<f32>, n: Nut) -> vec3<f32> {
 }
 
 // The scene: (distance, material, nut).
-fn map(p: vec3<f32>) -> vec3<f32> {
+fn map_scene(p: vec3<f32>, threaded: bool) -> vec3<f32> {
     var best = vec3<f32>(1e9, BODY, 0.0);
     for (var i = 0; i < 2; i++) {
         let n = u.nuts[i];
@@ -175,13 +180,17 @@ fn map(p: vec3<f32>) -> vec3<f32> {
             }
             continue;
         }
-        let h = nut_map(to_object(p, n), i);
+        let h = nut_map(to_object(p, n), i, threaded);
         let d = h.x * n.t.w;
         if (d < best.x) {
             best = vec3<f32>(d, h.y, f32(i));
         }
     }
     return best;
+}
+
+fn map(p: vec3<f32>) -> vec3<f32> {
+    return map_scene(p, true);
 }
 
 fn dist(p: vec3<f32>) -> f32 {
@@ -271,12 +280,20 @@ fn soft_shadow(p: vec3<f32>, l: vec3<f32>) -> f32 {
     if (s.y < 0.0) {
         return 1.0;
     }
+    // Marched through the scene without the thread's crests (a plain bore at the root radius;
+    // the bore's own surfaces are lit by `bore_light`). The penumbra comes from the ray's
+    // closest approach between two steps (Aaltonen's estimate), not just at the steps, so it
+    // does not band where the steps fall.
     var res = 1.0;
     var t = 0.01;
-    for (var i = 0; i < 72; i++) {
-        let h = dist(p + l * t);
-        res = min(res, 6.0 * h / t);
-        t += clamp(h, 0.003, 0.12);
+    var ph = 1e10;
+    for (var i = 0; i < 96; i++) {
+        let h = map_scene(p + l * t, false).x;
+        let y = h * h / (2.0 * ph);
+        let d = sqrt(max(h * h - y * y, 0.0));
+        res = min(res, 6.0 * d / max(t - y, 1e-4));
+        ph = h;
+        t += clamp(h, 0.0015, 0.12);
         if (t > s.y || res < 0.002) {
             break;
         }
@@ -353,19 +370,55 @@ const KEY: vec3<f32> = vec3<f32>(0.52, 0.515, 0.5);
 const BODY_ALBEDO: vec3<f32> = vec3<f32>(0.55, 0.58, 0.64);
 
 // The key light's visibility at a surface point: its soft shadow, faded out as the light grazes.
-fn key_shadow(p: vec3<f32>, n: vec3<f32>, t: f32) -> f32 {
+// Light reaching a point in the bore (object frame `q`) along the object-frame direction `lo`:
+// the light must leave through the end face without crossing the bore's wall (the root
+// cylinder, widened by the countersink). Sixteen points at fixed fractions of the way to the end
+// face give the narrowest margin to the wall, as a penumbra: a smooth function of the point, so
+// it does not band as a marched shadow does on the concave wall. Other occluders are ignored.
+fn bore_light(q: vec3<f32>, lo: vec3<f32>) -> f32 {
+    let half = u.cam.y;
+    if (abs(lo.z) < 1e-4) {
+        return 0.0;
+    }
+    let tp = (sign(lo.z) * half - q.z) / lo.z;
+    var res = 1.0;
+    for (var i = 1; i <= 16; i++) {
+        let t = tp * f32(i) / 16.0;
+        let x = q + lo * t;
+        let allowed = max(u.bore.y, u.bore.x - (half - abs(x.z)));
+        res = min(res, 6.0 * (allowed - length(x.xy)) / (t + 0.01));
+    }
+    let r = clamp(res, 0.0, 1.0);
+    return r * r * (3.0 - 2.0 * r);
+}
+
+fn key_shadow(p: vec3<f32>, n: vec3<f32>, t: f32, mat: f32, nut: i32) -> f32 {
     let l = u.key.xyz;
     let ndl = dot(n, l);
     if (ndl <= 0.0) {
         return 0.0;
     }
+    let fade = smoothstep(0.0, 0.08, ndl);
+    if (mat > 1.5) {
+        let nn = u.nuts[nut];
+        let lo = vec3<f32>(dot(nn.c0.xyz, l), dot(nn.c1.xyz, l), dot(nn.c2.xyz, l));
+        return bore_light(to_object(p, nn), lo) * fade;
+    }
     // Off the surface by the hit tolerance and then some, so the march never shadows the
     // surface it starts on (acne at the grazing key light).
-    return soft_shadow(p + n * (0.004 + 2.0 * u.misc.y * t), l) * smoothstep(0.0, 0.08, ndl);
+    return soft_shadow(p + n * (0.004 + 2.0 * u.misc.y * t), l) * fade;
 }
 
 // Shades a surface; `sh` is its key-light visibility (`key_shadow`).
-fn shade(px_dir: vec3<f32>, t: f32, mat: f32, n: vec3<f32>, ao: f32, nut: i32, sh: f32) -> vec3<f32> {
+fn shade(
+    px_dir: vec3<f32>,
+    t: f32,
+    mat: f32,
+    n: vec3<f32>,
+    ao: f32,
+    nut: i32,
+    sh: f32,
+) -> vec3<f32> {
     let p = px_dir * t;
     let v = -px_dir;
     let l = u.key.xyz;
@@ -397,8 +450,8 @@ fn shade(px_dir: vec3<f32>, t: f32, mat: f32, n: vec3<f32>, ao: f32, nut: i32, s
         if (mat > 1.5) {
             ks = 0.3;
             ex = 60.0;
-            kd = 0.45;
-            ke = 1.1;
+            kd = 0.6;
+            ke = 1.6;
         }
         let spec = (ks + 0.3 * fres) * pow(ndh, ex) * (ex + 8.0) / 40.0;
         c = BODY_ALBEDO * kd * (KEY * ndl * sh + fill + amb) + spec * KEY * sh
@@ -534,7 +587,7 @@ fn shade_surface(d: vec3<f32>, s: Surface, c: Surface, c_sh: f32) -> vec3<f32> {
     // centre's shadow; elsewhere it marches its own.
     var sh = c_sh;
     if (!(c.hit && s.nut == c.nut && s.mat == c.mat && abs(s.t - c.t) < 0.03)) {
-        sh = key_shadow(d * s.t, s.n, s.t);
+        sh = key_shadow(d * s.t, s.n, s.t, s.mat, i32(s.nut));
     }
     return shade(d, s.t, s.mat, s.n, s.ao, i32(s.nut), sh);
 }
@@ -547,7 +600,7 @@ fn fs_shade(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let d = ray_dir(pos.xy);
     var c_sh = 0.0;
     if (c.hit) {
-        c_sh = key_shadow(d * c.t, c.n, c.t);
+        c_sh = key_shadow(d * c.t, c.n, c.t, c.mat, i32(c.nut));
         col = shade(d, c.t, c.mat, c.n, c.ao, i32(c.nut), c_sh);
     }
     let size = vec2<u32>(u.fade.zw);
