@@ -4,7 +4,7 @@
 //! `src/` (the 1× picture in its palette, which `assets/art/README.md`'s recipe starts from),
 //! `art-src/` (the 1× sources of the art slots whose source is not one `src/` picture: the RAYSCRL
 //! `sword` cut out, RGBA, and MNTSCRL's `hillback-leaves`, RGBA, and `hillback-sky`, RGB; review
-//! round 4, `tools/art/make.sh`),
+//! round 4, `scripts/art/make.sh`),
 //! `bicubic/` (the filtered picture: the CPU Catmull-Rom, what smooth drew before sharp pixels and
 //! what replacement art still gets), `sharp/` (the picture through the real `picture_pixels`), and
 //! `pairs/` and `crops/` with the two side by side. `--mag M` is output pixels per source column

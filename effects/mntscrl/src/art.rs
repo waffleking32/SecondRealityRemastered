@@ -1,5 +1,5 @@
 //! The 1× sources of MNTSCRL's replacement art (review round 4), which
-//! `picture-review` writes and `tools/art/make.sh` upscales into
+//! `picture-review` writes and `scripts/art/make.sh` upscales into
 //! `assets/art/hillback-leaves.png` and `assets/art/hillback-sky.png`.
 //!
 //! HILLBACK splits in two layers, so the shader can fade each as the palette

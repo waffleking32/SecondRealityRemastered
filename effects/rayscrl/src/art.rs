@@ -1,5 +1,5 @@
 //! The 1× source of the RAYSCRL sword's replacement art (review round 4),
-//! which `picture-review` writes and `tools/art/make.sh` upscales into
+//! which `picture-review` writes and `scripts/art/make.sh` upscales into
 //! `assets/art/sword.png`: the strip (`MIEKKA.SCI`'s first 34 rows, 400×34)
 //! in its palette, RGBA, alpha 255 where the index is not 0 (the strip's ink,
 //! smooth's cut-out) and 0 elsewhere. Colours are the palette's 6-bit values

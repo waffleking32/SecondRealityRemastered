@@ -141,7 +141,7 @@ fn the_round_four_slots_have_their_sizes_and_alpha() {
     }
 }
 
-/// The three files are shipped (review round 4) at 4x, as `tools/art/make.sh` writes them.
+/// The three files are shipped (review round 4) at 4x, as `scripts/art/make.sh` writes them.
 #[test]
 fn the_round_four_art_is_shipped_at_four_times() {
     for n in ["sword", "hillback-leaves", "hillback-sky"] {

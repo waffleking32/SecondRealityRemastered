@@ -14,8 +14,8 @@
 //! `Enhanced` 400×34 with mips: linear colour premultiplied by the mask
 //! `index ≠ 0`, alpha the mask; read as sharp pixels by `picture_pixels`,
 //! review round 3), or in its place the `sword` replacement art (review
-//! round 4: premultiplied, read as its own sharp texels by
-//! `picture_art_pixels`), with a linear clamping sampler, and the scene's constants
+//! round 4: premultiplied, filtered by `picture_sample` at the level in the
+//! art's own texels), with a linear clamping sampler, and the scene's constants
 //! in a uniform block, all from [`crate::scene`] and [`crate::strip`].
 //!
 //! Not adapted from the port: the port draws the original's blitter. The
