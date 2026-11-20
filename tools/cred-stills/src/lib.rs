@@ -29,8 +29,9 @@ pub const FRAME_UNITS: (f64, f64) = (320.0, 240.0);
 pub const NEAR_BLACK: f32 = 6.0;
 /// How far a cut-out's transparent share may be from the original picture's background share.
 pub const SHARE_TOLERANCE: f64 = 0.12;
-/// [`Mask::Glow`]'s ease above its floor, in units.
-pub const FLOOR_RAMP: f64 = 12.0;
+/// [`Mask::Sky`]: how far (the largest channel's difference, 8-bit display units) a row's
+/// sky may be from the row above's to be followed down.
+pub const SKY_STEP: f32 = 6.0;
 /// The passes of the recursive slot: its cut-out share settles by about the sixth (0, 8, 25,
 /// 21, 23, 22 %).
 pub const RECURSION_PASSES: usize = 6;
@@ -238,25 +239,87 @@ pub fn edge_black(frame: &Image, close: usize) -> Vec<f32> {
 }
 
 /// [`Mask::Glow`]'s coverage: a smoothstep of each pixel's brightest channel (display value,
-/// 8-bit units) from `lo` to `hi`, and 1 from `floor` units down (eased in over
-/// [`FLOOR_RAMP`] units above it).
-pub fn glow(frame: &Image, lo: f32, hi: f32, floor: f64) -> Vec<f32> {
-    let smooth = |t: f32| {
-        let t = t.clamp(0.0, 1.0);
-        t * t * (3.0 - 2.0 * t)
-    };
-    let unit = FRAME_UNITS.1 / frame.h as f64;
+/// 8-bit units) from `lo` to `hi`.
+pub fn glow(frame: &Image, lo: f32, hi: f32) -> Vec<f32> {
     frame
+        .px
+        .iter()
+        .map(|p| {
+            let v = 255.0 * srgb::encode(p[0].max(p[1]).max(p[2]));
+            smoothstep(lo, hi, v)
+        })
+        .collect()
+}
+
+fn smoothstep(lo: f32, hi: f32, v: f32) -> f32 {
+    let t = ((v - lo) / (hi - lo)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// [`Mask::Sky`]: the frame with its sky cut out, premultiplied. Each row's sky colour is
+/// followed down from the top row (all sky): the mean of the row's pixels within [`SKY_STEP`]
+/// of the row above's sky, or that sky again where the row has none. A pixel's difference from
+/// its row's sky is the sum of its channels' (display values, 8-bit units). Down each column
+/// from the top, alpha is a smoothstep of the difference from `lo` to `hi` that never falls
+/// (artwork seen against a sky, a landscape's, has only sky above it), with the sky's share
+/// taken out of the colour, so an edge pixel half sky keeps only its artwork. Below the first
+/// artwork in a column everything stays opaque: a dark crest, or a streak or pool of sky colour
+/// within the artwork, too.
+pub fn sky(frame: &Image, lo: f32, hi: f32) -> Image {
+    let (w, h) = (frame.w, frame.h);
+    let display = |p: &[f32; 4]| [p[0], p[1], p[2]].map(|c| 255.0 * srgb::encode(c));
+    let shown: Vec<[f32; 3]> = frame.px.iter().map(display).collect();
+    // Each row's sky, display and linear.
+    let mut row_sky: Vec<[f32; 3]> = Vec::with_capacity(h);
+    let mut above = {
+        let mut row: Vec<[f32; 3]> = shown[..w].to_vec();
+        std::array::from_fn(|c| {
+            row.sort_by(|a, b| a[c].total_cmp(&b[c]));
+            row[w / 2][c]
+        })
+    };
+    for y in 0..h {
+        let near: Vec<&[f32; 3]> = shown[y * w..(y + 1) * w]
+            .iter()
+            .filter(|p| (0..3).all(|c| (p[c] - above[c]).abs() <= SKY_STEP))
+            .collect();
+        if !near.is_empty() {
+            above =
+                std::array::from_fn(|c| near.iter().map(|p| p[c]).sum::<f32>() / near.len() as f32);
+        }
+        row_sky.push(above);
+    }
+    let diff: Vec<f32> = shown
+        .iter()
+        .enumerate()
+        .map(|(i, p)| (0..3).map(|c| (p[c] - row_sky[i / w][c]).abs()).sum())
+        .collect();
+    // Down each column from the top, alpha is the smoothstep of the difference and never
+    // falls: below artwork nothing is sky.
+    let mut alpha = vec![0.0f32; w * h];
+    for x in 0..w {
+        let mut a = 0.0f32;
+        for y in 0..h {
+            let i = y * w + x;
+            a = a.max(smoothstep(lo, hi, diff[i]));
+            alpha[i] = a;
+        }
+    }
+    let px = frame
         .px
         .iter()
         .enumerate()
         .map(|(i, p)| {
-            let y = ((i / frame.w) as f64 + 0.5) * unit;
-            let below = smooth(((y - (floor - FLOOR_RAMP)) / FLOOR_RAMP) as f32);
-            let v = 255.0 * srgb::encode(p[0].max(p[1]).max(p[2]));
-            smooth((v - lo) / (hi - lo)).max(below)
+            let a = alpha[i];
+            if a >= 1.0 {
+                return *p;
+            }
+            let s = row_sky[i / w].map(|v| srgb::decode(v / 255.0));
+            let [r, g, b] = std::array::from_fn(|c| (p[c] - (1.0 - a) * s[c]).max(0.0));
+            [r, g, b, a]
         })
-        .collect()
+        .collect();
+    Image { w, h, px }
 }
 
 /// [`Mask::Rect`]'s coverage of each pixel of a `w × h` frame: the share of its area (in the
@@ -278,11 +341,13 @@ pub fn still(slot: &Slot, frame: &Image) -> Image {
         Mask::Opaque => None,
         Mask::EdgeBlack { close } => Some(edge_black(frame, close)),
         Mask::Rect { x0, x1, y0, y1 } => Some(rect(frame.w, frame.h, x0, x1, y0, y1)),
-        Mask::Glow { lo, hi, floor } => Some(glow(frame, lo, hi, floor)),
+        Mask::Glow { lo, hi } => Some(glow(frame, lo, hi)),
+        Mask::Sky { .. } => None,
     };
-    let masked = match &mask {
-        Some(m) => frame.masked(m),
-        None => frame.clone(),
+    let masked = match (&mask, slot.mask) {
+        (Some(m), _) => frame.masked(m),
+        (None, Mask::Sky { lo, hi }) => sky(frame, lo, hi),
+        (None, _) => frame.clone(),
     };
     masked.reduce(STILL.0, STILL.1)
 }
@@ -391,17 +456,93 @@ mod tests {
         let mut img = flat(3, 1, 0.0);
         img.px[1] = [srgb::decode(13.0 / 255.0); 4];
         img.px[2] = [1.0; 4];
-        let m = glow(&img, 2.0, 24.0, 240.0);
+        let m = glow(&img, 2.0, 24.0);
         assert_eq!(m[0], 0.0);
         assert!((m[1] - 0.5).abs() < 0.01, "{}", m[1]);
         assert_eq!(m[2], 1.0);
-        // Below the floor every pixel is opaque, above the ramp only the bright.
-        let dark = flat(1, 24, 0.0);
-        let m = glow(&dark, 2.0, 24.0, 120.0);
-        assert_eq!(m[23], 1.0);
-        assert_eq!(m[0], 0.0);
-        assert_eq!(m[12], 1.0);
-        assert!(m[11] > 0.5 && m[9] < 0.5);
+    }
+
+    /// A 40 × 30 frame: a sky darkening upward to a band brighter than the old glow's
+    /// opaque end (blue 40/255) at the horizon, a bright field below a slanted ridge, a dark
+    /// purple crest on the field touching the sky, and a sky-coloured pool inside the field.
+    fn sky_scene() -> Image {
+        let lin = |c: [f32; 3]| c.map(|v| srgb::decode(v / 255.0));
+        let mut img = flat(40, 30, 0.0);
+        for y in 0..30 {
+            for x in 0..40 {
+                let sky = [0.2 * y as f32, 0.3 * y as f32, (2.5 * y as f32).min(40.0)];
+                let ridge = 18 + x / 8;
+                let c = if y < ridge {
+                    sky
+                } else if (x, y) == (20, 26) {
+                    [0.2 * 26.0, 0.3 * 26.0, 40.0]
+                } else if x < 8 && y < ridge + 2 {
+                    [9.0, 0.0, 18.0]
+                } else {
+                    [0.0, 90.0, 200.0]
+                };
+                let [r, g, b] = lin(c);
+                img.px[y * 40 + x] = [r, g, b, 1.0];
+            }
+        }
+        img
+    }
+
+    #[test]
+    fn the_sky_is_cut_to_the_horizon() {
+        let img = sky_scene();
+        let out = sky(&img, 3.0, 24.0);
+        let a = |x: usize, y: usize| out.px[y * 40 + x][3];
+        // All the sky is transparent, its bright band at the horizon too.
+        for y in 0..18 {
+            for x in 0..40 {
+                assert_eq!(a(x, y), 0.0, "sky at {x} {y}");
+            }
+        }
+        assert_eq!(a(39, 21), 0.0, "the horizon band");
+        // The field, the dark crest and the enclosed sky-coloured pool stay.
+        assert_eq!(a(30, 29), 1.0);
+        assert!(a(3, 19) > 0.95, "the crest: {}", a(3, 19));
+        assert_eq!(a(20, 26), 1.0, "the pool is not the sky");
+        // Opaque pixels keep their colour.
+        assert_eq!(out.px[29 * 40 + 30], img.px[29 * 40 + 30]);
+    }
+
+    /// A streak of sky colour inside the dark crest, reaching its top edge through a pixel
+    /// half sky: no hole through the artwork, alpha never falls going down a column.
+    #[test]
+    fn the_sky_leaks_into_no_artwork() {
+        let mut img = sky_scene();
+        let (s, c) = (img.px[17 * 40 + 4], img.px[18 * 40 + 3]);
+        img.px[18 * 40 + 4] = std::array::from_fn(|k| 0.5 * s[k] + 0.5 * c[k]);
+        img.px[19 * 40 + 4] = img.px[19 * 40 + 20];
+        let out = sky(&img, 3.0, 24.0);
+        let (edge, below) = (out.px[18 * 40 + 4][3], out.px[19 * 40 + 4][3]);
+        assert!(edge > 0.3 && below >= edge, "edge {edge}, below {below}");
+        for x in 0..40 {
+            let mut last = 0.0;
+            for y in 0..30 {
+                let a = out.px[y * 40 + x][3];
+                assert!(a >= last, "{x} {y}: {a} < {last}");
+                last = a;
+            }
+        }
+    }
+
+    #[test]
+    fn the_sky_is_unmixed_from_its_edge() {
+        // A pixel half sky, half field: its alpha partial, the sky's share taken out.
+        let mut img = sky_scene();
+        let (s, f) = (img.px[17 * 40], img.px[29 * 40 + 30]);
+        let mixed: [f32; 4] = std::array::from_fn(|c| 0.5 * s[c] + 0.5 * f[c]);
+        img.px[17 * 40] = mixed;
+        let out = sky(&img, 3.0, 24.0);
+        let p = out.px[17 * 40];
+        assert!(p[3] > 0.4, "{p:?}");
+        for c in 0..3 {
+            let want = (mixed[c] - (1.0 - p[3]) * s[c]).max(0.0);
+            assert!((p[c] - want).abs() < 1e-6, "{c}: {p:?}");
+        }
     }
 
     #[test]

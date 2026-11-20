@@ -15,10 +15,14 @@ pub enum Mask {
     /// Opaque where the frame is bright, fading to transparent where it is dark: alpha is a
     /// smoothstep of the brightest channel's display value from `lo` to `hi` (8-bit units). For
     /// a frame whose dark is a dim glow rather than black (CRED's own screen, with smooth's
-    /// backdrop, or a dim night sky), so it fades into CRED's backdrop without a contour. Rows
-    /// from `floor` units of the 240-unit frame down stay opaque (dark artwork below a sky),
-    /// the fade easing in over [`crate::FLOOR_RAMP`] units above it; `f64::INFINITY`: none.
-    Glow { lo: f32, hi: f32, floor: f64 },
+    /// backdrop), so it fades into CRED's backdrop without a contour.
+    Glow { lo: f32, hi: f32 },
+    /// The sky cut out: transparent where the frame is its row's sky colour, from the top down
+    /// to the artwork, easing to opaque as a pixel's colour leaves the sky's (the channels'
+    /// summed difference, 8-bit display units, from `lo` to `hi`); see [`crate::sky`]. For a
+    /// night sky over a landscape (3DSINFLD's): the whole sky, its bright band at the horizon
+    /// too, gives way to CRED's backdrop, and the artwork keeps its own outline.
+    Sky { lo: f32, hi: f32 },
     /// Opaque inside the rectangle `[x0, x1) × [y0, y1)` of the 320 × 240-unit 4:3 frame,
     /// transparent outside, its edge antialiased.
     Rect { x0: f64, x1: f64, y0: f64, y1: f64 },
@@ -139,12 +143,8 @@ pub const SLOTS: [Slot; 21] = [
         16,
         "3dsinfld",
         549,
-        Mask::Glow {
-            lo: 2.0,
-            hi: 24.0,
-            floor: 95.0,
-        },
-        "the sinus field; smooth's dim night sky fades into CRED's backdrop",
+        Mask::Sky { lo: 3.0, hi: 24.0 },
+        "the sinus field; smooth's night sky cut out to the ridge, CRED's backdrop behind it",
     ),
     slot(17, "jplogo", 262, Opaque, "the jelly, with its stage"),
     slot(18, "u2e", 1138, Opaque, "the city, the full 4:3 frame"),
@@ -153,11 +153,7 @@ pub const SLOTS: [Slot; 21] = [
         RECURSIVE,
         "cred",
         20 * 363 + 169,
-        Mask::Glow {
-            lo: 2.0,
-            hi: 24.0,
-            floor: f64::INFINITY,
-        },
+        Mask::Glow { lo: 2.0, hi: 24.0 },
         "CRED's own screen 20, holding its own still; its dim margins fade out",
     ),
 ];

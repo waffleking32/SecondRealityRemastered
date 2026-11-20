@@ -92,7 +92,7 @@ writes the PNG: RGB when opaque, else RGBA with straight alpha (premultiplied on
 | 13 | plzpart | 3084 | edge black | |
 | 14 | minvball | 1487 | edge black | the ring out on the floor |
 | 15 | rayscrl | 1020 | opaque | |
-| 16 | 3dsinfld | 549 | glow above unit 95 | the dim night sky fades into CRED's backdrop |
+| 16 | 3dsinfld | 549 | sky | the night sky cut out down to the ridge; CRED's backdrop behind it |
 | 17 | jplogo | 262 | opaque | the jelly with its stage |
 | 18 | u2e | 1138 | opaque | the full 4:3 frame (the original is letterboxed) |
 | 19 | endlogo | 544 | edge black | |
@@ -102,7 +102,12 @@ Masks: *edge black* makes the near-black (every channel at most 6/255) connected
 edge transparent, the edge soft over about a pixel, and checks that the transparent share is
 within 12 points of the original picture's background share; *soft closing* also keeps black
 where artwork is dense around it; *rectangle* keeps a rectangle; *glow* fades the alpha with
-brightness (2/255 to 24/255) so a dim, not black, surround blends into CRED's backdrop.
+brightness (2/255 to 24/255) so a dim, not black, surround blends into CRED's backdrop; *sky*
+cuts out a sky over a landscape: each row's sky colour is followed down from the top row, and
+down each column alpha eases from 0 to 1 as a pixel's colour leaves its row's sky (summed
+channel difference 3/255 to 24/255) and never falls again, so the whole sky goes, its bright
+band at the horizon too, the sky's share is taken out of the edge pixels' colour, and nothing
+below the ridge is cut.
 
 **These are snapshots.** When a part's smooth look changes, run the tool again, look at the
 pictures, re-bless the CRED smooth goldens (`SRR_BLESS=1 cargo test -p credscrl`) and commit the
