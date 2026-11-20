@@ -11,7 +11,9 @@ pub enum Experiment {
     /// LNS&ZOOM, smooth: the rotozoomer's plane tilts into a floor with a horizon and depth fog
     /// (review round 4, proposal design A).
     LnszoomTilt,
-    /// ENDLOGO, smooth: the logo in 3D (review round 4; reserved for its prototype).
+    /// ENDLOGO, smooth: the two nuts as ray-marched 3D geometry at the painting's pose, with a
+    /// threaded bore, engraved letters and a slowly sweeping key light (review round 4, first
+    /// milestone).
     Endlogo3d,
 }
 

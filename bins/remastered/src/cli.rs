@@ -90,8 +90,9 @@ pub struct Cli {
     pub bit_depth: BitDepth,
 
     /// Switch on an experimental look to try, by name (repeatable): lnszoom-tilt (LNS&ZOOM's
-    /// rotozoomer as a tilted floor with a horizon, smooth only), endlogo-3d (reserved). The
-    /// default looks are unchanged without it. Applies to the window, the menu and exports.
+    /// rotozoomer as a tilted floor with a horizon, smooth only), endlogo-3d (ENDLOGO's two nuts
+    /// as real 3D geometry with a threaded bore and a sweeping light, smooth only). The default
+    /// looks are unchanged without it. Applies to the window, the menu and exports.
     #[arg(long = "experiment", value_name = "NAME")]
     pub experiment: Vec<Experiment>,
 

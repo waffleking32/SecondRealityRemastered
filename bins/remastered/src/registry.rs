@@ -144,7 +144,7 @@ pub static EFFECTS: &[EffectEntry] = &[
         name: "endlogo",
         title: "ENDLOGO - Future Crew logo",
         music: srr_music::ENDLOGO_START,
-        make: |style, _| Box::new(logos::Logo::endlogo(style)),
+        make: |style, experiments| Box::new(logos::Logo::endlogo_with(style, experiments)),
     },
     // MUSIC0 from order 18, 4,517 polls in: ENDLOGO's music continued.
     EffectEntry {
