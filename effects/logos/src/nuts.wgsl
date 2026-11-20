@@ -457,9 +457,10 @@ fn shade(
         // Dark polished letter floors and walls.
         let q = to_object(p, u.nuts[nut]);
         let r = reflect(px_dir, n);
-        // The lookup's move across the pixel: its footprint on the surface (stretched where
-        // the surface is seen edge on), and the reflected ray's turn, twice the normals' spread.
-        let foot = u.misc.y * t / max(abs(dot(n, v)), 0.05);
+        // The lookup's move across the pixel: its footprint on the surface (the side of a
+        // square of its area, stretched where the surface is seen edge on), and the reflected
+        // ray's turn, twice the normals' spread.
+        let foot = u.misc.y * t / sqrt(max(abs(dot(n, v)), 0.0025));
         let spread = sqrt(max(2.0 * (1.0 - nl), 0.0));
         let env = chrome_env(q, r, foot / u.nuts[nut].t.w * 11.0 + 2.6 * spread)
             * (0.4 + 0.6 * ao);
