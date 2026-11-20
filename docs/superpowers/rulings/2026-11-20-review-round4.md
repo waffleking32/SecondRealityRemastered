@@ -475,6 +475,9 @@ screen's picture decoded; `--at` for exports.
   4.5 ms at most, once a screen, mid-screen, within the 8.3 ms frame); the first frame 9 ms
   (the coverage target's first creation, as before). `prepare` 217 ms, with screen 0's decode;
   without the preload the first frame took 83 ms.
+- **Gate** at the final commit: `cargo test --workspace` 1,068 passed, 0 failed, 11 ignored,
+  0 warnings on Dozen and the same on lavapipe (`SRR_REQUIRE_GPU=1`); clippy clean in debug and
+  release. No tolerance was loosened.
 - **Transparent shares** (still / original): 04 66/62 %, 05 66/68, 08 27/27 (rectangle),
   10 60/59, 11 58/52, 13 43/42, 14 48/46, 16 20/46 (glow), 19 57/56, 20 42/86 (glow).
 
