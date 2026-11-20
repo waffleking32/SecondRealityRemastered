@@ -213,7 +213,7 @@ mechanism, once, for this and the next experiment (`endlogo-3d`).
 - **Geometry.** The hinge is the frame's centre row, which keeps today's scale; the floor nears
   below it and recedes above. D puts the horizon at the peak angle 5 % of the frame's height
   from its top in landscape and 4:3, 28 % in 9:16 (smoothstep of height/width over 0.75–1.5;
-  1:1 is 11 %). At 50° the horizon is higher (above a landscape frame's top, about 15 % down a
+  1:1 is 11 %). At 50° the horizon is higher (above a landscape frame's top, about 20 % down a
   9:16 one). Depth is clamped at 64× the hinge's, where the fog has made it black, so the
   coordinates stay bounded and nothing is NaN above the horizon.
 - **Sampling.** The footprint comes from the hardware derivatives of the unwrapped texel position
@@ -276,6 +276,8 @@ mechanism, once, for this and the next experiment (`endlogo-3d`).
   2.62 % in the ≥ 4 band at 16:9 k 1500 / 1607), so 0.35 is a choice of look: z = 4 is at 35 %
   light, z = 8 at 9 %.
 - New goldens: `lnszoom-tilt-{1896,2796}-smooth-{320x180,180x320}`. No existing golden changed.
+- Gate: `cargo test --workspace` 1,037 passed, 0 failed, 9 ignored on Dozen and on lavapipe
+  (`SRR_REQUIRE_GPU=1`); clippy clean in debug and release. No assets added.
 
 ### Left to the owner's eye
 
