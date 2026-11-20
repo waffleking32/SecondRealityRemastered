@@ -22,7 +22,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, anyhow, bail, ensure};
-use srr_core::{Framing, Style, Time};
+use srr_core::{Experiments, Framing, Style, Time};
 use srr_gpu::{Gpu, Readback, RgbaOut, SAMPLES, Target};
 
 use crate::assets;
@@ -54,6 +54,8 @@ pub struct Job {
     pub size: (u32, u32),
     pub fps: u32,
     pub style: Style,
+    /// `--experiment`: the experimental looks the effect is made with.
+    pub experiments: Experiments,
     /// The ffmpeg video encoder; by default `hevc_nvenc` when ffmpeg lists it and it opens on this
     /// machine (probed), else `libx264`.
     pub codec: Option<String>,
@@ -251,7 +253,7 @@ pub fn run_with_path(job: &Job, entry: &EffectEntry, path: Option<&OsStr>) -> an
             None
         }
     };
-    let mut effect = (entry.make)(job.style);
+    let mut effect = (entry.make)(job.style, job.experiments);
     let mut duration = effect.duration().seconds;
     if let Some(limit) = job.limit_seconds {
         duration = duration.min(limit);
@@ -602,6 +604,7 @@ mod tests {
             size,
             fps: 120,
             style: Style::Smooth,
+            experiments: Experiments::NONE,
             codec: None,
             crf: None,
             out: Output::Video(PathBuf::from("out/plz.mp4")),

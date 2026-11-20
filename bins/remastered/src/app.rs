@@ -17,7 +17,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::Context;
-use srr_core::{Effect, Framing, Style, Time};
+use srr_core::{Effect, Experiments, Framing, Style, Time};
 use srr_gpu::{Gpu, SAMPLES, Target, Tonemap};
 use srr_music::{Live, Music};
 use winit::application::ApplicationHandler;
@@ -39,6 +39,8 @@ pub struct Options {
     pub aspect: (u32, u32),
     pub fullscreen: bool,
     pub style: Style,
+    /// `--experiment`: the experimental looks every effect is made with, from the menu too.
+    pub experiments: Experiments,
     /// The noise the tonemap adds before the surface quantises (never in exports).
     pub dither: DitherMode,
     /// The surface's bits per channel (`--bit-depth`).
@@ -296,7 +298,7 @@ impl App {
 
     fn play(&mut self, entry: &'static EffectEntry, from_menu: bool) {
         let Some(gfx) = &self.gfx else { return };
-        let mut effect = (entry.make)(self.options.style);
+        let mut effect = (entry.make)(self.options.style, self.options.experiments);
         let (w, h) = (gfx.config.width.max(1), gfx.config.height.max(1));
         effect.prepare(
             &gfx.gpu,

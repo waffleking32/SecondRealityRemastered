@@ -5,7 +5,7 @@ use std::process::Command;
 
 use remastered::export::{self, Job, Output};
 use remastered::registry;
-use srr_core::{Framing, Style, Time};
+use srr_core::{Experiment, Experiments, Framing, Style, Time};
 use srr_gpu::{SAMPLES, render_to_rgba_samples, require_adapter};
 
 fn scratch(name: &str) -> PathBuf {
@@ -20,6 +20,7 @@ fn job(size: (u32, u32), fps: u32, seconds: f64, out: Output) -> Job {
         size,
         fps,
         style: Style::Smooth,
+        experiments: Experiments::NONE,
         codec: None,
         crf: None,
         out,
@@ -71,7 +72,7 @@ fn exporting_frames_writes_every_frame_and_the_audio() {
         height: 90,
     };
     for i in [0u64, 30, 59] {
-        let mut effect = (entry.make)(Style::Smooth);
+        let mut effect = (entry.make)(Style::Smooth, Experiments::NONE);
         effect.prepare(&gpu, &frame);
         let t = Time {
             seconds: i as f64 / 30.0,
@@ -109,6 +110,34 @@ fn alku_exports_are_deterministic() {
     }
     assert!(runs[0].0 == runs[1].0, "the two exports' frames differ");
     assert!(runs[0].1 == runs[1].1, "the two exports' WAVs differ");
+}
+
+/// `--experiment` reaches the effect through the export: LNS&ZOOM with `lnszoom-tilt` draws
+/// the default frames until its rotozoomer tilts (from k 264, tick 1,460), then its own.
+#[test]
+fn an_export_carries_the_experiments() {
+    let Some(_gpu) = require_adapter() else {
+        return;
+    };
+    let entry = registry::find("lnszoom").unwrap();
+    let mut frames = Vec::new();
+    for (name, experiments) in [
+        ("plain", Experiments::NONE),
+        ("tilt", Experiments::NONE.with(Experiment::LnszoomTilt)),
+    ] {
+        let dir = scratch(&format!("experiment-{name}"));
+        let mut job = job((32, 18), 1, 27.0, Output::Frames(dir.clone()));
+        job.experiments = experiments;
+        assert_eq!(export::run(&job, entry).unwrap(), 27);
+        // Frame 20 is tick 1,401.7 (k 206, still flat); frame 26 is tick 1,822.2 (k 626, tilted).
+        frames.push([20, 26].map(|i| read_png(&dir.join(format!("{i:06}.png"))).2));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    assert!(frames[0][0] == frames[1][0], "a flat frame differs");
+    assert!(
+        frames[0][1] != frames[1][1],
+        "the tilted frame is the plain one"
+    );
 }
 
 #[test]

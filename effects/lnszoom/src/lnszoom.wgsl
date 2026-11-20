@@ -12,8 +12,11 @@ struct Smooth {
     b: vec4<f32>,
     // Xp, Yp, XA, YA
     rot: vec4<f32>,
-    // flash, whitening a, rotpic's LOD, -
+    // flash, whitening a, rotpic's LOD, the tilt's fog density
     c: vec4<f32>,
+    // The `lnszoom-tilt` experiment's plane (`tilt.rs`): tan and 1/cos of its angle, the hinge
+    // row and the viewer's distance (units). All 0: the flat rotozoomer.
+    tilt: vec4<f32>,
 };
 
 struct U {
@@ -199,6 +202,42 @@ fn rotozoom(px: f32, py: f32) -> vec3<f32> {
     return decode6(flashed * (63.0 - a) / 63.0 + a);
 }
 
+// The deepest the tilted plane goes, in multiples of the hinge's depth (`tilt::Z_MAX`).
+const TILT_Z_MAX: f32 = 64.0;
+
+// The `lnszoom-tilt` experiment (review round 4, `tilt.rs`): the rotozoomer's plane tilted
+// about the hinge row into a floor that recedes to a horizon, at reference position `r`
+// (units). The point it lands on maps as the flat rotozoomer's does. The texel position is
+// continuous across the screen (unwrapped, its depth clamped, no branch on the fragment), so its
+// hardware derivatives give `picture_pixels` the footprint, and the level rises with it toward
+// the horizon, as the lens does. Fogged to black with depth; above the horizon black, through a
+// coverage ramp one output pixel tall.
+fn rotozoom_tilt(r: vec2<f32>) -> vec3<f32> {
+    let tl = u.s.tilt;
+    let hinge = vec2<f32>(160.0, tl.z);
+    let d = r - hinge;
+    let w = tl.w + d.y * tl.x;
+    let z = tl.w / max(w, tl.w / TILT_Z_MAX);
+    let p = hinge + z * vec2<f32>(d.x, d.y * tl.y);
+    let k = u.s.rot;
+    let row = (p.y / ROW + 1.0) / 2.0;
+    let col = (p.x + 1.0) / 2.0;
+    let uu = k.x + row * k.z * ASPECT / 1024.0 + col * k.w / 1024.0;
+    let vv = k.y + row * k.w * ASPECT / 1024.0 - col * k.z / 1024.0;
+    let t = vec2<f32>(uu, vv);
+    let size = vec2<f32>(256.0);
+    let fw = picture_footprint(t);
+    let lod = picture_pixels_lod(rotpic, fw, 0.0, size);
+    let wrapped = t - 256.0 * floor(t / 256.0);
+    let cover = clamp(w / (tl.x * u.misc.z) + 0.5, 0.0, 1.0);
+    let light = cover * exp(-u.s.c.w * max(z - 1.0, 0.0));
+    let lit = light * picture_pixels(rotpic, rotpic_sampler, wrapped / 256.0, fw, lod, size).rgb;
+    let c = encode6(lit);
+    let flashed = min(vec3<f32>(63.0), c + u.s.c.x);
+    let a = u.s.c.y;
+    return decode6(flashed * (63.0 - a) / 63.0 + a);
+}
+
 @fragment
 fn fs(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
     let size = u.misc.xy;
@@ -211,6 +250,8 @@ fn fs(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
     var c = vec3<f32>(0.0);
     if (phase == 1u) {
         c = lens(r);
+    } else if (phase == 2u && u.s.tilt.x > 0.0) {
+        c = rotozoom_tilt(r);
     } else if (phase == 2u) {
         c = rotozoom(r.x, r.y / ROW);
     } else if (phase == 3u) {

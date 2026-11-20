@@ -18,6 +18,7 @@ use crate::lens::smooth_centre;
 use crate::palette::{flash_add, lens_fade, whiten};
 use crate::rotozoom::smooth_params;
 use crate::textures::{ROT_SIDE, face_indices, rotpic_linear};
+use crate::tilt::tilt_at;
 use crate::timeline::{LENS_START, ROT_START};
 
 /// The reference frame, 320 × 240 square units (a row is 1.2 units).
@@ -83,11 +84,28 @@ pub struct SmoothUniforms {
     pub whiten: f32,
     /// `rotpic`'s level of detail.
     pub lod_rot: f32,
-    pub _pad: f32,
+    /// The `lnszoom-tilt` experiment's fog density (`c.w`); 0 when the plane is flat.
+    pub fog: f32,
+    /// The `lnszoom-tilt` experiment's plane: tan and 1/cos of its angle, the hinge row and the
+    /// viewer's distance, in units ([`crate::tilt::Tilt`]). All 0 draws the flat rotozoomer,
+    /// today's code path.
+    pub tilt: [f32; 4],
 }
 
-/// Smooth's uniforms at continuous tick `s` (spec §4.2–§4.6).
+/// Smooth's uniforms at continuous tick `s` (spec §4.2–§4.6), the default look.
 pub fn smooth_uniforms(s: f64, frame: &Framing, face_scale: u32) -> SmoothUniforms {
+    smooth_uniforms_with(s, frame, face_scale, false)
+}
+
+/// Smooth's uniforms at continuous tick `s`; with `tilt` (the `lnszoom-tilt` experiment) the
+/// rotozoomer's plane tilts as [`crate::tilt`] says. Without it, or wherever the plane is
+/// flat, these are [`smooth_uniforms`]'s.
+pub fn smooth_uniforms_with(
+    s: f64,
+    frame: &Framing,
+    face_scale: u32,
+    tilt: bool,
+) -> SmoothUniforms {
     let upp = f64::from(view_transform(frame).units_per_px);
     let mut u = SmoothUniforms {
         lod_picture: (f64::from(face_scale) * upp).log2().max(0.0) as f32,
@@ -117,6 +135,10 @@ pub fn smooth_uniforms(s: f64, frame: &Framing, face_scale: u32) -> SmoothUnifor
             u.flash = flash_add(k) as f32;
             u.whiten = whiten(k) as f32;
             u.lod_rot = (p[2].hypot(p[3]) / 2048.0 * upp).log2().max(0.0) as f32;
+            if let Some(t) = tilt.then(|| tilt_at(k, frame, upp)).flatten() {
+                u.tilt = [t.tan, t.sec, t.hinge, t.depth].map(|v| v as f32);
+                u.fog = t.fog as f32;
+            }
         }
     }
     u
