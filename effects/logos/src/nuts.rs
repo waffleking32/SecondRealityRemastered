@@ -292,6 +292,14 @@ impl Piece {
             .fold(ring, |d, p| d.max(p[0] * x + p[1] * y + p[2]))
     }
 
+    /// The piece mirrored left to right (`x ↦ −x`).
+    fn mirrored(&self) -> Piece {
+        Piece {
+            ring: self.ring.map(|[cx, cy, r, w]| [-cx, cy, r, w]),
+            planes: self.planes.iter().map(|&[a, b, c]| [-a, b, c]).collect(),
+        }
+    }
+
     /// The piece mapped by `p ↦ c + k·p` (isotropic, so distances scale by `k`).
     fn placed(&self, c: (f64, f64), k: f64) -> Piece {
         Piece {
@@ -324,9 +332,16 @@ pub fn advance(ch: char) -> f64 {
     }
 }
 
+/// The pieces of `ch`: its [`outline`] and the [`bridges`] over its joints.
+pub fn glyph(ch: char) -> Vec<Piece> {
+    let mut v = outline(ch);
+    v.extend(bridges(ch));
+    v
+}
+
 /// The hand-authored outline of `ch`, a geometric sans (the painting's letters, drawn clean):
 /// a union of convex pieces, centred, cap height 1.
-pub fn glyph(ch: char) -> Vec<Piece> {
+pub fn outline(ch: char) -> Vec<Piece> {
     let w = STROKE;
     let half = advance(ch) / 2.0;
     let (top, bot) = (0.5, -0.5);
@@ -375,49 +390,169 @@ pub fn glyph(ch: char) -> Vec<Piece> {
             // Stem; the bowl from the cap line down to y = bowl_bot, a half ring on its right;
             // the leg from the bowl's foot to the baseline's right end.
             let x0 = -half;
-            let bowl_bot = -0.06;
-            let rr = (top - bowl_bot) / 2.0;
-            let cy = top - rr;
-            let cx = half - 0.04 - rr;
-            let leg = 0.25;
+            let RBowl {
+                bottom: bowl_bot,
+                r: rr,
+                cx,
+                cy,
+            } = r_bowl();
             vec![
                 Piece::rect(x0, bot, x0 + w, top),
                 Piece::rect(x0, top - w, cx, top),
                 Piece::rect(x0, bowl_bot, cx, bowl_bot + w),
                 Piece::ring(cx, cy, rr, rr - w, vec![[-1.0, 0.0, cx]]),
-                Piece::poly(&[
-                    (half - leg, bot),
-                    (half, bot),
-                    (cx - 0.06 + leg, bowl_bot + w / 2.0),
-                    (cx - 0.06, bowl_bot + w / 2.0),
-                ]),
+                Piece::poly(&r_leg()),
             ]
         }
         'W' => {
             // Four strokes cut level at the cap line and the baseline; the middle apex at 0.3.
-            let sw = 0.22;
-            let xb = 0.29;
-            let apex = 0.3;
-            let left = Piece::poly(&[
-                (-half, top),
-                (-xb - sw / 2.0, bot),
-                (-xb + sw / 2.0, bot),
-                (-half + sw, top),
-            ]);
-            let inner = Piece::poly(&[
-                (-xb - sw / 2.0, bot),
-                (-xb + sw / 2.0, bot),
-                (sw / 2.0, apex),
-                (-sw / 2.0, apex),
-            ]);
-            let mirror = |p: &Piece| Piece {
-                ring: None,
-                planes: p.planes.iter().map(|&[a, b, c]| [-a, b, c]).collect(),
-            };
-            vec![mirror(&left), mirror(&inner), left, inner]
+            let (left, inner) = w_strokes();
+            let (left, inner) = (Piece::poly(&left), Piece::poly(&inner));
+            vec![left.mirrored(), inner.mirrored(), left, inner]
         }
         _ => panic!("no glyph for {ch:?}"),
     }
+}
+
+/// The R's bowl: a half ring right of `x = cx` about `(cx, cy)`, outer radius `r` (the stroke
+/// [`STROKE`] wide), from the cap line down to `bottom`.
+struct RBowl {
+    bottom: f64,
+    r: f64,
+    cx: f64,
+    cy: f64,
+}
+
+fn r_bowl() -> RBowl {
+    let (top, half) = (0.5, advance('R') / 2.0);
+    let bottom = -0.06;
+    let r = (top - bottom) / 2.0;
+    RBowl {
+        bottom,
+        r,
+        cx: half - 0.04 - r,
+        cy: top - r,
+    }
+}
+
+/// A quad's corners.
+type Quad = [(f64, f64); 4];
+
+/// The R's leg, counter-clockwise: from the baseline's right end up to the middle of the bowl's
+/// foot.
+fn r_leg() -> Quad {
+    let (bot, half) = (-0.5, advance('R') / 2.0);
+    let b = r_bowl();
+    let leg = 0.25;
+    let y = b.bottom + STROKE / 2.0;
+    [
+        (half - leg, bot),
+        (half, bot),
+        (b.cx - 0.06 + leg, y),
+        (b.cx - 0.06, y),
+    ]
+}
+
+/// The W's left half: its outer stroke and its inner stroke (to the middle apex at 0.3), each a
+/// counter-clockwise quad; the right half is their mirror image.
+fn w_strokes() -> (Quad, Quad) {
+    let (top, bot, half) = (0.5, -0.5, advance('W') / 2.0);
+    let sw = 0.22;
+    let xb = 0.29;
+    let apex = 0.3;
+    (
+        [
+            (-half, top),
+            (-xb - sw / 2.0, bot),
+            (-xb + sw / 2.0, bot),
+            (-half + sw, top),
+        ],
+        [
+            (-xb - sw / 2.0, bot),
+            (-xb + sw / 2.0, bot),
+            (sw / 2.0, apex),
+            (-sw / 2.0, apex),
+        ],
+    )
+}
+
+/// How far a bridge reaches past a joint into the piece it bridges to, in cap heights: past half
+/// a stroke, so where the bridge ends that piece is as deep as its stroke's middle.
+const BRIDGE: f64 = 0.12;
+
+/// Convex pieces inside `ch`'s [`outline`] that straddle its joints (review round 4). Where
+/// two pieces only touch (the U's stems on its bowl, the R's bars on its bowl) the union's
+/// distance bound `min(d₁, d₂)` is 0 all along the joint, and where two strokes cross at a
+/// sharp notch (the W's) it is far under the depth along each stroke's edge inside the other:
+/// the floor's fillet cut grooves there and the soft shadow saw occluders. A bridge covering
+/// the joint, its own edges on the outline or deep inside, keeps the bound near the depth and
+/// changes no outline (the tests `the_letters_distance_is_tight_inside` and
+/// `the_bridges_keep_the_outlines`).
+pub fn bridges(ch: char) -> Vec<Piece> {
+    let w = STROKE;
+    let half = advance(ch) / 2.0;
+    let e = BRIDGE;
+    match ch {
+        'U' => {
+            // The bowl's band within each stem's width, up into the stem.
+            let cy = -0.5 + half;
+            let band = |side: [f64; 3]| {
+                Piece::ring(0.0, cy, half, half - w, vec![[0.0, 1.0, -(cy + e)], side])
+            };
+            vec![band([1.0, 0.0, half - w]), band([-1.0, 0.0, half - w])]
+        }
+        'R' => {
+            // The bowl's band from inside each bar on, cut level with that bar's inner edge.
+            let b = r_bowl();
+            let across = |level: [f64; 3]| {
+                Piece::ring(b.cx, b.cy, b.r, b.r - w, vec![[-1.0, 0.0, b.cx - e], level])
+            };
+            // The leg's strip from below its top up to the bowl's hole: inside the bowl's foot
+            // (the bar, the band).
+            let l = r_leg();
+            let (y0, y1) = (l[2].1 - e, b.bottom + w);
+            let leg = Piece::poly(&[
+                (x_at(l[0], l[3], y0), y0),
+                (x_at(l[1], l[2], y0), y0),
+                (x_at(l[1], l[2], y1), y1),
+                (x_at(l[0], l[3], y1), y1),
+            ]);
+            vec![
+                across([0.0, -1.0, 0.5 - w]),
+                across([0.0, 1.0, -(b.bottom + w)]),
+                leg,
+            ]
+        }
+        'W' => {
+            // Below the notch where the outer and inner strokes cross, their union is the quad
+            // between the outer stroke's outer edge and the inner stroke's other edge; above
+            // where the two inner strokes cross, the quad up to the apex.
+            let (l, i) = w_strokes();
+            // The notch: the outer stroke's right edge (l[2] to l[3]) meets the inner stroke's
+            // left edge (i[0] to i[3]).
+            let (p, d) = (l[2], (l[3].0 - l[2].0, l[3].1 - l[2].1));
+            let (q, f) = (i[0], (i[3].0 - i[0].0, i[3].1 - i[0].1));
+            let t = ((q.0 - p.0) * f.1 - (q.1 - p.1) * f.0) / (d.0 * f.1 - d.1 * f.0);
+            let notch = p.1 + t * d.1;
+            let foot = Piece::poly(&[
+                (x_at(l[0], l[1], notch), notch),
+                l[1],
+                i[1],
+                (x_at(i[1], i[2], notch), notch),
+            ]);
+            // The inner strokes cross on the axis.
+            let cross = i[1].1 + (i[2].1 - i[1].1) * (0.0 - i[1].0) / (i[2].0 - i[1].0);
+            let xl = x_at(i[0], i[3], cross);
+            let apex = Piece::poly(&[(xl, cross), (-xl, cross), (-i[3].0, i[3].1), i[3]]);
+            vec![foot.mirrored(), foot, apex]
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// The x where the line through `a` and `b` reaches height `y`.
+fn x_at(a: (f64, f64), b: (f64, f64), y: f64) -> f64 {
+    a.0 + (b.0 - a.0) * (y - a.1) / (b.1 - a.1)
 }
 
 /// A letter on a face: the glyph, its centre in face coordinates `(s, z)` and its cap height.
@@ -682,6 +817,154 @@ mod tests {
                 }
             }
             assert!(inside > 2000, "{ch}: {inside}");
+        }
+    }
+
+    /// `nuts.wgsl`'s fillet of the letters' rims and floors (`R_LETTER`), checked against the
+    /// shader source.
+    const R_LETTER: f64 = 0.006;
+
+    #[test]
+    fn r_letter_is_the_shaders() {
+        assert!(include_str!("nuts.wgsl").contains("const R_LETTER: f32 = 0.006;"));
+    }
+
+    fn smax(a: f64, b: f64, k: f64) -> f64 {
+        let h = (k - (a - b).abs()).max(0.0) / k;
+        a.max(b) + h * h * k * 0.25
+    }
+
+    fn smin(a: f64, b: f64, k: f64) -> f64 {
+        let h = (k - (a - b).abs()).max(0.0) / k;
+        a.min(b) - h * h * k * 0.25
+    }
+
+    /// How deep the engraved surface lies below the face at `(s, z)`: `nut_map`'s carve
+    /// (`smax(face, smin(−g, face + depth))`, both with `R_LETTER`) solved along the face's
+    /// normal, the face itself flat.
+    fn engraved_depth(pieces: &[Piece], s: f64, z: f64) -> f64 {
+        let g = letters_distance(pieces, s, z);
+        let d = |t: f64| smax(-t, smin(-g, ENGRAVE_DEPTH - t, R_LETTER), R_LETTER);
+        let (mut lo, mut hi) = (-0.01, 2.0 * ENGRAVE_DEPTH);
+        for _ in 0..60 {
+            let m = (lo + hi) / 2.0;
+            if d(m) > 0.0 {
+                lo = m;
+            } else {
+                hi = m;
+            }
+        }
+        lo
+    }
+
+    /// Review round 4: the U's stems abutted its bowl, so the letters' distance was 0 along the
+    /// joint and the floor's fillet cut a groove across each stem. A line across the joint, at
+    /// the middle of each stem, lies on a flat floor: within a thousandth of the fillet.
+    #[test]
+    fn the_floor_is_flat_across_the_u_joints() {
+        let face = &FACES[2];
+        let pieces = face_pieces(face);
+        let u = face.letters[1];
+        assert_eq!(u.ch, 'U');
+        let half = advance('U') / 2.0;
+        let cy = -0.5 + half;
+        for side in [-1.0, 1.0] {
+            let s = u.s + u.cap * side * (half - STROKE / 2.0);
+            for k in -20..=20 {
+                let z = u.z + u.cap * (cy + 0.15 * f64::from(k) / 20.0);
+                let t = engraved_depth(&pieces, s, z);
+                assert!(
+                    (t - ENGRAVE_DEPTH).abs() < 1e-3 * R_LETTER,
+                    "side {side}, z {z:.4}: floor at {t:.5}, not {ENGRAVE_DEPTH}"
+                );
+            }
+        }
+    }
+
+    /// The letters' distance bound against the true depth inside each letter (the distance to
+    /// its outline on a 120 × 120 raster of its cell): at least half of it wherever the depth
+    /// is past two fillets. A bound far under the depth inside a letter, as along the joints
+    /// where two pieces only touched (the U's stems and bowl, the R's bars and bowl) or met at a
+    /// sharp notch (the W's strokes), is a groove under the floor's fillet and a false
+    /// occluder for the soft shadow. Measured (the raster's step blurs the depth a little):
+    /// C 1.02, E 0.73, F 0.61, T 0.74, and with their bridges R 0.54, U 0.79, W 0.73; without
+    /// the bridges R 0.01, U 0.01, W 0.24.
+    #[test]
+    fn the_letters_distance_is_tight_inside() {
+        for face in &FACES {
+            let pieces = face_pieces(face);
+            for l in &face.letters {
+                let n = 120usize;
+                let span = 0.84 * l.cap;
+                let at = |k: usize| {
+                    let (i, j) = (k % n, k / n);
+                    (
+                        l.s + span * ((i as f64 + 0.5) / n as f64 - 0.5),
+                        l.z + span * ((j as f64 + 0.5) / n as f64 - 0.5),
+                    )
+                };
+                let inside: Vec<bool> = (0..n * n)
+                    .map(|k| {
+                        let (s, z) = at(k);
+                        letters_distance(&pieces, s, z) < 0.0
+                    })
+                    .collect();
+                let rim: Vec<(f64, f64)> = (0..n * n)
+                    .filter(|&k| {
+                        let (i, j) = (k % n, k / n);
+                        inside[k]
+                            && (i == 0
+                                || j == 0
+                                || i == n - 1
+                                || j == n - 1
+                                || !inside[k - 1]
+                                || !inside[k + 1]
+                                || !inside[k - n]
+                                || !inside[k + n])
+                    })
+                    .map(at)
+                    .collect();
+                let mut worst = f64::MAX;
+                for k in (0..n * n).filter(|&k| inside[k]) {
+                    let (s, z) = at(k);
+                    let depth = rim
+                        .iter()
+                        .map(|&(a, b)| (a - s).hypot(b - z))
+                        .fold(f64::MAX, f64::min);
+                    if depth > 2.0 * R_LETTER {
+                        worst = worst.min(-letters_distance(&pieces, s, z) / depth);
+                    }
+                }
+                eprintln!(
+                    "{} on nut {}: bound/depth at least {worst:.3}",
+                    l.ch, face.nut
+                );
+                assert!(worst >= 0.5, "{} on nut {}: {worst:.3}", l.ch, face.nut);
+            }
+        }
+    }
+
+    /// The bridges over the joints change no letter's outline: every point of a bridge is in
+    /// the outline's pieces.
+    #[test]
+    fn the_bridges_keep_the_outlines() {
+        for ch in "CREWFUT".chars() {
+            let outline = outline(ch);
+            for b in bridges(ch) {
+                let mut inside = 0;
+                for i in 0..300 {
+                    for j in 0..300 {
+                        let x = -0.7 + 1.4 * f64::from(i) / 299.0;
+                        let y = -0.6 + 1.2 * f64::from(j) / 299.0;
+                        if b.distance(x, y) < 0.0 {
+                            inside += 1;
+                            let d = letters_distance(&outline, x, y);
+                            assert!(d < 1e-9, "{ch}: a bridge outside at {x} {y} ({d})");
+                        }
+                    }
+                }
+                assert!(inside > 50, "{ch}: a bridge of {inside} samples");
+            }
         }
     }
 

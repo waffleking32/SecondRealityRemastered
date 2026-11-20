@@ -344,15 +344,27 @@ fn noise3(p: vec3<f32>) -> f32 {
 }
 
 // The letters' dark chrome: a dim blue environment with veins of bright streaks, looked up by
-// the reflected ray and the point on the nut (so it reads as marbled metal).
-fn chrome_env(q: vec3<f32>, r: vec3<f32>) -> vec3<f32> {
+// the reflected ray and the point on the nut (so it reads as marbled metal). `blur`: how far
+// the lookup moves across one pixel, in the noise's units. Where that is near a vein's width,
+// a pixel's one sample catches a streak here and there, dotted lines along the letters' walls
+// (seen edge on, a pixel spans much of the wall) and their fillets (the normal turns within a
+// pixel) (review round 4); there the streaks give way to their mean, as a filtered texture.
+fn chrome_env(q: vec3<f32>, r: vec3<f32>, blur: f32) -> vec3<f32> {
     let base = mix(vec3<f32>(0.004, 0.005, 0.010), vec3<f32>(0.03, 0.035, 0.06), 0.5 + 0.5 * r.y);
     let x = q * 11.0 + r * 1.3;
     let v = noise3(x) * 0.55 + noise3(x * 2.1 + 7.0) * 0.3 + noise3(x * 4.7 + 3.0) * 0.15;
     let vein = 1.0 - abs(2.0 * v - 1.0);
     let streak = smoothstep(0.93, 0.99, vein) * (0.5 + 0.5 * noise3(x * 0.5 + 11.0));
-    return base + streak * vec3<f32>(0.10, 0.14, 0.125);
+    let s = mix(streak, STREAK_MEAN, smoothstep(VEIN * 0.5, VEIN * 1.5, blur));
+    return base + s * vec3<f32>(0.10, 0.14, 0.125);
 }
+
+// A vein's width in the noise's units, about: `vein` ≥ 0.93 where |v − ½| < 0.035, and `v`
+// changes by about 1.5 a unit.
+const VEIN: f32 = 0.047;
+// The mean of the streak term over its noise (measured on a CPU copy of it, 2·10⁵ random
+// points).
+const STREAK_MEAN: f32 = 0.095;
 
 // The studio the metal reflects: dark below and behind, a broad soft light behind the camera
 // and above it, the blue sky overhead.
@@ -409,7 +421,17 @@ fn key_shadow(p: vec3<f32>, n: vec3<f32>, t: f32, mat: f32, nut: i32) -> f32 {
     return soft_shadow(p + n * (0.004 + 2.0 * u.misc.y * t), l) * fade;
 }
 
-// Shades a surface; `sh` is its key-light visibility (`key_shadow`).
+// Toksvig's exponent for a Blinn-Phong lobe of exponent `ex` under a pixel whose normals
+// average to length `nl` (1: one normal): the lobe widens by the normals' spread, so a
+// highlight on a fillet narrower than a pixel spreads over the pixels it crosses instead of
+// lighting the ones whose sample caught it (review round 4). Times `ex'/ex` it keeps the
+// highlight's energy.
+fn toksvig(ex: f32, nl: f32) -> f32 {
+    return ex * nl / (nl + ex * (1.0 - nl));
+}
+
+// Shades a surface; `sh` is its key-light visibility (`key_shadow`); `nl` the length of its
+// pixel's mean normal (`normal_spread`).
 fn shade(
     px_dir: vec3<f32>,
     t: f32,
@@ -418,6 +440,7 @@ fn shade(
     ao: f32,
     nut: i32,
     sh: f32,
+    nl: f32,
 ) -> vec3<f32> {
     let p = px_dir * t;
     let v = -px_dir;
@@ -434,8 +457,15 @@ fn shade(
         // Dark polished letter floors and walls.
         let q = to_object(p, u.nuts[nut]);
         let r = reflect(px_dir, n);
-        let env = chrome_env(q, r) * (0.4 + 0.6 * ao);
-        let spec = pow(ndh, 220.0) * 6.0 + pow(ndh, 30.0) * 0.15;
+        // The lookup's move across the pixel: its footprint on the surface (stretched where
+        // the surface is seen edge on), and the reflected ray's turn, twice the normals' spread.
+        let foot = u.misc.y * t / max(abs(dot(n, v)), 0.05);
+        let spread = sqrt(max(2.0 * (1.0 - nl), 0.0));
+        let env = chrome_env(q, r, foot / u.nuts[nut].t.w * 11.0 + 2.6 * spread)
+            * (0.4 + 0.6 * ao);
+        let e1 = toksvig(220.0, nl);
+        let e2 = toksvig(30.0, nl);
+        let spec = pow(ndh, e1) * 6.0 * (e1 / 220.0) + pow(ndh, e2) * 0.15 * (e2 / 30.0);
         c = vec3<f32>(0.02, 0.02, 0.03) * (KEY * ndl * sh + fill + amb) + env
             + spec * sh * vec3<f32>(0.75, 0.95, 0.85) * KEY;
     } else {
@@ -579,7 +609,7 @@ fn cs_edges(@builtin(global_invocation_id) id: vec3<u32>) {
 
 // ---- Pass 3: shading (every frame) ----
 
-fn shade_surface(d: vec3<f32>, s: Surface, c: Surface, c_sh: f32) -> vec3<f32> {
+fn shade_surface(d: vec3<f32>, s: Surface, c: Surface, c_sh: f32, nl: f32) -> vec3<f32> {
     if (!s.hit) {
         return vec3<f32>(0.0);
     }
@@ -589,7 +619,29 @@ fn shade_surface(d: vec3<f32>, s: Surface, c: Surface, c_sh: f32) -> vec3<f32> {
     if (!(c.hit && s.nut == c.nut && s.mat == c.mat && abs(s.t - c.t) < 0.03)) {
         sh = key_shadow(d * s.t, s.n, s.t, s.mat, i32(s.nut));
     }
-    return shade(d, s.t, s.mat, s.n, s.ao, i32(s.nut), sh);
+    return shade(d, s.t, s.mat, s.n, s.ao, i32(s.nut), sh, nl);
+}
+
+// The length of the mean of the centre's normal and its four neighbours' on the same surface
+// (same nut and material, within 0.03 in depth): 1 where the surface is flat across the pixel,
+// less where it bends within a pixel or two.
+fn normal_spread(ip: vec2<i32>, c: Surface) -> f32 {
+    var sum = c.n;
+    var count = 1.0;
+    let near = array<vec2<i32>, 4>(
+        vec2<i32>(1, 0),
+        vec2<i32>(-1, 0),
+        vec2<i32>(0, 1),
+        vec2<i32>(0, -1),
+    );
+    for (var k = 0; k < 4; k++) {
+        let o = surface(ip + near[k]);
+        if (o.hit && o.nut == c.nut && o.mat == c.mat && abs(o.t - c.t) < 0.03) {
+            sum += o.n;
+            count += 1.0;
+        }
+    }
+    return length(sum) / count;
 }
 
 @fragment
@@ -599,16 +651,18 @@ fn fs_shade(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     var col = vec3<f32>(0.0);
     let d = ray_dir(pos.xy);
     var c_sh = 0.0;
+    var nl = 1.0;
     if (c.hit) {
+        nl = normal_spread(ip, c);
         c_sh = key_shadow(d * c.t, c.n, c.t, c.mat, i32(c.nut));
-        col = shade(d, c.t, c.mat, c.n, c.ao, i32(c.nut), c_sh);
+        col = shade(d, c.t, c.mat, c.n, c.ao, i32(c.nut), c_sh, nl);
     }
     let size = vec2<u32>(u.fade.zw);
     let slot = edge_index[u32(ip.y) * size.x + u32(ip.x)];
     if (slot != NONE) {
         for (var k = 0u; k < 4u; k++) {
             let s = decode_surface(edge_subs[4u * slot + k]);
-            col += shade_surface(ray_dir(pos.xy + SS[k]), s, c, c_sh);
+            col += shade_surface(ray_dir(pos.xy + SS[k]), s, c, c_sh, nl);
         }
         col /= 5.0;
     }

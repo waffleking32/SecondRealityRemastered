@@ -116,6 +116,53 @@ fn the_rendered_silhouette_fits_the_painting() {
     assert!(iou >= 0.95, "IoU {iou}");
 }
 
+/// Review round 4: the letters' chrome showed dotted bright lines along their walls and the
+/// fillets at their feet, where a pixel's one sample of the streaked environment caught a vein
+/// here and there (a wall seen edge on, a normal turning within the pixel). Lone sparks, pixels
+/// brighter by 12/255 in luma than all eight neighbours, are counted over the frame at tick 350
+/// at 1920 × 1080 and 1080 × 1920.
+#[test]
+fn the_letters_chrome_does_not_sparkle() {
+    let Some(gpu) = require_adapter() else { return };
+    let mut effect = Logo::endlogo_with(Style::Smooth, three_d());
+    for (w, h) in [(1920u32, 1080u32), (1080, 1920)] {
+        let rgba = render(&gpu, &mut effect, 350.0, w, h);
+        let (w, h) = (w as usize, h as usize);
+        let lum = |x: usize, y: usize| {
+            let p = &rgba[(y * w + x) * 4..];
+            (2126 * i32::from(p[0]) + 7152 * i32::from(p[1]) + 722 * i32::from(p[2])) / 10000
+        };
+        let mut sparks = 0usize;
+        for y in 1..h - 1 {
+            for x in 1..w - 1 {
+                let c = lum(x, y);
+                let mut near = 0;
+                for (i, j) in [
+                    (0, 0),
+                    (1, 0),
+                    (2, 0),
+                    (0, 1),
+                    (2, 1),
+                    (0, 2),
+                    (1, 2),
+                    (2, 2),
+                ] {
+                    near = near.max(lum(x + i - 1, y + j - 1));
+                }
+                if c > near + 12 {
+                    sparks += 1;
+                }
+            }
+        }
+        eprintln!("{w}x{h}: {sparks} sparks");
+        assert!(sparks <= SPARKS, "{w}x{h}: {sparks} sparks");
+    }
+}
+
+/// The most [`the_letters_chrome_does_not_sparkle`] allows: 402 at 1920 × 1080 before the
+/// fix, 25 after it (the remaining few at sharp tips such as the W's notches).
+const SPARKS: usize = 60;
+
 /// The geometry buffer is built once per output size; the light's sweep only reshades.
 #[test]
 fn the_geometry_pass_runs_once_per_size() {
