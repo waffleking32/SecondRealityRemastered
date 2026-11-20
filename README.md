@@ -36,6 +36,12 @@ adapter.
 - `--dither off|static|temporal`: noise of one display step against banding in the window (default: `temporal` in smooth, `off` in classic). Exports are never dithered; the option is ignored with `--export` and `--frames`.
 - `--bit-depth auto|8|10`: the window's bits per channel. `auto` (default) takes a 10-bit surface where there is one, else 8; a surface can be 10-bit on a display that shows 8, so the dither stays one 8-bit step (1/255) unless the display reports 10 bits (Windows only). `10` is for a display you know shows 10 bits: the dither drops to 1/1023, and if bands appear the display is not showing 10 bits. `8` is for a driver that shows 10-bit wrongly. Exports stay 8-bit.
 - `--no-audio`: play without sound, timed by the system clock.
+- `--experiment NAME` (repeatable): switch on an experimental look to try, in the window, from
+  the menu and in exports; without it every effect looks as before. An unknown name is an error
+  that lists the known ones:
+  - `lnszoom-tilt`: LNS&ZOOM's rotozoomer (smooth) tilts into a floor with a horizon and depth
+    fog over its middle, on the music's order changes; it is flat at the start and the end.
+  - `endlogo-3d`: reserved for the ENDLOGO prototype (no effect yet).
 - ENDSCRL ends the way the demo does: the music fades from tick 22,968 and is audible through tick 23,030 (0.899 s), then is silent from 23,031 to the end at 23,052 (0.300 s).
 
 ESC leaves the effect and returns to the menu when you came from the menu; otherwise, and from

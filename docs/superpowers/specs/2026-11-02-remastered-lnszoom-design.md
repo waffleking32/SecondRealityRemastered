@@ -366,6 +366,24 @@ The spin d2 accelerates to 0.02 rad a frame.
 - Not kept: the `rotpic90` branch (it equals `rotpic` turned, one texel off), the carry seam, and
   the 2×2 sample blocks.
 
+**Experiment `lnszoom-tilt`** (review round 4, `--experiment lnszoom-tilt`, smooth only; off by
+default, and then nothing above changes). `effects/lnszoom/src/tilt.rs`, `lnszoom.wgsl`
+`rotozoom_tilt`:
+
+- The plane tilts by φ(k) about the frame's centre row (y_h = 120 units), viewer distance D:
+  with d = r − (160, y_h), `w = D + d.y·tan φ`, `z = D / max(w, D/64)`,
+  `p = (160, y_h) + z·(d.x, d.y / cos φ)`; p maps through `smooth_uv` as above. The centre row
+  keeps today's scale.
+- φ(k): 0 until k 264, 50° by k 522, +8° over k 1040–1299, back to 0 over k 1557–1816, each
+  change a smoothstep over one order (the first ticks of MUSIC1's orders 54–60, tested against
+  the music). So k < 264 and k ≥ 1816 draw the flat path, byte-identical.
+- D puts the horizon at 58° a fraction f of the frame's height from its top: f = 0.05 up to 4:3,
+  easing (smoothstep over height/width 0.75–1.5) to 0.28 in 9:16.
+- Light: `exp(−0.35·max(z − 1, 0))` (fog to black) times the horizon's coverage
+  `clamp(w / (tan φ · units_per_px) + 0.5, 0, 1)`. Then the flash and whitening as above.
+- Sampling: `picture_pixels` with the footprint from the hardware derivatives of the unwrapped
+  texel position and the level `picture_pixels_lod` (the larger axis), as the lens.
+
 ### 4.6 Colours
 
 All palette values are 6-bit display values: divide by 63, then decode sRGB to linear (PLZPART

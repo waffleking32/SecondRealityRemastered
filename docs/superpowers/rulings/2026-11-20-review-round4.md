@@ -182,3 +182,114 @@ the frame's top edge by the tree), `aspects-after-t1261.png` (1:1, 4:5, 3:4, 9:1
   so "letters over the sky" hardly occurs at 9:16.
 - Between 1:1 and 3:4 the mix is continuous but is neither layout; windows that shape show a
   faint mirrored horizon above.
+
+## The `--experiment` switch, and LNS&ZOOM's tilted floor (`lnszoom-tilt`)
+
+### Asked
+
+Proposal `lnszoom.md`, design A: the smooth rotozoomer's plane tilted into a floor with a
+horizon and depth fog, flat until k 264 and again from k 1816, the horizon 25–30 % down a 9:16
+frame. Owner's decision: a prototype behind a switch, to judge in motion on the Windows build;
+the default stays today's flat rotozoomer, every existing golden byte-identical. First a switch
+mechanism, once, for this and the next experiment (`endlogo-3d`).
+
+### Built
+
+- **R4-X1, the switch.** `crates/srr-core/src/experiments.rs`: `Experiment` (`lnszoom-tilt`,
+  `endlogo-3d`) with `FromStr` (an unknown name lists the known ones) and the Copy bit set
+  `Experiments`. The player's `--experiment NAME`, repeatable, in `--help`
+  (`bins/remastered/src/cli.rs`); the registry's `make` is now `fn(Style, Experiments)`, so the
+  set reaches the effects in the window and from the menu (`app::Options::experiments`), in
+  `--export`/`--frames` (`export::Job::experiments`) and in tests. No environment variable, no
+  global. Effects ignore names that are not theirs; LNS&ZOOM reads its own in
+  `Lnszoom::with_experiments` (`Lnszoom::new` is the default look).
+- **R4-L1, the tilt.** `effects/lnszoom/src/tilt.rs`: `tilt_deg(k)` (0 → 50° over k 264–522,
+  +8° over k 1040–1299, back to 0 over k 1557–1816, smoothstep each), `horizon_fraction`, `Tilt`
+  with `ground` (the CPU reference of the mapping), `light` (fog × horizon coverage) and
+  `tilt_uv`. `pass.rs`: `smooth_uniforms_with(.., tilt)`; the uniforms gain `tilt` (tan φ,
+  1/cos φ, hinge row, D) and `fog` in the former pad lane. `lnszoom.wgsl` `rotozoom_tilt`, taken
+  only while `u.s.tilt.x > 0` (a uniform branch), so the flat frames run today's `rotozoom`
+  unchanged.
+- **Geometry.** The hinge is the frame's centre row, which keeps today's scale; the floor nears
+  below it and recedes above. D puts the horizon at the peak angle 5 % of the frame's height
+  from its top in landscape and 4:3, 28 % in 9:16 (smoothstep of height/width over 0.75–1.5;
+  1:1 is 11 %). At 50° the horizon is higher (above a landscape frame's top, about 15 % down a
+  9:16 one). Depth is clamped at 64× the hinge's, where the fog has made it black, so the
+  coordinates stay bounded and nothing is NaN above the horizon.
+- **Sampling.** The footprint comes from the hardware derivatives of the unwrapped texel position
+  (`picture_footprint`, uniform control flow, before the wrap), and the level from
+  `picture_pixels_lod` (the larger axis), as the lens does: sharp pixels on the near floor, the
+  mips toward the horizon. A one-output-pixel coverage ramp at the horizon; fog
+  `exp(−0.35·max(z − 1, 0))` to black, applied in linear light before the flash and whitening.
+
+### Deviations from the proposal
+
+- A visible `--experiment` option instead of the proposal's `SRR_LNSZOOM_VARIANT` environment
+  variable or hidden flag (the owner's instruction). Only the tilt is built; B, C and D are not.
+- The proposal's hinge `y_h` and distance `D` were unspecified; they are as above (hinge at the
+  centre row, D from the horizon's fraction at 58°).
+- **Level of detail:** the larger-axis rule, not the mock's geometric mean. Measured (below)
+  the geometric mean flickers a little more (far band 0.90 % against 0.67 % at k 1500) for a
+  slightly sharper far field; the fog hides most of that field anyway.
+- **No anisotropic sampler.** The far bands measured steadier than today's flat frames
+  without it, so it was not needed against shimmer; it would only sharpen the fogged far floor.
+- The flicker was measured in-process (`effects/lnszoom/tests/tilt.rs` `far_field_flicker`,
+  `#[ignore]`), not from `--frames` exports: an export starts at the part's start, so k 1400–1700
+  at 120 fps would mean about 4,000 4K PNGs per run. The test renders through the same pass,
+  whose frames equal the export's.
+- The cues: the proposal's k 264, 522, 781, 1040, 1299, 1557, 1816 are exact. A test
+  (`effects/lnszoom/tests/tilt_cues.rs`) plays MUSIC1 from LNS&ZOOM's start and finds row 0 of
+  orders 54–60 first at exactly those ticks (1196 + k).
+
+### Tests and numbers
+
+- `tilt.rs` unit tests: zero outside k 264–1816, 50° and 58° where designed, continuous (no
+  step steeper than the smoothstep allows) and eased (zero rate at every boundary), the horizon
+  at 5 % / 28 % at 3840×2160, 1600×1200 and 2160×3840, the hinge row unchanged, finite
+  everywhere, black above the horizon, the light falling monotonically to it.
+- `tests/tilt.rs`: the uniforms are the default's except the tilt lanes, only while tilted;
+  off (and on where flat, and in classic) the effect's frames equal the default's byte for byte,
+  on and tilted they differ; just inside the span (k 264.05, 1815.95) the tilt path draws the
+  flat frame within 3/255 on ≥ 99.9 % of pixels (no pop at the switch); the near floor at k 700
+  matches the CPU reference texel for texel (palette colour within 2/255 on every interior
+  pixel; 16:9 and 9:16), with the sky above the horizon black; the 9:16 far band is lit but darker
+  than the near floor. `bins/remastered`: the CLI parses, repeats and rejects names, `--help`
+  lists them, and an LNS&ZOOM `--frames` export with the experiment differs only once tilted.
+- Byte-identity, end to end: `--frames` at 1 fps over the whole part, 3840×2160 and 2160×3840,
+  from the binary at `main` and from this branch without the experiment: all 46 frames
+  identical in both shapes. With it, exactly frames 21–42 (k 276–1748) differ.
+- **Far-field flicker** (Dozen, 32 frames at 120 fps per run): the mean frame-to-frame change
+  of each 4-row strip's mean value, relative to that mean, per depth band (today's flat frames
+  over the same strips in brackets):
+
+  | | z < 1 | 1–2 | 2–4 | ≥ 4 |
+  |---|---|---|---|---|
+  | 16:9 k 1500 (58°) | 7.79 % (6.16) | 5.05 % (5.96) | 2.81 % (5.91) | 0.67 % (5.67) |
+  | 16:9 k 1607 (52°) | 7.23 % (6.20) | 5.19 % (6.02) | 2.92 % (5.87) | 1.46 % (5.99) |
+  | 9:16 k 1500 (58°) | 11.47 % (7.46) | 5.14 % (6.60) | 2.55 % (6.47) | 0.57 % (6.56) |
+  | 9:16 k 1607 (52°) | 10.24 % (7.30) | 5.69 % (6.91) | 3.23 % (6.72) | 1.53 % (6.62) |
+  | 9:16 k 1700 (24°) | 9.58 % (8.02) | 9.42 % (9.16) | 11.72 % (9.89) | – |
+
+  The far bands are steadier than today's flat wallpaper; the near band changes more because it
+  is magnified (fewer, larger tiles a strip). At k 1700 the 9:16 2–4 band is about as busy as
+  today's. The fog barely changes the relative numbers (0.2: 0.54 % / 0.90 %, 0.6: 0.91 % /
+  2.62 % in the ≥ 4 band at 16:9 k 1500 / 1607), so 0.35 is a choice of look: z = 4 is at 35 %
+  light, z = 8 at 9 %.
+- New goldens: `lnszoom-tilt-{1896,2796}-smooth-{320x180,180x320}`. No existing golden changed.
+
+### Left to the owner's eye
+
+Evidence in `~/.cache/srr-scratch/round4/lnszoom-tilt/`: `sheet-16x9-today-vs-tilt.png` (six
+moments, k 276–1748), `sheet-9x16-today-vs-tilt.png` (four, k 556–1537),
+`crop-16x9-k1257-horizon-1to1.png`, `crop-16x9-k1537-horizon-1to1.png`,
+`crop-9x16-k1537-horizon-1to1.png`, `sheet-4x3-1x1-tilt.png`; whole-part 1 fps frames in
+`before169/`, `tilt169/`, `before916/`, `tilt916/`. To see it in motion:
+`remastered --part lnszoom --experiment lnszoom-tilt` (window or menu), or `--frames`.
+
+- Whether it should become the default (then four smooth goldens change: ticks 1500 and 2448
+  in both shapes; 3100 stays).
+- The angles (50°/58°) and the timing; the 9:16 top quarter or more is black sky at the peak.
+- The far floor goes soft and dark toward the horizon (larger-axis level, fog 0.35) rather than
+  crisp and busy; the anisotropic sampler is the alternative.
+- The near floor in 9:16 is magnified up to about 3× (z 0.31 at the bottom), so the stones there
+  show big sharp blocks.
