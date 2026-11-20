@@ -36,6 +36,15 @@ adapter.
 - `--dither off|static|temporal`: noise of one display step against banding in the window (default: `temporal` in smooth, `off` in classic). Exports are never dithered; the option is ignored with `--export` and `--frames`.
 - `--bit-depth auto|8|10`: the window's bits per channel. `auto` (default) takes a 10-bit surface where there is one, else 8; a surface can be 10-bit on a display that shows 8, so the dither stays one 8-bit step (1/255) unless the display reports 10 bits (Windows only). `10` is for a display you know shows 10 bits: the dither drops to 1/1023, and if bands appear the display is not showing 10 bits. `8` is for a driver that shows 10-bit wrongly. Exports stay 8-bit.
 - `--no-audio`: play without sound, timed by the system clock.
+- `--experiment NAME` (repeatable): switch on an experimental look to try, in the window, from
+  the menu and in exports; without it every effect looks as before. An unknown name is an error
+  that lists the known ones:
+  - `lnszoom-tilt`: LNS&ZOOM's rotozoomer (smooth) tilts into a floor with a horizon and depth
+    fog over its middle, on the music's order changes; it is flat at the start and the end.
+  - `endlogo-3d`: ENDLOGO (smooth) draws its two hex nuts as real 3D geometry, ray-marched at
+    the painting's pose and framing: the CREW nut's bore with a helical thread and countersink,
+    the letters engraved, and a key light that sweeps ±15° over the hold. The fades are the
+    picture's. A first milestone to judge; the look is not yet the painting's.
 - ENDSCRL ends the way the demo does: the music fades from tick 22,968 and is audible through tick 23,030 (0.899 s), then is silent from 23,031 to the end at 23,052 (0.300 s).
 
 ESC leaves the effect and returns to the menu when you came from the menu; otherwise, and from
@@ -54,6 +63,8 @@ Exports run without a window and need `ffmpeg` (and `ffprobe` for the tests) on 
   else `libx264`. Pass `--codec libx264` if the GPU encoder still fails.
 - `--crf N`: constant rate factor.
 - `SRR_EXPORT_LIMIT=SECONDS`: export only the first seconds, for quick tests.
+- `--at TICK`: start at this tick of the part (70.086 a second) instead of its start; the
+  music starts there too.
 
 ## Notes
 
@@ -65,9 +76,15 @@ Exports run without a window and need `ffmpeg` (and `ffprobe` for the tests) on 
   window size (`crates/srr-picture`, `picture_pixels`). A picture drawn smaller than its pixels
   blends into mip-mapped filtering. `--style classic` is untouched. Replacement art can be
   dropped into `assets/art/` (see its README) and is compiled into the executable; art is drawn
-  filtered, not as blocks. `cargo run -p picture-review --release -- DIR` dumps each picture
-  into `DIR`: at 1× (`src/`), filtered (`bicubic/`), as smooth draws it (`sharp/`), and the two
-  side by side (`pairs/`, `crops/`); `--mag M` sets the output pixels per source column.
+  filtered, not as blocks. Two pictures ship with art (made by `scripts/art/make.sh`): the
+  RAYSCRL sword and MNTSCRL's tree and sky (xBRZ 4x, the sky de-dithered first); without those
+  files they too are drawn as their pixels. The 21 credit pictures ship as 1280x800 stills of
+  the remaster itself, each taken from its part at the moment the original picture shows
+  (`cargo run -p cred-stills --release`; they are snapshots, to be made again when a part's
+  smooth look changes). `cargo run -p picture-review --release -- DIR`
+  dumps each picture into `DIR`: at 1× (`src/`, and `art-src/` for the art recipe), filtered
+  (`bicubic/`), as smooth draws it (`sharp/`), and the two side by side (`pairs/`, `crops/`);
+  `--mag M` sets the output pixels per source column.
 
 ## Licence
 

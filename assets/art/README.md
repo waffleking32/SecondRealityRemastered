@@ -1,33 +1,124 @@
 # Replacement art
 
-PNGs dropped in this folder replace the original pictures in the smooth style's picture effects.
-They are embedded into `srr-picture` at build time (`build.rs`); an empty folder is fine and
-every picture then is drawn from its original pixels.
+PNGs in this folder replace the original pictures in the smooth style's picture effects. They
+are embedded into `srr-picture` at build time (`build.rs`); without a file a picture is drawn
+from its original pixels. Classic never reads them.
+
+## What ships
+
+Twenty-four files (review round 4, `docs/superpowers/rulings/2026-11-20-review-round4.md`).
+Three are made by `scripts/art/make.sh`:
+
+| file                  | size        | what                                                       |
+|-----------------------|-------------|------------------------------------------------------------|
+| `sword.png`           | 1600x136 RGBA | RAYSCRL's strip cut out (alpha = index not 0), xBRZ 4x   |
+| `hillback-leaves.png` | 1280x800 RGBA | MNTSCRL's leaves (alpha = leaf, the blue fringe clear), xBRZ 4x |
+| `hillback-sky.png`    | 1280x800 RGB  | MNTSCRL's sky, filled under the leaves, de-dithered and upscaled 4x |
+
+The two `hillback-*` files go together (one without the other is refused). MNTSCRL fades each
+layer in the shader as the palette fades its group, so the art needs no palette.
+
+The other 21, `cred-00.png` ... `cred-20.png` (1280x800, 8x), are the credit pictures as stills
+of the remaster itself, made by `tools/cred-stills` (see "The credit stills" below).
 
 ## Convention
 
 A file is the whole picture, named `<name>.png`, at a whole multiple k (2 to 8) of the picture
-size below. 8-bit RGB or RGBA, sRGB. Alpha is used only for `cred-*`; elsewhere it is ignored.
+size below. 8-bit RGB or RGBA, sRGB. Alpha is read for `cred-*`, `sword` and `hillback-leaves`
+(straight alpha; it is premultiplied on load); elsewhere it is ignored.
 
-| name                      | picture size | allowed k            |
-|---------------------------|--------------|----------------------|
-| beglogo, endlogo, jplogo  | 320x400      | 2 to 8               |
-| troll                     | 320x400      | 2 to 8               |
-| lens                      | 320x200      | 2 to 8               |
-| hoi                       | 640x150      | 2, 4 or 8 only       |
-| cred-00 ... cred-20       | 160x100      | 2 to 8               |
+| name                      | picture size | allowed k            | alpha read |
+|---------------------------|--------------|----------------------|------------|
+| beglogo, endlogo, jplogo  | 320x400      | 2 to 8               | no         |
+| troll                     | 320x400      | 2 to 8               | no         |
+| lens                      | 320x200      | 2 to 8               | no         |
+| hoi                       | 640x150      | 2, 4 or 8 only       | no         |
+| sword                     | 400x34       | 2 to 8               | yes        |
+| hillback-leaves           | 320x200      | 2 to 8               | yes        |
+| hillback-sky              | 320x200      | 2 to 8               | no         |
+| cred-00 ... cred-20       | 160x100      | 2 to 8               | yes        |
 
 hoi: 2, 4 or 8x only (the canvas reads the band's 2x mip level). Smooth draws the band's stars
 itself, at the positions found in `HOI.U` (`landscape::stars`), so a `hoi` must be painted without
 its stars (sky where they were), or they show twice. The folder must hold only
 `README.md` and lowercase `<name>.png` files; anything else fails `cargo test -p srr-picture`.
 
-## Making one
+## Making the shipped files
+
+`XBRZ=/path/to/xbrz-cli scripts/art/make.sh [REVIEW_DIR]` regenerates all three:
+
+1. `cargo run -p picture-review --release -- DIR` writes the 1x sources to `DIR/art-src/`
+   (`sword.png`, `hillback-leaves.png`, `hillback-sky.png`; the code is `rayscrl::art` and
+   `mntscrl::art`). The script runs it into a temporary folder unless given `REVIEW_DIR`.
+2. `sword` and `hillback-leaves`: `xbrz-cli -f 4`. It keeps the alpha channel and blends colour
+   weighted by alpha, so the cut-out's edge has no dark or bright rim.
+3. `hillback-sky`: plain xBRZ turns the dithered clouds into contour "worms", so the sky is first
+   de-dithered: ffmpeg `nlmeans` (s=3, p=3, r=7) at 1x, `xbrz-cli -f 6`, a bilateral filter, an
+   area downscale to 4x, then 35 % of the dither's own detail (lanczos 4x of the sky minus
+   lanczos 4x of its de-dithered self) added back.
+
+The shipped files were made with ffmpeg 8.0.1 and xbrz-cli 0.3.0; another ffmpeg may round a
+filter differently.
+
+**Licence.** xbrz-cli and the xbrz-rs library it uses are GPL-3.0-only. They are only run, offline,
+as a tool; only the images they write are shipped, as data. No xBRZ code is linked into or copied
+into this program, and none may be.
+
+## The credit stills
+
+`cargo run -p cred-stills --release` writes all 21 `cred-NN.png` here in about 15 s
+(`--only 4,5` for some, `--out DIR` elsewhere, `--frames DIR` to also keep each full render).
+For each slot in `tools/cred-stills/src/table.rs` it renders the slot's part at its tick in the
+default smooth look (no `--experiment`), 4:3 at 2560x1920, clamps it to the display range,
+reduces it by area in linear light to 1280x800 (a picture row is 1.2 units, so the 4:3 frame's
+2560x1920 maps onto 1280x800 and circles stay round on screen), applies the slot's mask, and
+writes the PNG: RGB when opaque, else RGBA with straight alpha (premultiplied on load).
+
+| slot | part | tick | mask | notes |
+|---|---|---|---|---|
+| 00 | alku | 4656 | opaque | Code/Psi/Trug/Wildfire; the original's text was edited |
+| 01 | u2a | 1330 | opaque | the original is staged; the closest pose, three ships in frame |
+| 02 | pam | 324 | opaque | |
+| 03 | beglogo | 161 | opaque | |
+| 04 | glenz | 1541 | edge black | |
+| 05 | tunneli | 745 | edge black, soft closing 16 px | the black between dense dots kept |
+| 06 | techno | 647 | opaque | smooth's circles, without the original's aliasing |
+| 07 | techno | 1506 | opaque | |
+| 08 | techno | 3748 | rectangle x 44-277 of 320 | the troll painting without its stage |
+| 09 | mntscrl | 409 | opaque | |
+| 10 | lnszoom | 597 | edge black | no pentagram (edited into the original) |
+| 11 | lnszoom | 2561 | edge black | |
+| 12 | plzpart | 719 | opaque | the full 4:3 frame (the original is letterboxed) |
+| 13 | plzpart | 3084 | edge black | |
+| 14 | minvball | 1487 | edge black | the ring out on the floor |
+| 15 | rayscrl | 1020 | opaque | |
+| 16 | 3dsinfld | 549 | sky | the night sky cut out down to the ridge; CRED's backdrop behind it |
+| 17 | jplogo | 262 | opaque | the jelly with its stage |
+| 18 | u2e | 1138 | opaque | the full 4:3 frame (the original is letterboxed) |
+| 19 | endlogo | 544 | edge black | |
+| 20 | cred | 7429 (screen 20, tau 169) | glow | CRED's own screen, rendered 6 times, each showing the last |
+
+Masks: *edge black* makes the near-black (every channel at most 6/255) connected to the frame's
+edge transparent, the edge soft over about a pixel, and checks that the transparent share is
+within 12 points of the original picture's background share; *soft closing* also keeps black
+where artwork is dense around it; *rectangle* keeps a rectangle; *glow* fades the alpha with
+brightness (2/255 to 24/255) so a dim, not black, surround blends into CRED's backdrop; *sky*
+cuts out a sky over a landscape: each row's sky colour is followed down from the top row, and
+down each column alpha eases from 0 to 1 as a pixel's colour leaves its row's sky (summed
+channel difference 3/255 to 24/255) and never falls again, so the whole sky goes, its bright
+band at the horizon too, the sky's share is taken out of the edge pixels' colour, and nothing
+below the ridge is cut.
+
+**These are snapshots.** When a part's smooth look changes, run the tool again, look at the
+pictures, re-bless the CRED smooth goldens (`SRR_BLESS=1 cargo test -p credscrl`) and commit the
+files. On one adapter a re-run writes the same bytes; another adapter may round a value
+differently here and there, so the files are committed rather than made at build time.
+
+## Making another
 
 1. Get the 1x picture: `cargo run -p picture-review --release -- DIR` writes
    `DIR/src/<name>.png` for every picture.
 2. Upscale it, for example 4x with xBRZ (use `-f 4` for hoi; 6x is not allowed there):
    `xbrz-cli -f 4 -o assets/art/<name>.png DIR/src/<name>.png`
-   (xbrz-cli is GPL-3 and is used offline for its output only; it is not part of this program.)
-3. `cargo test -p srr-picture` validates the folder (known name, lowercase `.png`, 8-bit RGB or RGBA, allowed whole multiple), then
-   rebuild to embed the files.
+3. `cargo test -p srr-picture` validates the folder (known name, lowercase `.png`, 8-bit RGB or
+   RGBA, allowed whole multiple), then rebuild to embed the files.

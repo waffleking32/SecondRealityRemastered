@@ -74,7 +74,9 @@ struct Palettes {
 @group(0) @binding(4) var grid_texel: texture_2d<u32>;
 @group(0) @binding(5) var grid_bg: texture_2d<u32>;
 // Smooth's strip: linear colour premultiplied by the mask (index ≠ 0), alpha
-// the mask, 400×34 with mips; and its linear clamping sampler.
+// the mask, 400×34 with mips, or the `sword` replacement art (premultiplied,
+// a whole multiple of 400×34, review round 4); and its linear clamping
+// sampler.
 @group(0) @binding(6) var strip_tex: texture_2d<f32>;
 @group(0) @binding(7) var strip_sampler: sampler;
 
@@ -336,10 +338,16 @@ fn strip_uvw(a: f32, b: f32) -> vec3<f32> {
 // sharp-pixels spec §2): premultiplied linear rgb and coverage. `fw` is the
 // whole output pixel's footprint in strip texels per axis; each sample takes
 // its quarter of it, and the pixel's own footprint sets the hand-over to the
-// filtered mips. Nothing past the strip's 400 × 34 is sampled: its edges are
-// the coverage of the footprint inside it.
+// filtered mips. Replacement art is the filtered picture (de-ringed
+// Catmull-Rom, `picture_sample`) at the view's level in its own texels, so
+// a 4x file magnified shows smooth edges and minified uses its mips (review
+// round 4). Nothing past the strip's 400 × 34 is sampled: its edges are the
+// coverage of the footprint inside it.
 fn strip_pixels(uv: vec2<f32>, fw: vec2<f32>) -> vec4<f32> {
-    let lod = picture_pixels_lod(strip_tex, fw, 0.0, STRIP_SIZE);
+    // The level in the texture's own texels: the strip's footprint times
+    // the art's multiple (1 for the decoded strip; review round 4).
+    let scale = picture_art_scale(strip_tex, STRIP_SIZE);
+    let lod = picture_pixels_lod(strip_tex, fw * scale, 0.0, STRIP_SIZE * scale);
     let c = picture_pixels(strip_tex, strip_sampler, uv / STRIP_SIZE, fw * SAMPLE_FOOTPRINT, lod, STRIP_SIZE);
     let k = fw * SAMPLE_FOOTPRINT;
     let rect = picture_cover(uv.x, max(k.x, PICTURE_MIN_FOOTPRINT), 0.0, STRIP_SIZE.x)

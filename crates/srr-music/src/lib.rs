@@ -14,4 +14,4 @@ pub use song::{
     PANICEND_START, PLZPART_START, RAYSCRL_START, SAMPLE_RATE, SINFLD_START, Start, TECHNO_START,
     TUNNELI_START, U2A_START, U2E_START,
 };
-pub use wav::render_wav;
+pub use wav::{render_wav, render_wav_from};

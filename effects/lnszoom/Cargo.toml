@@ -12,4 +12,5 @@ srr-picture.workspace = true
 wgpu.workspace = true
 
 [dev-dependencies]
+srr-music.workspace = true
 sha2.workspace = true

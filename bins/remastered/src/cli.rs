@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use clap::Parser;
 use remastered::export::{Job, Output};
-use srr_core::Style;
+use srr_core::{Experiment, Experiments, Style};
 use srr_gpu::Dither;
 
 /// `--dither`: the noise the live player adds before the display's 8 or 10 bits.
@@ -89,6 +89,13 @@ pub struct Cli {
     #[arg(long, value_enum, default_value = "auto")]
     pub bit_depth: BitDepth,
 
+    /// Switch on an experimental look to try, by name (repeatable): lnszoom-tilt (LNS&ZOOM's
+    /// rotozoomer as a tilted floor with a horizon, smooth only), endlogo-3d (ENDLOGO's two nuts
+    /// as real 3D geometry with a threaded bore and a sweeping light, smooth only). The default
+    /// looks are unchanged without it. Applies to the window, the menu and exports.
+    #[arg(long = "experiment", value_name = "NAME")]
+    pub experiment: Vec<Experiment>,
+
     /// Play without sound (time from the system clock).
     #[arg(long)]
     pub no_audio: bool,
@@ -120,9 +127,19 @@ pub struct Cli {
     /// Export at most this many seconds (tests; also `SRR_EXPORT_LIMIT`).
     #[arg(long, hide = true)]
     pub limit: Option<f64>,
+
+    /// Export from this tick of the part (70.086 a second) instead of its start: the first
+    /// frame shows that tick, and the music starts there too.
+    #[arg(long, value_name = "TICK")]
+    pub at: Option<u64>,
 }
 
 impl Cli {
+    /// The experiments switched on.
+    pub fn experiments(&self) -> Experiments {
+        self.experiment.iter().collect()
+    }
+
     /// Whether any export option asks for headless output.
     pub fn wants_export(&self) -> bool {
         self.export.is_some() || self.frames.is_some()
@@ -158,10 +175,12 @@ impl Cli {
             size: self.size,
             fps: self.fps,
             style: self.style,
+            experiments: self.experiments(),
             codec: self.codec.clone(),
             crf: self.crf,
             out,
             limit_seconds,
+            at_tick: self.at,
         })
     }
 }
@@ -232,6 +251,50 @@ mod tests {
     }
 
     #[test]
+    fn experiments_are_named_repeatable_and_reach_the_export() {
+        let parse = |args: &[&str]| {
+            let mut all = vec!["remastered"];
+            all.extend_from_slice(args);
+            Cli::try_parse_from(all)
+        };
+        let cli = parse(&[]).unwrap();
+        assert!(cli.experiments().is_empty());
+        let cli = parse(&["--experiment", "lnszoom-tilt"]).unwrap();
+        assert_eq!(
+            cli.experiments(),
+            Experiments::NONE.with(Experiment::LnszoomTilt)
+        );
+        let cli = parse(&[
+            "--experiment",
+            "endlogo-3d",
+            "--experiment",
+            "lnszoom-tilt",
+            "--frames",
+            "f",
+        ])
+        .unwrap();
+        assert_eq!(
+            cli.experiments().iter().collect::<Vec<_>>(),
+            Experiment::ALL
+        );
+        assert_eq!(cli.export_job(None).unwrap().experiments, cli.experiments());
+        let e = parse(&["--experiment", "wobble"]).unwrap_err().to_string();
+        assert!(e.contains("wobble"), "{e}");
+        for known in Experiment::ALL {
+            assert!(e.contains(known.name()), "{e}");
+        }
+        assert!(parse(&["--experiment"]).is_err());
+        // --help documents the option and every name.
+        let help = <Cli as clap::CommandFactory>::command()
+            .render_long_help()
+            .to_string();
+        assert!(help.contains("--experiment <NAME>"), "{help}");
+        for known in Experiment::ALL {
+            assert!(help.contains(known.name()), "{help}");
+        }
+    }
+
+    #[test]
     fn the_export_job_takes_the_options_and_the_limit() {
         let cli = Cli::try_parse_from([
             "remastered",
@@ -256,6 +319,10 @@ mod tests {
         assert!(cli.export_job(Some("five")).is_err());
         assert!(cli.export_job(Some("0")).is_err());
 
+        assert_eq!(job.at_tick, None);
+        let at = Cli::try_parse_from(["remastered", "--frames", "f", "--at", "4656"]).unwrap();
+        assert_eq!(at.export_job(None).unwrap().at_tick, Some(4656));
+        assert!(Cli::try_parse_from(["remastered", "--frames", "f", "--at", "-3"]).is_err());
         let cli = Cli::try_parse_from(["remastered", "--frames", "f", "--limit", "2.5"]).unwrap();
         let job = cli.export_job(Some("5")).unwrap();
         assert_eq!(job.out, Output::Frames("f".into()));

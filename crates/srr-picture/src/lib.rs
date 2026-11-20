@@ -22,7 +22,7 @@ pub mod mips;
 mod palette;
 pub mod stage;
 
-pub use enhanced::{ArtImage, Enhanced, Input, MaskRule, validate_art};
+pub use enhanced::{ArtImage, ArtLevels, Enhanced, Input, MaskRule, validate_art};
 pub use enhancer::Enhancer;
 pub use palette::Palette;
 

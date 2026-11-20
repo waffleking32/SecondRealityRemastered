@@ -10,6 +10,8 @@ pub mod backdrop;
 pub mod effect;
 pub mod fade;
 pub mod jelly;
+pub mod nuts;
+pub mod nuts_pass;
 pub mod pass;
 pub mod picture;
 pub mod sin1024;

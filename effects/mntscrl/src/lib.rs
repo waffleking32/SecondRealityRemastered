@@ -8,8 +8,10 @@
 //! ([`classic`], §4.3). Smooth's fitted surface ([`surface`], §4.4), its
 //! continuous palette, strip coordinate and sky level ([`smooth`], §4.5–4.7),
 //! and the per-style state of a tick ([`timeline`], §3). The passes
-//! ([`pass`], §4.8) and the whole effect ([`Mntscrl`]).
+//! ([`pass`], §4.8) and the whole effect ([`Mntscrl`]). The replacement
+//! art's two layers' sources ([`art`], review round 4).
 
+pub mod art;
 pub mod classic;
 pub mod data;
 mod effect;

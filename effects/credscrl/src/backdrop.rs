@@ -20,6 +20,7 @@
 //!   [`MAX_GAIN`].
 
 use srr_gpu::srgb;
+use srr_picture::ArtImage;
 
 use crate::cred::{PICTURE_COLOUR_OFFSET, PICTURE_HEIGHT, PICTURE_WIDTH, ROW_UNITS, Screen};
 
@@ -81,7 +82,6 @@ pub fn background(screen: &Screen) -> Vec<bool> {
 /// One screen's blurred picture: 160 × 100 RGBA8 texels, sRGB-encoded, the artwork's colours
 /// carried over its [`background`].
 pub fn build(screen: &Screen) -> Vec<u8> {
-    let (w, h) = (PICTURE_WIDTH, PICTURE_HEIGHT);
     let background = background(screen);
     // Linear colour premultiplied by the artwork's weight, the weight in the fourth lane.
     let img: Vec<[f64; 4]> = screen
@@ -97,6 +97,40 @@ pub fn build(screen: &Screen) -> Vec<u8> {
             [c[0], c[1], c[2], 1.0]
         })
         .collect();
+    blur_weighted(&img)
+}
+
+/// The blurred picture of a screen with replacement art (review round 4, `cred-stills`): the
+/// art boxed down to 160 × 100 in linear light, its alpha the artwork's weight (so a cut-out's
+/// transparent margin is the background), so the backdrop follows the art's composition.
+pub fn build_from_art(art: &ArtImage) -> Vec<u8> {
+    blur_weighted(&art_weights(art))
+}
+
+/// `art` boxed down to the picture's 160 × 100 texels: each the mean of its `k × k` premultiplied
+/// linear texels, alpha in the fourth lane.
+pub fn art_weights(art: &ArtImage) -> Vec<[f64; 4]> {
+    let (w, h) = (PICTURE_WIDTH, PICTURE_HEIGHT);
+    assert_eq!(art.picture(), (w as u32, h as u32), "a CRED picture's art");
+    let k = art.scale as usize;
+    let aw = art.width as usize;
+    let mut out = vec![[0.0f64; 4]; w * h];
+    for (i, t) in art.texels.iter().enumerate() {
+        let (x, y) = (i % aw / k, i / aw / k);
+        let o = &mut out[y * w + x];
+        (0..4).for_each(|c| o[c] += f64::from(t[c]));
+    }
+    let n = (k * k) as f64;
+    out.iter_mut()
+        .for_each(|o| o.iter_mut().for_each(|v| *v /= n));
+    out
+}
+
+/// The weighted blur of `img` (160 × 100, linear colour premultiplied by the artwork's weight,
+/// the weight in the fourth lane), normalised by the blurred weight and sRGB-encoded as RGBA8.
+fn blur_weighted(img: &[[f64; 4]]) -> Vec<u8> {
+    let (w, h) = (PICTURE_WIDTH, PICTURE_HEIGHT);
+    assert_eq!(img.len(), w * h);
     // A normalised Gaussian over an axis of `len` texels. Taps |d| ≥ len − 1 always clamp to
     // an edge texel, so their mass is folded into the ±(len − 1) taps: the same blur, shorter.
     let kernel = |sigma: f64, len: usize| -> Vec<f64> {
@@ -132,7 +166,7 @@ pub fn build(screen: &Screen) -> Vec<u8> {
         out
     };
     let gaussian = |sigma: f64| {
-        let across = blur(&img, &kernel(sigma, w), true);
+        let across = blur(img, &kernel(sigma, w), true);
         blur(&across, &kernel(sigma / ROW_UNITS, h), false)
     };
     // Far from any artwork the local blur has (next to) no weight: a blur
@@ -183,6 +217,38 @@ pub fn share(picture_left: f64, left: f64, right: f64) -> f64 {
 mod tests {
     use super::*;
     use crate::cred::Credits;
+
+    /// Art that is the picture itself, enlarged with an opaque artwork and a transparent
+    /// background, builds the picture's own backdrop (up to the 6-bit to 8-bit colour step).
+    #[test]
+    fn art_of_the_picture_builds_its_backdrop() {
+        let credits = Credits::new().unwrap();
+        for k in [0usize, 4, 13] {
+            let screen = &credits.screens[k];
+            let bg = background(screen);
+            let rgba: Vec<[u8; 4]> = screen
+                .picture
+                .iter()
+                .zip(&bg)
+                .map(|(&p, &b)| {
+                    let e = screen.palette[usize::from(p.wrapping_add(PICTURE_COLOUR_OFFSET))];
+                    let c = e.map(|v| (f32::from(v) * 255.0 / 63.0).round() as u8);
+                    [c[0], c[1], c[2], if b { 0 } else { 255 }]
+                })
+                .collect();
+            let png = srr_picture::art::nearest_png(160, 100, &rgba, 3);
+            let art = srr_picture::validate_art(&png, (160, 100), true, &[3]).unwrap();
+            let from_art = build_from_art(&art);
+            let from_index = build(screen);
+            let worst = from_art
+                .iter()
+                .zip(&from_index)
+                .map(|(a, b)| a.abs_diff(*b))
+                .max()
+                .unwrap();
+            assert!(worst <= 2, "screen {k}: {worst}");
+        }
+    }
 
     #[test]
     fn the_backdrops_are_smooth_fields() {

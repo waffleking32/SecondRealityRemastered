@@ -497,6 +497,13 @@ Dozen some entries, such as 6-bit 32 and 53, land 1/255 low).
 - **The pictures' own black** (ruling CR-M1a): pure-black texels 4-connected to a picture's edge
   are the screen's background (the BL3 rule), so smooth shows the backdrop there; black inside
   the artwork stays.
+- **The stills** (review round 4, ruling R4-C1): smooth draws each screen's picture from
+  `assets/art/cred-NN.png`, a 1280 × 800 still of the remaster at the moment the original
+  picture shows (`tools/cred-stills`; the table and masks are in `assets/art/README.md`), filtered,
+  with its alpha as the cut-out (CR-M1a's background where the still is transparent). With art
+  the backdrop and its gain are built from the art (boxed down to 160 × 100 in linear light, its
+  alpha the artwork's weight), so they follow the still's composition. Without a file a screen
+  falls back to its index picture as above. Classic never reads the art.
 
 ### 4.3 ENDSCRL
 
@@ -613,7 +620,13 @@ Resources:
 - a uniform block written per draw: mode, style, the transform, the motion, k_x/k_y or v/H, and
   the output size;
 - CRED:
-  - an `R8Uint` 2D array of the 21 pictures (160 × 100 × 21);
+  - an `Rg8Uint` 2D array of the 21 index pictures (160 × 100 × 21; g marks artwork);
+  - smooth only, at most two screens' decoded pictures at a time (ruling R4-C1): the screen on
+    show and the next, whose art a thread decodes and mips during the current screen and which
+    is uploaded as soon as it is ready (about 4.5 ms, once, mid-screen); a draw of any other
+    screen (a seek) loads it on the spot. `Cred::prepare` loads screen 0. At k = 8 that is
+    2 × 10.9 MB of GPU memory, not 21 × 10.9 MB;
+  - an `Rgba8Unorm` 2D array of the 21 backdrops, each layer written when its screen loads;
   - an `R8Uint` 2D array of the 21 classic caption planes (320 × 100 × 21: the even logical lines
     0–198 of each screen's caption memory);
   - a storage buffer of the 21 repaired palettes (6-bit);
@@ -787,6 +800,10 @@ Resources:
 - **CR-M1a — a picture's edge-connected black is the screen's own black** (BL3), so smooth shows
   the backdrop there; black inside the artwork stays. Cost if wrong: smooth no longer shows the
   pictures' black letterboxes, and screen 20's text floats over the backdrop.
+- **R4-C1 — the credit pictures are stills of the remaster** (review round 4; ruling file
+  `docs/superpowers/rulings/2026-11-20-review-round4.md`): 21 bundled `cred-NN` stills at
+  k = 8, the backdrop built from the art, two screens resident. Cost if wrong: about 7.4 MB of
+  executable, and the stills go stale when a part's smooth look changes (re-run the tool).
 - **CR-M2 — classic rounds the recomposed offsets away from the hold** (§4.2), not the floor of
   the draft, so 9:16's τ 3 stays black. Identical only at 4:3; at 16:9 the rise is whole but
   the slide `dx·k_x` can land one original pixel further out than a floor. Cost: none visible;

@@ -22,7 +22,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, anyhow, bail, ensure};
-use srr_core::{Framing, Style, Time};
+use srr_core::{Experiments, Framing, Style, TICK_HZ, Time};
 use srr_gpu::{Gpu, Readback, RgbaOut, SAMPLES, Target};
 
 use crate::assets;
@@ -54,6 +54,8 @@ pub struct Job {
     pub size: (u32, u32),
     pub fps: u32,
     pub style: Style,
+    /// `--experiment`: the experimental looks the effect is made with.
+    pub experiments: Experiments,
     /// The ffmpeg video encoder; by default `hevc_nvenc` when ffmpeg lists it and it opens on this
     /// machine (probed), else `libx264`.
     pub codec: Option<String>,
@@ -62,6 +64,30 @@ pub struct Job {
     pub out: Output,
     /// Caps the length (seconds) below the effect's duration: `SRR_EXPORT_LIMIT` or `--limit`.
     pub limit_seconds: Option<f64>,
+    /// `--at`: the effect tick the first frame shows (0 when `None`); the frames and the music
+    /// start there and the length counts from there.
+    pub at_tick: Option<u64>,
+}
+
+/// The effect time, in seconds, of tick `tick`: the smallest `f64` whose
+/// [`Time::whole_tick`] is `tick` (a plain `tick / TICK_HZ` lands one ulp short for some ticks,
+/// 43 the first, and classic would then show the tick before).
+pub fn tick_seconds(tick: u64) -> f64 {
+    let mut s = tick as f64 / TICK_HZ;
+    while (Time { seconds: s }).whole_tick() < tick as i64 {
+        s = s.next_up();
+    }
+    s
+}
+
+/// The time of frame `i` of `job`: [`tick_seconds`] of `--at`, plus `i / fps`. Without `--at`
+/// it is `i / fps` exactly, as it always was.
+pub fn frame_seconds(job: &Job, i: u64) -> f64 {
+    let frame = i as f64 / f64::from(job.fps);
+    match job.at_tick {
+        None | Some(0) => frame,
+        Some(tick) => tick_seconds(tick) + frame,
+    }
 }
 
 /// Frames needed to cover `duration_s` at `fps`: `ceil(duration * fps)`.
@@ -251,8 +277,16 @@ pub fn run_with_path(job: &Job, entry: &EffectEntry, path: Option<&OsStr>) -> an
             None
         }
     };
-    let mut effect = (entry.make)(job.style);
-    let mut duration = effect.duration().seconds;
+    let mut effect = (entry.make)(job.style, job.experiments);
+    let start = frame_seconds(job, 0);
+    let mut duration = effect.duration().seconds - start;
+    ensure!(
+        duration > 0.0,
+        "--at {} is at or past the end of {} ({:.0} ticks)",
+        job.at_tick.unwrap_or(0),
+        entry.name,
+        effect.duration().ticks()
+    );
     if let Some(limit) = job.limit_seconds {
         duration = duration.min(limit);
     }
@@ -279,7 +313,7 @@ pub fn run_with_path(job: &Job, entry: &EffectEntry, path: Option<&OsStr>) -> an
     effect.prepare(&gpu, &framing);
     let mut render = |i: u64, target: &Target| {
         let t = Time {
-            seconds: i as f64 / f64::from(job.fps),
+            seconds: frame_seconds(job, i),
         };
         effect.render(&gpu, target, &t, &framing);
     };
@@ -288,7 +322,7 @@ pub fn run_with_path(job: &Job, entry: &EffectEntry, path: Option<&OsStr>) -> an
         Output::Frames(dir) => {
             std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
             let wav = dir.join("audio.wav");
-            srr_music::render_wav(module, &entry.music, audio_seconds, &wav)
+            srr_music::render_wav_from(module, &entry.music, start, audio_seconds, &wav)
                 .with_context(|| format!("write {}", wav.display()))?;
             let written = render_frames(&gpu, job.size, frames, &mut render, |i, px| {
                 write_png(&dir.join(format!("{i:06}.png")), w, h, px)
@@ -301,7 +335,7 @@ pub fn run_with_path(job: &Job, entry: &EffectEntry, path: Option<&OsStr>) -> an
                     .with_context(|| format!("create {}", parent.display()))?;
             }
             let wav = TempFile(temp_wav_path(out));
-            srr_music::render_wav(module, &entry.music, audio_seconds, &wav.0)
+            srr_music::render_wav_from(module, &entry.music, start, audio_seconds, &wav.0)
                 .with_context(|| format!("write {}", wav.0.display()))?;
             let codec = codec.expect("chosen for a video");
             let args = ffmpeg_args(job, &wav.0, &codec)?;
@@ -602,10 +636,12 @@ mod tests {
             size,
             fps: 120,
             style: Style::Smooth,
+            experiments: Experiments::NONE,
             codec: None,
             crf: None,
             out: Output::Video(PathBuf::from("out/plz.mp4")),
             limit_seconds: None,
+            at_tick: None,
         }
     }
 
@@ -748,6 +784,28 @@ mod tests {
         assert_eq!(lines.len(), 20);
         assert_eq!(lines.front().map(String::as_str), Some("line 11"));
         assert_eq!(lines.back().map(String::as_str), Some("line 30"));
+    }
+
+    #[test]
+    fn a_tick_lands_on_itself() {
+        for tick in 0..40_000u64 {
+            let s = tick_seconds(tick);
+            assert_eq!(Time { seconds: s }.whole_tick(), tick as i64, "{tick}");
+            assert!(s - tick as f64 / TICK_HZ < 1e-12, "{tick}");
+        }
+        assert_eq!(tick_seconds(43), (43.0f64 / TICK_HZ).next_up());
+    }
+
+    #[test]
+    fn frames_start_at_the_tick() {
+        let mut j = job((320, 180));
+        j.fps = 30;
+        assert_eq!(frame_seconds(&j, 7), 7.0 / 30.0);
+        j.at_tick = Some(0);
+        assert_eq!(frame_seconds(&j, 7), 7.0 / 30.0);
+        j.at_tick = Some(4656);
+        assert_eq!(frame_seconds(&j, 0), tick_seconds(4656));
+        assert_eq!(frame_seconds(&j, 3), tick_seconds(4656) + 0.1);
     }
 
     #[test]

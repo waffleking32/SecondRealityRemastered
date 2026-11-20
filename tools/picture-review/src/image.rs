@@ -62,6 +62,11 @@ impl Rgb {
     }
 }
 
+/// Writes an 8-bit RGBA PNG (straight alpha) with the sRGB intent.
+pub fn write_rgba(path: &Path, w: usize, h: usize, data: &[u8]) -> anyhow::Result<()> {
+    write_png(path, w, h, png::ColorType::Rgba, data)
+}
+
 fn write_png(
     path: &Path,
     w: usize,

@@ -32,6 +32,25 @@ pub fn palette(data: &Data, tau: f64) -> [[f32; 3]; 256] {
     })
 }
 
+/// The fade of [`palette`] as three numbers, for replacement art (review
+/// round 4): `[leaves, sky, sub]`, 6-bit units. A colour c of the leaves
+/// (index ≥ 32) shows as `max(min(c, leaves) − sub, 0)` and one of the sky
+/// (index < 32) as `max(min(c, sky) − sub, 0)`, per channel: the leaves from
+/// tick 1, the sky from tick 137 at half speed, and from 1979 the common
+/// fade-out, every channel one step a tick (`sub`) with both levels open.
+pub fn group_fade(tau: f64) -> [f32; 3] {
+    let tau = tau.clamp(0.0, crate::classic::LAST_TICK as f64);
+    let fade_out = FADE_OUT_TICK as f64;
+    if tau >= fade_out {
+        return [63.0, 63.0, (tau - fade_out) as f32];
+    }
+    [
+        (tau - 1.0).clamp(0.0, 63.0) as f32,
+        ((tau - RAMP_TICK as f64) / 2.0).clamp(0.0, 63.0) as f32,
+        0.0,
+    ]
+}
+
 /// The picture index of a fringe pixel is its own index plus this: 160..=235,
 /// past HILLBACK's highest index (126) and the band 128..=159 (ruling MS-F1).
 pub const FRINGE_OFFSET: u8 = 128;
@@ -132,6 +151,15 @@ pub const SKY_MAX_ITERATIONS: usize = 20_000;
 /// in-picture 4-neighbours, the sky fixed, runs until the largest change in
 /// a step is below [`SKY_TOLERANCE`] (at most [`SKY_MAX_ITERATIONS`] steps).
 pub fn sky_level(data: &Data) -> Vec<f32> {
+    fill_over_leaves(data, |p| f32::from(data.bg[p]))
+}
+
+/// A value per picture pixel that is `sky(p)` on the sky pixels (index < 32)
+/// and, over the leaves, the converged average of the surrounding sky values:
+/// [`sky_level`]'s construction for any value of the sky. The art recipe
+/// (review round 4) fills each colour channel of the sky layer under the
+/// leaves with it.
+pub fn fill_over_leaves(data: &Data, sky_value: impl Fn(usize) -> f32) -> Vec<f32> {
     let sky = |p: usize| data.bg[p] < LEAF_INDEX;
     let neighbours = |p: usize| {
         let (x, y) = (p % WIDTH, p / WIDTH);
@@ -150,7 +178,7 @@ pub fn sky_level(data: &Data) -> Vec<f32> {
     let mut queue = std::collections::VecDeque::new();
     for (p, l) in level.iter_mut().enumerate() {
         if sky(p) {
-            *l = f32::from(data.bg[p]);
+            *l = sky_value(p);
             queue.push_back(p);
         }
     }
@@ -252,6 +280,33 @@ mod tests {
         assert!(palette(data, 2043.0).iter().flatten().all(|&c| c == 0.0));
         // The full ramp: entry 151's blue reaches 63 before the cue.
         assert_eq!(palette(data, 1978.0)[151], [57.0, 54.0, 63.0]);
+    }
+
+    /// The art's fade (review round 4) is the palette's, entry by entry,
+    /// for every picture index, through both fades and the fade-out.
+    #[test]
+    fn the_group_fade_is_the_palette() {
+        let data = data();
+        let mut tau = 0.0;
+        while tau <= 2050.0 {
+            let shown = palette(data, tau);
+            let [leaves, sky, sub] = group_fade(tau);
+            for (e, (target, shown)) in data.pal.iter().zip(&shown).enumerate().take(127) {
+                let level = if e < usize::from(LEAF_INDEX) {
+                    sky
+                } else {
+                    leaves
+                };
+                for (&c, &want) in target.iter().zip(shown) {
+                    let got = (f32::from(c).min(level) - sub).max(0.0);
+                    assert!(
+                        (got - want).abs() < 1e-4,
+                        "tau {tau} entry {e}: {got} vs {want}"
+                    );
+                }
+            }
+            tau += 0.75;
+        }
     }
 
     #[test]

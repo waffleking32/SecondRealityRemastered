@@ -1,0 +1,15 @@
+[package]
+name = "cred-stills"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+credscrl.workspace = true
+png.workspace = true
+remastered = { path = "../../bins/remastered" }
+srr-core.workspace = true
+srr-gpu.workspace = true
+srr-picture.workspace = true

@@ -1,14 +1,42 @@
 //! Replacement art embedded from `assets/art/` at build time (picture-enhancer spec §5, unchanged
-//! by sharp-pixels spec §5). The folder is empty; art, when present, is drawn filtered.
+//! by sharp-pixels spec §5). Art, when present, is drawn filtered. Review round 4 added the
+//! RAYSCRL sword and MNTSCRL's two layers, the first art shipped; their effects filter it at the
+//! view's level in the art's own texels (`picture_art_scale`).
 
 include!(concat!(env!("OUT_DIR"), "/art_table.rs"));
 
 /// Every name the art folder may contain.
-pub const NAMES: [&str; 27] = [
-    "beglogo", "endlogo", "jplogo", "troll", "lens", "hoi", "cred-00", "cred-01", "cred-02",
-    "cred-03", "cred-04", "cred-05", "cred-06", "cred-07", "cred-08", "cred-09", "cred-10",
-    "cred-11", "cred-12", "cred-13", "cred-14", "cred-15", "cred-16", "cred-17", "cred-18",
-    "cred-19", "cred-20",
+pub const NAMES: [&str; 30] = [
+    "beglogo",
+    "endlogo",
+    "jplogo",
+    "troll",
+    "lens",
+    "hoi",
+    "sword",
+    "hillback-leaves",
+    "hillback-sky",
+    "cred-00",
+    "cred-01",
+    "cred-02",
+    "cred-03",
+    "cred-04",
+    "cred-05",
+    "cred-06",
+    "cred-07",
+    "cred-08",
+    "cred-09",
+    "cred-10",
+    "cred-11",
+    "cred-12",
+    "cred-13",
+    "cred-14",
+    "cred-15",
+    "cred-16",
+    "cred-17",
+    "cred-18",
+    "cred-19",
+    "cred-20",
 ];
 
 /// The embedded PNG file named `name`, if one was in the folder at build time.
@@ -29,6 +57,8 @@ pub fn expected_size(name: &str) -> Option<(u32, u32)> {
         "beglogo" | "endlogo" | "jplogo" | "troll" => Some((320, 400)),
         "lens" => Some((320, 200)),
         "hoi" => Some((640, 150)),
+        "sword" => Some((400, 34)),
+        "hillback-leaves" | "hillback-sky" => Some((320, 200)),
         n if NAMES.contains(&n) && n.starts_with("cred-") => Some((160, 100)),
         _ => None,
     }
@@ -42,4 +72,32 @@ pub fn allowed_scales(name: &str) -> &'static [u32] {
     } else {
         &[2, 3, 4, 5, 6, 7, 8]
     }
+}
+
+/// Whether `name`'s alpha is read (a cut-out): the credits, the RAYSCRL sword (alpha = the
+/// strip's ink, index ≠ 0) and MNTSCRL's leaves (alpha = leaf coverage). Elsewhere it is ignored.
+pub fn has_alpha(name: &str) -> bool {
+    matches!(name, "sword" | "hillback-leaves")
+        || (NAMES.contains(&name) && name.starts_with("cred-"))
+}
+
+/// The 8-bit RGBA PNG of the `w`×`h` picture `rgba` (straight alpha, row-major) enlarged `k`
+/// times by nearest neighbour: replacement art that is the picture itself, for tests that
+/// compare an effect's art path with its index path.
+pub fn nearest_png(w: u32, h: u32, rgba: &[[u8; 4]], k: u32) -> Vec<u8> {
+    assert_eq!(rgba.len(), (w * h) as usize, "{w}x{h}");
+    let mut data = Vec::with_capacity(rgba.len() * (k * k) as usize * 4);
+    for y in 0..h * k {
+        for x in 0..w * k {
+            data.extend_from_slice(&rgba[((y / k) * w + x / k) as usize]);
+        }
+    }
+    let mut out = Vec::new();
+    let mut enc = png::Encoder::new(&mut out, w * k, h * k);
+    enc.set_color(png::ColorType::Rgba);
+    enc.set_depth(png::BitDepth::Eight);
+    enc.write_header()
+        .and_then(|mut w| w.write_image_data(&data))
+        .expect("encoding a PNG in memory");
+    out
 }

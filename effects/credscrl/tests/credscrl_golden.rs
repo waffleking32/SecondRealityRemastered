@@ -4,7 +4,7 @@
 
 use credscrl::cred::{self, Credits};
 use credscrl::endscrl::{self, GREYS, Scroller};
-use credscrl::pass::{CredPass, EndscrlPass, endscrl_height_rows};
+use credscrl::pass::{ArtBytes, CredPass, EndscrlPass, bundled_art, endscrl_height_rows};
 use srr_core::{Framing, Style};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
 
@@ -22,11 +22,21 @@ struct Rig {
 }
 
 impl Rig {
+    /// With the bundled art, as the player draws CRED.
     fn new() -> Option<Rig> {
+        Rig::with_art(bundled_art())
+    }
+
+    /// With the screens' own pictures and no art (the index path).
+    fn without_art() -> Option<Rig> {
+        Rig::with_art(vec![None; 21])
+    }
+
+    fn with_art(art: Vec<ArtBytes>) -> Option<Rig> {
         let gpu = require_adapter()?;
         let credits = Credits::new().expect("credits");
         let scroller = Scroller::new().expect("scroller");
-        let cred = CredPass::new(&gpu, &credits);
+        let cred = CredPass::with_art(&gpu, &credits, art);
         let endscrl = EndscrlPass::new(&gpu, &scroller);
         Some(Rig {
             gpu,
@@ -277,10 +287,13 @@ fn smooth_cred_has_no_bars() {
 /// Sharp pixels (sharp-pixels spec §4.5): screen 5's hold at 1500×1125 (not an integer
 /// number of output pixels a picture pixel). Every output pixel whose footprint lies inside
 /// one picture pixel shows that pixel's palette colour, where the pixel and its four
-/// neighbours are artwork (so the backdrop cannot show through a cut-out edge).
+/// neighbours are artwork (so the backdrop cannot show through a cut-out edge). This is the
+/// path of a screen without art (review round 4 bundles art for all 21).
 #[test]
 fn the_smooth_picture_is_its_pixels() {
-    let Some(mut rig) = Rig::new() else { return };
+    let Some(mut rig) = Rig::without_art() else {
+        return;
+    };
     let (w, h) = (1500u32, 1125u32);
     let tick = 5 * cred::SCREEN_TICKS + 200;
     let state = cred::smooth_state(tick as f64);
@@ -428,7 +441,10 @@ fn dump_4k() {
 #[test]
 fn every_screen_has_its_own_enhanced_picture() {
     let Some(mut rig) = Rig::new() else { return };
-    assert_eq!(rig.cred.picture_count(), 21);
+    assert!(
+        rig.cred.resident_screens().is_empty(),
+        "nothing loaded before a draw"
+    );
     let (w, h) = (320, 180);
     let a = rig.cred((5 * cred::SCREEN_TICKS + 200) as f64, Style::Smooth, w, h);
     let b = rig.cred((6 * cred::SCREEN_TICKS + 200) as f64, Style::Smooth, w, h);
@@ -441,4 +457,138 @@ fn every_screen_has_its_own_enhanced_picture() {
     rig.cred(tick, Style::Classic, w, h);
     let again = rig.cred(tick, Style::Smooth, w, h);
     assert!(a == again, "a classic draw changed the next smooth frame");
+}
+
+/// Smooth holds at most the screen on show and the next (review round 4, `cred-stills`): a
+/// draw of screen s keeps s (and s + 1 once its prefetch lands), drops the rest, and a
+/// screen's art at k = 8 takes 1280 × 800 texels and their mips.
+#[test]
+fn smooth_keeps_two_screens_resident() {
+    let Some(mut rig) = Rig::new() else { return };
+    let (w, h) = (160, 90);
+    for s in [0usize, 1, 2, 9, 4, 20] {
+        let tick = s as i64 * cred::SCREEN_TICKS + 200;
+        rig.cred(tick as f64, Style::Smooth, w, h);
+        let resident = rig.cred.resident_screens();
+        assert!(resident.contains(&s), "screen {s}: {resident:?}");
+        assert!(
+            resident.iter().all(|&r| r == s || r == s + 1),
+            "screen {s}: {resident:?}"
+        );
+    }
+    // 1280 × 800 has 11 mip levels, down to 1 × 1.
+    let art_bytes: u64 = (0..11u32)
+        .map(|l| u64::from((1280u32 >> l).max(1)) * u64::from((800u32 >> l).max(1)) * 8)
+        .sum();
+    if credscrl::pass::bundled_art()[20].is_some() {
+        assert_eq!(
+            rig.cred.resident_bytes(),
+            art_bytes,
+            "screen 20 alone, k = 8"
+        );
+    }
+    assert!(rig.cred.loads().uploads >= 6);
+}
+
+/// Classic reads only the index pictures: a pass whose art is not even a PNG draws every
+/// screen in classic byte for byte as the bundled one, and loads nothing.
+#[test]
+fn classic_never_reads_art() {
+    let Some(mut bundled) = Rig::new() else {
+        return;
+    };
+    let junk: Vec<ArtBytes> = (0..21)
+        .map(|_| Some(std::borrow::Cow::Borrowed(&b"not a png"[..])))
+        .collect();
+    let mut junk = Rig::with_art(junk).expect("an adapter");
+    for (w, h) in SHAPES {
+        for s in 0..21i64 {
+            for tau in [1, 60, 200, 330] {
+                let tick = (s * cred::SCREEN_TICKS + tau) as f64;
+                let a = bundled.cred(tick, Style::Classic, w, h);
+                let b = junk.cred(tick, Style::Classic, w, h);
+                assert!(a == b, "screen {s} τ {tau} {w}x{h}");
+            }
+        }
+    }
+    assert!(junk.cred.resident_screens().is_empty());
+    assert_eq!(junk.cred.loads().uploads, 0);
+}
+
+/// Lazy loading changes nothing on screen: frames drawn in sequence across screen changes
+/// (with the prefetch) are byte for byte those of a fresh pass for each frame.
+#[test]
+fn lazy_loading_is_deterministic() {
+    let Some(mut rig) = Rig::new() else { return };
+    let (w, h) = (180, 320);
+    let ticks: Vec<f64> = [
+        150.0, 362.0, 363.0, 364.5, 420.25, 725.9, 727.0, 3417.0, 7400.0, 200.0,
+    ]
+    .to_vec();
+    let sequence: Vec<Vec<u8>> = ticks
+        .iter()
+        .map(|&t| rig.cred(t, Style::Smooth, w, h))
+        .collect();
+    for (t, got) in ticks.iter().zip(&sequence) {
+        let mut fresh = Rig::new().expect("an adapter");
+        let want = fresh.cred(*t, Style::Smooth, w, h);
+        assert!(*got == want, "tick {t}");
+    }
+}
+
+/// Smooth draws the bundled art (review round 4): at the hold at 4:3, the mean of a block of
+/// output pixels well inside the picture is the art's mean over the same block, in linear
+/// light, for screens 0, 9 and 15.
+#[test]
+fn smooth_draws_the_art() {
+    let art = bundled_art();
+    if art.iter().any(Option::is_none) {
+        eprintln!("skipped: no bundled cred art");
+        return;
+    }
+    let Some(mut rig) = Rig::new() else { return };
+    // 4:3 at 1280 × 960: 4 output pixels a unit, so the picture (units 80-240 by 0-120) is
+    // output x 320-960, y 0-480, and an art texel (1280 × 800) is 0.5 × 0.6 output pixels.
+    let (w, h) = (1280u32, 960u32);
+    for s in [0usize, 9, 15] {
+        let png = art[s].as_ref().unwrap();
+        let image = srr_picture::validate_art(png, (160, 100), true, &[8]).unwrap();
+        let tick = s as i64 * cred::SCREEN_TICKS + 200;
+        let rgba = rig.cred(tick as f64, Style::Smooth, w, h);
+        let mut checked = 0;
+        // Blocks of 8 × 10 picture pixels (32 × 48 output pixels), on whole output pixels.
+        for (bx, by) in [(40usize, 30usize), (80, 50), (112, 20), (24, 70), (120, 80)] {
+            let mut art_mean = [0.0f64; 4];
+            for y in by * 8..(by + 10) * 8 {
+                for x in bx * 8..(bx + 8) * 8 {
+                    let t = image.texels[y * 1280 + x];
+                    (0..4).for_each(|c| art_mean[c] += f64::from(t[c]) / 5120.0);
+                }
+            }
+            if art_mean[3] < 0.999 {
+                continue; // not wholly artwork: the backdrop shows through
+            }
+            let mut out_mean = [0.0f64; 3];
+            let (x0, y0) = (320 + bx * 4, by * 48 / 10);
+            let (bw, bh) = (32usize, 48usize);
+            for y in y0..y0 + bh {
+                for x in x0..x0 + bw {
+                    let p = pixel(&rgba, w, x, y);
+                    (0..3).for_each(|c| {
+                        out_mean[c] +=
+                            f64::from(srgb::decode(f32::from(p[c]) / 255.0)) / (bw * bh) as f64
+                    });
+                }
+            }
+            for c in 0..3 {
+                let (a, o) = (art_mean[c], out_mean[c]);
+                assert!(
+                    (srgb::encode(a as f32) - srgb::encode(o as f32)).abs() <= 3.0 / 255.0,
+                    "screen {s} block ({bx}, {by}) channel {c}: art {a:.4}, drawn {o:.4}"
+                );
+            }
+            checked += 1;
+        }
+        assert!(checked >= 2, "screen {s}: only {checked} opaque blocks");
+    }
 }

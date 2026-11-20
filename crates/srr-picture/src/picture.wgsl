@@ -156,6 +156,13 @@ fn picture_pixels_lod(t: texture_2d<f32>, fw: vec2<f32>, lod: f32, size: vec2<f3
     return max(lod, log2(max(max(fw.x, fw.y), PICTURE_MIN_FOOTPRINT)));
 }
 
+// Texels per source pixel of a picture texture, per axis: 1 for a picture at its own size `size`,
+// the art's multiple for replacement art. A footprint in source pixels times it is the footprint
+// in the texture's texels, whose log2 is the lod picture_pixels wants for art.
+fn picture_art_scale(t: texture_2d<f32>, size: vec2<f32>) -> vec2<f32> {
+    return vec2<f32>(textureDimensions(t, 0)) / size;
+}
+
 // The share of an output pixel's footprint on one axis (`k` across, centred on `r`) that lies
 // inside [lo, hi): the coverage of a picture's straight edge, a ramp one output pixel wide.
 fn picture_cover(r: f32, k: f32, lo: f32, hi: f32) -> f32 {

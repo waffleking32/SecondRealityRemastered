@@ -556,6 +556,12 @@ Smooth renders the model of §4.4 at every output pixel, with 4 rotated-grid sam
 - Everything is formed in display units and decoded to linear (`srr_gpu::srgb`) once per sample,
   after the fade.
 
+**Update (review round 4, ruling R4-A1).** When `assets/art/` holds `sword` (bundled since
+round 4: the strip cut-out, xBRZ 4x, 1600 × 136 RGBA), smooth's strip is that art, premultiplied,
+filtered (de-ringed Catmull-Rom) at the view's level in the art's own texels instead of drawn as
+the strip's sharp pixels; the window's and the strip's edges and the fade are unchanged. Without
+the file the decoded strip stands.
+
 ### 4.8 Rendering
 
 One WGSL module, `effects/rayscrl/src/rayscrl.wgsl`, assembled with `srr_gpu::srgb::with_wgsl`;

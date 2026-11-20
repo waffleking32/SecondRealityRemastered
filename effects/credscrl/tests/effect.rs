@@ -105,3 +105,61 @@ fn the_effects_draw_the_pass_goldens() {
         }
     }
 }
+
+/// Not a check: CRED smooth at 3840×2160 and 120 fps from tick 150 (screen 0's hold) to 800
+/// (screen 2's hold), timing each frame (the render and the GPU's work, waited for) and
+/// printing the slowest frames, so a screen change's picture load can be seen. Run with
+/// `cargo test -p credscrl --release --test effect -- --ignored --nocapture measure_screen_change`.
+#[test]
+#[ignore]
+fn measure_screen_change() {
+    let Some(gpu) = require_adapter() else { return };
+    let (w, h) = (3840, 2160);
+    let frame = Framing {
+        width: w,
+        height: h,
+    };
+    let mut effect = Cred::new(Style::Smooth);
+    let started = std::time::Instant::now();
+    effect.prepare(&gpu, &frame);
+    println!("prepare: {:.1} ms", started.elapsed().as_secs_f64() * 1e3);
+    let target = srr_gpu::Target::new(&gpu, w, h, SAMPLES);
+    let mut times = Vec::new();
+    let first = (150.0 / TICK_HZ * 120.0) as u64;
+    let last = (800.0 / TICK_HZ * 120.0) as u64;
+    for i in first..last {
+        let t = Time {
+            seconds: i as f64 / 120.0,
+        };
+        let begun = std::time::Instant::now();
+        effect.render(&gpu, &target, &t, &frame);
+        let index = gpu.queue.submit([]);
+        gpu.device
+            .poll(wgpu::PollType::Wait {
+                submission_index: Some(index),
+                timeout: None,
+            })
+            .expect("poll");
+        times.push((begun.elapsed().as_secs_f64() * 1e3, t.ticks()));
+    }
+    let mut sorted = times.clone();
+    sorted.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let median = {
+        let mut v: Vec<f64> = times.iter().map(|t| t.0).collect();
+        v.sort_by(f64::total_cmp);
+        v[v.len() / 2]
+    };
+    println!("{} frames, median {median:.2} ms", times.len());
+    for (ms, tick) in sorted.iter().take(8) {
+        println!("  {ms:.2} ms at tick {tick:.1}");
+    }
+    for change in [363.0, 726.0] {
+        let around: Vec<String> = times
+            .iter()
+            .filter(|(_, t)| (t - change).abs() < 2.0)
+            .map(|(ms, t)| format!("{t:.1}: {ms:.2}"))
+            .collect();
+        println!("around tick {change}: {}", around.join(", "));
+    }
+    println!("{:?}", effect.loads());
+}

@@ -3,12 +3,12 @@
 //! (the original's frame index); smooth runs at continuous ticks. From tick
 //! 3,196 on, the last frame (tick 3,195, all white) holds.
 
-use srr_core::{Effect, Framing, Style, Time};
+use srr_core::{Effect, Experiment, Experiments, Framing, Style, Time};
 use srr_gpu::{Gpu, Target};
 
 use crate::classic::{classic_grid, grid_for};
 use crate::palette::classic_palette;
-use crate::pass::{Draw, LnszoomPass, smooth_uniforms};
+use crate::pass::{Draw, LnszoomPass, smooth_uniforms_with};
 use crate::timeline::DURATION_TICKS;
 
 /// The last tick drawn; later times hold it.
@@ -17,16 +17,33 @@ const LAST_TICK: f64 = DURATION_TICKS - 1.0;
 /// LNS&ZOOM remastered, in one style.
 pub struct Lnszoom {
     style: Style,
+    /// The `lnszoom-tilt` experiment (smooth only): the rotozoomer as a tilted floor.
+    tilt: bool,
     pass: Option<LnszoomPass>,
 }
 
 impl Lnszoom {
+    /// The default look.
     pub fn new(style: Style) -> Lnszoom {
-        Lnszoom { style, pass: None }
+        Lnszoom::with_experiments(style, Experiments::NONE)
+    }
+
+    /// With the experiments switched on; LNS&ZOOM reads [`Experiment::LnszoomTilt`].
+    pub fn with_experiments(style: Style, experiments: Experiments) -> Lnszoom {
+        Lnszoom {
+            style,
+            tilt: experiments.has(Experiment::LnszoomTilt),
+            pass: None,
+        }
     }
 
     pub fn style(&self) -> Style {
         self.style
+    }
+
+    /// Whether the `lnszoom-tilt` experiment is on.
+    pub fn tilt(&self) -> bool {
+        self.tilt
     }
 
     /// Builds the pass (its pipeline and smooth's textures), once.
@@ -44,7 +61,7 @@ impl Effect<Gpu> for Lnszoom {
     }
 
     fn render(&mut self, gpu: &Gpu, target: &Target, t: &Time, frame: &Framing) {
-        let style = self.style;
+        let (style, tilt) = (self.style, self.tilt);
         let pass = self.ensure(gpu);
         let mut enc = gpu
             .device
@@ -72,7 +89,7 @@ impl Effect<Gpu> for Lnszoom {
                     &mut enc,
                     target,
                     frame,
-                    Draw::Smooth(smooth_uniforms(s, frame, face_scale)),
+                    Draw::Smooth(smooth_uniforms_with(s, frame, face_scale, tilt)),
                 );
             }
         }
