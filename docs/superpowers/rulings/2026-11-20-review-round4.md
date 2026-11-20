@@ -480,6 +480,7 @@ screen's picture decoded; `--at` for exports.
   release. No tolerance was loosened.
 - **Transparent shares** (still / original): 04 66/62 %, 05 66/68, 08 27/27 (rectangle),
   10 60/59, 11 58/52, 13 43/42, 14 48/46, 16 20/46 (glow), 19 57/56, 20 42/86 (glow).
+  (Review fix below: slot 16 is now *Sky*, 47/46.)
 
 ### Deviations from the proposal
 
@@ -495,7 +496,9 @@ screen's picture decoded; `--at` for exports.
 - **Slot 16 (3DSINFLD):** smooth's sky is a dim gradient, not black, so EdgeBlack cut only
   11 %. Opaque failed the no-bars rule (CR-M1: 6.7 % dark rows at 9:16), so it takes a new mask,
   *Glow*: alpha eases with the brightest channel from 2/255 to 24/255, with rows from unit 95
-  down kept opaque (the dark far ridge). The sky fades into CRED's backdrop.
+  down kept opaque (the dark far ridge). The sky fades into CRED's backdrop. *Superseded by
+  the review fix below:* the sky's bright band at the horizon stayed opaque and showed the
+  slot's straight sides; slot 16 now takes the *Sky* mask.
 - **Slot 20 (recursive):** opaque failed the no-bars rule too (3 % dark columns at 16:9: the
   render's margins are near-black), and EdgeBlack cut a jagged contour through the backdrop's
   glow, so it is *Glow* without a floor. Its share settles over passes (8, 37, 41, 41.8, 42.0,
@@ -518,3 +521,112 @@ of screens 9, 15 and 20 `full-shapes.png`.
 - Slot 15: the comet is still pixelated in smooth's RAYSCRL, so it is in the still too.
 - Slot 20's look: the remaster's own screen, the nested copies fading into the backdrop.
 - Slots 06, 12 and 18 as decided (06 without the aliasing pattern; 12 and 18 unletterboxed).
+
+## Review fixes: endlogo-3d's letters, and CRED slot 16's sky
+
+### Asked
+
+The review of branch `round4` reported two findings. (1) With `--experiment endlogo-3d`, every
+letter made of more than one piece showed seams: a dark groove across each stem of the U where
+it met the bowl, and walls inside the W where its strokes join. The same crops also showed
+thin dotted bright lines along the letters' walls. (2) CRED slot 16 (3DSINFLD) kept the lower
+sky opaque. The slot's straight sides showed as a box on the backdrop: a 1-pixel step from
+(3,4,12) to (8,12,40) at x 1199/1200, at 3840×2160, tick 6008.
+
+### Built
+
+- **Letters (`effects/logos/src/nuts.rs`).** `glyph` is now `outline` plus `bridges`.
+  - Bridges are convex pieces inside the outline that straddle each joint:
+    - U: the bowl's band within each stem, reaching 0.12 cap up into the stem.
+    - R: the bowl's band from 0.12 cap inside each bar; the leg's strip, from below its top
+      up to the hole.
+    - W: the quad below each notch where the outer and inner strokes cross; the quad above
+      where the two inner strokes cross.
+  - The cause was the union's bound `min(dᵢ)`:
+    - where two pieces only touch, it was 0 all along the joint, so the floor's fillet cut a
+      groove there;
+    - where two strokes cross at a sharp notch, it was far below the depth along each stroke's
+      edge inside the other, which made false occluders for the soft shadow (the W's "walls").
+  - The outlines do not change (`the_bridges_keep_the_outlines`).
+- **The dotted lines (`nuts.wgsl`).** The cause was not the cached edge samples, as the review
+  guessed.
+  - The chrome's streak veins alias where one pixel's sample spans much of a wall seen edge on,
+    or a fillet whose normal turns within the pixel.
+  - Shown by ablation, sparks at 1920×1080: 109 with everything on; 24 with the streaks off;
+    88 with the highlights off; 102 with the shadow off.
+  - The edge pass was not the cause either: with it off, the dots remained.
+  - The fix: `chrome_env` fades the streaks to their measured mean (0.095) as the lookup's
+    movement across a pixel nears a vein's width (0.047 noise units). That movement is the
+    footprint, the side of a square of the pixel's area on the surface, plus 2.6 × the
+    normals' spread.
+  - The highlights also take Toksvig's exponent from the spread of the pixel's normal and its
+    four neighbours' (energy kept).
+- **Slot 16 (`tools/cred-stills`).** A new mask, *Sky*, replaces *Glow* with its floor.
+  - Each row's sky colour is followed down from the top row.
+  - Down each column, alpha is a smoothstep, from 3/255 to 24/255, of the summed channel
+    difference from that row's sky, and it never falls going down.
+  - The sky's share is subtracted from the colour of edge pixels.
+  - *Glow* loses its unused floor. `assets/art/cred-16.png` was regenerated
+    (`cred-stills --only 16`).
+
+### Deviations from the review's suggestions
+
+- **Bridges instead of extending the stems' half-planes or a smooth union.**
+  - Extending a rectangle into the bowl changes the outline by a sliver: the band curves away
+    from it.
+  - A smooth union rounds every inner corner and fills the W's notches.
+  - Bridges change no outline and also fix the W, which the review's two suggestions did not.
+- **The U test** checks the floor across both of the U's joints, flat to within 6·10⁻⁶
+  apothems (a thousandth of the fillet). A further test (`the_letters_distance_is_tight_inside`)
+  bounds every letter: wherever the depth exceeds two fillets, the bound must be at least half
+  the depth.
+  - Before the bridges: R 0.01, U 0.01, W 0.24.
+  - Now: R 0.54, U 0.79, W 0.73. The other letters were already 0.61 to 1.02.
+- **Slot 16 is not keyed on a flood from the top.** The first version flooded from the top over
+  sky-coloured pixels. It leaked through a sky-coloured streak inside the dark crest and left a
+  translucent line in the artwork. The column rule (`the_sky_leaks_into_no_artwork`) cannot
+  leak.
+
+### Numbers
+
+- **Lone sparks** (luma more than 12/255 above all eight neighbours, tick 350):
+  - before: 402 at 1920×1080;
+  - after: 27 at 1920×1080 and 23 at 1080×1920 (test bound 60).
+  - The few left are at sharp tips, such as the W's notches.
+- **Slot 16:**
+  - The still is 46.6 % transparent; the original picture's background is 46.4 % (it was
+    20.2 %).
+  - On CRED at tick 6008, the step across the slot's sides in the sky is now 0 (it was up to
+    29):
+    - 3840×2160: x 1200 and x 2640;
+    - 2160×3840: x 405 and x 1755.
+  - Below the ridge, the field still meets the slot's sides opaque, as on main.
+  - `cred-16.png` is 144,170 bytes (was 145,439).
+- **Goldens:**
+  - Re-blessed `endlogo-3d-{96,300,576}-smooth-{320x180,180x320}` (the experiment only).
+  - No CRED golden shows screen 16, so none moved.
+  - No classic golden changed.
+
+- **Gate** at the final code (1a03105): `cargo test --workspace` 1,076 passed, 0 failed, 11
+  ignored, 0 warnings on Dozen and the same on lavapipe (`SRR_REQUIRE_GPU=1`); clippy clean in
+  debug and release. No tolerance was loosened.
+
+### Left to the owner's eye
+
+Evidence is in `~/.cache/srr-scratch/round4/fix/`:
+
+- `e350-{U,R,W}-1to1.png` and `e350-wall-4x.png`: before | after, at 3840×2160, tick 350;
+- `e350-916-band.png`: 9:16;
+- `cred16-169-before-after.png` and `cred16-916-before-after.png`: CRED tick 6008;
+- `cred16-still-on-magenta.png` and `cred16-crest-4x.png`: the still's cut.
+
+Things to judge:
+
+- The letters' walls now read as an even dark chrome. Their veins are averaged where they
+  would alias, so a wall seen edge on shows fewer streaks than the floors do.
+- A single bright pixel can remain at the tip of a W notch.
+- **Slot 16.** CRED's backdrop is now built from the field alone. Because the sky no longer
+  weighs it down, it is brighter and bluer around the slot (about (7,14,35)). At 9:16 the
+  backdrop's vertical extension shows soft vertical streaks above the slot. This is the
+  composition main's index path had. Whether that backdrop suits the slot is for the owner to
+  judge.

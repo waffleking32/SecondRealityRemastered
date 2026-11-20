@@ -355,7 +355,12 @@ off, or in classic, the part is the picture byte for byte.
   FUTURE nut is scaled about the camera by 0.8935 (same projection) so it rests on the CREW
   nut. A 60° internal thread of pitch 0.12, root radius 0.58, under a 45° countersink from the
   fitted rim 0.598. Letters engraved 0.035 deep: hand-authored geometric outlines (cap height
-  0.47, stroke 0.2 cap), centred where the painting has them on its five lettered faces.
+  0.47, stroke 0.2 cap), centred where the painting has them on its five lettered faces. Each
+  letter is a union of convex pieces, its outline, plus *bridges*: convex pieces inside the
+  outline that straddle its joints (the U's stems on its bowl, the R's bars and leg on its
+  bowl, the W's crossing strokes), so the union's distance bound `min(dᵢ)` stays near the true
+  depth inside the letter (at least half of it past two fillets) and the floor's fillet and the
+  soft shadow see no joints (review round 4's fixes).
 - **Camera and framing.** A pinhole through screen units: the ray through `(x, y)` (units of
   §4.1's ENDLOGO transform) is `((x − 160)/f, (120 − y)/f, −1)`, so every shape frames the
   scene by the picture's fit-inside rule.
@@ -363,7 +368,10 @@ off, or in classic, the part is the picture byte for byte.
   at rest), turned about the vertical by −15° → +15° over the hold (ticks 175–542, smoothstep),
   resting at its ends before and after; a blue fill from the upper left; a studio reflection.
   Soft shadows (closest-approach penumbra, a plain bore in the shadow scene; inside the bore an
-  analytic tube visibility) and five-tap ambient occlusion.
+  analytic tube visibility) and five-tap ambient occlusion. The letters' chrome is filtered:
+  its streak veins give way to their mean where the lookup moves about a vein's width across a
+  pixel (a wall seen edge on, a fillet's turning normal), and its highlights take Toksvig's
+  exponent from the spread of the pixel's and its four neighbours' normals.
 - **Passes.** Per output size: a geometry buffer (`Rgba32Float`: octahedral normal, occlusion,
   nut·64 + material·16 + distance) and an edge pass (compute) that stores four rotated-grid
   samples for each pixel whose 3×3 neighbourhood shows a silhouette, material, depth or normal
@@ -371,10 +379,11 @@ off, or in classic, the part is the picture byte for byte.
   shading, the edge pixels averaged over five samples.
 - **Fades.** The shaded colour's display value goes through `fade::art_fade`: white before 47,
   in over 47–175, out over 542–606, black after, as the picture.
-- **Tests.** `nuts.rs` (pose, silhouette IoU ≥ 0.95, contact, letter placement, sweep) and
-  `tests/nuts_3d.rs` (goldens `endlogo-3d-{96,300,576}-smooth-{320x180,180x320}`, rendered
-  silhouette IoU ≥ 0.95, whites and blacks, the switch, the caching, the edge buffer's room,
-  an ignored 4K timing).
+- **Tests.** `nuts.rs` (pose, silhouette IoU ≥ 0.95, contact, letter placement, sweep, the
+  floor flat across the U's joints, the letters' bound against their depth, the bridges inside
+  the outlines) and `tests/nuts_3d.rs` (goldens `endlogo-3d-{96,300,576}-smooth-{320x180,
+  180x320}`, rendered silhouette IoU ≥ 0.95, whites and blacks, the switch, the caching, the
+  edge buffer's room, no sparkling chrome, an ignored 4K timing).
 
 ### 4.5 JPLOGO
 
