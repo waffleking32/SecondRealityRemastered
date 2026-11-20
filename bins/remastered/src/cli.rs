@@ -127,6 +127,11 @@ pub struct Cli {
     /// Export at most this many seconds (tests; also `SRR_EXPORT_LIMIT`).
     #[arg(long, hide = true)]
     pub limit: Option<f64>,
+
+    /// Export from this tick of the part (70.086 a second) instead of its start: the first
+    /// frame shows that tick, and the music starts there too.
+    #[arg(long, value_name = "TICK")]
+    pub at: Option<u64>,
 }
 
 impl Cli {
@@ -175,6 +180,7 @@ impl Cli {
             crf: self.crf,
             out,
             limit_seconds,
+            at_tick: self.at,
         })
     }
 }
@@ -313,6 +319,10 @@ mod tests {
         assert!(cli.export_job(Some("five")).is_err());
         assert!(cli.export_job(Some("0")).is_err());
 
+        assert_eq!(job.at_tick, None);
+        let at = Cli::try_parse_from(["remastered", "--frames", "f", "--at", "4656"]).unwrap();
+        assert_eq!(at.export_job(None).unwrap().at_tick, Some(4656));
+        assert!(Cli::try_parse_from(["remastered", "--frames", "f", "--at", "-3"]).is_err());
         let cli = Cli::try_parse_from(["remastered", "--frames", "f", "--limit", "2.5"]).unwrap();
         let job = cli.export_job(Some("5")).unwrap();
         assert_eq!(job.out, Output::Frames("f".into()));

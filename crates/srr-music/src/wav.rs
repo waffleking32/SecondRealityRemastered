@@ -42,19 +42,36 @@ pub fn finish<W: Write + Seek>(w: &mut W, data_bytes: u64) -> std::io::Result<()
 /// Render `seconds` of the song from `start` to `path`; returns the frames written, exactly
 /// `round(seconds * 48000)`. The last poll's excess is trimmed.
 pub fn render_wav(module_bytes: &[u8], start: &Start, seconds: f64, path: &Path) -> Result<u64> {
+    render_wav_from(module_bytes, start, 0.0, seconds, path)
+}
+
+/// [`render_wav`] of the song `skip` seconds after `start` (an export's `--at`): the song is
+/// played from `start` and its first `round(skip * 48000)` frames are dropped, so the WAV is
+/// that stretch of the whole song's, sample for sample. `skip` 0 is [`render_wav`].
+pub fn render_wav_from(
+    module_bytes: &[u8],
+    start: &Start,
+    skip: f64,
+    seconds: f64,
+    path: &Path,
+) -> Result<u64> {
+    anyhow::ensure!(skip >= 0.0, "a negative skip ({skip} s)");
     let frames = (seconds * f64::from(SAMPLE_RATE)).round() as u64;
+    let skipped = (skip * f64::from(SAMPLE_RATE)).round() as usize * usize::from(CHANNELS);
     let want = frames as usize * usize::from(CHANNELS);
     let mut music = Music::new(module_bytes, start)?;
-    let mut samples: Vec<i16> = Vec::with_capacity(want + 4096);
-    music.opening(&mut samples, want);
+    let mut samples: Vec<i16> = Vec::with_capacity(skipped + want + 4096);
+    music.opening(&mut samples, skipped + want);
     anyhow::ensure!(
-        samples.len() >= want,
-        "the song fell silent before {seconds} s"
+        samples.len() >= skipped + want,
+        "the song fell silent before {} s",
+        skip + seconds
     );
-    samples.truncate(want);
+    samples.truncate(skipped + want);
+    let samples = &samples[skipped..];
     let mut out = BufWriter::new(File::create(path)?);
     write_header(&mut out)?;
-    for s in &samples {
+    for s in samples {
         out.write_all(&s.to_le_bytes())?;
     }
     out.flush()?;
@@ -104,5 +121,21 @@ mod tests {
             hex,
             "36c59098841b333e71e3a331a28287d5330210b8672cf7abcba1dd6333886a67"
         );
+    }
+
+    /// A skipped start is the same stretch of the song as the whole render's.
+    #[test]
+    fn render_wav_from_is_the_whole_songs_stretch() {
+        let (whole, part) = (tmp("whole.wav"), tmp("part.wav"));
+        render_wav(MUSIC1, &PLZPART_START, 3.0, &whole).unwrap();
+        assert_eq!(
+            render_wav_from(MUSIC1, &PLZPART_START, 1.25, 1.5, &part).unwrap(),
+            72_000
+        );
+        let whole = std::fs::read(&whole).unwrap();
+        let part = std::fs::read(&part).unwrap();
+        assert_eq!(part.len(), 44 + 72_000 * 4);
+        assert_eq!(&part[44..], &whole[44 + 60_000 * 4..][..72_000 * 4]);
+        assert!(render_wav_from(MUSIC1, &PLZPART_START, -1.0, 1.0, &tmp("neg.wav")).is_err());
     }
 }

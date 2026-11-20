@@ -25,6 +25,7 @@ fn job(size: (u32, u32), fps: u32, seconds: f64, out: Output) -> Job {
         crf: None,
         out,
         limit_seconds: Some(seconds),
+        at_tick: None,
     }
 }
 
@@ -138,6 +139,55 @@ fn an_export_carries_the_experiments() {
         frames[0][1] != frames[1][1],
         "the tilted frame is the plain one"
     );
+}
+
+/// `--at`: frames from a tick of the part are the frames of a plain export at the same times,
+/// the music is that stretch of the plain export's, and a tick past the end is refused.
+#[test]
+fn an_export_starts_at_a_tick() {
+    let Some(gpu) = require_adapter() else { return };
+    let entry = registry::find("plzpart").unwrap();
+    let dir = scratch("at");
+    // Tick 140 is 2 s at 70 fps (frame 140 of a plain 70 fps export, up to the tick rounding).
+    let mut at = job((64, 36), 10, 0.5, Output::Frames(dir.clone()));
+    at.at_tick = Some(140);
+    assert_eq!(export::run(&at, entry).unwrap(), 5);
+    let frame = Framing {
+        width: 64,
+        height: 36,
+    };
+    for i in 0..5u64 {
+        let mut effect = (entry.make)(Style::Smooth, Experiments::NONE);
+        effect.prepare(&gpu, &frame);
+        let t = Time {
+            seconds: export::tick_seconds(140) + i as f64 / 10.0,
+        };
+        let expected = render_to_rgba_samples(&gpu, 64, 36, SAMPLES, |_, target| {
+            effect.render(&gpu, target, &t, &frame)
+        });
+        let (_, _, got) = read_png(&dir.join(format!("{i:06}.png")));
+        assert!(got == expected, "frame {i}");
+    }
+    let wav = std::fs::read(dir.join("audio.wav")).unwrap();
+    assert_eq!(wav.len(), 44 + 24_000 * 4);
+    let plain_dir = scratch("at-plain");
+    export::run(
+        &job((16, 10), 10, 2.6, Output::Frames(plain_dir.clone())),
+        entry,
+    )
+    .unwrap();
+    let plain = std::fs::read(plain_dir.join("audio.wav")).unwrap();
+    let skip = (export::tick_seconds(140) * 48_000.0).round() as usize;
+    assert_eq!(&wav[44..], &plain[44 + skip * 4..][..24_000 * 4]);
+
+    let past = scratch("at-past");
+    let mut late = job((16, 10), 10, 1.0, Output::Frames(past.clone()));
+    late.at_tick = Some(1_000_000);
+    let e = export::run(&late, entry).unwrap_err().to_string();
+    assert!(e.contains("past the end of plzpart"), "{e}");
+    for d in [dir, plain_dir, past] {
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }
 
 #[test]
