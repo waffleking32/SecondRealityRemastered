@@ -344,6 +344,38 @@ All three originals are 320×400 screens at 4:3, so a row is 0.6 units and the s
   `pal = p·c/64`: it starts from the held picture at 542 (classic's first step already drops 63 to
   62) and reaches black at 606 (ruling EL3).
 
+#### 4.4.1 The `endlogo-3d` experiment (review round 4)
+
+Behind `--experiment endlogo-3d`, smooth only, ENDLOGO draws its two hex nuts as geometry
+instead of the picture (`nuts.rs`, `nuts_pass.rs`, `nuts.wgsl`; ruling R4-E1). With the switch
+off, or in classic, the part is the picture byte for byte.
+
+- **Scene.** Two identical chamfered hex nuts (apothem 1, height 0.738, end-face radius 0.900,
+  30° chamfer both ends) at the pose fitted to the painting (focal 684.9 screen units); the
+  FUTURE nut is scaled about the camera by 0.8935 (same projection) so it rests on the CREW
+  nut. A 60° internal thread of pitch 0.12, root radius 0.58, under a 45° countersink from the
+  fitted rim 0.598. Letters engraved 0.035 deep: hand-authored geometric outlines (cap height
+  0.47, stroke 0.2 cap), centred where the painting has them on its five lettered faces.
+- **Camera and framing.** A pinhole through screen units: the ray through `(x, y)` (units of
+  §4.1's ENDLOGO transform) is `((x − 160)/f, (120 − y)/f, −1)`, so every shape frames the
+  scene by the picture's fit-inside rule.
+- **Light.** A key light from the right, a little in front and low (unit `(0.9, 0.18, 0.4)`
+  at rest), turned about the vertical by −15° → +15° over the hold (ticks 175–542, smoothstep),
+  resting at its ends before and after; a blue fill from the upper left; a studio reflection.
+  Soft shadows (closest-approach penumbra, a plain bore in the shadow scene; inside the bore an
+  analytic tube visibility) and five-tap ambient occlusion.
+- **Passes.** Per output size: a geometry buffer (`Rgba32Float`: octahedral normal, occlusion,
+  nut·64 + material·16 + distance) and an edge pass (compute) that stores four rotated-grid
+  samples for each pixel whose 3×3 neighbourhood shows a silhouette, material, depth or normal
+  step (room for every pixel up to 2^19 pixels, else 8 %; 1.4 % are edges at 4K). Per frame:
+  shading, the edge pixels averaged over five samples.
+- **Fades.** The shaded colour's display value goes through `fade::art_fade`: white before 47,
+  in over 47–175, out over 542–606, black after, as the picture.
+- **Tests.** `nuts.rs` (pose, silhouette IoU ≥ 0.95, contact, letter placement, sweep) and
+  `tests/nuts_3d.rs` (goldens `endlogo-3d-{96,300,576}-smooth-{320x180,180x320}`, rendered
+  silhouette IoU ≥ 0.95, whites and blacks, the switch, the caching, the edge buffer's room,
+  an ignored 4K timing).
+
 ### 4.5 JPLOGO
 
 **State per tick** (whole ticks, classic): the display offset s (rows) for T ≤ 84 (400 at 0, the

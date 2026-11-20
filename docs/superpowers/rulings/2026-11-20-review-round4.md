@@ -295,3 +295,109 @@ moments, k 276–1748), `sheet-9x16-today-vs-tilt.png` (four, k 556–1537),
   crisp and busy; the anisotropic sampler is the alternative.
 - The near floor in 9:16 is magnified up to about 3× (z 0.31 at the bottom), so the stones there
   show big sharp blocks.
+
+## ENDLOGO as real 3D geometry (`endlogo-3d`, ruling R4-E1), first milestone
+
+### Asked
+
+Owner: "Can we recreate this as real 3d geometry? And model the missing threads in the nuts?"
+Proposal `round3/proposals/endlogo-3d.md`, option 1 (a ray-marched distance-field scene, static
+camera at the fitted pose, a slow key-light sweep), approved as a first milestone to judge,
+behind `--experiment endlogo-3d`, smooth only: the two nuts at the painting's framing (pose
+validated against the picture's mask, IoU ≥ 0.95), the CREW bore threaded with a countersink,
+the letters engraved, materials and two lights after the painting, soft shadow and occlusion,
+anti-aliased edges, a ±15° light sweep, the picture's fades, 16:9 and 9:16 by today's rule,
+under 8 ms a frame at 4K; experiment off: bit-identical.
+
+### Built
+
+- **Switch.** `Logo::endlogo_with(style, experiments)` (`effects/logos/src/effect.rs`) reads
+  `Experiment::Endlogo3d`; only smooth turns it on. The registry's ENDLOGO entry passes the
+  set; `--help`, README and `experiments.rs` describe it. Off, the effect runs exactly the code
+  it ran before (tested byte for byte against `Logo::endlogo`, smooth and classic, and classic
+  with the switch on).
+- **Scene (`nuts.rs`).** The fit's constants (`fit2_8_0.0005.txt`) as Rust constants; `Pose`
+  with the fit's `R = Rz(ρ)·Rx(τ)·B·Rz(ψ)`; the convex silhouette by projected outline hull.
+  - Silhouette IoU against the painting's non-black pixels: **0.980** (CPU, test ≥ 0.95) and
+    **0.979** as rendered by the shader at 640×480 (Dozen; lavapipe 0.979), test ≥ 0.95.
+  - Thread: 60° internal, pitch 0.12, root 0.58, depth 0.065 (ISO 5/8 H), root and crest
+    flats, a 45° countersink from the fitted rim 0.598. Both nuts have it (FUTURE's is seen
+    only from below, in the gap).
+  - Letters: hand-authored outlines from rectangles, convex polygons and ring sectors (C R E W
+    F U T), a geometric sans, cap height 0.47, stroke 0.2 cap, engraved 0.035; each centred
+    where the painting's letter is, measured by unprojecting the picture through the fit.
+- **Shader (`nuts.wgsl`, `nuts_pass.rs`).** Three passes. Once per output size (and in
+  `prepare`, so not on the first frame): the geometry buffer (centre ray: normal, occlusion,
+  nut, material, depth) and a compute edge pass that stores four rotated-grid samples for each
+  pixel whose 3×3 neighbourhood shows a silhouette, material, depth or normal step. Every
+  frame: shading, the key light's soft shadow, edge pixels averaged over five samples.
+  - Materials: blue-grey satin body (albedo 0.55/0.58/0.64, Blinn 36), the thread polished
+    (mostly a studio reflection, so the bore reads bright as painted and the flanks band),
+    letter floors and walls dark chrome reflecting a dim blue environment with noise veins and
+    a sharp mint highlight.
+  - Lights: key `(0.9, 0.18, 0.4)` at the sweep's centre, swept −15° → +15° about the vertical
+    over the hold (ticks 175–542, eased; at rest before and after); blue fill from the upper
+    left; blue ambient; occlusion.
+  - Fades: the shaded display value through `fade::art_fade`, as the picture (white at tick 20
+    and black at 607, tested).
+- **Performance** (ignored test `nuts_3d.rs::frame_time_at_4k`, RTX 3090 through Dozen,
+  release): 3840×2160 mean 6.21 ms (median 5.70, min 5.09, max 10.95); 2160×3840 mean 3.83 ms;
+  the per-size geometry and edge passes 67 ms and 56 ms once. Before the cached edge pass the
+  same frame took 24.8 ms (edge rays re-marched every frame).
+- **Goldens**: new `endlogo-3d-{96,300,576}-smooth-{320x180,180x320}`; no existing golden
+  changed.
+- Gate: `cargo test --workspace` 1,051 passed, 0 failed, 10 ignored on Dozen and on lavapipe
+  (`SRR_REQUIRE_GPU=1`); clippy clean in debug and release. No assets added; the player is
+  21,456,800 bytes (21,371,648 after the art task; the shader and the three tasks' code since).
+
+### Deviations from the proposal
+
+- **The nuts touch.** The fit leaves the FUTURE nut 0.26 apothems behind the CREW nut
+  (`the_nuts_touch` measures it), so nothing rests on anything and no contact shadow could
+  form. Scaling the FUTURE nut about the camera by 0.8935 keeps its projection exactly
+  (tested) and sets it on the CREW nut's far rim, 0.0014 inside. So the nuts are not
+  identical any more (FUTURE is 10.7 % smaller); the picture cannot tell.
+- **No distance-texture bake for the letters.** Two letters a face are at most ten convex
+  pieces, evaluated directly, and only near a lettered face; a bake was not needed for speed.
+- **Letter likeness test is a placement check** (C R 0.70, E W 0.50, F U 0.50, T U 0.64,
+  R E 0.49, all 0.56; bounds 0.45 per face, 0.5 overall) instead of the proposal's 0.85: the
+  colour classifier of the painting's letters misses much of the brightly streaked fill on the
+  lit faces, and the outlines are deliberately clean rather than the painted strokes.
+- **Antialiasing** is the cached edge supersampling above (5 samples on 1.4 % of the 4K
+  pixels), not 4 samples where depth or normals change per frame: re-marching those rays each
+  frame cost 18 ms.
+- **The bore's shadow is analytic.** The marched soft shadow banded in fans on the concave
+  bore wall and the thread's flanks at 4K. Points in the bore take the light through the bore
+  (`bore_light`: the narrowest margin to the root cylinder and countersink at 16 fixed
+  fractions of the way out), smooth in the point; other occluders are ignored there. The
+  marched shadow elsewhere runs through the scene with a plain bore.
+- **Key light from the right, low,** not "upper left and front": the face brightness order the
+  painting shows (E W and R E brightest, then T U; C R, the CREW top and F U dark blue) needs
+  it. Measured on 320×400 regions at tick 358 (painting → ours, body pixels): E W
+  (129,134,142) → (114,119,129); C R (19,49,72) → (37,53,77); T U (63,85,105) → (83,93,108);
+  F U (23,53,76) → (25,47,74); R E (98,112,126) → (108,114,124); bore (109,118,129) →
+  (83,101,125); letters (40–54, 42–58, 59–74) → (37–58, 43–64, 56–77).
+
+### Left to the owner's eye
+
+Evidence in `~/.cache/srr-scratch/round4/endlogo-3d/ev/`: `sheet_169.png` and `sheet_916.png`
+(painting | smooth today | endlogo-3d, tick 350), the 4K stills `still_{169,916}_{before,after}
+_tick350.png`, 1:1 4K crops `crop_bore_1to1.png` (and `bore_before_after.png`),
+`crop_letters_1to1.png`, `crop_contact_1to1.png`, the light sweep `sweep_strip_full.png` and
+`sweep_strip_crop.png` (ticks 175, 263, 350, 456, 543), and `aspects_43_11.png`. To see it:
+`remastered --part endlogo --experiment endlogo-3d` (window or menu), or `--frames`.
+
+- **How close it is.** The framing, silhouettes and face brightness order are the painting's;
+  the look is a clean CG render, not the painting: flatter satin, letters that are crisp
+  geometric outlines rather than the painted, slightly irregular ones, and dark chrome with
+  thin noise veins where the painting has rich marbled reflections with bright mint streaks.
+  The CREW top face is lighter than painted at its left, and the E W face a little darker.
+- **The threads** read as two or three crests in the visible part of the bore; FUTURE's thread
+  shows only from below, through the gap.
+- **The sweep** brightens C R at its start (light more frontal) and darkens it toward the end;
+  whether ±15° is too much or too little.
+- **Next milestone** would need: letter fidelity (trace the painting's glyph shapes and stroke
+  contrast, or pick a typeface the owner likes), the marbled chrome (an environment or a baked
+  texture with the painting's streaks), light tuning against the painting per face (an offline
+  fit of the two lights' directions and colours), and decisions 1–4 of the proposal (camera
+  drift, 9:16 framing, FUTURE's bore).
