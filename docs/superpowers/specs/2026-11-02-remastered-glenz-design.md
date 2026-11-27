@@ -278,6 +278,25 @@ alternate frames (it steps by 16 toward −2800 and never lands). `smooth` holds
 (the value it keeps from F 800 on);
 `classic` keeps the hunt.
 
+**Smooth's fall-in in a tall frame** (review round 5, ruling R5-G1; `entry.rs`). The source drops
+the first solid from rest at `ypos = −9000`, which projects just above row 0: hidden in 4:3 and
+wider, but inside the view of a frame narrower than 4:3, whose top edge is at row
+`(240 − eh)/2.4` (−137.0 at 9:16, −33.3 at 1:1; `eh` from `fit_inside(320, 240)`). In such a
+frame `smooth` replaces the source's fall before F 149 by one fall of constant acceleration from
+rest, starting where the solid's bounding sphere (radius `5000·√3·120/512`) lies just above that
+top edge, and reaching the source's lowest point before the first bounce (F 149, `ypos −413`)
+at the source's moment and speed (115 a frame). From F 149 on everything is the source's: the
+landing at F 150, the bounces, the rest. The longer drop starts before the main loop, during the
+plate's rest (never before tick 932, the plate's last bounce body; a taller frame would start
+already moving, still hidden), and falls at a lower acceleration than the source's 0.775 a
+frame²: 9:16 starts at tick 1069 (F −90.0) from `ypos −14158` at 0.481; 1:1 at tick 1145
+(F −14.4) from −9809 at 0.704; as the frame widens to 4:3 the fall tends to the source's. The
+source's fall below row 0 could not be kept with extra height added above it: it starts from
+rest, so the only fall of its gravity through any of its points at its speed is its own, and
+meeting it from higher means a fall at 1/8 of its gravity for 5 s (9:16) and then a jump to full
+gravity mid-frame. `Timeline::at_in(ticks, style, frame)` gives the state for a frame shape;
+`Timeline::at` is the 4:3 view. 4:3 and wider frames and `classic` are unchanged.
+
 ### 4.5 Translucency: the palette-index model
 
 The original never blends. A pixel's palette index is the **XOR of the colour of every triangle
@@ -385,6 +404,7 @@ The cost is two cheap passes; 4K at ≥ 120 fps has ample headroom on the RTX 30
 | first-frame group quirk | yes | no |
 | glass groups in the final fade | unfaded (original) | faded with the rest |
 | `ypos` hunt F 744–800 | kept | held at −2799 |
+| first fall in a frame narrower than 4:3 | the source's (pops in at tick 1160) | from above the top edge, landing as the source (§4.4) |
 | edges | 1 sample, aliased at native resolution | 4× MSAA through the model |
 
 ### 4.8 Out of scope
@@ -407,6 +427,10 @@ The cost is two cheap passes; 4K at ≥ 120 fps has ample headroom on the RTX 30
   - the transform: `32768 ×` rows against the port's `matrix_yxz` words within ±4;
   - the first solid's entry: its lowest vertex is above row 0 at F 43 (−0.95) and at or below at
     F 44 (+0.44), matching the port's first pixels at 44;
+  - smooth's fall-in (`tests/fall_in.rs`, `entry.rs`): at 9:16, 1:1, 3:4 and 5:8 the first
+    drawn solid lies wholly above the frame's top edge, its centre falls monotonically and
+    continuously (under 2 rows per ⅛ tick) to F 149, and from F 149 on the state equals the 4:3
+    one; 16:9, 4:3, 21:9 and classic at every shape equal `Timeline::at`;
   - a cross-check with the port's frames: at F 141 the first solid's vertices span x 92.4–226.8,
     rows 79.4–180.7 (the port's front faces: x 93–225, rows 81–179);
   - at most 12 visible faces, and Z > 3,000, over the whole run;

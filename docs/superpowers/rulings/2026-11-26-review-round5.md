@@ -357,3 +357,89 @@ into a black 3840×2160 frame, which the tests show is what the presented frame 
 black background, so the rectangle's edge does not show in a still.
 To check on Windows: `remastered --fullscreen --aspect 9:16 --part glenz` (portrait in the
 middle, black sides), the same from the menu, and Alt-Tab or a move to another monitor.
+
+## GLENZ: the blue solid falls in from above a tall frame's top (ruling R5-G1)
+
+### The note
+
+> In GLENZ in 9:16 the blue polyhedra pops into existance at the top of the screen. It should
+> fall in from the top.
+
+### Found
+
+- The source drops the first solid from rest at `ypos = −9000` (`physics.rs:103`,
+  `MainState::new`; `MAIN.C:273`). Its projection then spans rows −140…−24 (200-line rows):
+  just above row 0, so hidden in 4:3, 16:9 and 21:9, where the frame's top edge is row 0.
+- A frame narrower than 4:3 shows more above: `fit_inside(320, 240)` keeps the width at 320
+  units and extends the height (`pass.rs:36` `view_transform`), so its top edge is row
+  `(240 − eh)/2.4`: −137.0 at 9:16, −33.3 at 1:1. There the solid is drawn from main frame 1
+  (tick 1160, `timeline.rs` `main`, before) hanging just under the top edge, still at rest:
+  the pop. It is not a clip: nothing cuts the solid; it simply did not exist before F 1.
+- In 4:3 the solid's lowest vertex first crosses row 0 between F 43 and 44 (spec §5); the
+  first landing is F 150 (the source's lowest point is F 149, `ypos −413`, speed 115 a frame).
+- Classic has the same pop in portrait (it draws the same pose from F 1); left as it is.
+
+### Changed (commit 0cac0dd)
+
+- **`effects/glenz/src/entry.rs`** (new): the frame's top row; the row of the solid's
+  bounding-sphere tangent (radius `5000·√3·120/512` = 2030) at a `ypos`; the highest-hidden
+  `ypos` by bisection; and `Fall`: from rest at that `ypos`, one constant acceleration that
+  reaches `ypos −413` at F 149 at 115 a frame. `None` when the source's own start is already
+  hidden (4:3 and wider).
+- **`Timeline::at_in(ticks, style, frame)`**: smooth with a `Fall` replaces the first solid's
+  `ypos` before F 149 (also during the plate's rest, where the fall starts; colours as at
+  F 0); everything else is `Timeline::at`, which stays the 4:3 view. `Glenz::render` uses
+  `at_in`; the golden test renders through it.
+- Measured: 9:16 starts at tick 1069 (F −90.0) from `ypos −14158`, acceleration 0.481 a
+  frame² (the source's 31/40 = 0.775); 3:4 at tick 1113 (0.588); 1:1 at tick 1145 (F −14.4)
+  from −9809 (0.704). As the frame widens to 4:3 the fall tends to the source's (from −9000
+  over 149.3 frames, 0.770). The fall never starts before tick 932 (the plate's last bounce
+  body); a frame tall enough to need an earlier start (far taller than 9:16; tested at 1:4)
+  starts there already moving, still hidden.
+- **Which option, and why.** The brief preferred keeping the source's fall wherever 4:3 shows
+  it and adding the height above. That is not a natural fall: the source's fall starts from
+  rest, so the only fall at its gravity through any of its points with its speed there is its
+  own (extended backwards it rises again). Meeting it at its 4:3 entry (F 43, 34 a frame)
+  from 9:16's height needs, at best, 0.098 a frame² (1/8 of its gravity) for 345 frames
+  (4.9 s, from tick 857, during the plate's bounce) and then a jump to full gravity at the
+  middle of the frame. A higher start with the same landing (moment, place and speed) is one
+  plain fall instead, at a gentler but constant gravity; it differs from 4:3 only while the
+  solid is in the air (at F 43 it is 1,600 units, about 45 rows, higher than in 4:3; at F 141
+  6 units). So: higher start, same landing time and speed, starting earlier. The landing at
+  F 150, the bounce timing, the rest position and the music sync are unchanged.
+- **Tests** (`effects/glenz/tests/fall_in.rs`, written first; the first one failed before the
+  change with "2160x3840: first drawn at tick 1160 reaching row −24.2, top edge −137.0"):
+  at 9:16, 1:1, 3:4 and 5:8 the first drawn solid lies wholly above the top edge; its centre
+  falls monotonically, never more than 2 rows per ⅛ tick, down to F 149; from F 149 on the
+  state equals the 4:3 state; the centre goes down into F 149 and up after F 150; 16:9, 4:3,
+  21:9 and classic at all five shapes equal `Timeline::at` every ⅜ tick from 756 to F 152.
+  Unit tests in `entry.rs` pin the top rows, the join (F 149, −413, 115) and the start from
+  rest above the edge.
+- **Golden:** `glenz-1300-smooth-180x320.png` re-blessed (F 141, the solid 6 units higher:
+  295 pixels). No other golden moved; `glenz-2700-smooth-180x320.png` re-blesses 4 pixels
+  different on Dozen with or without this change, so it was left as it was.
+
+### Checked, not changed
+
+- **The second (red) solid** grows in from `bscale` 6 at F 803 at the frame's centre, the same
+  in every shape: no edge entry.
+- **The plate** and the erase are laid out per shape already (ruling G1); nothing enters.
+- **The end:** in 4:3 and 21:9 the blue solid rises out through the top (`oyp −= b²/2` from
+  F 1800) while it shrinks; in 9:16 and 1:1 it stays in view and shrinks to nothing (off at
+  F 2120): no pop, but in a tall frame it does not leave through the top. Left as the source
+  moves it; the owner may prefer otherwise.
+- **The sides:** a frame narrower than 4:3 keeps 4:3's width in units, so the red solid's wide
+  swings (F 1800 on) are cut at the left and right as in 4:3; 21:9 shows more at the sides and
+  nothing new enters there. No pops at any edge at 9:16, 1:1 or 21:9 (exports at 7 fps from
+  tick 2900 to the end).
+- Classic, 4:3 and wider: unchanged (tested state for state; no classic golden changed).
+
+### Left to the owner's eye
+
+- Whether the gentler fall (9:16: 0.48 against 0.775, 240 frames, 3.4 s, from rest above the edge to
+  the landing, against the source's 150 frames, 2.1 s) reads as a natural drop.
+- The end in a tall frame (above).
+- Evidence in `~/.cache/srr-scratch/round5/glenz/`: `glenz-9x16-4k-entry-before-after.png`
+  (2160×3840, ticks 1100–1240), `glenz-9x16-entry-before-after.png` (540×960, ticks
+  1050–1246), `glenz-1x1-entry-before-after.png`, `end-p-sheet.png` (9:16 end) and
+  `end-w-sheet.png` (21:9 end).
