@@ -798,6 +798,85 @@ middle, black sides), the same from the menu, and Alt-Tab or a move to another m
   - `sheet-near-9x16.png`, `sheet-far-9x16.png` and `sheet-far-9x16-1400.png`;
   - `ov916.png` (9:16 at ticks 1400, 1540 and 1610) and `ov-shapes.png` (21:9, 1:1 and 4:3 after).
 
+### Follow-up: the squeezed sword stays sharp (commits 8f68d43, 216abcb)
+
+The far look left above ("pixels that are smaller than a texel cannot be blocks"; the upper
+sphere's small reflection soft and mushy) is changed inside RAYSCRL only; the shared sharp rule
+in srr-picture is untouched.
+
+- **Found:** `strip_pixels` gave `picture_pixels` the level of the footprint's larger axis, so a
+  pixel squeezed along one direction went to the isotropic mips (level log2 of the squeeze) and
+  lost the other direction too. A survey on the CPU model (`scene::strip_path`, every second
+  pixel of every second row of a 4:3 2880×2160 frame, ticks 1400, 1540, 1610; not committed): the
+  direct view and the first sphere's reflection never pass a texel a pixel; one reflection in the
+  second sphere (`Path::S1`) has 786 such pixels whose minor extent stays under a texel, with the
+  major direction 10 to 50 degrees off u, and in 504 of them both per-axis spans exceed a texel;
+  two or more reflections have 1,188 more, 20 to 90 degrees off u.
+- **Changed** (`effects/rayscrl/src/strip_filter.wgsl`, new; `rayscrl.wgsl:330–339` and
+  `:416–437`; `pass.rs:37–39`, `:275–283`):
+  - `trace` fits the samples on the strip's path to a linear map as it gathers their spread:
+    `StripSpread` keeps a mask and Σp, Σp·o.x, Σp·o.y (6 floats; the offsets' sums follow from
+    the mask). A 12-float version cost 0.7 ms a 4K frame (registers live across the other samples'
+    traces); a second, lazy loop cost more.
+  - `strip_filter`: where round 3's hand-over weight k (the larger per-axis footprint from 1 to 2
+    texels) is above 0, the far look replaces the mips: three sharp boxes along the major
+    direction over the sample's quarter of L, each box's per-axis footprint the gradient length of
+    (L/12 along d, W/4 along e), each box's own coverage of the strip's edges, premultiplied
+    colour averaged. It blends to the mips as W goes from 1 to 2 texels (minified on both axes) or
+    as a box's length goes from 1 to 2 (L from 12 to 24 texels a pixel); with fewer than three
+    samples on the path (silhouettes) it is the mips, as before. Every step is a blend. No
+    derivatives are used (the path branches per sample), so no uniform-control-flow constraint
+    arises.
+- **Why the major direction, not two per-axis counts:** the squeezes are off the texture's axes (above).
+  Measured on the probe against the exact box filter of the pixel (mean absolute error, linear):
+  for the view u = 5x, v = 1.2x + 0.25y, the major-direction taps 0.0057, per-axis taps with the
+  samples' box as the minification test 0.0078, round 3 0.0242; for u = 3.5x − 0.2y,
+  v = 3x + 0.25y: 0.0023, 0.0075 (no better than round 3), 0.0075. Per-axis taps with the fit's
+  minor extent as the test match the major-direction taps (0.0057, 0.0023), but need up to
+  n_u × n_v boxes; along d the count is fixed at three.
+- **Tests** (`effects/rayscrl/tests/strip_filter.rs`, a probe with the pass's four samples and fit):
+  - `a_squeezed_stripe_keeps_its_contrast`: 5 texels a pixel along u, v magnified 4x, a one-texel
+    white stripe across v: inside it 0.9995 (round 3: 0.4146), beside it 0.
+  - `an_oblique_squeeze_keeps_more_contrast`: the stripe's mean column peak 0.8876 against the exact
+    box filter's 0.8683 (round 3: 0.4870).
+  - `the_near_strip_is_unchanged`: three views within a texel a pixel (one rotated): 0 difference
+    from round 3's filter.
+  - `the_squeeze_hands_over_without_a_pop`: columns sweeping 0.6 to 40 texels a pixel (1.7 % a
+    column), largest neighbour step 0.0139–0.0283 (round 3: 0.0117–0.0176).
+  - `the_strips_interior_pixels_are_its_texels` still passes: 118,305 pixels, 0 off, worst 1.
+- **Goldens re-blessed** (the intended look): `rayscrl-1000-smooth-320x180` (1.18 % of pixels
+  past 3/255), `-180x320` (1.17 %), `rayscrl-1500.5-smooth-320x180` (1.85 %), `-180x320` (1.97 %):
+  at 320 px the whole strip is squeezed, and the grip's bands and the small reflections come out
+  crisper. The `2010` smooth goldens move by at most one pixel and were left as they were. No
+  classic golden or classic code changed.
+- **Frame time at 4K** (Dozen, `frame_time_at_4k`, two runs each): 16:9 smooth 3.78–3.83 ms before,
+  4.07 ms after; 9:16 3.55–3.58 ms before, 3.83 ms after (+0.25–0.3 ms; budget 8 ms). Classic
+  0.40 ms, unchanged.
+- **4K stills, previous build against after** (`--at` 1400, 1540, 1610, 16:9): 0.10–0.15 % of
+  pixels change by more than 3/255, all in the spheres' reflections; the direct far blade and the
+  water reflection are byte-for-byte the same, already within a texel a pixel at 4K. At 9:16, tick
+  1540: 0.17 %. Mean frame-to-frame change over ten 70 fps frames (9:16, from tick 1540): sphere rim
+  2.198 → 2.235, upper sphere 0.968 → 1.013 (8-bit luma): no added shimmer to speak of.
+- **Credit still:** `cargo run -p cred-stills --release` rewrites only `cred-15.png` (1,133 pixels
+  past 3/255, worst 28: the flame's reflections in the spheres keep their texels); the other 20
+  are byte-identical.
+
+#### Left to the owner's eye
+
+- The upper sphere's reflection (`sheet-small-3.png`, ticks 1400, 1540, 1610, 3x): the pommel's
+  end and the blade's far end are blocks instead of a smear, the grip's twist reads.
+- At the spheres' rims, where the reflection is squeezed hardest, the strip is now a dotted line
+  of texels rather than a soft streak (`sheet-rim-916-1540.png`). It is what "as sharp as the
+  geometry allows" gives there; in motion it measured no busier, but it is the place to look.
+- The water reflection's thin waist (`sheet-farwater-1540.png`, lower half) is unchanged and
+  still soft: the ripples bend the four samples' map so much that the fit's minor extent passes a
+  texel, and it stays on the mips.
+- Evidence in `~/.cache/srr-scratch/round5/rayscrl-aniso/`: `sheet-sphere-1540.png`,
+  `sheet-small-{1400,1540,1610}.png`, `sheet-small-3.png`, `sheet-far-{1400,1540,1610}.png`,
+  `sheet-water-{1400,1540,1610}.png`, `sheet-farwater-1540.png`, `sheet-rim-916-1540.png`,
+  `golden-1000-cmp.png`, `golden-1500-cmp.png`, `sheet-cred-15.png`, `diffs.png` (where previous
+  and after differ, ticks 1400, 1540, 1610); the frames in `prev-*` and `after-*`.
+
 ## The credit stills, refreshed for this round's smooth looks (ruling R5-C1)
 
 Not an owner's note: a consequence of the others. The credits' 21 pictures are stills of the
