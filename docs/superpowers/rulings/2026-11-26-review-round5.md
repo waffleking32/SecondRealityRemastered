@@ -877,6 +877,54 @@ in srr-picture is untouched.
   `golden-1000-cmp.png`, `golden-1500-cmp.png`, `sheet-cred-15.png`, `diffs.png` (where previous
   and after differ, ticks 1400, 1540, 1610); the frames in `prev-*` and `after-*`.
 
+### Review of the follow-up: the water's waist (task polish-fix)
+
+A reviewer read the water reflection's thin waist at tick 1540 as blur from the mips: the ripples
+bend the four samples' fit, the fit's minor extent passes a texel, `km` hands the pixels to the
+mips. The same was said of that reflection seen again in the upper sphere. The fix proposed was a
+residual test on the fit. The follow-up's own last note above said the same.
+
+**Rejected after measuring: no code changed.** Measured with a temporary debug build that wrote
+each pixel's per-axis footprint `fw`, the fit's L and W, the fit's residual (the four samples'
+checkerboard part) and `k`/`km` into the frame. The build was not committed; `target/release` is
+back to the branch head's bytes.
+
+- **The water waist at 4K never leaves round 3's single sharp box.**
+  - Region: x 1700–2000, y 1300–1720 at 3840×2160, tick 1540, between the two highlight bands.
+    It has 75,326 pixels with all four samples on the path; `k > 0` in none of them.
+  - Footprint: `fw` at most 0.52 (u) and 0.63 (v) texels a pixel. The fit's L is at most 0.85 and
+    its W at most 0.23. The residual is at most 0.001 texels a sample: the fit holds.
+  - The rest of the water reflection is the same: k = 0 at ticks 1400 and 1610, and at
+    2160×3840 tick 1540. The k > 0 pixels near the water lie outside the strip's texels.
+  - So the waist is magnified, not squeezed. A texel there is about 5 pixels across and 11 to 20
+    along the ripple. Row profiles are flat runs with one-pixel steps, for example y 1500:
+    `11 11 53 53 53 53 53 25 11 … 38 44 44 44 14 53 53 53 53 53 53 38 11`.
+  - It is byte-identical between the builds because that code path did not change this round.
+  - The "grey smear bands with a soft orange streak" are the blade's near-equal greys and the
+    grip's orange. The ripples draw each texel out into a long curved streak.
+- **The water reflection seen again in the spheres** (the inner sphere inside the upper one;
+  the reviewer's lower-left streak at about x 2615–2695, y 770–910):
+  - 1,391 pixels pass a texel (k > 0). 1,179 of them are fully on the sharp taps along the
+    major direction (km = 0). 212 blend part-way to the mips, with km at most 0.51.
+  - Their residual is a median 0.0025 texels a sample, and above 0.05 in only 5 pixels. Their W
+    is 1.0 to 1.4 texels: the pixel really does cover more than a texel in every direction.
+  - Over the whole upper-sphere reflection (x 2100–3100, y 300–1000), 2,538 pixels blend to the
+    mips at all. A residual above half of W picks 72 of them.
+- **Why the residual test was not made:**
+  - Where the residual is large, the four samples land on scattered texels. That pixel's own box
+    filter is an average, so sharp taps there would only add sparkle.
+  - Capping W by the smaller per-axis box changes nothing where the fit holds: each per-axis
+    extent is at least about 0.94 W there.
+- **What the owner sees:** the 4K water waist is unchanged and already as sharp as the strip's
+  texels are drawn anywhere; its softness is the stretched texels' own shading. The small
+  reflections-of-reflections soften only where a pixel spans more than a texel both ways.
+- **Evidence** in `~/.cache/srr-scratch/round5/polish-fix/`:
+  - `sheet-water-kmap-1540.png`: the frame | where k > 0 (red) or k = 0 (blue), 1:1.
+  - `sheet-waist-4x-1540.png`: the waist, 4x nearest.
+  - `sheet-inner-kmap-1540.png`: the inner sphere at 2x | its k map.
+  - `kmap-sheet.png`: k > 0 in red at ticks 1400 and 1610 (16:9) and tick 1540 (9:16).
+  - `w1400-zoom5.png`: the water reflection at tick 1400, 5x nearest.
+
 ## The credit stills, refreshed for this round's smooth looks (ruling R5-C1)
 
 Not an owner's note: a consequence of the others. The credits' 21 pictures are stills of the
