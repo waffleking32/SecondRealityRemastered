@@ -269,3 +269,70 @@ fn the_view_transform_centres_the_4_3_frame() {
     let top = 0.0 * t[1] + t[3];
     assert!((top - 240.0 / (320.0 * 16.0 / 9.0)).abs() < 1e-6, "{top}");
 }
+
+/// Smooth's fall-in as drawn (ruling R5-G1): in a frame narrower than 4:3
+/// the first solid's drawn bottom edge enters at the frame's top edge during
+/// the plate's rest and follows the timeline's projection down, with no
+/// jump, through the main loop's first frame (tick 1160).
+#[test]
+fn in_a_tall_frame_the_drawn_solid_falls_in_from_the_top_edge() {
+    let _serial = one_device_at_a_time();
+    let Some(gpu) = require_adapter() else { return };
+    let timeline = Timeline::new();
+    let mut pass = GlenzPass::new(&gpu);
+    for (w, h) in [(360, 640), (360, 360), (300, 400)] {
+        let frame = framing(w, h);
+        let (_, eh) = frame.fit_inside(320.0, 240.0);
+        // The output row (from the top, in pixels) of 200-line row `row`.
+        let to_px = |row: f64| (row * 1.2 - (120.0 - eh / 2.0)) / eh * f64::from(h);
+        // Rows wholly above the reference frame's top: only the solid is lit there.
+        let sky = (0..h)
+            .take_while(|&py| reference_row(py + 1, w, h) < -2.0)
+            .count() as u32;
+        let first = (0..)
+            .map(|i| 1000.0 + f64::from(i) * 0.25)
+            .find(|&t| timeline.at_in(t, Style::Smooth, &frame).solids[0].is_some())
+            .expect("the solid falls in");
+        assert!(first < 1159.0, "{w}x{h}: the fall starts at {first}");
+        let mut previous: Option<u32> = None;
+        let mut t = first - 1.0;
+        while t <= 1170.0 {
+            let state = timeline.at_in(t, Style::Smooth, &frame);
+            let expected =
+                state.solids[0].map(|p| to_px(p.iter().map(|v| v[1]).fold(f64::MIN, f64::max)));
+            let rgba = draw(&gpu, &mut pass, &state, Style::Smooth, w, h);
+            let lit_row = |py: u32| {
+                rgba[(py * w * 4) as usize..((py + 1) * w * 4) as usize]
+                    .chunks(4)
+                    .any(|p| !is_black(p))
+            };
+            // The drawn bottom edge: one past the lowest lit row of the sky.
+            let drawn = (0..sky).rev().find(|&py| lit_row(py)).map(|py| py + 1);
+            match expected {
+                Some(e) if e >= 1.0 && e < f64::from(sky) => {
+                    let d = drawn.unwrap_or_else(|| panic!("{w}x{h} at {t}: not drawn"));
+                    assert!(
+                        (f64::from(d) - e).abs() <= 2.0,
+                        "{w}x{h} at {t}: drawn to {d}, projected to {e:.1}"
+                    );
+                    assert!(lit_row(0), "{w}x{h} at {t}: not from the top edge");
+                    if let Some(p) = previous {
+                        // The lowest corner can rise a little as the solid spins; the
+                        // centre's fall is checked in `fall_in.rs`.
+                        assert!(d.abs_diff(p) <= 3, "{w}x{h} at {t}: {p} -> {d}");
+                    } else {
+                        assert!(d <= 3, "{w}x{h} at {t}: enters {d} rows down");
+                    }
+                    previous = Some(d);
+                }
+                Some(e) if e < 0.0 => {
+                    assert_eq!(drawn, None, "{w}x{h} at {t}: drawn above the frame");
+                }
+                None => assert_eq!(drawn, None, "{w}x{h} at {t}: lit sky, no solid"),
+                _ => {}
+            }
+            t += 0.25;
+        }
+        assert!(previous.is_some(), "{w}x{h}: never seen falling");
+    }
+}

@@ -372,7 +372,10 @@ impl GlenzPass {
             0,
             bytemuck::cast_slice(&params(state, frame, style)),
         );
-        let any_solid = state.phase == Phase::Main && state.solids.iter().any(Option::is_some);
+        // Smooth's fall-in (ruling R5-G1) puts the first solid into the
+        // plate's rest in a frame narrower than 4:3; it is drawn there too.
+        let any_solid = matches!(state.phase, Phase::Plate | Phase::Main)
+            && state.solids.iter().any(Option::is_some);
         if any_solid {
             gpu.queue.write_buffer(
                 &self.vertices,
