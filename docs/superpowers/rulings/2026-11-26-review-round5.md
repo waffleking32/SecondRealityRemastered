@@ -522,8 +522,8 @@ middle, black sides), the same from the menu, and Alt-Tab or a move to another m
 
 - The crop in 9:16: the tunnel is larger on screen than before (12 against 9 pixels a unit) and
   the mouth leaves the side edge on far bends. If the owner prefers seeing more of the bend at
-  the cost of dark bands at the top and bottom, the 205- or 240-unit extents above are one
-  constant away (`SMOOTH_PORTRAIT_H`).
+  the cost of dark bands at the top and bottom, the 205- or 240-unit extents above are a
+  one-line change in smooth's portrait arm of `view_transform`.
 - Evidence in `~/.cache/srr-scratch/round5/tunneli/`: `sheet-9x16-t{20,300,700}-before-after.png`
   (2160×3840), `shapes-after-t300.png` (16:9, 4:3, 1:1, 21:9, 9:16 side by side),
   `golden/goldens-before-top-after-bottom.png`, `cand/cand-{300,700,900}.png` (the three
