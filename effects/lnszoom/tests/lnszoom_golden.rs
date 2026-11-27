@@ -1,6 +1,8 @@
 //! LNS&ZOOM on the GPU (spec §4.8, §5): golden frames at ticks 20 (the
 //! wipe), 530 (the ball fading in), 1000 (the clear ball), 1500 (an eye,
-//! turned), 2448 (the tiles) and 3100 (washed toward white), in both styles,
+//! turned; smooth's floor starting to tilt), 2448 (the tiles; smooth's floor
+//! at 58°) and 3100 (washed toward white), in both styles, and smooth's tilted
+//! floor at 1896 (50°, close in) and 2796 (easing down, the far zoom-out),
 //! landscape and portrait, rendered through `LnszoomPass` into a 4-sample
 //! target as the player and export create it (the pass draws single-sample
 //! into the resolved `view`); and the golden-free checks against the CPU
@@ -16,6 +18,9 @@ use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 const STYLES: [(Style, &str); 2] = [(Style::Smooth, "smooth"), (Style::Classic, "classic")];
 const TICKS: [i64; 6] = [20, 530, 1000, 1500, 2448, 3100];
+/// Smooth only: the tilted floor (review round 5; round 4's `lnszoom-tilt-*` goldens). Classic's
+/// rotozoom is flat, and its frames at these ticks are no different from 1500's and 2448's.
+const SMOOTH_TICKS: [i64; 2] = [1896, 2796];
 
 fn framing(width: u32, height: u32) -> Framing {
     Framing { width, height }
@@ -65,6 +70,12 @@ fn lnszoom_frames_match_their_goldens() {
                 let rgba = render(&gpu, &mut pass, tick, style, w, h);
                 golden::check(&format!("lnszoom-{tick}-{name}-{w}x{h}"), w, h, &rgba);
             }
+        }
+    }
+    for tick in SMOOTH_TICKS {
+        for (w, h) in SHAPES {
+            let rgba = render(&gpu, &mut pass, tick, Style::Smooth, w, h);
+            golden::check(&format!("lnszoom-{tick}-smooth-{w}x{h}"), w, h, &rgba);
         }
     }
 }
@@ -182,7 +193,8 @@ fn smooth_face_is_the_picture() {
 /// `rotpic`, every output pixel whose footprint lies inside one texel is that
 /// texel's palette colour. The tick is the widest view that still has three
 /// output pixels a texel, with no flash and no whitening, so the frame holds
-/// the whole picture's detail.
+/// the whole picture's detail, and with the plane flat (the tilted floor's
+/// pixels are `tilt.rs`'s `the_tilted_floor_is_the_cpu_reference`).
 #[test]
 fn the_rotozoomer_shows_rotpic_pixels() {
     let Some(gpu) = require_adapter() else { return };
@@ -200,12 +212,13 @@ fn the_rotozoomer_shows_rotpic_pixels() {
             && u.flash == 0.0
             && u.whiten == 0.0
             && u.lod_rot == 0.0
+            && u.tilt == [0.0; 4]
             && zoom(*tick) <= limit
     };
     let tick = (1196..3195i64)
         .filter(quiet)
         .max_by(|a, b| zoom(*a).total_cmp(&zoom(*b)))
-        .expect("a magnified rotozoomer tick with no flash and no whitening");
+        .expect("a flat, magnified rotozoomer tick with no flash and no whitening");
     let k = smooth_params((tick - 1196) as f64);
     let upp = f64::from(view_transform(&frame).units_per_px);
     // The footprint: the gradient lengths of the affine map (spec §4.7).

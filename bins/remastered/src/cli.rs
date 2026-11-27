@@ -89,10 +89,9 @@ pub struct Cli {
     #[arg(long, value_enum, default_value = "auto")]
     pub bit_depth: BitDepth,
 
-    /// Switch on an experimental look to try, by name (repeatable): lnszoom-tilt (LNS&ZOOM's
-    /// rotozoomer as a tilted floor with a horizon, smooth only), endlogo-3d (ENDLOGO's two nuts
-    /// as real 3D geometry with a threaded bore and a sweeping light, smooth only). The default
-    /// looks are unchanged without it. Applies to the window, the menu and exports.
+    /// Switch on an experimental look to try, by name (repeatable): endlogo-3d (ENDLOGO's two
+    /// nuts as real 3D geometry with a threaded bore and a sweeping light, smooth only). The
+    /// default looks are unchanged without it. Applies to the window, the menu and exports.
     #[arg(long = "experiment", value_name = "NAME")]
     pub experiment: Vec<Experiment>,
 
@@ -259,16 +258,21 @@ mod tests {
         };
         let cli = parse(&[]).unwrap();
         assert!(cli.experiments().is_empty());
-        let cli = parse(&["--experiment", "lnszoom-tilt"]).unwrap();
+        let cli = parse(&["--experiment", "endlogo-3d"]).unwrap();
         assert_eq!(
             cli.experiments(),
-            Experiments::NONE.with(Experiment::LnszoomTilt)
+            Experiments::NONE.with(Experiment::Endlogo3d)
         );
+        // Review round 5: the tilted floor is LNS&ZOOM's default, no longer an experiment.
+        let e = parse(&["--experiment", "lnszoom-tilt"])
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("lnszoom-tilt"), "{e}");
         let cli = parse(&[
             "--experiment",
             "endlogo-3d",
             "--experiment",
-            "lnszoom-tilt",
+            "endlogo-3d",
             "--frames",
             "f",
         ])
@@ -292,6 +296,7 @@ mod tests {
         for known in Experiment::ALL {
             assert!(help.contains(known.name()), "{help}");
         }
+        assert!(!help.contains("lnszoom-tilt"), "{help}");
     }
 
     #[test]

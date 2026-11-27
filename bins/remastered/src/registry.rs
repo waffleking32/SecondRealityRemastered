@@ -86,7 +86,7 @@ pub static EFFECTS: &[EffectEntry] = &[
         name: "lnszoom",
         title: "LNS&ZOOM - lens and rotozoomer",
         music: srr_music::LNSZOOM_START,
-        make: |style, experiments| Box::new(lnszoom::Lnszoom::with_experiments(style, experiments)),
+        make: |style, _| Box::new(lnszoom::Lnszoom::new(style)),
     },
     // MUSIC0 from order 18, which `assets::module` already serves for DDSTARS.
     EffectEntry {

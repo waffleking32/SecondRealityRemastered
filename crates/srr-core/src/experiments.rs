@@ -8,9 +8,6 @@ use std::str::FromStr;
 /// One experimental look, by its `--experiment` name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Experiment {
-    /// LNS&ZOOM, smooth: the rotozoomer's plane tilts into a floor with a horizon and depth fog
-    /// (review round 4, proposal design A).
-    LnszoomTilt,
     /// ENDLOGO, smooth: the two nuts as ray-marched 3D geometry at the painting's pose, with a
     /// threaded bore, engraved letters and a slowly sweeping key light (review round 4, first
     /// milestone).
@@ -18,13 +15,13 @@ pub enum Experiment {
 }
 
 impl Experiment {
-    /// Every experiment, in the order `--help` lists them.
-    pub const ALL: [Experiment; 2] = [Experiment::LnszoomTilt, Experiment::Endlogo3d];
+    /// Every experiment, in the order `--help` lists them. (`lnszoom-tilt`, review round 4,
+    /// became smooth LNS&ZOOM's default look in review round 5 and is no longer a name.)
+    pub const ALL: [Experiment; 1] = [Experiment::Endlogo3d];
 
     /// The `--experiment` name.
     pub fn name(self) -> &'static str {
         match self {
-            Experiment::LnszoomTilt => "lnszoom-tilt",
             Experiment::Endlogo3d => "endlogo-3d",
         }
     }
@@ -124,9 +121,15 @@ mod tests {
             assert_eq!(e.to_string(), e.name());
         }
         assert_eq!(
-            "lnszoom-tilt".parse::<Experiment>().unwrap(),
-            Experiment::LnszoomTilt
+            "endlogo-3d".parse::<Experiment>().unwrap(),
+            Experiment::Endlogo3d
         );
+        // Review round 5: the tilted floor is LNS&ZOOM's default; its old name is unknown.
+        let retired = "lnszoom-tilt"
+            .parse::<Experiment>()
+            .unwrap_err()
+            .to_string();
+        assert!(retired.contains("lnszoom-tilt"), "{retired}");
         let e = "lnszoom-wobble"
             .parse::<Experiment>()
             .unwrap_err()
@@ -150,13 +153,9 @@ mod tests {
                 assert!(!one.has(other));
             }
         }
-        let both: Experiments = [
-            Experiment::Endlogo3d,
-            Experiment::LnszoomTilt,
-            Experiment::LnszoomTilt,
-        ]
-        .iter()
-        .collect();
-        assert_eq!(both.iter().collect::<Vec<_>>(), Experiment::ALL);
+        let all: Experiments = [Experiment::Endlogo3d, Experiment::Endlogo3d]
+            .iter()
+            .collect();
+        assert_eq!(all.iter().collect::<Vec<_>>(), Experiment::ALL);
     }
 }

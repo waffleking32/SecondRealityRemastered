@@ -6,7 +6,8 @@ done so far are ALKU (the opening credits and the panning landscape), PLZPART (t
 GLENZ (the glass polyhedra), TUNNELI (the dot tunnel), TECHNO (the interference rings, the bars and
 the troll), PANICEND (the fake ending), MINVBALL (the mini vector balls), 3DSINFLD (the sinus field
 flight), DDSTARS (the hidden starfield, which the original plays only when started as `SECOND U`),
-LNS&ZOOM (the glass ball over the demon face, and the rotozoomer), U2E (the city flight), U2A (the
+LNS&ZOOM (the glass ball over the demon face, and the rotozoomer; in smooth its plane tilts into
+a floor that recedes to a horizon over the middle of the rotozoom), U2E (the city flight), U2A (the
 ships over the landscape), PAM (the explosion over the landscape), MNTSCRL (the tree and the sky
 scroller), RAYSCRL (the mirror-ball scroller), BEGLOGO (the title picture), JPLOGO (the jelly
 picture), ENDLOGO (the Future Crew logo), CRED (the credits) and ENDSCRL (the end scroller). U2E and U2A share the VISU engine (`effects/visu`), and
@@ -39,8 +40,6 @@ adapter.
 - `--experiment NAME` (repeatable): switch on an experimental look to try, in the window, from
   the menu and in exports; without it every effect looks as before. An unknown name is an error
   that lists the known ones:
-  - `lnszoom-tilt`: LNS&ZOOM's rotozoomer (smooth) tilts into a floor with a horizon and depth
-    fog over its middle, on the music's order changes; it is flat at the start and the end.
   - `endlogo-3d`: ENDLOGO (smooth) draws its two hex nuts as real 3D geometry, ray-marched at
     the painting's pose and framing: the CREW nut's bore with a helical thread and countersink,
     the letters engraved with the painting's soft highlights in them, and a key light that

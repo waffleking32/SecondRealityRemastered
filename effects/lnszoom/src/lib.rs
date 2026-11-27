@@ -4,8 +4,8 @@
 //! the wipe ([`wipe`], §4.2), the lens blitters and simulation ([`lens`],
 //! §4.3) and the CPU classic frame, the port oracle ([`classic`]); smooth's
 //! glass ball ([`sphere`]) and textures ([`textures`]), and the full-screen
-//! [`pass`] (§4.8); the whole [`Lnszoom`] effect ([`effect`]); the `lnszoom-tilt` experiment's
-//! tilted plane ([`tilt`], review round 4). Spec
+//! [`pass`] (§4.8); the whole [`Lnszoom`] effect ([`effect`]); smooth's tilted rotozoomer
+//! plane ([`tilt`]: review round 4's experiment, the default since round 5). Spec
 //! `docs/superpowers/specs/2026-11-02-remastered-lnszoom-design.md`.
 
 pub mod classic;

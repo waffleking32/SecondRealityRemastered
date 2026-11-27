@@ -113,32 +113,28 @@ fn alku_exports_are_deterministic() {
     assert!(runs[0].1 == runs[1].1, "the two exports' WAVs differ");
 }
 
-/// `--experiment` reaches the effect through the export: LNS&ZOOM with `lnszoom-tilt` draws
-/// the default frames until its rotozoomer tilts (from k 264, tick 1,460), then its own.
+/// `--experiment` reaches the effect through the export: ENDLOGO with `endlogo-3d` draws its
+/// nuts as geometry, so a frame of the hold is not the picture's.
 #[test]
 fn an_export_carries_the_experiments() {
     let Some(_gpu) = require_adapter() else {
         return;
     };
-    let entry = registry::find("lnszoom").unwrap();
+    let entry = registry::find("endlogo").unwrap();
     let mut frames = Vec::new();
     for (name, experiments) in [
         ("plain", Experiments::NONE),
-        ("tilt", Experiments::NONE.with(Experiment::LnszoomTilt)),
+        ("3d", Experiments::NONE.with(Experiment::Endlogo3d)),
     ] {
         let dir = scratch(&format!("experiment-{name}"));
-        let mut job = job((32, 18), 1, 27.0, Output::Frames(dir.clone()));
+        let mut job = job((32, 18), 1, 5.0, Output::Frames(dir.clone()));
         job.experiments = experiments;
-        assert_eq!(export::run(&job, entry).unwrap(), 27);
-        // Frame 20 is tick 1,401.7 (k 206, still flat); frame 26 is tick 1,822.2 (k 626, tilted).
-        frames.push([20, 26].map(|i| read_png(&dir.join(format!("{i:06}.png"))).2));
+        assert_eq!(export::run(&job, entry).unwrap(), 5);
+        // Frame 4 is tick 280, in the hold.
+        frames.push(read_png(&dir.join("000004.png")).2);
         let _ = std::fs::remove_dir_all(&dir);
     }
-    assert!(frames[0][0] == frames[1][0], "a flat frame differs");
-    assert!(
-        frames[0][1] != frames[1][1],
-        "the tilted frame is the plain one"
-    );
+    assert!(frames[0] != frames[1], "the 3D frame is the picture");
 }
 
 /// `--at`: frames from a tick of the part are the frames of a plain export at the same times,

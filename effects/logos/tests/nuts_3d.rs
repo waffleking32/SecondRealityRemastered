@@ -33,8 +33,6 @@ fn only_endlogo_smooth_with_the_experiment_is_3d() {
     assert!(Logo::endlogo_with(Style::Smooth, three_d()).three_d());
     assert!(!Logo::endlogo_with(Style::Classic, three_d()).three_d());
     assert!(!Logo::endlogo_with(Style::Smooth, Experiments::NONE).three_d());
-    let other = Experiments::NONE.with(Experiment::LnszoomTilt);
-    assert!(!Logo::endlogo_with(Style::Smooth, other).three_d());
     assert!(!Logo::endlogo(Style::Smooth).three_d());
 }
 
