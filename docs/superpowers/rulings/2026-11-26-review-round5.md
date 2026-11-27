@@ -528,3 +528,95 @@ middle, black sides), the same from the menu, and Alt-Tab or a move to another m
   (2160×3840), `shapes-after-t300.png` (16:9, 4:3, 1:1, 21:9, 9:16 side by side),
   `golden/goldens-before-top-after-bottom.png`, `cand/cand-{300,700,900}.png` (the three
   extents), and the frames in `before/` and `after/`.
+
+## RAYSCRL: the sword as sharp square pixels again (ruling R5-R1)
+
+> "Sword in RAYSCRL still looks odd with whatever filtering is going on. We should keep sharp
+> square pixels on this on."
+
+### What was found
+
+- **The owner has only seen the filtered sword.** Review round 3 (commit 10b48e4) drew the strip
+  (`MIEKKA.SCI`, 400×34) as sharp pixels through `picture_pixels`. Round 4 (commits 3cd5523 and
+  9bf7f7e, ruling R4-A1) shipped `assets/art/sword.png` (the strip xBRZ'd 4x, 1600×136 RGBA) and
+  drew that instead.
+- **The cause:** `RayscrlPass::new` loaded the art (`effects/rayscrl/src/pass.rs:272` before:
+  `with_art(gpu, timeline, art::lookup("sword"))`; `Enhanced::from_art` at `pass.rs:329`).
+  `picture_pixels` (`crates/srr-picture/src/picture.wgsl:129–131`) treats any texture larger
+  than the picture as replacement art and returns `picture_sample` alone, a de-ringed
+  Catmull-Rom. `strip_pixels` (`effects/rayscrl/src/rayscrl.wgsl:346–351` before) passed it the
+  level in the art's texels. The result was xBRZ's rounded shapes, then bicubic smoothing.
+- **Reproduced as a test:** `the_strips_interior_pixels_are_its_texels` ran only on the index path
+  (`Rig::with_art(None)`). On the pass the player builds, 27,012 of 118,305 interior pixels were
+  not their texel's colour (worst 168/255).
+
+### What was changed (commit 33ad5cc)
+
+- **Round 3's code, restored exactly:** `effects/rayscrl/src/{pass.rs, rayscrl.wgsl, lib.rs}` and
+  `tests/rayscrl_golden.rs` are back to 10b48e4.
+  - Smooth's strip is always the decoded 400×34 `Enhanced` read by `picture_pixels`.
+  - Each texel is a crisp block whose edges ramp over one output pixel. Each of the four samples
+    takes a quarter of the pixel's footprint.
+  - Blocks hand over to the mips only where a pixel covers more than one texel.
+  - This holds in the direct view, in the water's reflection and in both spheres'.
+- **Removed:**
+  - the art: `assets/art/sword.png` and `effects/rayscrl/src/art.rs`;
+  - `RayscrlPass::with_art`;
+  - the 'sword' slot in srr-picture (`NAMES` goes from 30 to 29 names; `expected_size` and
+    `has_alpha` lose it);
+  - the tests: art path against index path, the shipped sword at 1x, and the 'sword' lines of
+    `the_round_four_*`;
+  - picture-review's sword source and its `rayscrl` dependency;
+  - the sword lines of `scripts/art/make.sh`, `assets/art/README.md` and `README.md`.
+- **Tests:**
+  - `the_strips_interior_pixels_are_its_texels` runs on `Rig::new()` (the player's pass). After
+    the change: 0 of 118,305 pixels off, worst 1, on both Dozen and lavapipe.
+  - New `the_sword_has_no_art_slot` (srr-picture): `sword.png` can no longer be shipped or
+    accepted.
+- **Goldens:** the six smooth RAYSCRL goldens are restored to their 10b48e4 bytes, and a fresh
+  `SRR_BLESS=1` on Dozen writes exactly those bytes (byte-identical, not just within tolerance).
+  The six files are `rayscrl-{1000,1500.5,2010}-smooth-{320x180,180x320}.png`. No classic golden
+  or classic code changed.
+- **Specs:**
+  - RAYSCRL §4.7: the round-4 update is replaced.
+  - picture-enhancer §5 and sharp-pixels §5 updates.
+  - A pointer under R4-A1 in round 4's ruling.
+- **Executable** (`target/release/remastered`):
+  - 28,923,096 bytes for the owner's build;
+  - 28,934,064 at the previous commit on this branch;
+  - 28,870,168 now (−63,896; the PNG was 59,382).
+- **Frame time at 4K** (Dozen, `frame_time_at_4k`): smooth 3.81 ms at 16:9 and 3.56 ms at 9:16;
+  classic 0.41 ms and 0.40 ms.
+
+### Deliberately not changed
+
+- **MNTSCRL's art** (`hillback-leaves`, `hillback-sky`) and the shared helpers it and the credits
+  use (`picture_art_scale`, `art::nearest_png`, `ArtLevels`) stay.
+- **The sharp rule itself** is unchanged:
+  - the handover to the mips between 1 and 2 texels a pixel (`PICTURE_HANDOVER = 1`);
+  - the level taken from the larger axis of the footprint;
+  - the 4-sample rotated grid.
+
+### Left to the owner's eye
+
+- **Near sword** (4K 16:9 and 2160×3840): every texel is a flat block with a one-pixel edge, no
+  blur. Because the strip is tilted in perspective, the blocks are skewed quads on screen, not
+  axis-aligned squares. The original's blocks are squares only because the original never tilts
+  them.
+- **Reflections:**
+  - In the water, the blocks follow the ripples, so their rows waver slightly.
+  - In the spheres, the blocks are 4–8 output pixels wide at 4K and stay crisp.
+- **Far away, where it can still read as "filtering":**
+  - In the upper sphere's small reflection, the strip is squeezed hard along one axis.
+  - There, a pixel covers more than one texel on that axis. The level comes from the larger axis,
+    so those pixels go to the isotropic mips, which also soften the other axis.
+  - The grip there looks soft and slightly mushy, and the blade is thin slivers. See
+    `sheet-far-16x9.png`.
+  - Pixels that are smaller than a texel cannot be blocks. Anisotropic sampling would sharpen the
+    uncompressed axis; it is a change to the shared sharp rule and was not made.
+- **Evidence** in `~/.cache/srr-scratch/round5/rayscrl/`, labelled before (owner's build) | after,
+  4K crops at 1:1 or nearest-neighbour enlarged:
+  - `sheet-near-16x9.png` and `sheet-near-16x9-zoom.png` (tick 1540);
+  - `sheet-sphere-16x9.png`, `sheet-water-16x9.png` and `sheet-far-16x9.png`;
+  - `sheet-near-9x16.png`, `sheet-far-9x16.png` and `sheet-far-9x16-1400.png`;
+  - `ov916.png` (9:16 at ticks 1400, 1540 and 1610) and `ov-shapes.png` (21:9, 1:1 and 4:3 after).

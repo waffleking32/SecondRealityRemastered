@@ -38,6 +38,10 @@ pixels round the leaves may become transparent edge; no troll art, no lens/hoi/P
   (xbrz-cli blends colour by alpha, checked on a red disc with black versus green transparent
   texels: identical output), so the cut-out has no rim. The fade, window and strip edges are
   unchanged.
+
+  > Review round 5 (2026-11-26, ruling R5-R1): withdrawn at the owner's note ("We should keep
+  > sharp square pixels on this on."). `sword.png`, its slot, `with_art` and the recipe lines are
+  > gone; the strip is the round-3 sharp pixels again. R4-A2 (MNTSCRL) stands.
 - **R4-A2, MNTSCRL.** `MntscrlPass::new` loads both `hillback-*` files when bundled (one without
   the other panics; `with_art(None)` keeps the decoded path, and the enhancer then never runs with
   art). `mntscrl.wgsl` `art_at`: the leaves layer (premultiplied) over the sky layer, each faded as

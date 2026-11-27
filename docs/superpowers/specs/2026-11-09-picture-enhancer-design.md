@@ -257,9 +257,10 @@ RAYSCRL's `BKG.CLX` and GLENZ's `FC.UH` are classic-only pictures and are out of
 
 ## 5. Embedded replacement art
 
-**Update (review round 4).** The names also include `sword` (400×34, alpha read) and
-`hillback-leaves` (320×200, alpha read) and `hillback-sky` (320×200); `art::has_alpha` names the
-slots whose alpha is read. The three ship, made by `scripts/art/make.sh`.
+**Update (review round 4).** The names also include `hillback-leaves` (320×200, alpha read) and
+`hillback-sky` (320×200); `art::has_alpha` names the slots whose alpha is read. Both ship, made by
+`scripts/art/make.sh`. Round 4 also had a `sword` slot (400×34) for RAYSCRL; review round 5
+(ruling R5-R1) removed it: the sword is always its own sharp pixels.
 
 ### 5.1 Convention
 

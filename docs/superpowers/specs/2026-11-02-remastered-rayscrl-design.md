@@ -556,11 +556,11 @@ Smooth renders the model of §4.4 at every output pixel, with 4 rotated-grid sam
 - Everything is formed in display units and decoded to linear (`srr_gpu::srgb`) once per sample,
   after the fade.
 
-**Update (review round 4, ruling R4-A1).** When `assets/art/` holds `sword` (bundled since
-round 4: the strip cut-out, xBRZ 4x, 1600 × 136 RGBA), smooth's strip is that art, premultiplied,
-filtered (de-ringed Catmull-Rom) at the view's level in the art's own texels instead of drawn as
-the strip's sharp pixels; the window's and the strip's edges and the fade are unchanged. Without
-the file the decoded strip stands.
+**Update (review round 5, ruling R5-R1).** Round 4 (R4-A1) drew a bundled `sword` replacement
+art (xBRZ 4x) filtered in place of the strip; the owner asked for sharp square pixels, so that
+art, its slot and `RayscrlPass::with_art` are gone. Smooth's strip is always the decoded 400 × 34
+strip read as sharp pixels by `picture_pixels` (review round 3), in the direct view and in every
+reflection.
 
 ### 4.8 Rendering
 
