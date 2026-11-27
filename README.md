@@ -31,9 +31,9 @@ adapter.
     cargo run --release -p remastered -- --part plzpart
 
 - `--part NAME`: the effect to play (`alku`, `plzpart`, `glenz`, `tunneli`, `techno`, `panicend`, `minvball`, `3dsinfld`, `ddstars`, `lnszoom`, `u2e`, `u2a`, `pam`, `mntscrl`, `rayscrl`, `beglogo`, `jplogo`, `endlogo`, `cred`, `endscrl`; `ddstars` is the hidden part, to MUSIC0, and `alku`, `u2e`, `u2a`, `pam`, `beglogo`, `endlogo`, `cred` and `endscrl` also play to MUSIC0). With none, a menu of the effects, sized to show every entry in any window shape (arrows to move, Left and Right between columns, Enter to play).
-- `--aspect W:H`: window shape: `16:9` (default), `9:16`, `4:3` or any W:H.
+- `--aspect W:H`: picture shape: `16:9`, `9:16`, `4:3` or any W:H. In a window it is the window's shape (`16:9` without it). With `--fullscreen` the picture is the largest W:H rectangle that fits the display, centred, with black bars around it, and every part lays itself out for that shape: `--fullscreen --aspect 9:16` on a landscape monitor is the portrait demo, pixel for pixel, not a squeezed landscape one.
 - `--style smooth|classic`: smooth (default) or the original look.
-- `--fullscreen`: borderless fullscreen on the current monitor.
+- `--fullscreen`: borderless fullscreen on the current monitor. Without `--aspect` the picture fills the display in the display's own shape.
 - `--dither off|static|temporal`: noise of one display step against banding in the window (default: `temporal` in smooth, `off` in classic). Exports are never dithered; the option is ignored with `--export` and `--frames`.
 - `--bit-depth auto|8|10`: the window's bits per channel. `auto` (default) takes a 10-bit surface where there is one, else 8; a surface can be 10-bit on a display that shows 8, so the dither stays one 8-bit step (1/255) unless the display reports 10 bits (Windows only). `10` is for a display you know shows 10 bits: the dither drops to 1/1023, and if bands appear the display is not showing 10 bits. `8` is for a driver that shows 10-bit wrongly. Exports stay 8-bit.
 - `--no-audio`: play without sound, timed by the system clock.

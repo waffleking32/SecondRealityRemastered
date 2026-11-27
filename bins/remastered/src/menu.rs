@@ -335,8 +335,23 @@ impl MenuBlit {
         self.current = Some((bind, size));
     }
 
-    /// Records the scaled draw of the last uploaded image onto `dst` (black before any upload).
-    pub fn draw(&self, enc: &mut wgpu::CommandEncoder, dst: &wgpu::TextureView) {
+    /// Records the scaled draw of the last uploaded image into `rect` of a `dst_size`
+    /// destination (black before any upload). The whole destination is cleared to black and
+    /// the image fills the rectangle: all of the destination, or the letterbox of
+    /// `--fullscreen --aspect`. The image is laid out at the rectangle's size, so it is drawn
+    /// one to one.
+    pub fn draw_in(
+        &self,
+        enc: &mut wgpu::CommandEncoder,
+        dst: &wgpu::TextureView,
+        dst_size: (u32, u32),
+        rect: crate::app::Rect,
+    ) {
+        assert!(
+            u64::from(rect.x) + u64::from(rect.width) <= u64::from(dst_size.0)
+                && u64::from(rect.y) + u64::from(rect.height) <= u64::from(dst_size.1),
+            "menu: {rect:?} does not fit a {dst_size:?} destination"
+        );
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("menu"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -353,6 +368,10 @@ impl MenuBlit {
             occlusion_query_set: None,
             multiview_mask: None,
         });
+        let r = rect;
+        let (x, y, w, h) = (r.x as f32, r.y as f32, r.width as f32, r.height as f32);
+        pass.set_viewport(x, y, w, h, 0.0, 1.0);
+        pass.set_scissor_rect(r.x, r.y, r.width, r.height);
         if let Some((bind, _)) = &self.current {
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, bind, &[]);

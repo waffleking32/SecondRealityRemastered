@@ -64,11 +64,14 @@ pub struct Cli {
     #[arg(long)]
     pub part: Option<String>,
 
-    /// Window shape: 16:9, 9:16, 4:3 or any W:H.
-    #[arg(long, default_value = "16:9", value_parser = parse_aspect)]
-    pub aspect: (u32, u32),
+    /// Picture shape: 16:9, 9:16, 4:3 or any W:H. In a window, the window's shape (default
+    /// 16:9). With --fullscreen, the largest W:H rectangle that fits the display, centred, with
+    /// black bars around it, so the parts lay out for that shape (9:16 on a landscape monitor
+    /// is the portrait demo); without it, fullscreen fills the display in its own shape.
+    #[arg(long, value_parser = parse_aspect)]
+    pub aspect: Option<(u32, u32)>,
 
-    /// Borderless fullscreen on the current monitor.
+    /// Borderless fullscreen on the current monitor (see --aspect for its shape).
     #[arg(long)]
     pub fullscreen: bool,
 
@@ -219,7 +222,9 @@ mod tests {
         assert!(parse_size("axb").is_err());
 
         let cli = Cli::try_parse_from(["remastered"]).unwrap();
-        assert_eq!(cli.aspect, (16, 9));
+        // No --aspect: the player's default window shape, or the display's when fullscreen.
+        assert_eq!(cli.aspect, None);
+        assert!(!cli.fullscreen);
         assert_eq!(cli.style, Style::Smooth);
         assert_eq!(cli.size, (3840, 2160));
         assert_eq!(cli.fps, 120);
@@ -238,9 +243,16 @@ mod tests {
         ])
         .unwrap();
         assert_eq!(cli.part.as_deref(), Some("plzpart"));
-        assert_eq!(cli.aspect, (9, 16));
+        assert_eq!(cli.aspect, Some((9, 16)));
         assert_eq!(cli.style, Style::Classic);
         assert!(cli.no_audio && cli.fullscreen);
+        let cli = Cli::try_parse_from(["remastered", "--fullscreen"]).unwrap();
+        assert_eq!((cli.aspect, cli.fullscreen), (None, true));
+        assert!(Cli::try_parse_from(["remastered", "--aspect", "0:9"]).is_err());
+        let help = <Cli as clap::CommandFactory>::command()
+            .render_long_help()
+            .to_string();
+        assert!(help.contains("black bars"), "{help}");
 
         assert!(Cli::try_parse_from(["remastered", "--size", "0x10"]).is_err());
         assert!(Cli::try_parse_from(["remastered", "--style", "neon"]).is_err());

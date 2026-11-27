@@ -165,8 +165,10 @@ pub trait Effect {
   - If ffmpeg is missing, the program says so and exits with an error.
 - **CLI:**
   - `--part <name>`; with no part, a menu of the effects.
-  - `--aspect 16:9|9:16|4:3|W:H` for the window shape.
-  - `--fullscreen`.
+  - `--aspect 16:9|9:16|4:3|W:H` for the window shape (16:9 when not given).
+  - `--fullscreen`: the display's own shape without `--aspect`; with it (review round 5), the
+    largest W:H rectangle of the display, centred, black bars around it, the effect told that
+    rectangle's size and drawn into it one to one (`app::picture_rect`, `Tonemap::run_at`).
   - `--style <name>`.
   - `--no-audio`.
   - `--export <file>` with `--size W×H`, `--fps N`, `--codec`, `--crf`.
