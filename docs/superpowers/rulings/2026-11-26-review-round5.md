@@ -279,3 +279,81 @@ Evidence in `~/.cache/srr-scratch/round5/lnszoom-default/`: `sheet-16x9-before-a
 - In 21:9 the near floor's sides stretch more (a wide view of the same plane); unchanged from
   the approved experiment.
 
+
+## The player: `--aspect` holds with `--fullscreen` (ruling R5-A1)
+
+### The note
+
+> The `--aspect` setting should still work with `--fullscreen`. Right now when using fullscreen
+> the aspect of the display is used no matter the aspect setting.
+
+### Found
+
+- `--aspect` only ever sized the window: `window_size(self.options.aspect, ..)`
+  (`bins/remastered/src/app.rs:243`, before) gave the inner size, and
+  `with_fullscreen(Some(Fullscreen::Borderless(None)))` (`app.rs:247–248`) then replaced it with
+  the monitor's.
+- Everything after used the surface's whole size: `play` prepared the effect at
+  `gfx.config.width × height` (`app.rs:302`), `redraw` remade the target and the `Framing` at
+  the surface size (`app.rs:458–464`), `Tonemap::run` covered the whole swapchain
+  (`app.rs:472`), and the menu was laid out for and blitted over the whole window
+  (`app.rs:367–369`, `483–490`). So fullscreen always had the display's shape.
+- `--aspect` defaulted to `16:9` (`cli.rs:67–69`, before), so the player could not tell "no
+  `--aspect`" from an explicit `--aspect 16:9`.
+- The player has no fullscreen toggle (no key or menu entry switches it), so "in and out of
+  fullscreen" does not arise.
+
+### Changed (commits d1aba72, b5d6d0e)
+
+- **CLI:** `--aspect` is optional (`Option<(u32, u32)>`). In a window, none means 16:9 as
+  before (`app::DEFAULT_ASPECT`). `--fullscreen` without it fills the display as before.
+  `--help` and README say so.
+- **`app::picture_rect(display, aspect)`** (pure, unit-tested): the largest `W:H` rectangle of
+  the display in whole physical pixels, centred: full height when the display is wider than
+  `W:H`, else full width; the other side rounded to the nearest pixel, clamped to 1..display;
+  an odd bar total puts the extra pixel right or at the bottom (9:16 in 3840×2160 is 1215×2160
+  at x 1312; 4:3 in 2560×1440 is 1920×1440 at x 320; 21:9 in 3840×2160 is 3840×1646 at y 257).
+  `Options::letterbox()` is `--aspect` only with `--fullscreen`; otherwise the rectangle is the
+  whole surface, as before.
+- **Every redraw** recomputes the rectangle from the surface's current size, so a resize, a
+  monitor change or a scale change gets a new one. The effect is prepared and rendered at the
+  rectangle's size (a 9:16 request on a landscape monitor is the portrait layout of every
+  part), and the menu is laid out at that size.
+- **Presentation** (`srr_gpu::Tonemap::run_at`, `menu::MenuBlit::draw_in`): the pass clears the
+  whole swapchain to black, then draws with the viewport and scissor set to the rectangle. The
+  tonemap reads texel `pos - origin` through two new override constants, `ORIGIN_X`/`ORIGIN_Y`
+  in `tonemap.wgsl` (default 0); pipelines for a non-zero origin are built when the origin
+  changes and kept. The picture is copied one to one (no scaling, no filtering); the dither
+  is computed from the picture's own pixel position, so the letterboxed picture is the same
+  bytes as a plain render at that size, dithered or not, and the bars are exactly black on
+  the 8- and 10-bit surfaces.
+- **Tests:** `picture_rect` (the brief's cases, odd sizes, extreme shapes, a sweep that
+  checks fit, centring and half-pixel rounding); `Tonemap::run_at` in `srr-gpu/tests/headless.rs`
+  (a 2-D pattern placed at five origins/sizes, `Rgba8Unorm` and `Rgb10a2Unorm`, dither off and
+  two phases: inside equals `run` at the picture's size byte for byte, bars exact black; an
+  out-of-bounds rectangle panics); and in `bins/remastered/src/app.rs` the player's own
+  `draw_effect`/`draw_menu` (GLENZ smooth, RAYSCRL classic, TUNNELI smooth, menu; 9:16, 21:9,
+  4:3, 16:9 in a 320×180 display) against plain renders at the rectangle's size.
+
+### Not changed
+
+- The `(0, 0)` tonemap pipelines are the ones there always were (the override constants are
+  not passed for them), and `Tonemap::run` records exactly what it did. Exports, goldens and
+  classic are unaffected: no golden changed.
+- A window keeps today's behaviour: `--aspect` shapes the window, and a window the user
+  resizes is filled in its new shape (no bars in a window).
+- Whether to letterbox follows the command line (`--fullscreen`), not the window's reported
+  state.
+
+### Left to the owner's eye
+
+A real fullscreen window cannot be opened here (WSLg). The logic is tested headlessly as above;
+`~/.cache/srr-scratch/round5/aspect-fullscreen/` has `sheet-{glenz,tunneli}-3840x2160-before-after.png`:
+the owner's build in fullscreen on a 3840×2160 display (the display's shape, whatever
+`--aspect` said) next to this build's `--fullscreen --aspect 9:16` and `--aspect 4:3`. The
+"after" panels are `--frames` exports at the rectangle's size (1215×2160, 2880×2160) placed
+into a black 3840×2160 frame, which the tests show is what the presented frame holds; and
+`display-{glenz,tunneli}-9x16-in-3840x2160.png` at full size. In both parts the bars meet a
+black background, so the rectangle's edge does not show in a still.
+To check on Windows: `remastered --fullscreen --aspect 9:16 --part glenz` (portrait in the
+middle, black sides), the same from the menu, and Alt-Tab or a move to another monitor.
