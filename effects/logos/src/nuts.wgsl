@@ -24,11 +24,15 @@ const BODY: f32 = 0.0;
 const LETTER: f32 = 1.0;
 const THREAD: f32 = 2.0;
 // Fillets (apothems): the hex's vertical corners, the chamfer's edges, the letters' rims and
-// floors, the bore's rim.
-const R_CORNER: f32 = 0.02;
-const R_CHAMFER: f32 = 0.012;
+// floors, the bore's rim. A blend `smax(a, b, k)` of two planes whose normals are φ apart rounds
+// a band k / sin(φ/2) wide. Review round 5: every band at most one of the painting's pixels on
+// the CREW nut (0.0101 apothems), as its edges are painted (`nuts.rs`,
+// `the_fillets_are_the_paintings`); round 4's were up to 0.046 (R_CORNER 0.02, R_CHAMFER 0.012,
+// R_BORE 0.008).
+const R_CORNER: f32 = 0.004;
+const R_CHAMFER: f32 = 0.0025;
 const R_LETTER: f32 = 0.006;
-const R_BORE: f32 = 0.008;
+const R_BORE: f32 = 0.003;
 
 struct Nut {
     // Columns of R (object axes in the world), as rows: q = (Rᵀ (p − t)) / scale.

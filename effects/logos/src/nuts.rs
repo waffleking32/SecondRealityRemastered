@@ -10,23 +10,29 @@
 //! has its axis on +z, apothem 1 (the hex faces are the planes `q·(cos 60°i, sin 60°i, 0) = 1`,
 //! `i` = 0..5) and height [`HEIGHT`]; a point there is `p = s·R·q + T` in the world.
 //!
-//! The fit (proposal `round3/proposals/endlogo-3d.md`, `fit2_8_0.0005.txt`): two identical
-//! nuts fitted to the picture's silhouette, three corner edges and the bore's rim. Projected,
-//! the two silhouettes cover the picture's non-black pixels at intersection-over-union 0.98
-//! ([`silhouette`], tested). In depth the fit left the FUTURE nut 0.25 apothems clear of the
+//! The fit (proposal `round3/proposals/endlogo-3d.md`, `fit2_8_0.0005.txt`; refitted in review
+//! round 5, `round5/endlogo-3d/fit_round5.txt`): two identical nuts fitted to the picture's
+//! silhouette, three corner edges, the bore's rim and (round 5) the chamfer arc painted on the
+//! CREW nut's E W face, which set the end face's radius [`TOP_RADIUS`]. Projected, the two
+//! silhouettes cover the picture's non-black pixels at intersection-over-union 0.981
+//! ([`silhouette`], tested). In depth the fit left the FUTURE nut 0.28 apothems clear of the
 //! CREW nut; scaling it about the camera by [`FUTURE_SCALE`] leaves its projection unchanged
 //! and sets it on the CREW nut's far rim, so the two touch (tested) and the contact shadows.
 
 use std::f64::consts::PI;
 
 /// The fitted focal length in screen units.
-pub const FOCAL: f64 = 684.874_039_605_239_8;
+pub const FOCAL: f64 = 683.676_404_519_140_5;
 /// The nut's height along its axis, in apothems.
-pub const HEIGHT: f64 = 0.737_890_325_748_241_8;
-/// The radius of the flat end face (where the 30° chamfer cone meets it), in apothems.
-pub const TOP_RADIUS: f64 = 0.900_231_041_204_524;
+pub const HEIGHT: f64 = 0.718_056_326_414_603_4;
+/// The radius of the flat end face (where the 30° chamfer cone meets it), in apothems. Review
+/// round 5: fitted to the chamfer arcs painted on the E W face (they dip 0.02 apothems below
+/// the end face at the face's middle, 0.09 near its corners; `the_chamfer_is_the_paintings`),
+/// where round 4 had 0.900 from the silhouette alone (0.058 and 0.13: the owner's "the fillet
+/// on the original is much smaller").
+pub const TOP_RADIUS: f64 = 0.953_365_507_125_728_1;
 /// The fitted bore rim: the countersink's outer radius on the end face.
-pub const RIM_RADIUS: f64 = 0.597_615_231_822_667_4;
+pub const RIM_RADIUS: f64 = 0.601_146_819_145_832_7;
 /// tan 60°: the chamfer cone's radial run per unit of height (a 30° chamfer).
 pub const CHAMFER_SLOPE: f64 = 1.732_050_807_568_877_2;
 
@@ -39,10 +45,10 @@ pub const THREAD_MAJOR: f64 = 0.58;
 /// How deep the letters are cut into their faces.
 pub const ENGRAVE_DEPTH: f64 = 0.035;
 
-/// The FUTURE nut's scale about the camera: the fit's FUTURE nut, 0.25 apothems behind the CREW
-/// nut, moved along the view rays (and so shrunk) until it rests on the CREW nut's rim. 0.8939
+/// The FUTURE nut's scale about the camera: the fit's FUTURE nut, 0.28 apothems behind the CREW
+/// nut, moved along the view rays (and so shrunk) until it rests on the CREW nut's rim. 0.8930
 /// is where the two first touch; this is a hair inside, a real contact.
-pub const FUTURE_SCALE: f64 = 0.8935;
+pub const FUTURE_SCALE: f64 = 0.8928;
 
 /// A nut's pose: translation `(x, y, −d)` and the fit's angles `(ψ, τ, ρ)` in radians.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -57,22 +63,22 @@ pub struct Fit {
 
 /// The CREW nut (front left), as fitted.
 pub const CREW_FIT: Fit = Fit {
-    x: -0.413_278_052_285_661_7,
-    y: -0.376_593_016_774_160_3,
-    d: 6.909_448_152_485_261,
-    psi: 1.166_293_573_418_320_9,
-    tau: 0.144_983_822_395_487_5,
-    rho: 0.011_013_718_138_568_56,
+    x: -0.411_704_567_451_702_25,
+    y: -0.368_169_787_804_474_46,
+    d: 6.914_863_795_725_447,
+    psi: 1.160_560_824_685_667_8,
+    tau: 0.144_260_735_239_786_03,
+    rho: 0.023_780_613_847_771_89,
 };
 
 /// The FUTURE nut (behind, right), as fitted.
 pub const FUTURE_FIT: Fit = Fit {
-    x: 0.751_305_661_394_121_2,
-    y: 0.231_748_200_898_663_66,
-    d: 8.779_559_949_710_894,
-    psi: 0.505_856_734_038_410_6,
-    tau: -0.230_093_777_127_705_93,
-    rho: -0.314_403_774_166_060_7,
+    x: 0.760_276_254_613_838_6,
+    y: 0.233_168_541_085_430_06,
+    d: 8.887_333_699_499_486,
+    psi: 0.513_410_524_688_419_7,
+    tau: -0.228_081_546_996_247_83,
+    rho: -0.314_242_364_198_734_2,
 };
 
 type M3 = [[f64; 3]; 3];
@@ -582,32 +588,33 @@ const fn letter(ch: char, s: f64, z: f64) -> Letter {
 }
 
 /// The five lettered faces, the centres measured on the painting unprojected through the fit
-/// (each letter's bounding box on its face, rounded to 0.01).
+/// (each letter's bounding box on its face, rounded to 0.01; in round 5 each centre's picture
+/// point carried over from the round-4 fit to the refitted one).
 pub const FACES: [Face; 5] = [
     Face {
         nut: 0,
         index: 3,
-        letters: [letter('C', -0.27, 0.01), letter('R', 0.28, 0.0)],
+        letters: [letter('C', -0.27, 0.01), letter('R', 0.28, -0.01)],
     },
     Face {
         nut: 0,
         index: 4,
-        letters: [letter('E', -0.28, 0.0), letter('W', 0.25, 0.0)],
+        letters: [letter('E', -0.28, -0.02), letter('W', 0.25, -0.02)],
     },
     Face {
         nut: 1,
         index: 3,
-        letters: [letter('F', -0.28, 0.01), letter('U', 0.13, 0.01)],
+        letters: [letter('F', -0.31, 0.02), letter('U', 0.10, 0.02)],
     },
     Face {
         nut: 1,
         index: 4,
-        letters: [letter('T', -0.30, -0.04), letter('U', 0.24, -0.04)],
+        letters: [letter('T', -0.31, -0.03), letter('U', 0.24, -0.03)],
     },
     Face {
         nut: 1,
         index: 5,
-        letters: [letter('R', -0.19, -0.03), letter('E', 0.21, -0.04)],
+        letters: [letter('R', -0.16, -0.02), letter('E', 0.25, -0.02)],
     },
 ];
 
@@ -827,6 +834,139 @@ mod tests {
     #[test]
     fn r_letter_is_the_shaders() {
         assert!(include_str!("nuts.wgsl").contains("const R_LETTER: f32 = 0.006;"));
+    }
+
+    /// A fillet constant `const NAME: f32 = v;` from `nuts.wgsl`.
+    fn shader_const(name: &str) -> f64 {
+        let src = include_str!("nuts.wgsl");
+        let at = src.find(&format!("const {name}: f32 = ")).expect(name);
+        let rest = &src[at..];
+        let v = &rest[rest.find("= ").unwrap() + 2..rest.find(';').unwrap()];
+        v.parse().expect(name)
+    }
+
+    /// The painting's luma at screen units `(x, y)` (its 8-bit display value).
+    fn painted_luma(pic: &crate::picture::Picture, x: f64, y: f64) -> f64 {
+        let col = (x.floor().max(0.0) as usize).min(pic.width - 1);
+        let row = ((y / 0.6).floor().max(0.0) as usize).min(pic.height - 1);
+        let [r, g, b] = pic.palette[usize::from(pic.pixels[row * pic.width + col])]
+            .map(|v| f64::from(crate::fade::widen(v)));
+        0.299 * r + 0.587 * g + 0.114 * b
+    }
+
+    /// A point on face `index` at `u` along it from its middle, `z` up the axis, on the face's
+    /// plane.
+    fn on_face(index: usize, u: f64, z: f64) -> [f64; 3] {
+        face_point(index, u, z, 0.0)
+    }
+
+    /// The chamfer arc painted on the CREW nut's E W face (review round 5: "the fillet on the
+    /// original is much smaller"): up each line of the face from z = 0.25 (above the letters)
+    /// the light face gives way to the dark chamfer where the luma first stays under 3/4 of the
+    /// face's for three steps. Its dip below the end face, painting against the model's
+    /// `(√(1 + u²) − TOP_RADIUS) / tan 60°`: measured 0.019–0.027 in the face's middle, 0.06–0.09
+    /// toward its corners, rms 0.010 from the model; round 4's radius (0.900) was 0.058 in the
+    /// middle and 0.036 rms off.
+    #[test]
+    fn the_chamfer_is_the_paintings() {
+        let pic = crate::picture::endlogo().unwrap();
+        let crew = poses()[0];
+        let half = HEIGHT / 2.0;
+        let dip = |top: f64, u: f64| (1f64.hypot(u) - top).max(0.0) / CHAMFER_SLOPE;
+        let (mut sq, mut sq_old, mut n) = (0.0, 0.0, 0.0);
+        for k in -8..=10 {
+            let u = 0.05 * f64::from(k);
+            let zs: Vec<f64> = (0..=280)
+                .map(|i| 0.25 + 0.14 * f64::from(i) / 280.0)
+                .collect();
+            let v: Vec<f64> = zs
+                .iter()
+                .map(|&z| {
+                    let (x, y) = project(crew.world(on_face(4, u, z)));
+                    painted_luma(&pic, x, y)
+                })
+                .collect();
+            let mut base = v[..30].to_vec();
+            base.sort_by(f64::total_cmp);
+            let threshold = 0.75 * base[15];
+            let i = (30..v.len() - 3)
+                .find(|&i| v[i..i + 3].iter().all(|&l| l < threshold))
+                .expect("an edge");
+            let painted = half - zs[i];
+            eprintln!(
+                "u {u:+.2}: painted dip {painted:.3}, model {:.3} (round 4: {:.3})",
+                dip(TOP_RADIUS, u),
+                dip(0.900_231, u)
+            );
+            sq += (painted - dip(TOP_RADIUS, u)).powi(2);
+            sq_old += (painted - dip(0.900_231, u)).powi(2);
+            n += 1.0;
+            if u.abs() < 0.11 {
+                assert!(
+                    (painted - dip(TOP_RADIUS, u)).abs() < 0.015,
+                    "u {u}: painted {painted}"
+                );
+            }
+        }
+        let (rms, rms_old) = ((sq / n).sqrt(), (sq_old / n).sqrt());
+        eprintln!("rms {rms:.4} (round 4: {rms_old:.4})");
+        assert!(rms < 0.012, "{rms}");
+        assert!(
+            rms_old > 0.025,
+            "the measure tells the two apart: {rms_old}"
+        );
+    }
+
+    /// The fillets against the painting, whose edges are sharp to its pixel: across the CREW
+    /// nut's C R | E W corner the luma steps from 10 % to 90 % within 0.010–0.021 apothems (one
+    /// or two pixels; one is 0.0101 apothems there). Each of `nuts.wgsl`'s blends rounds a band
+    /// `k / sin(φ/2)` wide for planes φ apart: the hex's corners (60°), side face to chamfer
+    /// (60°), chamfer to end face (30°), countersink to end face (45°), the letters' walls (90°).
+    /// Each band is at most one painted pixel, and at least 0.004 apothems (3.6 pixels at 4K on
+    /// the CREW nut, so a fillet is drawn, not aliased). Round 4's were 0.040, 0.024, 0.046, 0.021
+    /// and 0.008.
+    #[test]
+    fn the_fillets_are_the_paintings() {
+        let pic = crate::picture::endlogo().unwrap();
+        let crew = poses()[0];
+        let pixel = CREW_FIT.d / FOCAL;
+        let lim = (PI / 6.0).tan();
+        for z in [-0.1, 0.0] {
+            let at = |s: f64| {
+                let q = if s < 0.0 {
+                    on_face(3, lim + s, z)
+                } else {
+                    on_face(4, -lim + s, z)
+                };
+                let (x, y) = project(crew.world(q));
+                painted_luma(&pic, x, y)
+            };
+            let ss: Vec<f64> = (0..=200).map(|i| -0.1 + 0.001 * f64::from(i)).collect();
+            let v: Vec<f64> = ss.iter().map(|&s| at(s)).collect();
+            let a = v[..30].iter().sum::<f64>() / 30.0;
+            let b = v[v.len() - 30..].iter().sum::<f64>() / 30.0;
+            let (lo, hi) = (a + 0.1 * (b - a), a + 0.9 * (b - a));
+            let i10 = v.iter().rposition(|&l| l <= lo).unwrap();
+            let i90 = i10 + v[i10..].iter().position(|&l| l >= hi).unwrap();
+            let width = ss[i90] - ss[i10];
+            eprintln!("painted corner at z {z}: {a:.0} → {b:.0} over {width:.3} apothems");
+            assert!(width <= 2.0 * pixel + 1e-9, "z {z}: {width}");
+        }
+        let deg = |d: f64| (d.to_radians() / 2.0).sin();
+        for (name, k, angle) in [
+            ("corner", "R_CORNER", 60.0),
+            ("face to chamfer", "R_CHAMFER", 60.0),
+            ("chamfer to end face", "R_CHAMFER", 30.0),
+            ("bore rim", "R_BORE", 45.0),
+            ("letters", "R_LETTER", 90.0),
+        ] {
+            let band = shader_const(k) / deg(angle);
+            eprintln!(
+                "{name}: {band:.4} apothems ({:.2} painted pixels)",
+                band / pixel
+            );
+            assert!((0.004..=pixel).contains(&band), "{name}: {band}");
+        }
     }
 
     fn smax(a: f64, b: f64, k: f64) -> f64 {
