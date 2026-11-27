@@ -57,13 +57,14 @@ struct U {
     // xy: the fade (k, t), display = mix(k, shaded, t); zw: the output size in pixels.
     fade: vec4<f32>,
     nuts: array<Nut, 2>,
-    // Per lamp (`nuts::LAMPS`): its direction (xyz) and lobe radius in radians (w); then its
-    // colour times its peak.
-    lamps: array<vec4<f32>, 12>,
+    // Per lamp (`nuts::LAMPS`, `nuts::Lamp::frame`): its axis (xyz) and the lobe's σ along
+    // the streak (w, radians); the streak's direction (xyz) and the σ across it (w); its colour
+    // times its peak.
+    lamps: array<vec4<f32>, 24>,
 };
 
 // The studio's lamps (`nuts::LAMPS`).
-const N_LAMPS: i32 = 6;
+const N_LAMPS: i32 = 8;
 
 @group(0) @binding(0) var<uniform> u: U;
 // [0, 12): per nut and face (nut·6 + face) its letters' pieces (first, count, 0, 0); then 5
@@ -293,7 +294,9 @@ fn soft_shadow(p: vec3<f32>, l: vec3<f32>) -> f32 {
     // Marched through the scene without the thread's crests (a plain bore at the root radius;
     // the bore's own surfaces are lit by `bore_light`). The penumbra comes from the ray's
     // closest approach between two steps (Aaltonen's estimate), not just at the steps, so it
-    // does not band where the steps fall.
+    // does not band where the steps fall. The steps are at least 0.004 apothems (about five
+    // pixels on the CREW nut at 4K; review round 5's lower key grazes C R and the lower faces,
+    // where finer steps crept along the surface at 1.2 ms a frame more).
     var res = 1.0;
     var t = 0.01;
     var ph = 1e10;
@@ -303,7 +306,7 @@ fn soft_shadow(p: vec3<f32>, l: vec3<f32>) -> f32 {
         let d = sqrt(max(h * h - y * y, 0.0));
         res = min(res, 6.0 * d / max(t - y, 1e-4));
         ph = h;
-        t += clamp(h, 0.0015, 0.12);
+        t += clamp(h, 0.004, 0.12);
         if (t > s.y || res < 0.002) {
             break;
         }
@@ -353,60 +356,98 @@ fn noise3(p: vec3<f32>) -> f32 {
     return mix(mix(a, b, w.y), mix(c, d, w.y), w.z);
 }
 
-// The letters' dark chrome: a dim blue environment with veins of bright streaks, looked up by
-// the reflected ray and the point on the nut (so it reads as marbled metal). `blur`: how far
-// the lookup moves across one pixel, in the noise's units. Where that is near a vein's width,
-// a pixel's one sample catches a streak here and there, dotted lines along the letters' walls
-// (seen edge on, a pixel spans much of the wall) and their fillets (the normal turns within a
-// pixel) (review round 4); there the streaks give way to their mean, as a filtered texture.
-fn chrome_env(q: vec3<f32>, r: vec3<f32>, blur: f32) -> vec3<f32> {
-    let base = mix(vec3<f32>(0.004, 0.005, 0.010), vec3<f32>(0.03, 0.035, 0.06), 0.5 + 0.5 * r.y);
-    let x = q * 11.0 + r * 1.3;
-    let v = noise3(x) * 0.55 + noise3(x * 2.1 + 7.0) * 0.3 + noise3(x * 4.7 + 3.0) * 0.15;
-    let vein = 1.0 - abs(2.0 * v - 1.0);
-    let streak = smoothstep(0.93, 0.99, vein) * (0.5 + 0.5 * noise3(x * 0.5 + 11.0));
-    let s = mix(streak, STREAK_MEAN, smoothstep(VEIN * 0.5, VEIN * 1.5, blur));
-    return base + s * vec3<f32>(0.10, 0.14, 0.125);
+// The letters' floors: dark blue-grey polished metal, as painted (review round 5, ruling
+// R5-E1, which took out round 4's marbled veins). A soft gradient over the face, noise a
+// letter's stroke or two across in the nut's frame `q`, and faint brushed lines along the
+// strokes: the iso-lines of the letters' distance `g`, so they follow each stroke's edges.
+// `blur`: how far `g` moves across one pixel; where that nears a line's spacing the lines give
+// way to their mean, as a filtered texture.
+fn floor_tone(q: vec3<f32>, g: f32, blur: f32) -> vec3<f32> {
+    let soft = 0.15 + 1.6 * noise3(q * 6.0 + vec3<f32>(1.7, 4.1, 2.3));
+    let x = g * BRUSH_FREQ;
+    let line = noise3(vec3<f32>(x, q.z * 3.0, 0.5)) * 2.0 - 1.0;
+    let brush = 1.0 + BRUSH * line * (1.0 - smoothstep(0.25, 0.75, blur * BRUSH_FREQ));
+    return FLOOR * soft * brush;
 }
 
-// A vein's width in the noise's units, about: `vein` ≥ 0.93 where |v − ½| < 0.035, and `v`
-// changes by about 1.5 a unit.
-const VEIN: f32 = 0.047;
-// The mean of the streak term over its noise (measured on a CPU copy of it, 2·10⁵ random
-// points).
-const STREAK_MEAN: f32 = 0.095;
+// The floors' mean tone (linear): the painted letters' violet-grey, (44, 47, 63) on average.
+const FLOOR: vec3<f32> = vec3<f32>(0.023, 0.024, 0.042);
+// How much of the body's satin light the letters' walls take over their dark tone, and the
+// polished walls' reflection of the fill light, a broad sheen: the painting's thin light rims
+// along the strokes' upper edges, on the unlit faces too.
+const WALL: f32 = 0.55;
+const RIM: vec3<f32> = vec3<f32>(0.08, 0.08, 0.09);
+// The brushed lines: about this many a unit of the letters' distance (a stroke's half-width,
+// 0.047 apothems, holds 14), at most this much lighter or darker.
+const BRUSH_FREQ: f32 = 300.0;
+const BRUSH: f32 = 0.08;
 
 // The lamps the letters' floors reflect (review round 5: the painting's highlights in the
-// text), in the reflected direction `r`: Gaussian lobes, each widened by `blur`, the angle the
-// reflection sweeps across the pixel, with its energy kept. On a flat floor that is the
-// pixel's own angle, far under a lobe; on a fillet, whose normal turns within a pixel, a lobe
-// spreads to a faint band instead of lighting the pixels whose one sample caught it.
+// text), in the reflected direction `r`. Each is a long narrow lobe, so a flat floor reflects
+// it as a streak along its stroke (`nuts::Lamp::frame`), with a softer glow around the core.
+// Both are widened on each axis by `blur`, the angle the reflection sweeps across the pixel,
+// with their energy kept: on a flat floor that is the pixel's own angle, far under a lobe; on
+// a fillet, whose normal turns within a pixel, a lobe spreads to a faint band instead of
+// lighting the pixels whose one sample caught it.
 fn lamps(r: vec3<f32>, blur: f32) -> vec3<f32> {
     var c = vec3<f32>(0.0);
+    let b2 = blur * blur;
     for (var i = 0; i < N_LAMPS; i++) {
-        let a = u.lamps[2 * i];
-        let w2 = a.w * a.w;
-        let e2 = w2 + blur * blur;
-        // 2(1 − cos θ) ≈ θ².
-        let x = 2.0 * max(1.0 - dot(r, a.xyz), 0.0);
-        c += u.lamps[2 * i + 1].rgb * (w2 / e2) * exp(-x / e2);
+        let a = u.lamps[3 * i];
+        let t = u.lamps[3 * i + 1];
+        if (dot(r, a.xyz) <= 0.0) {
+            continue;
+        }
+        let x = dot(r, t.xyz);
+        let y = dot(r, cross(a.xyz, t.xyz));
+        let sa = a.w * a.w;
+        let sc = t.w * t.w;
+        let ga = GLOW_SCALE * GLOW_SCALE * sa;
+        let gc = GLOW_SCALE * GLOW_SCALE * sc;
+        let k = x * x / (sa + b2) + y * y / (sc + b2);
+        let core = sqrt(sa * sc / ((sa + b2) * (sc + b2))) * exp(-0.5 * pow(k, 1.5));
+        let glow = sqrt(ga * gc / ((ga + b2) * (gc + b2)))
+            * exp(-0.5 * (x * x / (ga + b2) + y * y / (gc + b2)));
+        c += u.lamps[3 * i + 2].rgb * (core + GLOW * glow);
     }
     return c;
 }
 
-// The studio the metal reflects: dark below and behind, a broad soft light behind the camera
-// and above it, the blue sky overhead.
-fn studio(r: vec3<f32>) -> vec3<f32> {
-    let front = smoothstep(0.1, 0.9, r.z) * (0.55 + 0.45 * clamp(r.y + 0.3, 0.0, 1.0));
-    let sky = smoothstep(-0.1, 0.8, r.y) * vec3<f32>(0.02, 0.05, 0.10);
-    return vec3<f32>(0.004, 0.006, 0.012) + front * vec3<f32>(0.30, 0.31, 0.32) + sky;
-}
+// Around each streak's core a softer glow, this many times as wide, at this fraction of its
+// peak. The core falls off faster than a Gaussian (`exp(−k^1.5 / 2)` for `k` the squared
+// distance in σ), so it reads as a crisp streak in its glow.
+const GLOW_SCALE: f32 = 2.2;
+const GLOW: f32 = 0.08;
 
-// The fill: a blue sky light from the upper left and front, unshadowed (occlusion only).
+// The studio the metal reflects: dark below and behind, a soft light in front, the sky
+// overhead, as (base, front, sky) colours (review round 5, ruling R5-E1, fitted to the
+// painting's faces: `the_faces_take_the_paintings_tones`). The satin body takes a deep blue
+// sky and no front light, so the faces turned up (the CREW nut's end face, the chamfers) read
+// dark navy as painted; the bore's polished steel takes a pale grey sky and reads bright.
+fn studio(r: vec3<f32>, base: vec3<f32>, front: vec3<f32>, sky: vec3<f32>) -> vec3<f32> {
+    let f = smoothstep(0.1, 0.9, r.z) * (0.55 + 0.45 * clamp(r.y + 0.3, 0.0, 1.0));
+    return base + f * front + smoothstep(-0.1, 0.8, r.y) * sky;
+}
+const BODY_BASE: vec3<f32> = vec3<f32>(0.0, 0.0, 0.034);
+const BODY_FRONT: vec3<f32> = vec3<f32>(0.0, 0.0, 0.0);
+const BODY_SKY: vec3<f32> = vec3<f32>(0.102, 0.269, 0.51);
+const BORE_BASE: vec3<f32> = vec3<f32>(0.04, 0.095, 0.19);
+const BORE_FRONT: vec3<f32> = vec3<f32>(0.047, 0.0, 0.003);
+const BORE_SKY: vec3<f32> = vec3<f32>(0.7, 0.57, 0.42);
+
+// The lights (review round 5: fitted with the studio to the painting's faces). The key
+// (`nuts::KEY`, from the right, a little in front and below) lights E W, R E and T U and the
+// lower chamfers and only grazes the CREW nut's end face; the fill, a blue sky light from the
+// upper left and front, unshadowed (occlusion only), is all that lights C R, F U and the end
+// face; the bounce comes up from below onto the lower chamfers.
+const KEY: vec3<f32> = vec3<f32>(0.338, 0.367, 0.377);
 const FILL_DIR: vec3<f32> = vec3<f32>(-0.55, 0.62, 0.56);
-const FILL: vec3<f32> = vec3<f32>(0.012, 0.045, 0.11);
-const AMBIENT: vec3<f32> = vec3<f32>(0.002, 0.007, 0.016);
-const KEY: vec3<f32> = vec3<f32>(0.52, 0.515, 0.5);
+const FILL: vec3<f32> = vec3<f32>(0.0, 0.043, 0.081);
+const BOUNCE_DIR: vec3<f32> = vec3<f32>(0.0, -1.0, 0.15);
+const BOUNCE: vec3<f32> = vec3<f32>(0.036, 0.1, 0.17);
+// The satin's diffuse darkens toward a grazing view (Minnaert, `n·v` to this power): the
+// painting's R E face, seen edge on, is darker than E W under the same light.
+const MINNAERT: f32 = 0.3;
 const BODY_ALBEDO: vec3<f32> = vec3<f32>(0.55, 0.58, 0.64);
 
 // The key light's visibility at a surface point: its soft shadow, faded out as the light grazes.
@@ -449,15 +490,6 @@ fn key_shadow(p: vec3<f32>, n: vec3<f32>, t: f32, mat: f32, nut: i32) -> f32 {
     return soft_shadow(p + n * (0.004 + 2.0 * u.misc.y * t), l) * fade;
 }
 
-// Toksvig's exponent for a Blinn-Phong lobe of exponent `ex` under a pixel whose normals
-// average to length `nl` (1: one normal): the lobe widens by the normals' spread, so a
-// highlight on a fillet narrower than a pixel spreads over the pixels it crosses instead of
-// lighting the ones whose sample caught it (review round 4). Times `ex'/ex` it keeps the
-// highlight's energy.
-fn toksvig(ex: f32, nl: f32) -> f32 {
-    return ex * nl / (nl + ex * (1.0 - nl));
-}
-
 // Shades a surface; `sh` is its key-light visibility (`key_shadow`); `nl` the length of its
 // pixel's mean normal (`normal_spread`).
 fn shade(
@@ -476,7 +508,6 @@ fn shade(
     let ndl = max(dot(n, l), 0.0);
     let fill_l = normalize(FILL_DIR);
     let fill = FILL * (0.35 + 0.65 * max(dot(n, fill_l), 0.0)) * ao;
-    let amb = AMBIENT * ao;
     let h = normalize(l + v);
     let ndh = max(dot(n, h), 0.0);
     let fres = 0.04 + 0.96 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
@@ -484,44 +515,61 @@ fn shade(
     // mostly reflection, so the bore reads bright as in the painting and the thread's flanks
     // band light and dark.
     let r = reflect(px_dir, n);
+    let nn = u.nuts[nut];
+    let q = to_object(p, nn);
+    let bl = normalize(BOUNCE_DIR);
     var ks = 0.12;
     var ex = 36.0;
     var kd = 1.0;
-    var ke = 0.08 + 0.25 * fres;
+    var limb = pow(max(dot(n, v), 0.05), MINNAERT);
+    var env = (0.08 + 0.25 * fres) * studio(r, BODY_BASE, BODY_FRONT, BODY_SKY) * ao;
+    var bounce = BOUNCE * max(dot(n, bl), 0.0) * ao;
     if (mat > 1.5) {
         ks = 0.3;
         ex = 60.0;
         kd = 0.6;
-        ke = 1.6;
+        limb = 1.0;
+        // In the bore, light and reflections reach only along the ways out through either end
+        // (`bore_light`): the far wall seen from above reflects the sky, a bore seen from below
+        // reflects its own wall and stays dark.
+        let ro = vec3<f32>(dot(nn.c0.xyz, r), dot(nn.c1.xyz, r), dot(nn.c2.xyz, r));
+        // Where the thread's normal turns within the pixel (a crest's edge, `nl` < 1) its sharp
+        // reflection gives way, or the crests' edges glint as dotted lines.
+        env = studio(r, BORE_BASE, BORE_FRONT, BORE_SKY) * bore_light(q, ro) * pow(nl, 32.0);
+        let bo = vec3<f32>(dot(nn.c0.xyz, bl), dot(nn.c1.xyz, bl), dot(nn.c2.xyz, bl));
+        bounce = BOUNCE * max(dot(n, bl), 0.0) * bore_light(q, bo);
     }
-    let satin = BODY_ALBEDO * kd * (KEY * ndl * sh + fill + amb)
-        + (ks + 0.3 * fres) * pow(ndh, ex) * (ex + 8.0) / 40.0 * KEY * sh + ke * studio(r) * ao;
+    let satin = BODY_ALBEDO * kd * limb * (KEY * ndl * sh + fill + bounce)
+        + (ks + 0.3 * fres) * pow(ndh, ex) * (ex + 8.0) / 40.0 * KEY * sh + env;
     if (mat < 0.5 || mat > 1.5) {
         return satin;
     }
-    // The letters: dark polished floors, bare walls. The floors' chrome reflects the dim
-    // marbled environment and the studio's lamps (the painting's glows).
-    let nn = u.nuts[nut];
-    let q = to_object(p, nn);
+    // The letters: dark polished floors, bare walls. The floors reflect the studio's lamps
+    // (the painting's streaks) over their own dark tone; the streaks fade out over the last
+    // 0.025 apothems to the walls (`g`, the letters' distance), where the floor's fillet turns
+    // the reflection and the lamps' blur would leave a seam of single bright pixels.
     // The lookup's move across the pixel: its footprint on the surface (the side of a square of
     // its area, stretched where the surface is seen edge on), and the reflected ray's turn,
     // twice the normals' spread.
     let foot = u.misc.y * t / sqrt(max(abs(dot(n, v)), 0.0025));
     let spread = sqrt(max(2.0 * (1.0 - nl), 0.0));
-    let env = (chrome_env(q, r, foot / nn.t.w * 11.0 + 2.6 * spread)
-        + lamps(r, u.misc.y + 2.0 * spread)) * (0.4 + 0.6 * ao);
-    let e1 = toksvig(220.0, nl);
-    let e2 = toksvig(30.0, nl);
-    let spec = pow(ndh, e1) * 6.0 * (e1 / 220.0) + pow(ndh, e2) * 0.15 * (e2 / 30.0);
-    let chrome = vec3<f32>(0.02, 0.02, 0.03) * (KEY * ndl * sh + fill + amb) + env
-        + spec * sh * vec3<f32>(0.75, 0.95, 0.85) * KEY;
-    // The walls are the body's satin, so the wall that faces the key light reads as a thin
-    // bright rim along the letter, as painted, and the one turned away as a dark line: by how
-    // far the normal (in the nut's frame) turns from the face's toward the wall's.
+    let sector = round(atan2(q.y, q.x) / (PI / 3.0));
+    let a0 = sector * (PI / 3.0);
+    let face = (i32(sector) + 6) % 6;
+    let g = letters(nut, face, vec2<f32>(dot(q.xy, vec2<f32>(-sin(a0), cos(a0))), q.z));
+    let tone = floor_tone(q, g, foot / nn.t.w) * (0.4 + 0.6 * ao);
+    // No highlight of the key light itself: the key now lies almost where E W's floor reflects
+    // (review round 5), and the painting's highlights are the lamps'.
+    let chrome = vec3<f32>(0.02, 0.02, 0.03) * (KEY * ndl * sh + fill) + tone
+        + lamps(r, u.misc.y + 2.0 * spread) * (0.4 + 0.6 * ao) * smoothstep(0.008, 0.025, -g);
+    // The walls are the same dark metal with the body's satin light on it, so the wall that
+    // faces a light reads as a thin bright rim along the letter, as painted, and the one turned
+    // away stays dark: by how far the normal (in the nut's frame) turns from the face's toward
+    // the wall's.
     let no = vec3<f32>(dot(nn.c0.xyz, n), dot(nn.c1.xyz, n), dot(nn.c2.xyz, n));
-    let a0 = round(atan2(q.y, q.x) / (PI / 3.0)) * (PI / 3.0);
     let wall = 1.0 - smoothstep(0.35, 0.85, dot(no, vec3<f32>(cos(a0), sin(a0), 0.0)));
-    return mix(chrome, satin, wall);
+    let rim = RIM * pow(max(dot(r, fill_l), 0.0), 2.0) * ao;
+    return mix(chrome, tone + WALL * satin + rim, wall);
 }
 
 // One ray's surface, encoded as the geometry buffer: (oct normal xy, occlusion, code), code −1
@@ -694,9 +742,26 @@ fn fs_shade(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let size = vec2<u32>(u.fade.zw);
     let slot = edge_index[u32(ip.y) * size.x + u32(ip.x)];
     if (slot != NONE) {
+        // The spread of the normals within the pixel, its five samples' on the centre's nut
+        // too: a fillet or rim narrower than a pixel (its samples' normals far apart) then
+        // blurs the floors' lamps and damps the bore's reflections as a curved surface does,
+        // instead of one sample catching a lamp's core and glinting.
+        var subs: array<Surface, 4>;
+        var sum = c.n;
+        var count = 1.0;
         for (var k = 0u; k < 4u; k++) {
-            let s = decode_surface(edge_subs[4u * slot + k]);
-            col += shade_surface(ray_dir(pos.xy + SS[k]), s, c, c_sh, nl);
+            subs[k] = decode_surface(edge_subs[4u * slot + k]);
+            if (c.hit && subs[k].hit && subs[k].nut == c.nut) {
+                sum += subs[k].n;
+                count += 1.0;
+            }
+        }
+        let ne = min(nl, length(sum) / count);
+        if (c.hit && ne < nl) {
+            col = shade(d, c.t, c.mat, c.n, c.ao, i32(c.nut), c_sh, ne);
+        }
+        for (var k = 0u; k < 4u; k++) {
+            col += shade_surface(ray_dir(pos.xy + SS[k]), subs[k], c, c_sh, ne);
         }
         col /= 5.0;
     }

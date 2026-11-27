@@ -30,8 +30,8 @@ pub fn edge_slots(pixels: u64) -> u64 {
         .max(64)
 }
 
-/// The uniform block: 6 slots, 4 per nut, then 2 per lamp (see `nuts.wgsl`'s `U`).
-type Uniforms = [[f32; 4]; 14 + 2 * nuts::LAMPS.len()];
+/// The uniform block: 6 slots, 4 per nut, then 3 per lamp (see `nuts.wgsl`'s `U`).
+type Uniforms = [[f32; 4]; 14 + 3 * nuts::LAMPS.len()];
 
 fn nut_slots(pose: &Pose) -> [[f32; 4]; 4] {
     let r = &pose.r;
@@ -54,7 +54,7 @@ pub fn uniforms(frame: &Framing, f: FadeC, t: f64) -> Uniforms {
     let view = transform(Kind::End, frame, Style::Smooth);
     let key = nuts::key_light(t);
     let (k, show) = fade::art_fade(f.kind, f.c);
-    let mut u: Uniforms = [[0.0; 4]; 14 + 2 * nuts::LAMPS.len()];
+    let mut u: Uniforms = [[0.0; 4]; 14 + 3 * nuts::LAMPS.len()];
     u[0] = view;
     u[1] = [
         nuts::FOCAL as f32,
@@ -86,15 +86,12 @@ pub fn uniforms(frame: &Framing, f: FadeC, t: f64) -> Uniforms {
         u[6 + 4 * i..10 + 4 * i].copy_from_slice(&nut_slots(pose));
     }
     for (i, lamp) in nuts::LAMPS.iter().enumerate() {
-        let d = lamp.direction(t);
+        let lobe = lamp.frame(t);
         let c = nuts::LAMP_COLOUR.map(|v| (v * lamp.peak) as f32);
-        u[14 + 2 * i] = [
-            d[0] as f32,
-            d[1] as f32,
-            d[2] as f32,
-            lamp.width.to_radians() as f32,
-        ];
-        u[15 + 2 * i] = [c[0], c[1], c[2], 0.0];
+        let v = |a: [f64; 3], w: f64| [a[0] as f32, a[1] as f32, a[2] as f32, w as f32];
+        u[14 + 3 * i] = v(lobe.axis, lobe.sigma_along);
+        u[15 + 3 * i] = v(lobe.along, lobe.sigma_across);
+        u[16 + 3 * i] = [c[0], c[1], c[2], 0.0];
     }
     u
 }

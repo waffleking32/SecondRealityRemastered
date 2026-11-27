@@ -1,8 +1,8 @@
 //! The `endlogo-3d` experiment (review round 4): ENDLOGO smooth's two nuts as ray-marched
 //! geometry, driven through `Effect` into a 4-sample target as the player and export create it.
 //! Goldens at the picture's three ticks (96 fading in, 300 held, 576 fading out) in both
-//! aspects; the silhouette against the painting; the letters' highlights against the
-//! painting's; the fades' whites and blacks; the switch; the geometry pass's caching; and an
+//! aspects; the silhouette against the painting; the faces' tones, the letters' fill and
+//! their highlights' streaks against the painting's; the fades' whites and blacks; the switch; the geometry pass's caching; and an
 //! ignored 4K frame-time measurement.
 
 use logos::Logo;
@@ -160,7 +160,8 @@ fn the_letters_chrome_does_not_sparkle() {
 
 /// The most [`the_letters_chrome_does_not_sparkle`] allows: 402 at 1920 × 1080 before the
 /// fix, 25 after it (the remaining few at sharp tips such as the W's notches); review round 5
-/// (the small fillets, the lamps, the satin walls) 23 and 23 on Dozen.
+/// (the small fillets, the lamps, the satin walls) 23 and 23 on Dozen; ruling R5-E1 (the crisp
+/// streaks, faded out at the walls; the bore's crest edges damped) 14 and 19.
 const SPARKS: usize = 40;
 
 /// The geometry buffer is built once per output size; the light's sweep only reshades.
@@ -265,22 +266,268 @@ fn frame_time_at_4k() {
     }
 }
 
-/// The letters' fill on one lettered face, sampled at the face points inside a letter by more
-/// than its wall and fillets (`nuts::face_pieces` through the fitted poses): mean colour, the
-/// median and 98th-percentile luma (the brightest streaks), the share of bright samples (luma
-/// ≥ 120) and their centroid in the face's coordinates.
-struct FaceFill {
-    name: String,
-    mean: [f64; 3],
-    p50: f64,
-    p98: f64,
-    bright: f64,
-    centroid: (f64, f64),
+/// The painting's colour (its 8-bit display value) at screen units `(x, y)`.
+fn painted(pic: &picture::Picture, x: f64, y: f64) -> [u8; 3] {
+    let (col, row) = (
+        (x.floor().max(0.0) as usize).min(pic.width - 1),
+        ((y / 0.6).floor().max(0.0) as usize).min(pic.height - 1),
+    );
+    pic.palette[usize::from(pic.pixels[row * pic.width + col])].map(logos::fade::widen)
 }
 
-/// [`FaceFill`] for each lettered face, `sample` giving the colour at screen units `(x, y)`, or
-/// `None` to skip the point.
-fn face_fills(sample: &dyn Fn(f64, f64) -> Option<[u8; 3]>) -> Vec<FaceFill> {
+/// The render's colour at screen units `(x, y)`, two output pixels a unit (the painting's 4:3
+/// framing at 640 × 480).
+fn rendered(rgba: &[u8], x: f64, y: f64) -> [u8; 3] {
+    let (px, py) = (
+        ((2.0 * x).floor().max(0.0) as usize).min(639),
+        ((2.0 * y).floor().max(0.0) as usize).min(479),
+    );
+    let at = (py * 640 + px) * 4;
+    [rgba[at], rgba[at + 1], rgba[at + 2]]
+}
+
+fn luma(c: [f64; 3]) -> f64 {
+    0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+}
+
+/// A surface of the nuts as the camera sees it: a hex face, the end face, its chamfer, or the
+/// bore (whatever is seen through the end face's hole).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Region {
+    Side(usize, usize),
+    End(usize, bool),
+    Chamfer(usize, bool),
+    Bore(usize),
+}
+
+impl Region {
+    fn name(self) -> String {
+        let nut = |n: usize| ["CREW", "FUTURE"][n];
+        let end = |top: bool| if top { "top" } else { "bottom" };
+        match self {
+            Region::Side(n, i) => {
+                let letters = logos::nuts::FACES
+                    .iter()
+                    .find(|f| f.nut == n && f.index == i)
+                    .map(|f| f.letters.iter().map(|l| l.ch).collect::<String>());
+                format!(
+                    "{} side {i}{}",
+                    nut(n),
+                    letters.map_or(String::new(), |l| format!(" ({l})"))
+                )
+            }
+            Region::End(n, top) => format!("{} {} end face", nut(n), end(top)),
+            Region::Chamfer(n, top) => format!("{} {} chamfer", nut(n), end(top)),
+            Region::Bore(n) => format!("{} bore", nut(n)),
+        }
+    }
+}
+
+/// The surface the ray through screen units `(x, y)` meets first on the nuts' solids (no bore,
+/// no letters: `nuts::solid_distance`), where its term leads the others by `margin` apothems;
+/// on a lettered face only outside its letters by `margin` and more. `None`: a miss, an edge or
+/// a letter.
+fn region_at(x: f64, y: f64, margin: f64) -> Option<Region> {
+    use logos::nuts::{
+        CHAMFER_SLOPE, FACES, FOCAL, HEIGHT, RIM_RADIUS, TOP_RADIUS, face_pieces, letters_distance,
+        poses, solid_distance,
+    };
+    let ps = poses();
+    let d = [(x - 160.0) / FOCAL, (120.0 - y) / FOCAL, -1.0];
+    let l = (d[0] * d[0] + d[1] * d[1] + 1.0).sqrt();
+    let d = d.map(|v| v / l);
+    let mut t = 4.0;
+    for _ in 0..400 {
+        let p = d.map(|v| v * t);
+        let (mut best, mut nut) = (f64::MAX, 0);
+        for (i, pose) in ps.iter().enumerate() {
+            let h = solid_distance(pose.object(p)) * pose.scale;
+            if h < best {
+                (best, nut) = (h, i);
+            }
+        }
+        if best < 1e-6 {
+            let q = ps[nut].object(p);
+            let half = HEIGHT / 2.0;
+            let r = q[0].hypot(q[1]);
+            let mut terms: Vec<(f64, usize)> = (0..6)
+                .map(|i| {
+                    let a = std::f64::consts::PI / 3.0 * i as f64;
+                    (q[0] * a.cos() + q[1] * a.sin() - 1.0, i)
+                })
+                .collect();
+            terms.push((q[2].abs() - half, 6));
+            terms.push((
+                (r - TOP_RADIUS - (half - q[2].abs()) * CHAMFER_SLOPE) * 0.5,
+                7,
+            ));
+            terms.sort_by(|a, b| b.0.total_cmp(&a.0));
+            if terms[0].0 - terms[1].0 < margin {
+                return None;
+            }
+            return match terms[0].1 {
+                6 if r < RIM_RADIUS - margin => Some(Region::Bore(nut)),
+                6 if r > RIM_RADIUS + margin => Some(Region::End(nut, q[2] > 0.0)),
+                6 => None,
+                7 => Some(Region::Chamfer(nut, q[2] > 0.0)),
+                i => {
+                    if let Some(face) = FACES.iter().find(|f| f.nut == nut && f.index == i) {
+                        let a = std::f64::consts::PI / 3.0 * i as f64;
+                        let s = -q[0] * a.sin() + q[1] * a.cos();
+                        if letters_distance(&face_pieces(face), s, q[2]) < margin {
+                            return None;
+                        }
+                    }
+                    Some(Region::Side(nut, i))
+                }
+            };
+        }
+        t += best;
+        if t > 12.0 {
+            return None;
+        }
+    }
+    None
+}
+
+/// Per visible surface, the painting's mean colour and the render's over the same points: the
+/// painting's pixel centres (not black) whose surface is the same at the centre and half a
+/// pixel to each side (`region_at`, margin 0.006), letters left out.
+fn region_means(pic: &picture::Picture, rgba: &[u8]) -> Vec<(Region, usize, [f64; 3], [f64; 3])> {
+    use std::collections::BTreeMap;
+    let mut acc: BTreeMap<Region, (usize, [f64; 3], [f64; 3])> = BTreeMap::new();
+    for row in 0..pic.height {
+        for col in 0..pic.width {
+            let (x, y) = (col as f64 + 0.5, 0.6 * (row as f64 + 0.5));
+            let Some(r) = region_at(x, y, 0.006) else {
+                continue;
+            };
+            if [(-0.5, 0.0), (0.5, 0.0), (0.0, -0.3), (0.0, 0.3)]
+                .iter()
+                .any(|&(dx, dy)| region_at(x + dx, y + dy, 0.006) != Some(r))
+            {
+                continue;
+            }
+            let p = painted(pic, x, y);
+            if p == [0, 0, 0] {
+                continue;
+            }
+            let o = rendered(rgba, x, y);
+            let e = acc.entry(r).or_insert((0, [0.0; 3], [0.0; 3]));
+            e.0 += 1;
+            for k in 0..3 {
+                e.1[k] += f64::from(p[k]);
+                e.2[k] += f64::from(o[k]);
+            }
+        }
+    }
+    acc.into_iter()
+        .filter(|(_, (n, _, _))| *n >= 20)
+        .map(|(r, (n, p, o))| (r, n, p.map(|v| v / n as f64), o.map(|v| v / n as f64)))
+        .collect()
+}
+
+/// Review round 5, ruling R5-E1: the faces' tones as painted. The CREW nut's end face and its
+/// chamfer are dark navy, darker than its side faces; C R deep teal-blue; E W the brightest,
+/// a pale grey-blue; FUTURE's T U mid grey-blue and its end face lighter. Every visible
+/// surface's mean colour (the letters left out) within 15/255 a channel of the painting's at
+/// tick 358, and where two surfaces' painted lumas differ by 10 or more, the render keeps
+/// their order. The bore's thread stays legible: its luma spread (p90 − p10) at least 40.
+/// Measured on Dozen (painting → render; round 5's first pass in brackets):
+///
+/// | surface                | painting       | render         | (before)        |
+/// |------------------------|----------------|----------------|-----------------|
+/// | CREW side C R          | (18, 49, 72)   | (16, 50, 73)   | (32, 50, 76)    |
+/// | CREW side E W          | (133,135,143)  | (122,133,145)  | (141,146,155)   |
+/// | FUTURE side F U        | (24, 55, 78)   | (18, 51, 75)   | (23, 49, 80)    |
+/// | FUTURE side T U        | (67, 87,108)   | (78, 95,111)   | (115,122,137)   |
+/// | FUTURE side R E        | (98,111,126)   | (103,113,125)  | (142,147,156)   |
+/// | CREW end face          | (19, 49, 72)   | (21, 48, 71)   | (62, 76, 97)    |
+/// | CREW upper chamfer     | (45, 69, 90)   | (43, 70, 93)   | (87,100,121)    |
+/// | CREW lower chamfer     | (67, 87,108)   | (68, 86,106)   | (33, 46, 64)    |
+/// | FUTURE lower end face  | (13, 39, 62)   | (23, 47, 68)   | (10, 25, 44)    |
+/// | FUTURE lower chamfer   | (63, 84,103)   | (51, 75, 97)   | (30, 44, 64)    |
+/// | FUTURE upper chamfer   | (44, 69, 91)   | (40, 63, 86)   | (104,113,129)   |
+/// | CREW bore              | (113,122,132)  | (108,115,121)  | (85,101,122)    |
+/// | FUTURE bore            | (35, 61, 83)   | (27, 50, 70)   | (37, 52, 74)    |
+///
+/// The bore's spread: 187 (97 before).
+#[test]
+fn the_faces_take_the_paintings_tones() {
+    let Some(gpu) = require_adapter() else { return };
+    let mut effect = Logo::endlogo_with(Style::Smooth, three_d());
+    let rgba = render(&gpu, &mut effect, 358.0, 640, 480);
+    let pic = picture::endlogo().unwrap();
+    let means = region_means(&pic, &rgba);
+    for (r, n, p, o) in &means {
+        eprintln!(
+            "{:<26} {n:5}  painting ({:3.0},{:3.0},{:3.0}) luma {:3.0}  render ({:3.0},{:3.0},{:3.0}) luma {:3.0}  worst {:+3.0}",
+            r.name(),
+            p[0],
+            p[1],
+            p[2],
+            luma(*p),
+            o[0],
+            o[1],
+            o[2],
+            luma(*o),
+            (0..3)
+                .map(|k| o[k] - p[k])
+                .fold(0.0, |a: f64, b| if b.abs() > a.abs() { b } else { a })
+        );
+    }
+    let bore: Vec<f64> = {
+        let mut v = Vec::new();
+        for row in 0..pic.height {
+            for col in 0..pic.width {
+                let (x, y) = (col as f64 + 0.5, 0.6 * (row as f64 + 0.5));
+                if region_at(x, y, 0.03) == Some(Region::Bore(0)) {
+                    v.push(luma(rendered(&rgba, x, y).map(f64::from)));
+                }
+            }
+        }
+        v.sort_by(f64::total_cmp);
+        v
+    };
+    let spread = bore[bore.len() * 9 / 10] - bore[bore.len() / 10];
+    eprintln!("the bore's luma p10 → p90 spread: {spread:.0}");
+    let mut bad = Vec::new();
+    for (r, _, p, o) in &means {
+        if (0..3).any(|k| (o[k] - p[k]).abs() > 15.0) {
+            bad.push(format!(
+                "{}: {:?} against {:?}",
+                r.name(),
+                o.map(|v| v.round()),
+                p.map(|v| v.round())
+            ));
+        }
+    }
+    for (a, _, pa, oa) in &means {
+        for (b, _, pb, ob) in &means {
+            if luma(*pa) >= luma(*pb) + 10.0 && luma(*oa) <= luma(*ob) {
+                bad.push(format!("{} should be lighter than {}", a.name(), b.name()));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+    assert!(spread >= 40.0, "the thread: {spread}");
+}
+
+/// One sample of a letter's floor: its face coordinates `(s, z)`, colour and luma.
+struct FloorSample {
+    s: f64,
+    z: f64,
+    colour: [f64; 3],
+    luma: f64,
+}
+
+/// The samples of each lettered face's letters, at the face points (a 240 × 160 grid) inside a
+/// letter by more than its wall and fillets (`nuts::face_pieces` through the fitted poses);
+/// `sample` gives the colour at screen units `(x, y)`, or `None` to skip the point. With the
+/// face's name and the number of grid points inside its letters (skipped ones too).
+fn floor_samples(
+    sample: &dyn Fn(f64, f64) -> Option<[u8; 3]>,
+) -> Vec<(String, Vec<FloorSample>, usize)> {
     use logos::nuts::{FACES, HEIGHT, face_pieces, face_point, letters_distance, poses, project};
     let ps = poses();
     let lim = (std::f64::consts::PI / 6.0).tan();
@@ -288,9 +535,8 @@ fn face_fills(sample: &dyn Fn(f64, f64) -> Option<[u8; 3]>) -> Vec<FaceFill> {
         .iter()
         .map(|face| {
             let pieces = face_pieces(face);
-            let mut sum = [0.0; 3];
-            let mut lums = Vec::new();
-            let (mut nb, mut cs, mut cz) = (0.0, 0.0, 0.0);
+            let mut v = Vec::new();
+            let mut total = 0;
             for j in 0..160 {
                 let z = -HEIGHT / 2.0 + HEIGHT * (f64::from(j) + 0.5) / 160.0;
                 for i in 0..240 {
@@ -298,86 +544,157 @@ fn face_fills(sample: &dyn Fn(f64, f64) -> Option<[u8; 3]>) -> Vec<FaceFill> {
                     if letters_distance(&pieces, s, z) > -0.012 {
                         continue;
                     }
+                    total += 1;
                     let (x, y) = project(ps[face.nut].world(face_point(face.index, s, z, 0.0)));
                     let Some(c) = sample(x, y) else { continue };
-                    let l = 0.2126 * f64::from(c[0])
-                        + 0.7152 * f64::from(c[1])
-                        + 0.0722 * f64::from(c[2]);
-                    for k in 0..3 {
-                        sum[k] += f64::from(c[k]);
-                    }
-                    if l >= 120.0 {
-                        nb += 1.0;
-                        cs += s;
-                        cz += z;
-                    }
-                    lums.push(l);
+                    let colour = c.map(f64::from);
+                    v.push(FloorSample {
+                        s,
+                        z,
+                        colour,
+                        luma: luma(colour),
+                    });
                 }
             }
-            lums.sort_by(f64::total_cmp);
-            let n = lums.len() as f64;
-            FaceFill {
-                name: face.letters.iter().map(|l| l.ch).collect(),
-                mean: sum.map(|v| v / n),
-                p50: lums[lums.len() / 2],
-                p98: lums[lums.len() * 98 / 100],
-                bright: nb / n,
-                centroid: if nb > 0.0 {
-                    (cs / nb, cz / nb)
-                } else {
-                    (f64::NAN, f64::NAN)
-                },
-            }
+            (face.letters.iter().map(|l| l.ch).collect(), v, total)
         })
         .collect()
 }
 
-/// Review round 5, the owner: "The original also has some nice highlights in the text." The
-/// painting's letter pixels (its dark fill and mint glows, as `nuts.rs` classifies them) against
-/// the render at the painting's 4:3 framing, tick 358 (the light at the sweep's centre), face by
-/// face. Measured on Dozen (painting → render; round 4's render in brackets):
-///
-/// | face | mean colour                      | luma p98        | bright         |
-/// |------|----------------------------------|-----------------|----------------|
-/// | C R  | (43,45,61) → (41,48,57)          | 101 → 112 (63)  | 1.2 → 1.3 %    |
-/// | E W  | (64,69,81) → (77,86,90)          | 237 → 196 (117) | 14.5 → 19.6 %  |
-/// | F U  | (42,44,61) → (38,47,60)          | 92 → 79 (54)    | 0 → 0 %        |
-/// | T U  | (66,71,85) → (65,72,80)          | 200 → 176 (61)  | 10.5 → 10.6 %  |
-/// | R E  | (51,55,70) → (47,56,70)          | 92 → 113 (102)  | 0 → 0.9 %      |
-///
-/// The bounds: each face's brightest streaks (p98) within 30 % of the painting's, its mean
-/// within 20 a channel, its bright share within 8 points, and where the painting has glows
-/// (≥ 1 %) their centroid within 0.1 apothems of the painted one.
-#[test]
-fn the_letters_shine_as_painted() {
-    let Some(gpu) = require_adapter() else { return };
+/// A face's letters' fill: mean colour, the median and 98th-percentile luma (the brightest
+/// streaks), the bright area (samples of luma ≥ 120) as a share of the letters' area (`total`
+/// grid points: the painting's points that are not classified as letter fill count as not
+/// bright) and its centroid.
+struct FaceFill {
+    mean: [f64; 3],
+    p50: f64,
+    p98: f64,
+    bright: f64,
+    centroid: (f64, f64),
+}
+
+fn face_fill(v: &[FloorSample], total: usize) -> FaceFill {
+    let n = v.len() as f64;
+    let mut lums: Vec<f64> = v.iter().map(|p| p.luma).collect();
+    lums.sort_by(f64::total_cmp);
+    let bright: Vec<&FloorSample> = v.iter().filter(|p| p.luma >= 120.0).collect();
+    let nb = bright.len() as f64;
+    FaceFill {
+        mean: std::array::from_fn(|k| v.iter().map(|p| p.colour[k]).sum::<f64>() / n),
+        p50: lums[lums.len() / 2],
+        p98: lums[lums.len() * 98 / 100],
+        bright: nb / total as f64,
+        centroid: if nb > 0.0 {
+            (
+                bright.iter().map(|p| p.s).sum::<f64>() / nb,
+                bright.iter().map(|p| p.z).sum::<f64>() / nb,
+            )
+        } else {
+            (f64::NAN, f64::NAN)
+        },
+    }
+}
+
+/// A streak: the bright samples (luma ≥ 120) within a box about a lamp's painted streak (0.25
+/// along its axis, 0.08 across), weighted by how far over 120 they are: their centroid, the
+/// direction of their principal axis (degrees from `+s` toward `+z`), the σ along and across
+/// it, their peak (p98 luma) and count.
+struct Streak {
+    centre: (f64, f64),
+    axis: f64,
+    along: f64,
+    across: f64,
+    peak: f64,
+    count: usize,
+}
+
+fn streak(v: &[FloorSample], lamp: &logos::nuts::Lamp) -> Option<Streak> {
+    let (ca, sa) = (lamp.axis.to_radians().cos(), lamp.axis.to_radians().sin());
+    let pts: Vec<&FloorSample> = v
+        .iter()
+        .filter(|p| {
+            let (ds, dz) = (p.s - lamp.s, p.z - lamp.z);
+            p.luma >= 120.0
+                && (ds * ca + dz * sa).abs() <= 0.25
+                && (dz * ca - ds * sa).abs() <= 0.08
+        })
+        .collect();
+    if pts.len() < 4 {
+        return None;
+    }
+    let w: Vec<f64> = pts.iter().map(|p| p.luma - 119.0).collect();
+    let tw: f64 = w.iter().sum();
+    let cs = pts.iter().zip(&w).map(|(p, w)| p.s * w).sum::<f64>() / tw;
+    let cz = pts.iter().zip(&w).map(|(p, w)| p.z * w).sum::<f64>() / tw;
+    let m = |f: &dyn Fn(&FloorSample) -> f64| {
+        pts.iter().zip(&w).map(|(p, w)| f(p) * w).sum::<f64>() / tw
+    };
+    let sxx = m(&|p| (p.s - cs).powi(2));
+    let szz = m(&|p| (p.z - cz).powi(2));
+    let sxz = m(&|p| (p.s - cs) * (p.z - cz));
+    let (tr, det) = (sxx + szz, sxx * szz - sxz * sxz);
+    let l1 = tr / 2.0 + (tr * tr / 4.0 - det).max(0.0).sqrt();
+    let mut lums: Vec<f64> = pts.iter().map(|p| p.luma).collect();
+    lums.sort_by(f64::total_cmp);
+    Some(Streak {
+        centre: (cs, cz),
+        axis: 0.5 * (2.0 * sxz).atan2(sxx - szz).to_degrees(),
+        along: l1.sqrt(),
+        across: (tr - l1).max(0.0).sqrt(),
+        peak: lums[lums.len() * 98 / 100],
+        count: pts.len(),
+    })
+}
+
+/// The painting's letter samples and the render's at tick 358 (the light at the sweep's
+/// centre), at the painting's 4:3 framing.
+type Floors = Vec<(String, Vec<FloorSample>, usize)>;
+
+fn painted_and_rendered_floors() -> Option<(Floors, Floors)> {
+    let gpu = require_adapter()?;
     let mut effect = Logo::endlogo_with(Style::Smooth, three_d());
-    let (w, h) = (640u32, 480u32);
-    let rgba = render(&gpu, &mut effect, 358.0, w, h);
+    let rgba = render(&gpu, &mut effect, 358.0, 640, 480);
     let pic = picture::endlogo().unwrap();
-    let painted = face_fills(&|x, y| {
-        let (col, row) = (
-            (x.floor() as usize).min(319),
-            ((y / 0.6).floor() as usize).min(399),
-        );
-        let c = pic.palette[usize::from(pic.pixels[row * pic.width + col])].map(logos::fade::widen);
+    let painting = floor_samples(&|x, y| {
+        let c = painted(&pic, x, y);
         let [r, g, b] = c.map(i32::from);
         let mint = g - r >= 12 && g >= b - 2 && r >= 120;
         let fill = r < 100 && b - r <= 26;
         (mint || fill).then_some(c)
     });
-    let ours = face_fills(&|x, y| {
-        let (px, py) = (
-            ((2.0 * x).floor() as usize).min(w as usize - 1),
-            ((2.0 * y).floor() as usize).min(h as usize - 1),
-        );
-        let at = (py * w as usize + px) * 4;
-        Some([rgba[at], rgba[at + 1], rgba[at + 2]])
-    });
-    for (p, o) in painted.iter().zip(&ours) {
+    let ours = floor_samples(&|x, y| Some(rendered(&rgba, x, y)));
+    Some((painting, ours))
+}
+
+/// Review round 5, the owner: "The original also has some nice highlights in the text." The
+/// painting's letter pixels (its dark fill and mint streaks, as `nuts.rs` classifies them)
+/// against the render, face by face. Measured on Dozen after ruling R5-E1 (painting → render;
+/// the bright area is the share of the letters' whole area, so the painting's unclassified
+/// points count as not bright):
+///
+/// | face | mean colour                      | luma p98   | bright area   |
+/// |------|----------------------------------|------------|---------------|
+/// | C R  | (43,45,61) → (39,42,53)          | 101 → 93   | 1.1 → 0.8 %   |
+/// | E W  | (64,69,81) → (65,70,80)          | 237 → 224  | 9.1 → 8.0 %   |
+/// | F U  | (42,44,61) → (38,44,57)          | 92 → 91    | 0 → 0.6 %     |
+/// | T U  | (66,71,85) → (59,63,73)          | 200 → 193  | 8.0 → 7.6 %   |
+/// | R E  | (51,55,70) → (53,58,72)          | 92 → 80    | 0 → 0 %       |
+///
+/// The bounds (ruling R5-E1, tightened from round 5's first pass, which allowed 30 %, 20 and 8
+/// points): each face's brightest streaks (p98) within 12 % of the painting's where it has
+/// streaks (bright area ≥ 1 %) and 15 % where it has only sheens (F U, R E), its mean within
+/// 12 a channel, its bright area within 3 points, and where the painting has streaks their
+/// centroid within 0.05 apothems of the painted one.
+#[test]
+fn the_letters_shine_as_painted() {
+    let Some((painting, ours)) = painted_and_rendered_floors() else {
+        return;
+    };
+    let mut bad = Vec::new();
+    for ((name, p, pt), (_, o, ot)) in painting.iter().zip(&ours) {
+        let (p, o) = (face_fill(p, *pt), face_fill(o, *ot));
         eprintln!(
-            "{}: mean ({:.0},{:.0},{:.0}) → ({:.0},{:.0},{:.0}); luma p50 {:.0} → {:.0}, p98 {:.0} → {:.0}; bright {:.1}% → {:.1}% at ({:+.2},{:+.2}) → ({:+.2},{:+.2})",
-            p.name,
+            "{name}: mean ({:.0},{:.0},{:.0}) → ({:.0},{:.0},{:.0}); luma p50 {:.0} → {:.0}, p98 {:.0} → {:.0}; bright {:.1}% → {:.1}% at ({:+.3},{:+.3}) → ({:+.3},{:+.3})",
             p.mean[0],
             p.mean[1],
             p.mean[2],
@@ -395,21 +712,92 @@ fn the_letters_shine_as_painted() {
             o.centroid.0,
             o.centroid.1
         );
-    }
-    for (p, o) in painted.iter().zip(&ours) {
-        let name = &p.name;
-        assert!((o.p98 / p.p98 - 1.0).abs() <= 0.3, "{name}: p98 {}", o.p98);
-        for k in 0..3 {
-            assert!(
-                (o.mean[k] - p.mean[k]).abs() <= 20.0,
-                "{name}: mean {:?}",
-                o.mean
-            );
+        let p98_bound = if p.bright >= 0.01 { 0.12 } else { 0.15 };
+        if (o.p98 / p.p98 - 1.0).abs() > p98_bound {
+            bad.push(format!("{name}: p98 {:.0} against {:.0}", o.p98, p.p98));
         }
-        assert!((o.bright - p.bright).abs() <= 0.08, "{name}: {}", o.bright);
+        if (0..3).any(|k| (o.mean[k] - p.mean[k]).abs() > 12.0) {
+            bad.push(format!("{name}: mean {:?} against {:?}", o.mean, p.mean));
+        }
+        if (o.bright - p.bright).abs() > 0.03 {
+            bad.push(format!(
+                "{name}: bright {:.3} against {:.3}",
+                o.bright, p.bright
+            ));
+        }
         if p.bright >= 0.01 {
             let d = (o.centroid.0 - p.centroid.0).hypot(o.centroid.1 - p.centroid.1);
-            assert!(d <= 0.1, "{name}: the glows {d:.3} apothems off");
+            if d > 0.05 {
+                bad.push(format!("{name}: the streaks' centroid {d:.3} apothems off"));
+            }
         }
     }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// Review round 5, ruling R5-E1: the painted highlights are crisp, near-white streaks along
+/// their strokes, a fraction of a stroke wide, in a softer glow. Each streak's lamp (peak at
+/// least 0.3; the sheens stay under luma 120) whose painted streak reaches luma 120 (`streak`):
+/// the render's streak within 0.03 apothems of the painted one, its peak (p98) within 12 % of
+/// the painted, and, where the painted one is drawn out (σ along at least 1.5 times σ across),
+/// drawn out the same way: along an axis within 20° of the painted and at least 1.5 times as
+/// long as wide. Measured on Dozen (painting → render): the R's leg 0.004 apothems off, peak
+/// 162 → 148; the E's bar 0.004, 249 → 235, axis 2° → 1°, σ 0.072 × 0.013 → 0.048 × 0.008; the
+/// W's stroke 0.001, 249 → 250, 63° → 70°; the T's bar 0.023, 249 → 250, 4° → 5°; the U's stem
+/// 0.018, 200 → 199, 78° → 92°.
+#[test]
+fn the_highlights_are_the_paintings_streaks() {
+    let Some((painting, ours)) = painted_and_rendered_floors() else {
+        return;
+    };
+    let mut bad = Vec::new();
+    for (k, lamp) in logos::nuts::LAMPS.iter().enumerate() {
+        if lamp.peak < 0.3 {
+            continue;
+        }
+        let (name, p, _) = &painting[lamp.face];
+        let Some(p) = streak(p, lamp) else {
+            continue;
+        };
+        let o = streak(&ours[lamp.face].1, lamp);
+        let Some(o) = o else {
+            bad.push(format!("lamp {k} ({name}): no streak"));
+            continue;
+        };
+        let d = (o.centre.0 - p.centre.0).hypot(o.centre.1 - p.centre.1);
+        let turn = ((o.axis - p.axis + 90.0).rem_euclid(180.0) - 90.0).abs();
+        eprintln!(
+            "lamp {k} ({name}): at ({:+.3},{:+.3}) → ({:+.3},{:+.3}), {d:.3} off; axis {:+.0}° → {:+.0}°; σ {:.3} × {:.3} → {:.3} × {:.3}; peak {:.0} → {:.0}; {} → {} samples",
+            p.centre.0,
+            p.centre.1,
+            o.centre.0,
+            o.centre.1,
+            p.axis,
+            o.axis,
+            p.along,
+            p.across,
+            o.along,
+            o.across,
+            p.peak,
+            o.peak,
+            p.count,
+            o.count
+        );
+        if d > 0.03 {
+            bad.push(format!("lamp {k} ({name}): {d:.3} apothems off"));
+        }
+        if (o.peak / p.peak - 1.0).abs() > 0.12 {
+            bad.push(format!(
+                "lamp {k} ({name}): peak {:.0} against {:.0}",
+                o.peak, p.peak
+            ));
+        }
+        if p.along >= 1.5 * p.across && (turn > 20.0 || o.along < 1.5 * o.across) {
+            bad.push(format!(
+                "lamp {k} ({name}): axis {:.0}° against {:.0}°, σ {:.3} × {:.3}",
+                o.axis, p.axis, o.along, o.across
+            ));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
 }

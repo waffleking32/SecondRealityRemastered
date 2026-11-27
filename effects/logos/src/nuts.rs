@@ -659,11 +659,14 @@ pub fn sweep_deg(t: f64) -> f64 {
     SWEEP_DEG * (2.0 * x * x * (3.0 - 2.0 * x) - 1.0)
 }
 
-/// The key light's direction (toward the light) at the sweep's centre: from the right and a
-/// little in front, low, so the faces read as in the painting: brightest the CREW
-/// nut's front-right face (E W) and the FUTURE nut's R E face, then T U; the C R face, the CREW
-/// top, F U and the undersides grazed or in the blue fill only.
-pub const KEY: [f64; 3] = [0.9, 0.18, 0.4];
+/// The key light's direction (toward the light) at the sweep's centre: from the right, a
+/// little in front and a little below, so the faces read as in the painting: brightest the
+/// CREW nut's front-right face (E W), then R E, T U and the lower chamfers; the C R face, F U
+/// and the CREW nut's end face and upper chamfer (which it only grazes) in the blue fill. Review
+/// round 5 (ruling R5-E1) lowered it from `[0.9, 0.18, 0.4]`, which lit the CREW end face almost
+/// like the side faces where the painting has it dark navy (fitted with `nuts.wgsl`'s lights to
+/// the painting's faces, `the_faces_take_the_paintings_tones`).
+pub const KEY: [f64; 3] = [0.92, -0.2, 0.38];
 
 /// The key light's unit direction at tick `t`: [`KEY`] turned about the world's vertical.
 pub fn key_light(t: f64) -> [f64; 3] {
@@ -677,79 +680,157 @@ pub fn key_light(t: f64) -> [f64; 3] {
 
 // ---- The letters' highlights (review round 5) ----
 
-/// A soft lamp in the studio that the letters' polished floors reflect: the owner's "nice
-/// highlights in the text". The painting's letters are dark metal with soft mint-white glows
-/// (up to (235, 255, 227)) in a few places on each lit face: the top bar of the E and the
-/// right inner stroke of the W, the left end of the T's bar and the U's right stem, the foot of
-/// the R's leg on C R, a faint sheen on F U and R E. A flat floor's reflection turns by only
-/// about ±5° across a face and the faces' reflections lie far apart, so a lamp a degree or two
-/// wide lights one place on one face: each lamp is placed where its face's floor reflects it
-/// at the painted glow (`Lamp::direction`), at the sweep's centre.
+/// A lamp in the studio that the letters' polished floors reflect: the owner's "nice highlights
+/// in the text". The painting's letters are dark metal with crisp near-white streaks (up to
+/// (235, 255, 227)), each a fraction of a stroke wide, drawn along its stroke and fading into
+/// a softer glow: on the E's top bar and low on the W's right stroke, at the left end of the
+/// T's bar and the top of the U's right stem, down the R's leg; fainter sheens along the C, down
+/// the T's stem and on F U. A flat floor's reflection turns by only about ±5° across a face and
+/// the faces' reflections lie far apart, so a lamp a degree wide lights one place on one face:
+/// each lamp is placed where its face's floor reflects it at the painted streak's centre, and
+/// shaped (a long, narrow lobe) so that the floor reflects it as the painted streak, at the
+/// sweep's centre ([`Lamp::frame`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Lamp {
     /// The lettered face, an index into [`FACES`].
     pub face: usize,
-    /// The glow's centre in the face's coordinates `(s, z)`.
+    /// The streak's centre in the face's coordinates `(s, z)`.
     pub s: f64,
     pub z: f64,
-    /// The lobe's angular radius (degrees): its brightness falls by 1/e that far from its axis.
-    pub width: f64,
-    /// The peak radiance (linear; 1 shows the painting's brightest glow).
+    /// The streak's direction on the face, degrees from `+s` toward `+z`.
+    pub axis: f64,
+    /// The streak's core on the face (apothems): its Gaussian's σ along the axis and across.
+    pub along: f64,
+    pub across: f64,
+    /// The core's peak radiance (linear, times [`LAMP_COLOUR`]; about 1 shows the painting's
+    /// brightest streak, near white).
     pub peak: f64,
 }
 
-const fn lamp(face: usize, s: f64, z: f64, width: f64, peak: f64) -> Lamp {
+const fn lamp(face: usize, s: f64, z: f64, axis: f64, along: f64, across: f64, peak: f64) -> Lamp {
     Lamp {
         face,
         s,
         z,
-        width,
+        axis,
+        along,
+        across,
         peak,
     }
 }
 
-/// The lamps, fitted to the painted glows: a Gaussian lobe in the reflected direction fitted
-/// to each face's painted letter pixels, then a second one to what the first left.
-pub const LAMPS: [Lamp; 6] = [
-    // C R: the foot of the R's leg.
-    lamp(0, 0.43, -0.24, 1.0, 0.24),
-    // E W: the E's top bar; the W's right inner stroke.
-    lamp(1, -0.23, 0.2, 1.0, 0.72),
-    lamp(1, 0.42, -0.04, 1.0, 0.43),
-    // F U: a faint sheen.
-    lamp(2, 0.25, -0.11, 6.0, 0.05),
-    // T U: the U's right stem; the left end of the T's bar.
-    lamp(3, 0.39, 0.15, 0.75, 0.4),
-    lamp(3, -0.5, 0.17, 0.75, 0.58),
+/// The lamps (review round 5, ruling R5-E1): each painted streak measured letter by letter on
+/// the face grid of `tests/nuts_3d.rs` (`the_highlights_are_the_paintings_streaks`: the bright
+/// samples' centre, principal axis, σ along and across, peak), then each lamp's centre, size
+/// and peak set so that the render's streak measures the same (centre within 0.03 apothems,
+/// peak within 12 %, the bright area within its window as painted). Where a streak sits at the
+/// end of its stroke (the T's bar, the U's stem) the lamp sits a little inside, on our outline.
+/// The sheens (on the C, F U, down the T's stem) stay under the streaks' threshold, luma 120.
+pub const LAMPS: [Lamp; 8] = [
+    // C R: down the R's leg; a broad faint sheen on the C's upper right.
+    lamp(0, 0.406, -0.29, 56.0, 0.07, 0.052, 0.61),
+    lamp(0, -0.1, 0.116, 58.0, 0.15, 0.06, 0.24),
+    // E W: the E's top bar; low on the W's right stroke.
+    lamp(1, -0.182, 0.118, 1.0, 0.106, 0.032, 1.21),
+    lamp(1, 0.423, -0.144, 66.0, 0.049, 0.032, 1.06),
+    // F U: a faint sheen low on the U.
+    lamp(2, 0.15, -0.12, 0.0, 0.1, 0.06, 0.25),
+    // T U: the left end of the T's bar; the top of the U's right stem; down the T's stem.
+    lamp(3, -0.49, 0.185, 9.0, 0.087, 0.024, 1.15),
+    lamp(3, 0.44, 0.18, 71.0, 0.081, 0.051, 0.61),
+    lamp(3, -0.333, 0.124, 84.0, 0.06, 0.015, 0.1),
 ];
 
-/// The lamps' colour: the painted glows' mint white, (235, 255, 227) in linear light.
+/// The lamps' colour: the painted streaks' near-white mint, (235, 255, 227) in linear light.
 pub const LAMP_COLOUR: [f64; 3] = [0.83, 1.0, 0.77];
 
-/// How far the lamps turn with the key light's sweep: a twentieth, ±0.75°, so each glow glides
-/// 0.16–0.42 apothems over its face during the hold (`each_lamp_lights_its_own_face`) instead
-/// of leaving it.
+/// How far the lamps turn with the key light's sweep: a twentieth, ±0.75°, so each streak
+/// glides a little over its face during the hold (`each_lamp_lights_its_own_face`) instead of
+/// leaving it.
 pub const LAMP_TURN: f64 = 0.05;
+
+/// A lamp's lobe in the world at a tick: its axis (unit), the unit direction (perpendicular to
+/// it) in which the streak runs, and the lobe's angular σ along and across it (radians).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LampFrame {
+    pub axis: [f64; 3],
+    pub along: [f64; 3],
+    pub sigma_along: f64,
+    pub sigma_across: f64,
+}
 
 impl Lamp {
     /// The lamp's direction (unit, world) at tick `t`: the reflection, off its face's flat
-    /// floor, of the view ray through its glow's centre, turned about the vertical by
+    /// floor, of the view ray through its streak's centre, turned about the vertical by
     /// [`LAMP_TURN`] of the key light's sweep.
     pub fn direction(&self, t: f64) -> [f64; 3] {
-        let face = &FACES[self.face];
-        let pose = poses()[face.nut];
-        let p = pose.world(face_point(face.index, self.s, self.z, ENGRAVE_DEPTH));
-        let a = PI / 3.0 * face.index as f64;
-        let n = pose.world([a.cos(), a.sin(), 0.0]);
-        let o = pose.world([0.0, 0.0, 0.0]);
-        let n = normalize([n[0] - o[0], n[1] - o[1], n[2] - o[2]]);
-        let d = normalize(p);
-        let k = 2.0 * (d[0] * n[0] + d[1] * n[1] + d[2] * n[2]);
-        let r = [d[0] - k * n[0], d[1] - k * n[1], d[2] - k * n[2]];
-        let a = (LAMP_TURN * sweep_deg(t)).to_radians();
-        let (c, s) = (a.cos(), a.sin());
-        [c * r[0] + s * r[2], r[1], -s * r[0] + c * r[2]]
+        turn(floor_reflection(self.face, self.s, self.z), t)
     }
+
+    /// The lamp's lobe at tick `t`: shaped so that the floor reflects it as the streak. The
+    /// reflection's rate of turn along the streak's direction on the face and across it
+    /// (finite differences) carry the streak's σ on the face to angles.
+    pub fn frame(&self, t: f64) -> LampFrame {
+        let r0 = floor_reflection(self.face, self.s, self.z);
+        let (ca, sa) = (self.axis.to_radians().cos(), self.axis.to_radians().sin());
+        let e = 1e-4;
+        let rate = |ds: f64, dz: f64| {
+            let a = floor_reflection(self.face, self.s + e * ds, self.z + e * dz);
+            let b = floor_reflection(self.face, self.s - e * ds, self.z - e * dz);
+            std::array::from_fn::<f64, 3, _>(|i| (a[i] - b[i]) / (2.0 * e))
+        };
+        let ta = rate(ca, sa);
+        let tc = rate(-sa, ca);
+        // The along direction, perpendicular to the axis; across, perpendicular to both.
+        let along = normalize(sub(ta, scale(r0, dot(ta, r0))));
+        let across = cross(r0, along);
+        LampFrame {
+            axis: turn(r0, t),
+            along: turn(along, t),
+            sigma_along: self.along * dot(ta, along).abs(),
+            sigma_across: self.across * dot(tc, across).abs(),
+        }
+    }
+}
+
+/// The reflection, off lettered face `face`'s flat floor at `(s, z)`, of the view ray there.
+fn floor_reflection(face: usize, s: f64, z: f64) -> [f64; 3] {
+    let face = &FACES[face];
+    let pose = poses()[face.nut];
+    let p = pose.world(face_point(face.index, s, z, ENGRAVE_DEPTH));
+    let a = PI / 3.0 * face.index as f64;
+    let n = pose.world([a.cos(), a.sin(), 0.0]);
+    let o = pose.world([0.0, 0.0, 0.0]);
+    let n = normalize(sub(n, o));
+    let d = normalize(p);
+    sub(d, scale(n, 2.0 * dot(d, n)))
+}
+
+/// `v` turned about the vertical by [`LAMP_TURN`] of the key light's sweep at tick `t`.
+fn turn(v: [f64; 3], t: f64) -> [f64; 3] {
+    let a = (LAMP_TURN * sweep_deg(t)).to_radians();
+    let (c, s) = (a.cos(), a.sin());
+    [c * v[0] + s * v[2], v[1], -s * v[0] + c * v[2]]
+}
+
+fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn scale(a: [f64; 3], k: f64) -> [f64; 3] {
+    a.map(|v| v * k)
+}
+
+fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
 }
 
 fn normalize(v: [f64; 3]) -> [f64; 3] {
@@ -1212,19 +1293,7 @@ mod tests {
         let src = include_str!("nuts.wgsl");
         let n = LAMPS.len();
         assert!(src.contains(&format!("const N_LAMPS: i32 = {n};")));
-        assert!(src.contains(&format!("lamps: array<vec4<f32>, {}>,", 2 * n)));
-    }
-
-    /// A flat floor's reflection at `(s, z)` on lettered face `face` (an index into [`FACES`]).
-    fn floor_reflection(face: usize, s: f64, z: f64) -> [f64; 3] {
-        let lamp = Lamp {
-            face,
-            s,
-            z,
-            width: 1.0,
-            peak: 1.0,
-        };
-        lamp.direction((SWEEP.0 + SWEEP.1) / 2.0)
+        assert!(src.contains(&format!("lamps: array<vec4<f32>, {}>,", 3 * n)));
     }
 
     fn angle(a: [f64; 3], b: [f64; 3]) -> f64 {
@@ -1235,18 +1304,19 @@ mod tests {
     }
 
     /// Each lamp lights only its own face: over the sweep, every other lettered face's floor
-    /// reflects directions at least four lobe radii away (under e⁻¹⁶ of the peak), and its own
-    /// face's floor keeps reflecting the lamp's axis somewhere (the glow drifts across the
-    /// face, it does not leave it). The drift over the hold, measured: 0.16–0.42 apothems.
+    /// reflects directions at least four of the lobe's widest σ away from its axis (its core
+    /// under e⁻⁸ of the peak there, its glow under a fifth of its own), and its own face's
+    /// floor keeps reflecting the lamp's axis somewhere (the streak glides across the face, it
+    /// does not leave it). The drift over the hold, measured: 0.10–0.42 apothems.
     #[test]
     fn each_lamp_lights_its_own_face() {
         let lim = (PI / 6.0).tan();
         let grid = |face: usize| -> Vec<(f64, f64, [f64; 3])> {
             let mut v = Vec::new();
-            for j in 0..=24 {
-                let z = -HEIGHT / 2.0 + HEIGHT * f64::from(j) / 24.0;
-                for i in 0..=24 {
-                    let s = -lim + 2.0 * lim * f64::from(i) / 24.0;
+            for j in 0..=48 {
+                let z = -HEIGHT / 2.0 + HEIGHT * f64::from(j) / 48.0;
+                for i in 0..=48 {
+                    let s = -lim + 2.0 * lim * f64::from(i) / 48.0;
                     v.push((s, z, floor_reflection(face, s, z)));
                 }
             }
@@ -1255,6 +1325,8 @@ mod tests {
         let grids: Vec<_> = (0..FACES.len()).map(grid).collect();
         for (k, lamp) in LAMPS.iter().enumerate() {
             let mut glow = Vec::new();
+            let f = lamp.frame((SWEEP.0 + SWEEP.1) / 2.0);
+            let widest = f.sigma_along.max(f.sigma_across).to_degrees();
             for t in [0.0, (SWEEP.0 + SWEEP.1) / 2.0, 700.0] {
                 let d = lamp.direction(t);
                 for (f, g) in grids.iter().enumerate() {
@@ -1263,22 +1335,50 @@ mod tests {
                         .map(|&(s, z, r)| (angle(r, d), s, z))
                         .fold((f64::MAX, 0.0, 0.0), |a, b| if b.0 < a.0 { b } else { a });
                     if f == lamp.face {
-                        assert!(nearest < 0.5 * lamp.width, "lamp {k} off its face at {t}");
+                        assert!(nearest < 0.2, "lamp {k} off its face at {t}: {nearest:.2}°");
                         glow.push((s, z));
                     } else {
                         assert!(
-                            nearest > 4.0 * lamp.width,
-                            "lamp {k} reaches face {f}: {nearest:.2}°"
+                            nearest > 4.0 * widest,
+                            "lamp {k} reaches face {f}: {nearest:.2}° (σ {widest:.2}°)"
                         );
                     }
                 }
             }
             let drift = (glow[2].0 - glow[0].0).hypot(glow[2].1 - glow[0].1);
             eprintln!(
-                "lamp {k}: on its face at ({:+.2},{:+.2}), drifting {drift:.2} over the hold",
-                glow[1].0, glow[1].1
+                "lamp {k}: on its face at ({:+.2},{:+.2}), σ {:.2}° × {:.2}°, drifting {drift:.2} over the hold",
+                glow[1].0,
+                glow[1].1,
+                f.sigma_along.to_degrees(),
+                f.sigma_across.to_degrees()
             );
             assert!(drift < 0.5, "lamp {k}: {drift}");
+        }
+    }
+
+    /// A lamp's frame carries its streak to the floor: stepping σ along the streak's direction
+    /// on the face turns the floor's reflection by σ_along along the lobe's `along` axis, and
+    /// stepping σ across turns it by σ_across across it.
+    #[test]
+    fn a_lamps_lobe_is_its_streak() {
+        for lamp in &LAMPS {
+            let f = lamp.frame((SWEEP.0 + SWEEP.1) / 2.0);
+            let (ca, sa) = (lamp.axis.to_radians().cos(), lamp.axis.to_radians().sin());
+            let a = floor_reflection(
+                lamp.face,
+                lamp.s + lamp.along * ca,
+                lamp.z + lamp.along * sa,
+            );
+            let c = floor_reflection(
+                lamp.face,
+                lamp.s - lamp.across * sa,
+                lamp.z + lamp.across * ca,
+            );
+            let across = cross(f.axis, f.along);
+            assert!((dot(a, f.along).abs() / f.sigma_along - 1.0).abs() < 0.02);
+            assert!((dot(c, across).abs() / f.sigma_across - 1.0).abs() < 0.05);
+            assert!(dot(a, across).abs() < 0.2 * f.sigma_along);
         }
     }
 }
