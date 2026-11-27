@@ -805,3 +805,166 @@ fn eight_bit_noise_in_a_ten_bit_buffer_leaves_black_and_white_alone() {
         assert!((3..=6).contains(&worst), "{dither:?}: {worst}/1023");
     }
 }
+
+/// Draws a pattern that changes along both axes and differs in every channel, so a picture
+/// moved by a pixel either way, or flipped, cannot match.
+fn pattern(gpu: &Gpu, enc: &mut wgpu::CommandEncoder, t: &Target) {
+    let source = "@vertex
+fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
+    return vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
+}
+@fragment
+fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    let p = floor(pos.xy);
+    let r = fract(p.x * 0.137 + p.y * 0.071);
+    let g = fract(p.y * 0.193 + 0.25);
+    let b = fract(p.x * 0.051 + p.y * p.x * 0.0031);
+    return vec4<f32>(r, g, b, 1.0);
+}";
+    let module = gpu
+        .device
+        .create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("test pattern"),
+            source: wgpu::ShaderSource::Wgsl(source.into()),
+        });
+    let pipeline = gpu
+        .device
+        .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("test pattern"),
+            layout: None,
+            vertex: wgpu::VertexState {
+                module: &module,
+                entry_point: Some("vs"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &module,
+                entry_point: Some("fs"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: srr_gpu::COLOR_FORMAT,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+    let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("test pattern"),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: &t.view,
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                store: wgpu::StoreOp::Store,
+            },
+        })],
+        depth_stencil_attachment: None,
+        timestamp_writes: None,
+        occlusion_query_set: None,
+        multiview_mask: None,
+    });
+    pass.set_pipeline(&pipeline);
+    pass.draw(0..3, 0..1);
+}
+
+/// `run_at` into a destination of `dst` with the picture at `origin`, read back.
+fn placed_through(
+    gpu: &Gpu,
+    t: &Target,
+    fmt: wgpu::TextureFormat,
+    tonemap: &mut Tonemap,
+    dst: (u32, u32),
+    origin: (u32, u32),
+    dither: Dither,
+) -> Vec<u8> {
+    let out = rgba8_texture(gpu, dst.0, dst.1, fmt);
+    let view = out.create_view(&Default::default());
+    let mut ring = Readback::new(gpu, dst.0, dst.1);
+    let mut enc = gpu.device.create_command_encoder(&Default::default());
+    pattern(gpu, &mut enc, t);
+    tonemap.run_at(gpu, &mut enc, t, &view, dst, origin, dither);
+    ring.submit(gpu, enc, &out, 0);
+    ring.next_ready(gpu, true).expect("frame").1
+}
+
+/// The live player's letterbox (`--fullscreen --aspect`): the picture lands one to one in its
+/// rectangle, dithered exactly as a plain run at its own size, and everything else is black.
+#[test]
+fn run_at_places_the_picture_unscaled_and_leaves_the_rest_black() {
+    let Some(gpu) = require_adapter() else { return };
+    // (destination, picture size, origin): pillarbox, letterbox, a one-pixel bar left at origin
+    // (0, 0), a picture filling the destination, both bars at once.
+    let cases = [
+        ((64, 36), (20, 36), (22, 0)),
+        ((64, 36), (64, 27), (0, 4)),
+        ((65, 37), (64, 37), (0, 0)),
+        ((40, 30), (40, 30), (0, 0)),
+        ((50, 50), (21, 33), (14, 8)),
+    ];
+    let formats = [
+        wgpu::TextureFormat::Rgba8Unorm,
+        wgpu::TextureFormat::Rgb10a2Unorm,
+    ];
+    for fmt in formats {
+        let mut placed = Tonemap::with_dither_step(&gpu, fmt, 1.0 / 255.0);
+        let plain = Tonemap::with_dither_step(&gpu, fmt, 1.0 / 255.0);
+        for (dst, (w, h), origin) in cases {
+            let t = Target::new(&gpu, w, h, 1);
+            for dither in [
+                Dither::Off,
+                Dither::On { phase: 0 },
+                Dither::On { phase: 37 },
+            ] {
+                let want = rgba_through(&gpu, &t, fmt, &plain, dither, |enc, t| {
+                    pattern(&gpu, enc, t)
+                });
+                let got = placed_through(&gpu, &t, fmt, &mut placed, dst, origin, dither);
+                let what = format!("{fmt:?} {dither:?}: {w}x{h} at {origin:?} in {dst:?}");
+                assert_eq!(got.len(), (dst.0 * dst.1 * 4) as usize, "{what}");
+                let mut inside = 0;
+                for y in 0..dst.1 {
+                    for x in 0..dst.0 {
+                        let i = ((y * dst.0 + x) * 4) as usize;
+                        let px = &got[i..i + 4];
+                        let (px_x, px_y) = (x.wrapping_sub(origin.0), y.wrapping_sub(origin.1));
+                        if px_x < w && px_y < h {
+                            let j = ((px_y * w + px_x) * 4) as usize;
+                            assert_eq!(px, &want[j..j + 4], "{what}: pixel ({x}, {y})");
+                            inside += 1;
+                        } else {
+                            // Exactly black (opaque): the clear, whatever the format packs.
+                            let black = match fmt {
+                                wgpu::TextureFormat::Rgb10a2Unorm => [0, 0, 0, 0xc0],
+                                _ => [0, 0, 0, 255],
+                            };
+                            assert_eq!(px, &black, "{what}: bar pixel ({x}, {y})");
+                        }
+                    }
+                }
+                assert_eq!(inside, w * h, "{what}");
+                // The pattern is not flat, so equality above means the placement is exact.
+                assert!(want.chunks(4).any(|p| p != &want[..4]), "{what}");
+            }
+        }
+    }
+}
+
+#[test]
+#[should_panic(expected = "does not fit")]
+fn run_at_refuses_a_rectangle_outside_the_destination() {
+    let Some(gpu) = require_adapter() else {
+        panic!("does not fit (skipped: no adapter)")
+    };
+    let fmt = wgpu::TextureFormat::Rgba8Unorm;
+    let mut tonemap = Tonemap::new(&gpu, fmt);
+    let t = Target::new(&gpu, 20, 20, 1);
+    placed_through(&gpu, &t, fmt, &mut tonemap, (32, 32), (13, 0), Dither::Off);
+}
