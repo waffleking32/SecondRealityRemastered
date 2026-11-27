@@ -211,6 +211,147 @@ Fit data and tools are under `tools/` and `fit_round5.txt`. To see it:
   be still, or slide more?
 - **The veins.** Should they go, now that the glows carry the letters?
 
+### Polish: the floors, the streaks and the faces' tones (commit 56a88a5)
+
+A side-by-side with the painting after the first pass showed three things still off: the
+letter floors read as marble (round 4's mint veins), the highlights were dim, broad, mint-grey
+blobs where the painting has crisp near-white streaks, and the CREW nut's end face and chamfer
+were lit almost like the side faces where the painting has them dark navy.
+
+Measured on the painting (`round5/endlogo-polish/tools/streaks.py`, the painted letter pixels
+unprojected onto each face):
+
+- **The floors.** Violet-grey metal, mean (44, 47, 63), luma p10 29 to p90 73–92 within a face:
+  a soft gradient, faint lighter brushing, no veins.
+- **The streaks** (luma ≥ 120; centre on the face, axis, σ along × across, peak luma): the E's
+  top bar (−0.23, +0.16), 2°, 0.072 × 0.013, 249; the W's right stroke, low (+0.38, −0.13),
+  63°, 0.040 × 0.018, 249; the T's bar, left end (−0.48, +0.18), 4°, 0.035 × 0.010, 249; the
+  U's right stem, top (+0.41, +0.14), 78°, 0.035 × 0.016, 200; the R's leg, foot (+0.44,
+  −0.21), 0.018 × 0.015, 162. Sheens under 120: along the C, down the T's stem, low on F U's U.
+- **The faces.** 13 surfaces classified by ray-casting the fitted solids (side faces without
+  their letters, end faces, upper and lower chamfers, what is seen through each bore). The
+  painting has the CREW end face (19, 49, 72) as dark as C R (18, 49, 72), its upper chamfer
+  (45, 69, 90) darker than the lower ones (63–67, 84–87, 103–108); round 5's first pass had the
+  end face at (62, 76, 97) and T U and R E 44–48 too light.
+
+Changed (`nuts.wgsl`, `nuts.rs`, `nuts_pass.rs`):
+
+- **Floors** (`floor_tone`): the veins and `chrome_env` are gone. A mean tone `FLOOR`, a soft
+  gradient (noise in the nut's frame, a stroke or two across) and brushed lines along the
+  strokes (iso-lines of the letters' distance `g`, ±8 %, filtered by the pixel's footprint).
+  The walls are the same dark metal plus the body's satin light (`WALL`) and a broad sheen of
+  the fill (`RIM`), the painted thin light rims. The key light's own sharp highlight on the
+  floors is dropped (the lowered key lies almost where E W's floor reflects).
+- **Streaks** (`Lamp`, `Lamp::frame`, `lamps`): each lamp is a long narrow lobe. `Lamp::frame`
+  carries the streak's centre, direction, σ along and σ across on its face to the lobe's axis
+  and angular σ's (the floor's reflection's rate of turn, by finite differences). The core
+  falls off faster than a Gaussian (`exp(−k^1.5/2)`) inside a glow 2.2 times as wide at 0.08
+  of the peak. Eight lamps: the five streaks above, the three sheens. Each lamp's centre, size
+  and peak were tuned until the render's streak measures as painted. The streaks fade out over
+  the last 0.025 apothems to the walls, and an edge pixel's normal spread now counts its five
+  samples: without both, the crisp cores left seams of single bright pixels along the floors'
+  fillets (53 sparks).
+- **Face tones**: a light basis (key, fill, bounce, the studio's base/front/sky, each rendered
+  alone and measured per surface) fitted to the 13 painted means.
+  - The key is lowered to `[0.92, −0.2, 0.38]`: it grazes the CREW end face and lights the
+    lower chamfers.
+  - The satin's diffuse darkens toward a grazing view (Minnaert 0.3): R E darker than E W.
+  - A bounce from below.
+  - Two studio colour sets: the body reflects a deep blue sky only; the bore's steel a pale grey
+    one, and only along the ways out of the bore (`bore_light` on the reflected ray, which
+    darkens the FUTURE bore seen from below), damped on the thread's crest edges (`nl`^32).
+  - `AMBIENT` and the old `studio` front light on the body are gone.
+- **Cost**: the lowered key grazes C R at the sweep's centre, where the soft shadow's 0.0015
+  minimum step crept along the surface (+1.2 ms at 4K). The minimum step is 0.004 apothems
+  (about five 4K pixels on the CREW nut); no banding seen at ticks 358 and 520.
+
+Measured, Dozen (lavapipe the same within 1 unless noted). Faces, mean colour, painting →
+after (round 5's first pass):
+
+| surface | painting | after | first pass |
+|---|---|---|---|
+| CREW side C R | (18, 49, 72) | (16, 50, 73) | (32, 50, 76) |
+| CREW side E W | (133, 135, 143) | (122, 133, 145) | (141, 146, 155) |
+| FUTURE side F U | (24, 55, 78) | (18, 51, 75) | (23, 49, 80) |
+| FUTURE side T U | (67, 87, 108) | (78, 95, 111) | (115, 122, 137) |
+| FUTURE side R E | (98, 111, 126) | (103, 113, 125) | (142, 147, 156) |
+| CREW end face | (19, 49, 72) | (21, 48, 71) | (62, 76, 97) |
+| CREW upper chamfer | (45, 69, 90) | (43, 70, 93) | (87, 100, 121) |
+| CREW lower chamfer | (67, 87, 108) | (68, 86, 106) | (33, 46, 64) |
+| FUTURE lower end face | (13, 39, 62) | (23, 47, 68) | (10, 25, 44) |
+| FUTURE lower chamfer | (63, 84, 103) | (51, 75, 97) | (30, 44, 64) |
+| FUTURE upper chamfer | (44, 69, 91) | (40, 63, 86) | (104, 113, 129) |
+| CREW bore | (113, 122, 132) | (108, 115, 121) | (85, 101, 122) |
+| FUTURE bore | (35, 61, 83) | (27, 50, 70) | (37, 52, 74) |
+
+Worst channel 13/255 (FUTURE bore), every pair of surfaces whose painted lumas differ by 10 or
+more in the painted order, the bore's luma spread p10→p90 187 (97 before; the thread stays
+legible).
+
+Letters per face, painting → after (bright area: luma ≥ 120 as a share of the letters' whole
+area; the first pass's table above counted only the painting's classified pixels):
+
+| face | luma p98 | bright area | streaks' centroid |
+|---|---|---|---|
+| C R | 101 → 93 | 1.1 → 0.8 % | (+0.439, −0.206) → (+0.441, −0.205) |
+| E W | 237 → 224 | 9.1 → 8.0 % | (+0.112, −0.008) → (+0.128, −0.015) |
+| F U | 92 → 91 (lavapipe 90) | 0 → 0.6 % | — |
+| T U | 200 → 193 | 8.0 → 7.6 % (lavapipe 7.5) | (+0.074, +0.139) → (+0.057, +0.131) |
+| R E | 92 → 80 | 0 → 0 % | — |
+
+Per streak, painting → after: R's leg 0.004 apothems off, peak 162 → 148; E's bar 0.004,
+249 → 235, axis 2° → 1°; W's stroke 0.001, 249 → 250, 63° → 70°; T's bar 0.023, 249 → 250,
+4° → 5°; U's stem 0.018, 200 → 199, 78° → 92°. The T's and U's streaks sit at the very ends of
+their painted strokes, which our outlines end a little lower; their lamps sit just inside, and
+the measured centres stay 0.02 low.
+
+Sparks (tick 350): 14 at 1920×1080 and 19 at 1080×1920, both adapters (first pass 23 and 23).
+
+Frame time (`frame_time_at_4k`, release, Dozen, GPU idle at 0 %), against the previous
+branch state built and measured in the same session:
+
+| frame | previous | after |
+|---|---|---|
+| 3840×2160 mean | 7.39–7.40 ms | 7.37–7.43 ms |
+| 3840×2160 median | 6.94–6.97 ms | 6.64–6.73 ms |
+| 2160×3840 mean | 4.50–4.51 ms | 4.53–4.59 ms |
+
+Tests:
+
+- `the_faces_take_the_paintings_tones` (new): every surface within 15/255 a channel and in the
+  painted order; the thread's spread ≥ 40.
+- `the_highlights_are_the_paintings_streaks` (new): each streak within 0.03 apothems, its peak
+  within 12 %, drawn out along the painted axis (within 20°, at least 1.5:1).
+- `the_letters_shine_as_painted`, tightened: p98 within 12 % (15 % on F U and R E, which have
+  only sheens), mean within 12 a channel, bright area within 3 points, centroid within 0.05
+  apothems. Before: 30 %, 20, 8 points, 0.1.
+- `a_lamps_lobe_is_its_streak` (new); `each_lamp_lights_its_own_face` for the new lobes
+  (another face's floor at least four of the widest σ away; drift 0.17–0.42 apothems).
+- The sparkle bound stays 40.
+
+Gate at 56a88a5: `cargo test --workspace` 1,102 passed, 0 failed, 11 ignored, 0 warnings on
+Dozen and on lavapipe (`SRR_REQUIRE_GPU=1`); clippy clean in debug and release; rustfmt clean.
+Re-blessed: `endlogo-3d-{96,300,576}-smooth-{320x180,180x320}`; no other golden changed, no
+classic shader branch touched.
+
+Not changed: the geometry and the small fillets, the experiment switch, the fades, the framing
+and the 9:16 rule, the sweep (±15°) and the lamps' share of it (`LAMP_TURN`).
+
+Left to the owner's eye (`~/.cache/srr-scratch/round5/endlogo-polish/`):
+
+- `sheet_169.png` (painting / previous / after, 16:9, tick 358) and `sheet_916.png` (9:16).
+- `letters_sheet_a.png` (C R, E W, T U) and `letters_sheet_b.png` (F U, R E): 4K crops,
+  painting | previous | after.
+- `sweep_strip.png`: ticks 175, 358, 542.
+- **The bore.** Its mean is the painting's within 11, but it reads differently: a bright
+  countersink ring over a dark, banded thread, where the painting has a smooth bright wall.
+- **The streaks.** They are crisp and placed as painted, a little less bright at the R's leg
+  (148 against 162). The painted ones are noisier (dithered); ours are clean.
+- **F U's sheen.** It shows as a thin light crescent low in the U's bowl, brighter to the eye
+  than the painted reddish sheen.
+- **The faces.** T U is a little lighter than painted (+11), the FUTURE lower chamfer a little
+  darker (−12). The key now comes from slightly below.
+
 ## LNS&ZOOM: the tilted floor becomes smooth's rotozoomer (ruling R5-L1)
 
 ### The note
