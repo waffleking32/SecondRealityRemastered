@@ -443,3 +443,88 @@ middle, black sides), the same from the menu, and Alt-Tab or a move to another m
   (2160×3840, ticks 1100–1240), `glenz-9x16-entry-before-after.png` (540×960, ticks
   1050–1246), `glenz-1x1-entry-before-after.png`, `end-p-sheet.png` (9:16 end) and
   `end-w-sheet.png` (21:9 end).
+
+## TUNNELI: the rings keep one shape in every frame shape (ruling R5-T1)
+
+> "The aspect of the circle in TUNNELI should not change. The circle aspect should not change
+> with the display."
+
+### What was found
+
+- **The original's ring** is `round(1.7·z)` pixels wide and `z` rows tall (`BALLGEN2.PAS`, in
+  `effects/tunneli/src/tables.rs:41`), drawn in mode 13h: 320×200 shown on a 4:3 display, so a
+  pixel is 1 wide and 1.2 tall. On that display a ring is **1.7 : 1.2 = 1.417** times wider
+  than tall. Classic at 4:3 shows it so (far ring, integer tables: 1.433; near rings 1.417).
+- **Smooth's reference units** are square: dot `(x, 1.2·row)` (`effects/tunneli/src/dots.rs:137–141`),
+  ellipse `1.7·z` by `1.2·z`. Every frame shape mapped them with one scale for both axes
+  (`fit_inside`), so nothing was ever stretched.
+- **The cause** was the portrait quarter turn: `view_transform` (`effects/tunneli/src/pass.rs:46–55`
+  before) turned the tunnel 90° clockwise in any frame taller than wide (`rotate: true`), so
+  in 9:16 the rings stood 1.417 times *taller* than wide. The owner's display change (or
+  `--aspect 9:16`) flipped the ring's shape.
+- Measured ring width:height before (each ring's 64 dot centres, second moments; far ring from
+  `--frames` exports at tick 20, where it is the only ring; near rings from the projected dots
+  and the GPU test, `effects/tunneli/tests/ring_aspect.rs`):
+
+  | frame | smooth before | smooth after | classic (unchanged) |
+  |---|---|---|---|
+  | 3840×2160 (16:9) | 1.4167 | 1.4167 | — |
+  | 2160×3840 (9:16) | **0.7059** | 1.4167 | 0.6978 (turned) |
+  | 1440×1080 (4:3) | 1.4167 | 1.4167 | 1.4330 |
+  | 1080×1080 (1:1) | 1.4167 | 1.4167 | — |
+  | 2560×1080 (21:9) | 1.4167 | 1.4167 | — |
+
+  Near ring d = 6 (projected): 1.4167 everywhere before except 9:16, 0.7059. Drawn on the GPU
+  alone at half those sizes, after: d = 50 1.4165–1.4168, d = 80 1.4158–1.4167, on Dozen and
+  lavapipe alike.
+
+### What was changed
+
+- **Smooth portrait is upright** with one scale for both axes (`view_transform(frame, style)`,
+  `effects/tunneli/src/pass.rs`): `320·w/h × 320` reference units, centred. That is the square
+  frame's height, so the framing is continuous with landscape at 1:1. At 9:16: 180 × 320 units,
+  12 output pixels a unit at 2160×3840 (it was 9), so the dots are a third larger in pixels.
+- **Why this extent** (9:16, ticks 120–1000; "unlit" is the share of the height above the
+  topmost / below the lowest dot, "cut" the share of the dots of rings at d ≥ 50 outside the
+  frame):
+
+  | extent at 9:16 | unlit top / bottom | far dots cut |
+  |---|---|---|
+  | 240 × 427 (16:9's area, same pixels a unit as before) | 13.3% / 13.4% | 5.8% |
+  | 205 × 364 (corners as far out as 1:1's) | 7.1% / 7.1% | 11.1% |
+  | **180 × 320 (1:1's height, chosen)** | 1.5% / 1.2% | 17.0% |
+  | for comparison: 4:3, 16:9, 1:1 | 0, 0, 1.5% | 7.3%, 6.5%, 2.2% |
+
+  A wide ring in a tall frame cannot both fill the top and bottom and keep the mouth in view.
+  The brief ruled out empty bars where the original had tunnel, so the near rings fill the
+  frame as at 1:1, and the sides are cropped: when the path bends far, the mouth runs partly
+  off the left or right edge (tick 700).
+- **Landscape and square frames** (4:3, 16:9, 1:1, 21:9) are unchanged in both styles:
+  `--frames` exports at ticks 20, 300 and 700 are byte-identical to the owner's build, and two
+  new goldens (`tunneli-{300,700}-smooth-320x240.png`, blessed before the change) pass.
+- **Tests:** `effects/tunneli/tests/ring_aspect.rs` (failed before: 9:16 measured 0.7059); unit
+  tests in `pass.rs` pin landscape for both styles and smooth portrait's extent and square
+  pixels.
+- **Re-blessed:** `tunneli-{60,300,700,1000}-smooth-180x320.png`. Spec
+  `2026-11-02-remastered-tunneli-design.md` summary, §4.4 and §5; "the way TUNNELI turns its
+  tunnel" in `framing.rs` and the TECHNO spec now says classic.
+
+### Deliberately not changed
+
+- **Classic portrait** keeps its quarter turn (rings 1.417 tall in 9:16): classic stays
+  byte-identical, as required. The owner's note applies to it too; a classic fix would need
+  the owner's go-ahead.
+- **TECHNO's and U2E's portrait transitions** still turn their strip layouts a quarter turn;
+  they only cited TUNNELI as the model. They are not rings.
+- 21:9 keeps its wide black sides beyond the near rings (it always had them).
+
+### Left to the owner's eye
+
+- The crop in 9:16: the tunnel is larger on screen than before (12 against 9 pixels a unit) and
+  the mouth leaves the side edge on far bends. If the owner prefers seeing more of the bend at
+  the cost of dark bands at the top and bottom, the 205- or 240-unit extents above are one
+  constant away (`SMOOTH_PORTRAIT_H`).
+- Evidence in `~/.cache/srr-scratch/round5/tunneli/`: `sheet-9x16-t{20,300,700}-before-after.png`
+  (2160×3840), `shapes-after-t300.png` (16:9, 4:3, 1:1, 21:9, 9:16 side by side),
+  `golden/goldens-before-top-after-bottom.png`, `cand/cand-{300,700,900}.png` (the three
+  extents), and the frames in `before/` and `after/`.
