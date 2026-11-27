@@ -1,6 +1,5 @@
 #!/bin/bash
 # Regenerates the replacement art of review round 4 in assets/art/ (see assets/art/README.md):
-#   sword.png            the RAYSCRL sword, xBRZ 4x with alpha          (1600x136 RGBA)
 #   hillback-leaves.png  MNTSCRL's leaves, xBRZ 4x with alpha           (1280x800 RGBA)
 #   hillback-sky.png     MNTSCRL's sky, de-dithered then upscaled 4x    (1280x800 RGB)
 # from picture-review's 1x sources (`art-src/`).
@@ -29,15 +28,13 @@ else
     (cd "$root" && cargo run -q -p picture-review --release -- "$review")
 fi
 src=$review/art-src
-for f in sword hillback-leaves hillback-sky; do
+for f in hillback-leaves hillback-sky; do
     [ -f "$src/$f.png" ] || { echo "missing $src/$f.png (run picture-review)" >&2; exit 1; }
 done
 ff() { "$ffmpeg" -hide_banner -loglevel error -y "$@"; }
 
-# The sword and the leaves: plain xBRZ 4x. xbrz-cli keeps the alpha channel and blends colour by
-# alpha, so the transparent texels' colour does not matter and an edge has no dark fringe.
-"$xbrz" -f 4 -o "$work/sword.png" "$src/sword.png"
-ff -i "$work/sword.png" -pix_fmt rgba "$out/sword.png"
+# The leaves: plain xBRZ 4x. xbrz-cli keeps the alpha channel and blends colour by alpha, so the
+# transparent texels' colour does not matter and an edge has no dark fringe.
 "$xbrz" -f 4 -o "$work/leaves.png" "$src/hillback-leaves.png"
 ff -i "$work/leaves.png" -pix_fmt rgba "$out/hillback-leaves.png"
 
@@ -54,6 +51,6 @@ ff -i "$work/base.png" -i "$work/detail.png" -filter_complex \
     "[0]format=rgb24[a];[1]format=rgb24[b];[a][b]blend=all_expr='clip(A+0.35*(B-128),0,255)',format=rgb24" \
     "$out/hillback-sky.png"
 
-for f in sword hillback-leaves hillback-sky; do
+for f in hillback-leaves hillback-sky; do
     echo "$f.png: $("${ffmpeg%ffmpeg}ffprobe" -v error -show_entries stream=width,height,pix_fmt -of csv=p=0 "$out/$f.png" 2>/dev/null || true) $(stat -c %s "$out/$f.png") bytes"
 done

@@ -6,14 +6,17 @@ from its original pixels. Classic never reads them.
 
 ## What ships
 
-Twenty-four files (review round 4, `docs/superpowers/rulings/2026-11-20-review-round4.md`).
-Three are made by `scripts/art/make.sh`:
+Twenty-three files (review round 4, `docs/superpowers/rulings/2026-11-20-review-round4.md`).
+Two are made by `scripts/art/make.sh`:
 
 | file                  | size        | what                                                       |
 |-----------------------|-------------|------------------------------------------------------------|
-| `sword.png`           | 1600x136 RGBA | RAYSCRL's strip cut out (alpha = index not 0), xBRZ 4x   |
 | `hillback-leaves.png` | 1280x800 RGBA | MNTSCRL's leaves (alpha = leaf, the blue fringe clear), xBRZ 4x |
 | `hillback-sky.png`    | 1280x800 RGB  | MNTSCRL's sky, filled under the leaves, de-dithered and upscaled 4x |
+
+Round 4 also shipped a `sword.png` for RAYSCRL's strip; review round 5 removed it and its slot
+(`docs/superpowers/rulings/2026-11-26-review-round5.md`, R5-R1): the sword is drawn as its own
+sharp pixels.
 
 The two `hillback-*` files go together (one without the other is refused). MNTSCRL fades each
 layer in the shader as the palette fades its group, so the art needs no palette.
@@ -24,7 +27,7 @@ of the remaster itself, made by `tools/cred-stills` (see "The credit stills" bel
 ## Convention
 
 A file is the whole picture, named `<name>.png`, at a whole multiple k (2 to 8) of the picture
-size below. 8-bit RGB or RGBA, sRGB. Alpha is read for `cred-*`, `sword` and `hillback-leaves`
+size below. 8-bit RGB or RGBA, sRGB. Alpha is read for `cred-*` and `hillback-leaves`
 (straight alpha; it is premultiplied on load); elsewhere it is ignored.
 
 | name                      | picture size | allowed k            | alpha read |
@@ -33,7 +36,6 @@ size below. 8-bit RGB or RGBA, sRGB. Alpha is read for `cred-*`, `sword` and `hi
 | troll                     | 320x400      | 2 to 8               | no         |
 | lens                      | 320x200      | 2 to 8               | no         |
 | hoi                       | 640x150      | 2, 4 or 8 only       | no         |
-| sword                     | 400x34       | 2 to 8               | yes        |
 | hillback-leaves           | 320x200      | 2 to 8               | yes        |
 | hillback-sky              | 320x200      | 2 to 8               | no         |
 | cred-00 ... cred-20       | 160x100      | 2 to 8               | yes        |
@@ -45,12 +47,11 @@ its stars (sky where they were), or they show twice. The folder must hold only
 
 ## Making the shipped files
 
-`XBRZ=/path/to/xbrz-cli scripts/art/make.sh [REVIEW_DIR]` regenerates all three:
+`XBRZ=/path/to/xbrz-cli scripts/art/make.sh [REVIEW_DIR]` regenerates both:
 
 1. `cargo run -p picture-review --release -- DIR` writes the 1x sources to `DIR/art-src/`
-   (`sword.png`, `hillback-leaves.png`, `hillback-sky.png`; the code is `rayscrl::art` and
-   `mntscrl::art`). The script runs it into a temporary folder unless given `REVIEW_DIR`.
-2. `sword` and `hillback-leaves`: `xbrz-cli -f 4`. It keeps the alpha channel and blends colour
+   (`hillback-leaves.png`, `hillback-sky.png`; the code is `mntscrl::art`). The script runs it into a temporary folder unless given `REVIEW_DIR`.
+2. `hillback-leaves`: `xbrz-cli -f 4`. It keeps the alpha channel and blends colour
    weighted by alpha, so the cut-out's edge has no dark or bright rim.
 3. `hillback-sky`: plain xBRZ turns the dithered clouds into contour "worms", so the sky is first
    de-dithered: ffmpeg `nlmeans` (s=3, p=3, r=7) at 1x, `xbrz-cli -f 6`, a bilateral filter, an

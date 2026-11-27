@@ -115,7 +115,7 @@ fn lookup_matches_the_folder() {
         assert!(art::lookup(s).is_some());
     }
     assert!(art::lookup("no-such-art").is_none());
-    assert_eq!(art::NAMES.len(), 30);
+    assert_eq!(art::NAMES.len(), 29);
     assert_eq!(art::expected_size("troll"), Some((320, 400)));
     assert_eq!(art::expected_size("lens"), Some((320, 200)));
     assert_eq!(art::expected_size("hoi"), Some((640, 150)));
@@ -123,28 +123,37 @@ fn lookup_matches_the_folder() {
     assert_eq!(art::expected_size("nope"), None);
 }
 
-/// Review round 4: the RAYSCRL sword and MNTSCRL's two layers. The sword and the leaves are
-/// cut-outs (alpha read), the sky is not; all three allow 2x to 8x.
+/// Review round 4: MNTSCRL's two layers. The leaves are a cut-out (alpha read), the sky is not;
+/// both allow 2x to 8x.
 #[test]
 fn the_round_four_slots_have_their_sizes_and_alpha() {
-    for n in ["sword", "hillback-leaves", "hillback-sky"] {
+    for n in ["hillback-leaves", "hillback-sky"] {
         assert!(art::NAMES.contains(&n), "{n}");
         assert_eq!(art::allowed_scales(n), &[2, 3, 4, 5, 6, 7, 8], "{n}");
     }
-    assert_eq!(art::expected_size("sword"), Some((400, 34)));
     assert_eq!(art::expected_size("hillback-leaves"), Some((320, 200)));
     assert_eq!(art::expected_size("hillback-sky"), Some((320, 200)));
-    assert!(art::has_alpha("sword") && art::has_alpha("hillback-leaves"));
+    assert!(art::has_alpha("hillback-leaves"));
     assert!(art::has_alpha("cred-00") && art::has_alpha("cred-20"));
     for n in ["hillback-sky", "troll", "lens", "hoi", "beglogo", "nope"] {
         assert!(!art::has_alpha(n), "{n}");
     }
 }
 
-/// The three files are shipped (review round 4) at 4x, as `scripts/art/make.sh` writes them.
+/// Review round 5 ("We should keep sharp square pixels on this on."): the RAYSCRL sword has no
+/// art slot. It is the strip's own pixels, drawn sharp, so no `sword.png` is shipped or accepted.
+#[test]
+fn the_sword_has_no_art_slot() {
+    assert!(!art::NAMES.contains(&"sword"));
+    assert_eq!(art::expected_size("sword"), None);
+    assert!(!art::has_alpha("sword"));
+    assert!(art::lookup("sword").is_none());
+}
+
+/// The two files are shipped (review round 4) at 4x, as `scripts/art/make.sh` writes them.
 #[test]
 fn the_round_four_art_is_shipped_at_four_times() {
-    for n in ["sword", "hillback-leaves", "hillback-sky"] {
+    for n in ["hillback-leaves", "hillback-sky"] {
         let png = art::lookup(n).unwrap_or_else(|| panic!("{n}.png is not embedded"));
         let size = art::expected_size(n).unwrap();
         let img = validate_art(png, size, art::has_alpha(n), art::allowed_scales(n)).unwrap();

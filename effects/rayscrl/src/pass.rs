@@ -13,9 +13,7 @@
 //! (linear, alpha 1 for a non-zero index), smooth's decoded strip (an
 //! `Enhanced` 400×34 with mips: linear colour premultiplied by the mask
 //! `index ≠ 0`, alpha the mask; read as sharp pixels by `picture_pixels`,
-//! review round 3), or in its place the `sword` replacement art (review
-//! round 4: premultiplied, filtered by `picture_sample` at the level in the
-//! art's own texels), with a linear clamping sampler, and the scene's constants
+//! review round 3) with a linear clamping sampler, and the scene's constants
 //! in a uniform block, all from [`crate::scene`] and [`crate::strip`].
 //!
 //! Not adapted from the port: the port draws the original's blitter. The
@@ -23,7 +21,7 @@
 
 use srr_core::{Framing, Style};
 use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
-use srr_picture::{Enhanced, Enhancer, Input, MaskRule, Palette, art};
+use srr_picture::{Enhanced, Enhancer, Input, MaskRule, Palette};
 
 use crate::data::{Data, FONT_LEN, STRIP_ROWS, STRIP_WIDTH};
 use crate::grid::{self, Grid, GridExtent};
@@ -266,20 +264,8 @@ impl Shared {
 
 impl RayscrlPass {
     /// Builds the pipelines and uploads the strip, its palette and the
-    /// scene's constants. Smooth's strip is the bundled `sword` art when
-    /// `assets/art/` holds one (review round 4).
+    /// scene's constants.
     pub fn new(gpu: &Gpu, timeline: &Timeline) -> RayscrlPass {
-        RayscrlPass::with_art(gpu, timeline, art::lookup("sword"))
-    }
-
-    /// [`RayscrlPass::new`] with smooth's strip from the `sword` PNG `art`
-    /// (RGBA, a whole multiple 2..=8 of 400×34, alpha the cut-out), or
-    /// decoded from the strip's indices when `None`. Classic never reads it.
-    ///
-    /// # Panics
-    ///
-    /// When `art` is not a usable `sword` file.
-    pub fn with_art(gpu: &Gpu, timeline: &Timeline, art: Option<&[u8]>) -> RayscrlPass {
         let device = &gpu.device;
         let data = timeline.data.clone();
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -321,35 +307,25 @@ impl RayscrlPass {
             STRIP_ROWS as u32,
             &data.font,
         );
-        // Smooth's strip: the `sword` replacement art when given (review
-        // round 4), else decoded once. Either way the palette never changes
-        // (the fade is applied to the final colour).
-        let strip_size = (STRIP_WIDTH as u32, STRIP_ROWS as u32);
-        let strip_enhanced = match art {
-            Some(png) => Enhanced::from_art(gpu, png, strip_size, true).unwrap_or_else(|e| {
-                panic!("assets/art/sword.png (bundled replacement art) is unusable: {e:#}")
-            }),
-            None => {
-                let enhanced = Enhanced::new(gpu, strip_size);
-                let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("rayscrl strip decode"),
-                });
-                Enhancer::new(gpu).run(
-                    gpu,
-                    &mut enc,
-                    &Input {
-                        index: &font,
-                        size: strip_size,
-                        mask: MaskRule::IndexIsNot(0),
-                        cutout: true,
-                    },
-                    &Palette::from_6bit(&data.pal),
-                    &enhanced,
-                );
-                gpu.queue.submit([enc.finish()]);
-                enhanced
-            }
-        };
+        // Smooth's strip, decoded once: the palette never changes (the fade
+        // is applied to the final colour).
+        let strip_enhanced = Enhanced::new(gpu, (STRIP_WIDTH as u32, STRIP_ROWS as u32));
+        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("rayscrl strip decode"),
+        });
+        Enhancer::new(gpu).run(
+            gpu,
+            &mut enc,
+            &Input {
+                index: &font,
+                size: (STRIP_WIDTH as u32, STRIP_ROWS as u32),
+                mask: MaskRule::IndexIsNot(0),
+                cutout: true,
+            },
+            &Palette::from_6bit(&data.pal),
+            &strip_enhanced,
+        );
+        gpu.queue.submit([enc.finish()]);
         // Clamping: past the strip's edges the shader's own coverage is 0.
         let strip_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("rayscrl strip"),

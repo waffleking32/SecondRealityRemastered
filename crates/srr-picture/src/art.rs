@@ -1,19 +1,19 @@
 //! Replacement art embedded from `assets/art/` at build time (picture-enhancer spec §5, unchanged
-//! by sharp-pixels spec §5). Art, when present, is drawn filtered. Review round 4 added the
-//! RAYSCRL sword and MNTSCRL's two layers, the first art shipped; their effects filter it at the
-//! view's level in the art's own texels (`picture_art_scale`).
+//! by sharp-pixels spec §5). Art, when present, is drawn filtered. Review round 4 added MNTSCRL's
+//! two layers, the first art shipped; MNTSCRL filters them at the view's level in the art's own
+//! texels (`picture_art_scale`). Review round 5 took the RAYSCRL sword's slot out again: the
+//! sword is the strip's own pixels, drawn sharp.
 
 include!(concat!(env!("OUT_DIR"), "/art_table.rs"));
 
 /// Every name the art folder may contain.
-pub const NAMES: [&str; 30] = [
+pub const NAMES: [&str; 29] = [
     "beglogo",
     "endlogo",
     "jplogo",
     "troll",
     "lens",
     "hoi",
-    "sword",
     "hillback-leaves",
     "hillback-sky",
     "cred-00",
@@ -57,7 +57,6 @@ pub fn expected_size(name: &str) -> Option<(u32, u32)> {
         "beglogo" | "endlogo" | "jplogo" | "troll" => Some((320, 400)),
         "lens" => Some((320, 200)),
         "hoi" => Some((640, 150)),
-        "sword" => Some((400, 34)),
         "hillback-leaves" | "hillback-sky" => Some((320, 200)),
         n if NAMES.contains(&n) && n.starts_with("cred-") => Some((160, 100)),
         _ => None,
@@ -74,11 +73,10 @@ pub fn allowed_scales(name: &str) -> &'static [u32] {
     }
 }
 
-/// Whether `name`'s alpha is read (a cut-out): the credits, the RAYSCRL sword (alpha = the
-/// strip's ink, index ≠ 0) and MNTSCRL's leaves (alpha = leaf coverage). Elsewhere it is ignored.
+/// Whether `name`'s alpha is read (a cut-out): the credits and MNTSCRL's leaves (alpha = leaf
+/// coverage). Elsewhere it is ignored.
 pub fn has_alpha(name: &str) -> bool {
-    matches!(name, "sword" | "hillback-leaves")
-        || (NAMES.contains(&name) && name.starts_with("cred-"))
+    name == "hillback-leaves" || (NAMES.contains(&name) && name.starts_with("cred-"))
 }
 
 /// The 8-bit RGBA PNG of the `w`×`h` picture `rgba` (straight alpha, row-major) enlarged `k`
