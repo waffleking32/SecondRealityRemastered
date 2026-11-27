@@ -620,3 +620,46 @@ middle, black sides), the same from the menu, and Alt-Tab or a move to another m
   - `sheet-sphere-16x9.png`, `sheet-water-16x9.png` and `sheet-far-16x9.png`;
   - `sheet-near-9x16.png`, `sheet-far-9x16.png` and `sheet-far-9x16-1400.png`;
   - `ov916.png` (9:16 at ticks 1400, 1540 and 1610) and `ov-shapes.png` (21:9, 1:1 and 4:3 after).
+
+## The credit stills, refreshed for this round's smooth looks (ruling R5-C1)
+
+Not an owner's note: a consequence of the others. The credits' 21 pictures are stills of the
+remaster (`tools/cred-stills`, ruling R4-C1), snapshots that go stale when a part's smooth look
+changes. This round changed LNS&ZOOM's rotozoomer (R5-L1, slot 11), TUNNELI's portrait rings
+(R5-T1, slot 05), RAYSCRL's sword (R5-R1, slot 15) and GLENZ's fall-in in tall frames (R5-G1,
+slot 04).
+
+### Found
+
+`cargo run -p cred-stills --release` at the branch head (after R5-R1), on Dozen, rewrote 19 of
+the 21 files byte for byte; only two differ:
+
+- **cred-04 (GLENZ) and cred-05 (TUNNELI):** unchanged. The stills are rendered at 4:3, which R5-G1
+  and R5-T1 leave byte-identical (their changes are for frames narrower than 4:3 and for portrait).
+  Slot 05's soft closing needed no retuning.
+- **cred-15 (RAYSCRL, tick 1020):** the sword is now its sharp pixels instead of round 4's
+  xBRZ art. The moment and crop still make a good picture; kept at tick 1020.
+- **cred-11 (LNS&ZOOM, tick 2561):** now the tilted floor. At 2561 the faces lie flat and sideways
+  in the near foreground, half cut by the frame's bottom, and read as a floor of loaves rather
+  than of faces.
+
+### Changed
+
+- **Slot 11 moved to tick 2667** (`tools/cred-stills/src/table.rs`): the faces stand upright in
+  rows and recede to the horizon, the nearest looking at the viewer, the floor's grid reading
+  as the original picture's field of faces laid down. Candidates rendered and compared: 2387 (one
+  face close up; fails the share check at 65 % transparent against the original's 52 %), 2422, 2457
+  (sideways faces), 2632, 2667, 2702 (all three rows-to-the-horizon; 2667 the most frontal).
+  Transparent share 55.3 % (original background 52.0 %, limit 12 points). Mask unchanged (edge
+  black): the black sky above the horizon goes, the dim haze at the horizon stays and fades into
+  CRED's dark backdrop without a visible contour.
+- **cred-15.png** re-made, same slot.
+- `assets/art/README.md`'s slot table: slot 11's tick and both rows' notes.
+- No CRED golden changed: the smooth goldens (ticks 50, 200, 330, 3417) show screens 0 and 9
+  only; `cargo test -p credscrl` passes without a bless.
+
+### Left to the owner's eye
+
+- Slot 11's moment: 2667 against 2702 (the same floor 0.5 s later, faces a little smaller) is
+  taste. Contact sheets in `~/.cache/srr-scratch/round5/cred-refresh/` (`cand.png`,
+  `cand-stills.png`, `cred-11-in-cred.png`, `sheet-11.png`, `sheet-15.png`, `contact-after.png`).
