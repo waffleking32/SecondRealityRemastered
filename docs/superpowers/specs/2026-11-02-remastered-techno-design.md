@@ -442,7 +442,7 @@ the spec wins over the plan's "hard cuts".
 **The strip layout** (review round 3, rulings of 2026-11-19; `srr_core::StripLayout`). A
 landscape or square frame (width ≥ height) is its own layout: the four columns. In a portrait
 frame `smooth` takes the layout of the same frame lying on its side, `height × width`, and shows
-it turned a quarter turn clockwise, as TUNNELI turns its tunnel: the layout's left edge is the
+it turned a quarter turn clockwise, as classic TUNNELI turns its tunnel: the layout's left edge is the
 output's top edge and its top edge the output's right edge. An output position (x, y) is the
 layout position `(y, width − x)`. So band b clears strip b, a quarter of the height, counted
 from the top, from the right edge toward the left, over `z/200` of the width. The timing, the
