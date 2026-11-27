@@ -34,6 +34,10 @@ use crate::timeline::{RayscrlState, Timeline};
 /// shader's `SAMPLES`.
 pub const SMOOTH_SAMPLES: u32 = 4;
 
+/// Smooth's strip filter (`strip_filter.wgsl`, ruling R5-R1): WGSL with no bindings, after the
+/// picture module and ahead of `rayscrl.wgsl`.
+pub const STRIP_FILTER_WGSL: &str = include_str!("strip_filter.wgsl");
+
 /// `rayscrl.wgsl`'s `Frame`, as `vec4` slots.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
@@ -271,7 +275,11 @@ impl RayscrlPass {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("rayscrl"),
             source: wgpu::ShaderSource::Wgsl(
-                srgb::with_wgsl(&srr_picture::with_wgsl(include_str!("rayscrl.wgsl"))).into(),
+                srgb::with_wgsl(&srr_picture::with_wgsl(&format!(
+                    "{STRIP_FILTER_WGSL}\n{}",
+                    include_str!("rayscrl.wgsl")
+                )))
+                .into(),
             ),
         });
         let frame_buf = device.create_buffer(&wgpu::BufferDescriptor {
