@@ -675,6 +675,88 @@ pub fn key_light(t: f64) -> [f64; 3] {
     v.map(|x| x / l)
 }
 
+// ---- The letters' highlights (review round 5) ----
+
+/// A soft lamp in the studio that the letters' polished floors reflect: the owner's "nice
+/// highlights in the text". The painting's letters are dark metal with soft mint-white glows
+/// (up to (235, 255, 227)) in a few places on each lit face: the top bar of the E and the
+/// right inner stroke of the W, the left end of the T's bar and the U's right stem, the foot of
+/// the R's leg on C R, a faint sheen on F U and R E. A flat floor's reflection turns by only
+/// about ±5° across a face and the faces' reflections lie far apart, so a lamp a degree or two
+/// wide lights one place on one face: each lamp is placed where its face's floor reflects it
+/// at the painted glow (`Lamp::direction`), at the sweep's centre.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lamp {
+    /// The lettered face, an index into [`FACES`].
+    pub face: usize,
+    /// The glow's centre in the face's coordinates `(s, z)`.
+    pub s: f64,
+    pub z: f64,
+    /// The lobe's angular radius (degrees): its brightness falls by 1/e that far from its axis.
+    pub width: f64,
+    /// The peak radiance (linear; 1 shows the painting's brightest glow).
+    pub peak: f64,
+}
+
+const fn lamp(face: usize, s: f64, z: f64, width: f64, peak: f64) -> Lamp {
+    Lamp {
+        face,
+        s,
+        z,
+        width,
+        peak,
+    }
+}
+
+/// The lamps, fitted to the painted glows: a Gaussian lobe in the reflected direction fitted
+/// to each face's painted letter pixels, then a second one to what the first left.
+pub const LAMPS: [Lamp; 6] = [
+    // C R: the foot of the R's leg.
+    lamp(0, 0.43, -0.24, 1.0, 0.24),
+    // E W: the E's top bar; the W's right inner stroke.
+    lamp(1, -0.23, 0.2, 1.0, 0.72),
+    lamp(1, 0.42, -0.04, 1.0, 0.43),
+    // F U: a faint sheen.
+    lamp(2, 0.25, -0.11, 6.0, 0.05),
+    // T U: the U's right stem; the left end of the T's bar.
+    lamp(3, 0.39, 0.15, 0.75, 0.4),
+    lamp(3, -0.5, 0.17, 0.75, 0.58),
+];
+
+/// The lamps' colour: the painted glows' mint white, (235, 255, 227) in linear light.
+pub const LAMP_COLOUR: [f64; 3] = [0.83, 1.0, 0.77];
+
+/// How far the lamps turn with the key light's sweep: a twentieth, ±0.75°, so each glow glides
+/// 0.16–0.42 apothems over its face during the hold (`each_lamp_lights_its_own_face`) instead
+/// of leaving it.
+pub const LAMP_TURN: f64 = 0.05;
+
+impl Lamp {
+    /// The lamp's direction (unit, world) at tick `t`: the reflection, off its face's flat
+    /// floor, of the view ray through its glow's centre, turned about the vertical by
+    /// [`LAMP_TURN`] of the key light's sweep.
+    pub fn direction(&self, t: f64) -> [f64; 3] {
+        let face = &FACES[self.face];
+        let pose = poses()[face.nut];
+        let p = pose.world(face_point(face.index, self.s, self.z, ENGRAVE_DEPTH));
+        let a = PI / 3.0 * face.index as f64;
+        let n = pose.world([a.cos(), a.sin(), 0.0]);
+        let o = pose.world([0.0, 0.0, 0.0]);
+        let n = normalize([n[0] - o[0], n[1] - o[1], n[2] - o[2]]);
+        let d = normalize(p);
+        let k = 2.0 * (d[0] * n[0] + d[1] * n[1] + d[2] * n[2]);
+        let r = [d[0] - k * n[0], d[1] - k * n[1], d[2] - k * n[2]];
+        let a = (LAMP_TURN * sweep_deg(t)).to_radians();
+        let (c, s) = (a.cos(), a.sin());
+        [c * r[0] + s * r[2], r[1], -s * r[0] + c * r[2]]
+    }
+}
+
+fn normalize(v: [f64; 3]) -> [f64; 3] {
+    let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    v.map(|x| x / l)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1123,5 +1205,80 @@ mod tests {
         }
         let l = key_light(300.0);
         assert!(((l[0] * l[0] + l[1] * l[1] + l[2] * l[2]).sqrt() - 1.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn the_shader_has_room_for_the_lamps() {
+        let src = include_str!("nuts.wgsl");
+        let n = LAMPS.len();
+        assert!(src.contains(&format!("const N_LAMPS: i32 = {n};")));
+        assert!(src.contains(&format!("lamps: array<vec4<f32>, {}>,", 2 * n)));
+    }
+
+    /// A flat floor's reflection at `(s, z)` on lettered face `face` (an index into [`FACES`]).
+    fn floor_reflection(face: usize, s: f64, z: f64) -> [f64; 3] {
+        let lamp = Lamp {
+            face,
+            s,
+            z,
+            width: 1.0,
+            peak: 1.0,
+        };
+        lamp.direction((SWEEP.0 + SWEEP.1) / 2.0)
+    }
+
+    fn angle(a: [f64; 3], b: [f64; 3]) -> f64 {
+        (a[0] * b[0] + a[1] * b[1] + a[2] * b[2])
+            .clamp(-1.0, 1.0)
+            .acos()
+            .to_degrees()
+    }
+
+    /// Each lamp lights only its own face: over the sweep, every other lettered face's floor
+    /// reflects directions at least four lobe radii away (under e⁻¹⁶ of the peak), and its own
+    /// face's floor keeps reflecting the lamp's axis somewhere (the glow drifts across the
+    /// face, it does not leave it). The drift over the hold, measured: 0.16–0.42 apothems.
+    #[test]
+    fn each_lamp_lights_its_own_face() {
+        let lim = (PI / 6.0).tan();
+        let grid = |face: usize| -> Vec<(f64, f64, [f64; 3])> {
+            let mut v = Vec::new();
+            for j in 0..=24 {
+                let z = -HEIGHT / 2.0 + HEIGHT * f64::from(j) / 24.0;
+                for i in 0..=24 {
+                    let s = -lim + 2.0 * lim * f64::from(i) / 24.0;
+                    v.push((s, z, floor_reflection(face, s, z)));
+                }
+            }
+            v
+        };
+        let grids: Vec<_> = (0..FACES.len()).map(grid).collect();
+        for (k, lamp) in LAMPS.iter().enumerate() {
+            let mut glow = Vec::new();
+            for t in [0.0, (SWEEP.0 + SWEEP.1) / 2.0, 700.0] {
+                let d = lamp.direction(t);
+                for (f, g) in grids.iter().enumerate() {
+                    let (nearest, s, z) = g
+                        .iter()
+                        .map(|&(s, z, r)| (angle(r, d), s, z))
+                        .fold((f64::MAX, 0.0, 0.0), |a, b| if b.0 < a.0 { b } else { a });
+                    if f == lamp.face {
+                        assert!(nearest < 0.5 * lamp.width, "lamp {k} off its face at {t}");
+                        glow.push((s, z));
+                    } else {
+                        assert!(
+                            nearest > 4.0 * lamp.width,
+                            "lamp {k} reaches face {f}: {nearest:.2}°"
+                        );
+                    }
+                }
+            }
+            let drift = (glow[2].0 - glow[0].0).hypot(glow[2].1 - glow[0].1);
+            eprintln!(
+                "lamp {k}: on its face at ({:+.2},{:+.2}), drifting {drift:.2} over the hold",
+                glow[1].0, glow[1].1
+            );
+            assert!(drift < 0.5, "lamp {k}: {drift}");
+        }
     }
 }

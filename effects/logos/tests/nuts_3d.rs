@@ -1,8 +1,9 @@
 //! The `endlogo-3d` experiment (review round 4): ENDLOGO smooth's two nuts as ray-marched
 //! geometry, driven through `Effect` into a 4-sample target as the player and export create it.
 //! Goldens at the picture's three ticks (96 fading in, 300 held, 576 fading out) in both
-//! aspects; the silhouette against the painting; the fades' whites and blacks; the switch; the
-//! geometry pass's caching; and an ignored 4K frame-time measurement.
+//! aspects; the silhouette against the painting; the letters' highlights against the
+//! painting's; the fades' whites and blacks; the switch; the geometry pass's caching; and an
+//! ignored 4K frame-time measurement.
 
 use logos::Logo;
 use logos::nuts_pass::NutsPass;
@@ -160,8 +161,9 @@ fn the_letters_chrome_does_not_sparkle() {
 }
 
 /// The most [`the_letters_chrome_does_not_sparkle`] allows: 402 at 1920 × 1080 before the
-/// fix, 25 after it (the remaining few at sharp tips such as the W's notches).
-const SPARKS: usize = 60;
+/// fix, 25 after it (the remaining few at sharp tips such as the W's notches); review round 5
+/// (the small fillets, the lamps, the satin walls) 23 and 23 on Dozen.
+const SPARKS: usize = 40;
 
 /// The geometry buffer is built once per output size; the light's sweep only reshades.
 #[test]
@@ -262,5 +264,154 @@ fn frame_time_at_4k() {
             times[0],
             times[times.len() - 1]
         );
+    }
+}
+
+/// The letters' fill on one lettered face, sampled at the face points inside a letter by more
+/// than its wall and fillets (`nuts::face_pieces` through the fitted poses): mean colour, the
+/// median and 98th-percentile luma (the brightest streaks), the share of bright samples (luma
+/// ≥ 120) and their centroid in the face's coordinates.
+struct FaceFill {
+    name: String,
+    mean: [f64; 3],
+    p50: f64,
+    p98: f64,
+    bright: f64,
+    centroid: (f64, f64),
+}
+
+/// [`FaceFill`] for each lettered face, `sample` giving the colour at screen units `(x, y)`, or
+/// `None` to skip the point.
+fn face_fills(sample: &dyn Fn(f64, f64) -> Option<[u8; 3]>) -> Vec<FaceFill> {
+    use logos::nuts::{FACES, HEIGHT, face_pieces, face_point, letters_distance, poses, project};
+    let ps = poses();
+    let lim = (std::f64::consts::PI / 6.0).tan();
+    FACES
+        .iter()
+        .map(|face| {
+            let pieces = face_pieces(face);
+            let mut sum = [0.0; 3];
+            let mut lums = Vec::new();
+            let (mut nb, mut cs, mut cz) = (0.0, 0.0, 0.0);
+            for j in 0..160 {
+                let z = -HEIGHT / 2.0 + HEIGHT * (f64::from(j) + 0.5) / 160.0;
+                for i in 0..240 {
+                    let s = -lim + 2.0 * lim * (f64::from(i) + 0.5) / 240.0;
+                    if letters_distance(&pieces, s, z) > -0.012 {
+                        continue;
+                    }
+                    let (x, y) = project(ps[face.nut].world(face_point(face.index, s, z, 0.0)));
+                    let Some(c) = sample(x, y) else { continue };
+                    let l = 0.2126 * f64::from(c[0])
+                        + 0.7152 * f64::from(c[1])
+                        + 0.0722 * f64::from(c[2]);
+                    for k in 0..3 {
+                        sum[k] += f64::from(c[k]);
+                    }
+                    if l >= 120.0 {
+                        nb += 1.0;
+                        cs += s;
+                        cz += z;
+                    }
+                    lums.push(l);
+                }
+            }
+            lums.sort_by(f64::total_cmp);
+            let n = lums.len() as f64;
+            FaceFill {
+                name: face.letters.iter().map(|l| l.ch).collect(),
+                mean: sum.map(|v| v / n),
+                p50: lums[lums.len() / 2],
+                p98: lums[lums.len() * 98 / 100],
+                bright: nb / n,
+                centroid: if nb > 0.0 {
+                    (cs / nb, cz / nb)
+                } else {
+                    (f64::NAN, f64::NAN)
+                },
+            }
+        })
+        .collect()
+}
+
+/// Review round 5, the owner: "The original also has some nice highlights in the text." The
+/// painting's letter pixels (its dark fill and mint glows, as `nuts.rs` classifies them) against
+/// the render at the painting's 4:3 framing, tick 358 (the light at the sweep's centre), face by
+/// face. Measured on Dozen (painting → render; round 4's render in brackets):
+///
+/// | face | mean colour                      | luma p98        | bright         |
+/// |------|----------------------------------|-----------------|----------------|
+/// | C R  | (43,45,61) → (41,48,57)          | 101 → 112 (63)  | 1.2 → 1.3 %    |
+/// | E W  | (64,69,81) → (77,86,90)          | 237 → 196 (117) | 14.5 → 19.6 %  |
+/// | F U  | (42,44,61) → (38,47,60)          | 92 → 79 (54)    | 0 → 0 %        |
+/// | T U  | (66,71,85) → (65,72,80)          | 200 → 176 (61)  | 10.5 → 10.6 %  |
+/// | R E  | (51,55,70) → (47,56,70)          | 92 → 113 (102)  | 0 → 0.9 %      |
+///
+/// The bounds: each face's brightest streaks (p98) within 30 % of the painting's, its mean
+/// within 20 a channel, its bright share within 8 points, and where the painting has glows
+/// (≥ 1 %) their centroid within 0.1 apothems of the painted one.
+#[test]
+fn the_letters_shine_as_painted() {
+    let Some(gpu) = require_adapter() else { return };
+    let mut effect = Logo::endlogo_with(Style::Smooth, three_d());
+    let (w, h) = (640u32, 480u32);
+    let rgba = render(&gpu, &mut effect, 358.0, w, h);
+    let pic = picture::endlogo().unwrap();
+    let painted = face_fills(&|x, y| {
+        let (col, row) = (
+            (x.floor() as usize).min(319),
+            ((y / 0.6).floor() as usize).min(399),
+        );
+        let c = pic.palette[usize::from(pic.pixels[row * pic.width + col])].map(logos::fade::widen);
+        let [r, g, b] = c.map(i32::from);
+        let mint = g - r >= 12 && g >= b - 2 && r >= 120;
+        let fill = r < 100 && b - r <= 26;
+        (mint || fill).then_some(c)
+    });
+    let ours = face_fills(&|x, y| {
+        let (px, py) = (
+            ((2.0 * x).floor() as usize).min(w as usize - 1),
+            ((2.0 * y).floor() as usize).min(h as usize - 1),
+        );
+        let at = (py * w as usize + px) * 4;
+        Some([rgba[at], rgba[at + 1], rgba[at + 2]])
+    });
+    for (p, o) in painted.iter().zip(&ours) {
+        eprintln!(
+            "{}: mean ({:.0},{:.0},{:.0}) → ({:.0},{:.0},{:.0}); luma p50 {:.0} → {:.0}, p98 {:.0} → {:.0}; bright {:.1}% → {:.1}% at ({:+.2},{:+.2}) → ({:+.2},{:+.2})",
+            p.name,
+            p.mean[0],
+            p.mean[1],
+            p.mean[2],
+            o.mean[0],
+            o.mean[1],
+            o.mean[2],
+            p.p50,
+            o.p50,
+            p.p98,
+            o.p98,
+            100.0 * p.bright,
+            100.0 * o.bright,
+            p.centroid.0,
+            p.centroid.1,
+            o.centroid.0,
+            o.centroid.1
+        );
+    }
+    for (p, o) in painted.iter().zip(&ours) {
+        let name = &p.name;
+        assert!((o.p98 / p.p98 - 1.0).abs() <= 0.3, "{name}: p98 {}", o.p98);
+        for k in 0..3 {
+            assert!(
+                (o.mean[k] - p.mean[k]).abs() <= 20.0,
+                "{name}: mean {:?}",
+                o.mean
+            );
+        }
+        assert!((o.bright - p.bright).abs() <= 0.08, "{name}: {}", o.bright);
+        if p.bright >= 0.01 {
+            let d = (o.centroid.0 - p.centroid.0).hypot(o.centroid.1 - p.centroid.1);
+            assert!(d <= 0.1, "{name}: the glows {d:.3} apothems off");
+        }
     }
 }
