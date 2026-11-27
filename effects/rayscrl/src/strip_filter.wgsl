@@ -11,7 +11,7 @@
 // the major one beyond the taps' reach, does it hand over to the mips.
 //
 // Along the major direction rather than per texture axis: the squeezes are mostly off the strip's
-// axes (in the spheres' reflections the major direction lies 10 to 80 degrees from u), where the
+// axes (in the spheres' reflections the major direction lies 10 to 90 degrees from u), where the
 // samples' box exceeds a texel on both axes although the footprint's minor extent is under one.
 // The fit's minor extent is what tells the two apart, and with it the boxes follow the footprint
 // with a fixed count (no n_u × n_v grid) and a shape that changes continuously with it.
