@@ -57,7 +57,8 @@ fn render(
     w: u32,
     h: u32,
 ) -> Vec<u8> {
-    draw(gpu, pass, &timeline.at(ticks, style), style, w, h)
+    let state = timeline.at_in(ticks, style, &framing(w, h));
+    draw(gpu, pass, &state, style, w, h)
 }
 
 /// The 200-line reference row at the centre of output pixel row `py`.
