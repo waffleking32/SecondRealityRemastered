@@ -98,24 +98,50 @@ fn drawn_aspect(gpu: &Gpu, pass: &TunneliPass, d: f64, w: u32, h: u32) -> f64 {
         let edge = x == 0 || y == 0 || x == wu - 1 || y == hu - 1;
         assert!(!edge || p[0] == 0, "{w}x{h} d {d}: clipped at ({x}, {y})");
     }
-    aspect(
-        rgba.chunks(4)
-            .enumerate()
-            .filter(|(_, p)| p[0] > 0)
-            .map(|(i, p)| {
-                let (y, x) = (i / w as usize, i % w as usize);
-                (
-                    x as f64 + 0.5,
-                    y as f64 + 0.5,
-                    f64::from(srgb::decode(f32::from(p[0]) / 255.0)),
-                )
-            }),
-    )
+    // Each dot's centre: the light-weighted centroid of its pixels (the dots
+    // are several pixels apart). The centres then count alike: a dot's summed
+    // coverage varies a few per cent with where it falls on the pixel grid
+    // (`tunneli.wgsl`), which would bias light-weighted moments by about 1%.
+    let light: Vec<f64> = rgba
+        .chunks(4)
+        .map(|p| f64::from(srgb::decode(f32::from(p[0]) / 255.0)))
+        .collect();
+    let mut seen = vec![false; wu * hu];
+    let mut centres = Vec::new();
+    for start in 0..wu * hu {
+        if seen[start] || light[start] <= 0.0 {
+            continue;
+        }
+        let (mut sw, mut sx, mut sy) = (0.0, 0.0, 0.0);
+        let mut stack = vec![start];
+        seen[start] = true;
+        while let Some(i) = stack.pop() {
+            let (y, x) = (i / wu, i % wu);
+            sw += light[i];
+            sx += light[i] * (x as f64 + 0.5);
+            sy += light[i] * (y as f64 + 0.5);
+            for (nx, ny) in [
+                (x + 1, y),
+                (x.wrapping_sub(1), y),
+                (x, y + 1),
+                (x, y.wrapping_sub(1)),
+            ] {
+                let j = ny.wrapping_mul(wu).wrapping_add(nx);
+                if nx < wu && ny < hu && !seen[j] && light[j] > 0.0 {
+                    seen[j] = true;
+                    stack.push(j);
+                }
+            }
+        }
+        centres.push((sx / sw, sy / sw, 1.0));
+    }
+    assert_eq!(centres.len(), dots.len(), "{w}x{h} d {d}: dots touch");
+    aspect(centres.into_iter())
 }
 
 /// The same on the GPU: a near ring (d = 50, the nearest whole ring every
 /// frame shape shows unclipped) and the far ring (d = 80), drawn alone,
-/// agree within 1% across the five frame shapes (at a quarter of their 4K
+/// agree within 1% across the five frame shapes (at half of their 4K
 /// size).
 #[test]
 fn drawn_rings_keep_one_aspect_in_every_frame_shape() {
@@ -124,7 +150,7 @@ fn drawn_rings_keep_one_aspect_in_every_frame_shape() {
     for d in [50.0, 80.0] {
         let measured: Vec<f64> = SHAPES
             .iter()
-            .map(|&(w, h)| drawn_aspect(&gpu, &pass, d, w / 4, h / 4))
+            .map(|&(w, h)| drawn_aspect(&gpu, &pass, d, w / 2, h / 2))
             .collect();
         let four_three = measured[2];
         for (&(w, h), &a) in SHAPES.iter().zip(&measured) {

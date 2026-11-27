@@ -397,8 +397,9 @@ negligible at 4K and ≥ 120 fps.
     and 320 units tall (review round 5).
   - ring aspect (review round 5, `tests/ring_aspect.rs`): a lone smooth ring's width:height,
     from the second moments of its 64 dots, is 1.7/1.2 within 1% at 3840×2160, 2160×3840,
-    1440×1080, 1080×1080 and 2560×1080, projected (d = 6, 20, 80) and drawn on the GPU at a
-    quarter of those sizes (d = 50, 80, unclipped);
+    1440×1080, 1080×1080 and 2560×1080, projected (d = 6, 20, 80) and drawn on the GPU at half
+    of those sizes (d = 50, 80, unclipped; each dot's centre is the centroid of its pixels, and
+    the 64 centres count alike);
   - (GPU) a classic cell is never smaller than one output pixel: a single classic dot of grey 63
     drawn at 160×90 (0.375 px per unit) at any of several sub-pixel positions lights at least one
     pixel.
