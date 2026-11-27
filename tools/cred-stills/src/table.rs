@@ -128,7 +128,13 @@ pub const SLOTS: [Slot; 21] = [
         EDGE_BLACK,
         "the lens; no pentagram (edited in the original)",
     ),
-    slot(11, "lnszoom", 2561, EDGE_BLACK, "the rotozoomer"),
+    slot(
+        11,
+        "lnszoom",
+        2667,
+        EDGE_BLACK,
+        "the rotozoomer as smooth's tilted floor, the faces upright in rows to the horizon",
+    ),
     slot(12, "plzpart", 719, Opaque, "the plasma, the full 4:3 frame"),
     slot(13, "plzpart", 3084, EDGE_BLACK, "the cube"),
     slot(

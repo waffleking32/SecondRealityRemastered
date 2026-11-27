@@ -88,11 +88,11 @@ writes the PNG: RGB when opaque, else RGBA with straight alpha (premultiplied on
 | 08 | techno | 3748 | rectangle x 44-277 of 320 | the troll painting without its stage |
 | 09 | mntscrl | 409 | opaque | |
 | 10 | lnszoom | 597 | edge black | no pentagram (edited into the original) |
-| 11 | lnszoom | 2561 | edge black | |
+| 11 | lnszoom | 2667 | edge black | the tilted floor (R5-L1): faces upright in rows to the horizon |
 | 12 | plzpart | 719 | opaque | the full 4:3 frame (the original is letterboxed) |
 | 13 | plzpart | 3084 | edge black | |
 | 14 | minvball | 1487 | edge black | the ring out on the floor |
-| 15 | rayscrl | 1020 | opaque | |
+| 15 | rayscrl | 1020 | opaque | the sword as sharp pixels (R5-R1) |
 | 16 | 3dsinfld | 549 | sky | the night sky cut out down to the ridge; CRED's backdrop behind it |
 | 17 | jplogo | 262 | opaque | the jelly with its stage |
 | 18 | u2e | 1138 | opaque | the full 4:3 frame (the original is letterboxed) |
