@@ -366,9 +366,10 @@ The spin d2 accelerates to 0.02 rad a frame.
 - Not kept: the `rotpic90` branch (it equals `rotpic` turned, one texel off), the carry seam, and
   the 2×2 sample blocks.
 
-**Experiment `lnszoom-tilt`** (review round 4, `--experiment lnszoom-tilt`, smooth only; off by
-default, and then nothing above changes). `effects/lnszoom/src/tilt.rs`, `lnszoom.wgsl`
-`rotozoom_tilt`:
+**Smooth's tilted floor** (review round 4's experiment `lnszoom-tilt`; the owner approved the
+look on 2026-11-26 and since review round 5, ruling R5-L1, it is smooth's rotozoomer, with no
+switch: the name `lnszoom-tilt` is gone). Classic is the flat walk above, unchanged.
+`effects/lnszoom/src/tilt.rs`, `lnszoom.wgsl` `rotozoom_tilt`:
 
 - The plane tilts by φ(k) about the frame's centre row (y_h = 120 units), viewer distance D:
   with d = r − (160, y_h), `w = D + d.y·tan φ`, `z = D / max(w, D/64)`,
@@ -481,7 +482,7 @@ draws). It branches on a phase uniform.
 | face | the original pixels; its painted edge extended outside the frame | its own pixels, sharp; whole, with its black border, on black |
 | lens | `LENS.EX1..4` table blits at `pathdata1`'s whole pixels; clipped to the picture | ray-traced sphere (n 1.235) at the unrounded path, tint arithmetic, glint and Fresnel rim, AA edge; drawn whole |
 | lens fade | fade2's 32 integer blocks | continuous φ |
-| rotozoomer | `pathdata2`, integer walk, `rotpic90`, carry seam, 2×2 blocks, extended to the output | the unrounded simulation, continuous mapping, filtered, wraps |
+| rotozoomer | `pathdata2`, integer walk, `rotpic90`, carry seam, 2×2 blocks, extended to the output; flat | the unrounded simulation, continuous mapping, filtered, wraps; the plane tilts into a fogged floor over k 264–1816 (§4.5) |
 | flash and whitening | integer blocks per tick | continuous |
 
 ### 4.10 Out of scope
@@ -519,7 +520,15 @@ draws). It branches on a phase uniform.
     reaches 3.24) of classic's texel at every sample of k 552 and 1,252; the colour functions against classic's at whole ticks within one unit.
 - **Music** (`srr-music`): the §3.1 anchors, the `musplus` facts, and the ring overflow.
 - **Golden images:** ticks 20, 530, 1000, 1500, 2448 and 3100, at 320×180 and 180×320, in both
-  styles: 24 PNGs.
+  styles: 24 PNGs; and smooth only at 1896 and 2796 (the tilted floor; round 4's
+  `lnszoom-tilt-*`): 4 more. Smooth's 1500 and 2448 are tilted (1500 just starting, 2448 at
+  58°).
+  - The tilted floor (`tests/tilt.rs`): its uniforms differ from the flat mapping's only in the
+    tilt's lanes and only while tilted; smooth at flat ticks equals the flat mapping byte for
+    byte; classic at tilted ticks equals its CPU grid; no pop where the tilt starts and ends;
+    the near floor is `rotpic`'s pixels where the CPU reference (`tilt::ground`) puts them, black
+    above the horizon; the far floor darker than the near. The sharp-pixel check of the flat
+    mapping (sharp-pixels §4.7) picks the widest flat tick (3024).
   - Golden-free assertions:
     - black at ticks 0 and 1195, all styles and shapes;
     - white (every channel ≥ 254) at 1196, 3195 and 4000;

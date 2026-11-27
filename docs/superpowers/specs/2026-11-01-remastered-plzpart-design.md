@@ -172,7 +172,8 @@ pub trait Effect {
   - `--export <file>` with `--size W×H`, `--fps N`, `--codec`, `--crf`.
   - `--frames <dir>`, which writes PNGs instead of a video and is used by tests.
   - `--experiment <name>` (repeatable; review round 4): experimental looks to try. Names are
-    `srr_core::Experiment` (`lnszoom-tilt`, `endlogo-3d`); an unknown name is an error
+    `srr_core::Experiment` (`endlogo-3d`; `lnszoom-tilt` was one until review round 5 made it
+    LNS&ZOOM's smooth default); an unknown name is an error
     that lists them. The set (`srr_core::Experiments`) reaches each effect through the
     registry's `make(Style, Experiments)`, in the window, from the menu, in `--export` and
     `--frames`; with none on, every effect draws its default look.

@@ -210,3 +210,72 @@ Fit data and tools are under `tools/` and `fit_round5.txt`. To see it:
 - **The glide.** Each glow slides a fifth to two fifths of an apothem over the hold. Should it
   be still, or slide more?
 - **The veins.** Should they go, now that the glows carry the letters?
+
+## LNS&ZOOM: the tilted floor becomes smooth's rotozoomer (ruling R5-L1)
+
+### The note
+
+"I like the new effect in the lens scene. :)"
+
+The new effect is round 4's experiment `lnszoom-tilt` (R4-X2): the smooth rotozoomer's plane
+tilting into a floor with a horizon and depth fog over k 264–1816. The owner approved the look
+on 2026-11-26; this makes it the default.
+
+### Found
+
+The tilt was reached only through the switch: `Experiment::LnszoomTilt`
+(`crates/srr-core/src/experiments.rs:13` before), read by `Lnszoom::with_experiments`
+(`effects/lnszoom/src/effect.rs:32–38` before) into a `tilt` flag that
+`pass::smooth_uniforms_with(.., tilt)` (`effects/lnszoom/src/pass.rs:103` before) turned into
+the shader's `u.s.tilt` lanes; `smooth_uniforms`, the default, passed `false`. The shader
+(`lnszoom.wgsl` `rotozoom_tilt`) needed no change: it already takes the tilted branch only when
+`u.s.tilt.x > 0`, in the smooth rotozoomer phase only.
+
+### Changed
+
+- `pass::smooth_uniforms` is the tilted look; `smooth_uniforms_with(.., false)` stays as the
+  flat mapping, the yardstick the tilt's tests measure against. `Lnszoom` lost its experiment
+  switch (`Lnszoom::new` only; `tilt()` and `with_experiments` are gone), and the registry builds
+  it with `new`.
+- `Experiment::LnszoomTilt` and the name are gone: `--experiment lnszoom-tilt` is now the
+  unknown-name error, which lists `endlogo-3d`. The mechanism and `endlogo-3d` stay. `--help`,
+  README (option list; the part's description now says smooth's floor tilts), the PLZPART spec's
+  CLI list and the LNS&ZOOM spec (§4.5, §4.9, §5) say so. Round 4's ruling has a pointer here.
+- Tests kept meaningful under the new default (`effects/lnszoom/tests/tilt.rs`):
+  - "the experiment changes only the tilted frames' uniforms" → the default uniforms equal
+    `smooth_uniforms_with(.., true)` and differ from the flat mapping only in the tilt's lanes,
+    only while tilted (16:9, 9:16, 4K, 1:1);
+  - "flat frames are today's byte for byte" → the effect at flat ticks (20, 1000, 1200.5, 1459,
+    1460, 3012, 3100, 3195.5) equals the flat mapping byte for byte; at 1500, 2448, 2796 it is
+    the tilted pass and not the flat one; classic at 1500, 1896, 2448, 2796 equals its CPU grid
+    drawn directly (classic is the original's flat rotozoom, tilted span included);
+  - `lnszoom_golden.rs`'s sharp-pixel test of the flat mapping now picks the widest flat,
+    magnified tick (3024, k 1828); the tilted floor's pixels are checked against the CPU
+    reference by `the_tilted_floor_is_the_cpu_reference` as before;
+  - the export's experiment test now carries `endlogo-3d` through an ENDLOGO export;
+  - the CLI test checks `lnszoom-tilt` is refused and absent from `--help`.
+- Goldens (`lnszoom` only; no `*-classic-*` golden changed):
+  - re-blessed (inside the tilted span, now tilted): `lnszoom-1500-smooth-{320x180,180x320}`,
+    `lnszoom-2448-smooth-{320x180,180x320}`;
+  - renamed, bytes unchanged, into the normal smooth goldens (smooth-only ticks in
+    `lnszoom_golden.rs`): `lnszoom-tilt-{1896,2796}-smooth-{320x180,180x320}` →
+    `lnszoom-{1896,2796}-smooth-{320x180,180x320}`.
+
+### Not changed
+
+- The look itself: the angle schedule, horizon placement, fog (0.35), Z_MAX and sampling are
+  round 4's exactly. The default export now equals the owner's build run with
+  `--experiment lnszoom-tilt` byte for byte, at ticks 1500, 1896, 2448, 2796 and 3100 in
+  1920×1080 and 1080×1920, and at 2448 in 3840×2160 and 2160×3840; flat ticks (3100) are the
+  owner's build's default frames byte for byte.
+- Classic: byte-identical to the owner's build at all five ticks in both shapes.
+
+### Left to the owner's eye
+
+Evidence in `~/.cache/srr-scratch/round5/lnszoom-default/`: `sheet-16x9-before-after.png` and
+`sheet-9x16-before-after.png` (owner's build default | this build, ticks 1500, 1896, 2448,
+2796), `sheet-aspects-after.png` (4:3, 1:1, 21:9 at 1896 and 2448), frames under `frames/`.
+
+- In 21:9 the near floor's sides stretch more (a wide view of the same plane); unchanged from
+  the approved experiment.
+

@@ -185,6 +185,10 @@ the frame's top edge by the tree), `aspects-after-t1261.png` (1:1, 4:5, 3:4, 9:1
 
 ## The `--experiment` switch, and LNS&ZOOM's tilted floor (`lnszoom-tilt`)
 
+> Review round 5 (2026-11-26, ruling R5-L1): the owner approved the tilted floor; it is now
+> smooth LNS&ZOOM's default and the name `lnszoom-tilt` is gone. The switch and `endlogo-3d`
+> stay. Its goldens are `lnszoom-{1896,2796}-smooth-*`.
+
 ### Asked
 
 Proposal `lnszoom.md`, design A: the smooth rotozoomer's plane tilted into a floor with a
