@@ -350,11 +350,13 @@ Behind `--experiment endlogo-3d`, smooth only, ENDLOGO draws its two hex nuts as
 instead of the picture (`nuts.rs`, `nuts_pass.rs`, `nuts.wgsl`; ruling R4-E1). With the switch
 off, or in classic, the part is the picture byte for byte.
 
-- **Scene.** Two identical chamfered hex nuts (apothem 1, height 0.738, end-face radius 0.900,
-  30° chamfer both ends) at the pose fitted to the painting (focal 684.9 screen units); the
-  FUTURE nut is scaled about the camera by 0.8935 (same projection) so it rests on the CREW
-  nut. A 60° internal thread of pitch 0.12, root radius 0.58, under a 45° countersink from the
-  fitted rim 0.598. Letters engraved 0.035 deep: hand-authored geometric outlines (cap height
+- **Scene.** Two identical chamfered hex nuts (apothem 1, height 0.718, end-face radius 0.953,
+  30° chamfer both ends) at the pose fitted to the painting (focal 683.7 screen units; refitted
+  in review round 5 to the chamfer arcs painted on the E W face, ruling R5-E1); the FUTURE nut
+  is scaled about the camera by 0.8928 (same projection) so it rests on the CREW nut. Edges
+  rounded as sharply as painted: every blend's band at most one picture pixel on the CREW nut
+  (0.005–0.0097 apothems). A 60° internal thread of pitch 0.12, root radius 0.58, under a 45°
+  countersink from the fitted rim 0.601. Letters engraved 0.035 deep: hand-authored geometric outlines (cap height
   0.47, stroke 0.2 cap), centred where the painting has them on its five lettered faces. Each
   letter is a union of convex pieces, its outline, plus *bridges*: convex pieces inside the
   outline that straddle its joints (the U's stems on its bowl, the R's bars and leg on its
@@ -371,7 +373,13 @@ off, or in classic, the part is the picture byte for byte.
   analytic tube visibility) and five-tap ambient occlusion. The letters' chrome is filtered:
   its streak veins give way to their mean where the lookup moves about a vein's width across a
   pixel (a wall seen edge on, a fillet's turning normal), and its highlights take Toksvig's
-  exponent from the spread of the pixel's and its four neighbours' normals.
+  exponent from the spread of the pixel's and its four neighbours' normals. The floors also
+  reflect six soft mint-white lamps (`nuts::LAMPS`, round 5), each placed where one face's
+  floor reflects it at a glow the painting has (the E's top bar, the W's right inner stroke,
+  the T bar's left end, the U's right stem, the R's leg on C R, a sheen on F U), its lobe
+  widened by the reflection's sweep across the pixel; the lamps turn with the key light by a
+  twentieth of its sweep. The letters' walls are the body's satin: a light rim where lit, a
+  dark line where not.
 - **Passes.** Per output size: a geometry buffer (`Rgba32Float`: octahedral normal, occlusion,
   nut·64 + material·16 + distance) and an edge pass (compute) that stores four rotated-grid
   samples for each pixel whose 3×3 neighbourhood shows a silhouette, material, depth or normal
@@ -381,9 +389,11 @@ off, or in classic, the part is the picture byte for byte.
   in over 47–175, out over 542–606, black after, as the picture.
 - **Tests.** `nuts.rs` (pose, silhouette IoU ≥ 0.95, contact, letter placement, sweep, the
   floor flat across the U's joints, the letters' bound against their depth, the bridges inside
-  the outlines) and `tests/nuts_3d.rs` (goldens `endlogo-3d-{96,300,576}-smooth-{320x180,
-  180x320}`, rendered silhouette IoU ≥ 0.95, whites and blacks, the switch, the caching, the
-  edge buffer's room, no sparkling chrome, an ignored 4K timing).
+  the outlines, the chamfer arc and the fillets against the painting, each lamp on its own
+  face) and `tests/nuts_3d.rs` (goldens `endlogo-3d-{96,300,576}-smooth-{320x180, 180x320}`,
+  rendered silhouette IoU ≥ 0.95, the letters' highlights against the painting's per face,
+  whites and blacks, the switch, the caching, the edge buffer's room, no sparkling chrome, an
+  ignored 4K timing).
 
 ### 4.5 JPLOGO
 
