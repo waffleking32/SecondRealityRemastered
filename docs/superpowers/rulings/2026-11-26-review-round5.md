@@ -444,6 +444,42 @@ middle, black sides), the same from the menu, and Alt-Tab or a move to another m
   1050–1246), `glenz-1x1-entry-before-after.png`, `end-p-sheet.png` (9:16 end) and
   `end-w-sheet.png` (21:9 end).
 
+### Review fix: the plate-phase part of the fall was never drawn
+
+- **Found by review:** commit 0cac0dd put the falling solid into `state.solids[0]` during the
+  plate's rest (`timeline.rs` `at_with`, `Phase::Plate`, from tick 1069 at 9:16), but
+  `GlenzPass::draw` uploaded and drew solids only in `Phase::Main` (`effects/glenz/src/pass.rs:375`,
+  `let any_solid = state.phase == Phase::Main && ...`). So everything before tick 1160 was
+  thrown away and the solid still appeared at tick 1160, about 43 rows below the top edge:
+  the same pop, smaller. `fall_in.rs` tested only the state, so it passed. The evidence
+  sheets above start at tick 1100 at 4K and never showed a frame before 1160 with the solid.
+- **Changed:** `any_solid` is true in `Phase::Plate` as well as `Phase::Main`. Only smooth's
+  fall puts a solid into the plate phase, and only in frames narrower than 4:3, so classic
+  and 4:3-and-wider frames draw exactly as before (all goldens pass unchanged; none
+  re-blessed). The colours need nothing new: `params` maps Plate and Main to the same
+  composite phase, `state.base` comes from `smooth_bases`, and the plate phase's `pal` and
+  `backpal` are the picture's palette, which smooth's `low_pal` and frame 0's `backpal`
+  still are at F 1.
+- **Test (written first, failed before with "360x640 at 1097.25: not drawn"):**
+  `in_a_tall_frame_the_drawn_solid_falls_in_from_the_top_edge` (`effects/glenz/tests/glenz_golden.rs`)
+  renders smooth through `GlenzPass` every ¼ tick from just before the fall's first tick to
+  tick 1170 at 360×640, 360×360 and 300×400. Above the reference frame's top, the lowest lit
+  row must be within 2 pixels of the projected lowest vertex, lit from the top edge down,
+  enter at most 3 pixels below the edge, and move at most 3 pixels between samples; nothing
+  is lit there while the projection is above the frame. (The lowest corner may rise a little
+  while the solid spins, so the drawn bottom is not required to be monotone; the centre's
+  fall is `fall_in.rs`'s.)
+- **Measured** (1080×1920, 70 fps, from tick 1040; `remastered` export, the owner's build
+  against this one): before, the top 700 rows are black until tick 1159 and the solid appears
+  at 1160 reaching row 457. After, the tip enters at tick 1097 at row 2 (12 lit pixels), grows
+  smoothly (lit area +1.4–1.9 k pixels a tick around 1160, centroid 62.3 → 64.1 from 1159 to
+  1160, the same step as its neighbours). At 1:1 the tip enters at tick 1167, row 1, and moves
+  3–7 pixels a tick.
+- **Evidence:** `~/.cache/srr-scratch/round5/fix/glenz-916-fall-before-after.png` (top 700 rows
+  of 9:16 frames at ticks 1100, 1130, 1159, 1160, 1170; before above, after below), with
+  per-frame data in `gz-before-top.txt` and `gz-after-top.txt` (tick, lowest lit row, lit
+  pixels).
+
 ## TUNNELI: the rings keep one shape in every frame shape (ruling R5-T1)
 
 > "The aspect of the circle in TUNNELI should not change. The circle aspect should not change
