@@ -169,6 +169,52 @@ struct Geometry {
     count: wgpu::Buffer,
 }
 
+/// The metal's grain (review round 6, ruling R6-E1, task "texture"): [`nuts::grain_texels`]
+/// as a 3D texture that repeats, sampled with linear filtering.
+fn grain_texture(gpu: &Gpu) -> (wgpu::TextureView, wgpu::Sampler) {
+    let n = nuts::GRAIN_SIZE as u32;
+    let size = wgpu::Extent3d {
+        width: n,
+        height: n,
+        depth_or_array_layers: n,
+    };
+    let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("endlogo-3d grain"),
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D3,
+        format: wgpu::TextureFormat::Rgba8Snorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    gpu.queue.write_texture(
+        wgpu::TexelCopyTextureInfo {
+            texture: &texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        nuts::grain_texels(),
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(4 * n),
+            rows_per_image: Some(n),
+        },
+        size,
+    );
+    let sampler = gpu.device.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some("endlogo-3d grain"),
+        address_mode_u: wgpu::AddressMode::Repeat,
+        address_mode_v: wgpu::AddressMode::Repeat,
+        address_mode_w: wgpu::AddressMode::Repeat,
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        ..Default::default()
+    });
+    (texture.create_view(&Default::default()), sampler)
+}
+
 /// The three passes and their resources.
 pub struct NutsPass {
     geometry_pipeline: wgpu::RenderPipeline,
@@ -227,6 +273,7 @@ impl NutsPass {
         });
         gpu.queue
             .write_buffer(&letters, 0, bytemuck::cast_slice(&table));
+        let (grain_view, grain_sampler) = grain_texture(gpu);
         let both = wgpu::ShaderStages::FRAGMENT | wgpu::ShaderStages::COMPUTE;
         let scene_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("endlogo-3d scene"),
@@ -236,6 +283,20 @@ impl NutsPass {
                     1,
                     both,
                     buffer_type(wgpu::BufferBindingType::Storage { read_only: true }),
+                ),
+                layout_entry(
+                    2,
+                    both,
+                    wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D3,
+                        multisampled: false,
+                    },
+                ),
+                layout_entry(
+                    3,
+                    both,
+                    wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                 ),
             ],
         });
@@ -280,6 +341,14 @@ impl NutsPass {
                 wgpu::BindGroupEntry {
                     binding: 1,
                     resource: letters.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&grain_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::Sampler(&grain_sampler),
                 },
             ],
         });

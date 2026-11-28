@@ -3,7 +3,8 @@
 //! Goldens at the picture's three ticks (96 fading in, 300 held, 576 fading out) and at the
 //! fit (358) in both aspects; the silhouette against the painting; the faces' tones, the
 //! letters' fill and their highlights' streaks against the painting's; the fades' whites and
-//! blacks; the switch; the moving camera (review round 6: each frame's own geometry); and an
+//! blacks; the switch; the moving camera (review round 6: each frame's own geometry); the
+//! metal's grain and the letters' faint marbling at 4K (review round 6, task "texture"); and an
 //! ignored 4K frame-time measurement.
 
 use logos::Logo;
@@ -815,3 +816,290 @@ fn the_highlights_are_the_paintings_streaks() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+// ---- Review round 6, task "texture" (ruling R6-E1): the owner, "the nuts are very smooth. I
+// think some rough texture could help. Maybe bring back just a little bit of the texture in the
+// letters too." ----
+
+/// A frame drawn through the effect at `w × h` and tick `t`, and its pixel at screen units.
+struct Frame {
+    w: usize,
+    h: usize,
+    view: [f32; 4],
+    rgba: Vec<u8>,
+}
+
+impl Frame {
+    fn draw(gpu: &Gpu, t: f64, w: u32, h: u32) -> Frame {
+        let mut effect = Logo::endlogo_with(Style::Smooth, three_d());
+        let rgba = render(gpu, &mut effect, t, w, h);
+        let view = logos::pass::transform(
+            logos::timeline::Kind::End,
+            &Framing {
+                width: w,
+                height: h,
+            },
+            Style::Smooth,
+        );
+        Frame {
+            w: w as usize,
+            h: h as usize,
+            view,
+            rgba,
+        }
+    }
+
+    /// The pixel whose square holds screen units `(x, y)`.
+    fn pixel(&self, (x, y): (f64, f64)) -> (f64, f64) {
+        let v = self.view.map(f64::from);
+        ((x - v[2]) / v[0], (y - v[3]) / v[1])
+    }
+
+    fn luma(&self, x: usize, y: usize) -> f64 {
+        let at = (y.min(self.h - 1) * self.w + x.min(self.w - 1)) * 4;
+        luma([0, 1, 2].map(|k| f64::from(self.rgba[at + k])))
+    }
+
+    /// The `n × n` patch of lumas whose top left corner is `(x, y)`.
+    fn patch(&self, x: usize, y: usize, n: usize) -> Vec<f64> {
+        (0..n * n)
+            .map(|i| self.luma(x + i % n, y + i / n))
+            .collect()
+    }
+}
+
+/// A patch's fine-scale relief: every value less the mean of its `k × k` neighbourhood, inside
+/// the patch's border.
+fn high_pass(p: &[f64], n: usize, k: usize) -> Vec<f64> {
+    let r = k / 2;
+    let mut out = Vec::new();
+    for y in r..n - r {
+        for x in r..n - r {
+            let mut s = 0.0;
+            for j in y - r..=y + r {
+                for i in x - r..=x + r {
+                    s += p[j * n + i];
+                }
+            }
+            out.push(p[y * n + x] - s / (k * k) as f64);
+        }
+    }
+    out
+}
+
+fn rms(v: &[f64]) -> f64 {
+    (v.iter().map(|x| x * x).sum::<f64>() / v.len() as f64).sqrt()
+}
+
+fn mean(v: &[f64]) -> f64 {
+    v.iter().sum::<f64>() / v.len() as f64
+}
+
+/// The normalised correlation of two equal-length series.
+fn correlation(a: &[f64], b: &[f64]) -> f64 {
+    let (ma, mb) = (mean(a), mean(b));
+    let (mut ab, mut aa, mut bb) = (0.0, 0.0, 0.0);
+    for (x, y) in a.iter().zip(b) {
+        ab += (x - ma) * (y - mb);
+        aa += (x - ma) * (x - ma);
+        bb += (y - mb) * (y - mb);
+    }
+    ab / (aa * bb).sqrt().max(1e-9)
+}
+
+/// Points on the nuts' plain metal, away from letters, edges and chamfers: (name, nut, object
+/// point). The lit E W face above and below its letters, the dark C R face above its letters,
+/// FUTURE's T U face above its letters, and the CREW nut's top end face between the bore and the
+/// chamfer, toward the camera.
+fn plain_points() -> Vec<(&'static str, usize, [f64; 3])> {
+    use logos::nuts::{HEIGHT, face_point};
+    let a = 210f64.to_radians();
+    vec![
+        ("E W above", 0, face_point(4, 0.0, 0.275, 0.0)),
+        ("E W below", 0, face_point(4, 0.0, -0.295, 0.0)),
+        ("C R above", 0, face_point(3, 0.0, 0.275, 0.0)),
+        ("T U above", 1, face_point(4, -0.05, 0.275, 0.0)),
+        (
+            "CREW end face",
+            0,
+            [0.78 * a.cos(), 0.78 * a.sin(), HEIGHT / 2.0],
+        ),
+    ]
+}
+
+/// The side of the patches `the_bodies_are_rough_metal` measures, in 4K pixels.
+const PATCH: usize = 40;
+
+/// The frames at 3840 × 2160 the texture tests share (tick → frame), drawn once.
+fn frame_4k(gpu: &Gpu, t: f64) -> std::sync::Arc<Frame> {
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex, OnceLock};
+    static FRAMES: OnceLock<Mutex<HashMap<u64, Arc<Frame>>>> = OnceLock::new();
+    let mut m = FRAMES.get_or_init(Default::default).lock().unwrap();
+    m.entry(t.to_bits())
+        .or_insert_with(|| Arc::new(Frame::draw(gpu, t, 3840, 2160)))
+        .clone()
+}
+
+/// The top left corner of the `n × n` patch about the projection of nut `nut`'s object point
+/// `q` through the camera at tick `t`.
+fn patch_at(f: &Frame, t: f64, nut: usize, q: [f64; 3], n: usize) -> (usize, usize) {
+    let cam = logos::nuts::Camera::at(t);
+    let (x, y) = f.pixel(cam.project(logos::nuts::poses()[nut].world(q)));
+    (
+        (x - n as f64 / 2.0).round() as usize,
+        (y - n as f64 / 2.0).round() as usize,
+    )
+}
+
+/// The nuts' bodies are rough metal at 4K: inside a plain face, under the lights, the
+/// fine-scale relief (each pixel against its 5 × 5 neighbourhood) has an rms of `GRAIN` luma
+/// levels, where the smooth round-5 metal had almost none; it stays a texture, never noise
+/// louder than the face (at most `GRAIN.1`). And the texture does not shift the faces' tones:
+/// the same patch's mean at 960 × 540, where the finest grain has faded out to its mean (and
+/// into the highlights' roughness), is the 4K one's within 2.5 levels. (The faces' means against
+/// the painting: `the_faces_take_the_paintings_tones`.)
+#[test]
+fn the_bodies_are_rough_metal() {
+    let Some(gpu) = require_adapter() else { return };
+    let t = logos::nuts::FIT_TICK;
+    let big = frame_4k(&gpu, t);
+    let small = Frame::draw(&gpu, t, 960, 540);
+    let mut bad = Vec::new();
+    for (name, nut, q) in plain_points() {
+        let (x, y) = patch_at(&big, t, nut, q, PATCH);
+        let p = big.patch(x, y, PATCH);
+        let grain = rms(&high_pass(&p, PATCH, 5));
+        let (sx, sy) = patch_at(&small, t, nut, q, PATCH / 4);
+        let coarse = mean(&small.patch(sx, sy, PATCH / 4));
+        let m = mean(&p);
+        eprintln!(
+            "{name}: 4K patch at ({x},{y}) mean {m:.1}, grain rms {grain:.2}; at 960x540 mean {coarse:.1}"
+        );
+        if !(GRAIN.0..=GRAIN.1).contains(&grain) {
+            bad.push(format!("{name}: grain rms {grain:.2}"));
+        }
+        if (coarse - m).abs() > 2.5 {
+            bad.push(format!("{name}: mean {m:.1} at 4K, {coarse:.1} at 960x540"));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// The bounds on [`the_bodies_are_rough_metal`]'s grain (rms luma levels at 4K).
+const GRAIN: (f64, f64) = (0.6, 6.0);
+
+/// The grain is fixed to the nut, not to the screen: on the lit E W face, the patch tracked by
+/// its projection from tick 300 to tick 416 (the camera has moved it many pixels) correlates
+/// strongly with the first in its fine-scale relief, and the patch left where the first was
+/// does not.
+#[test]
+fn the_grain_is_fixed_to_the_nut() {
+    let Some(gpu) = require_adapter() else { return };
+    let (ta, tb) = (300.0, 416.0);
+    let (fa, fb) = (frame_4k(&gpu, ta), frame_4k(&gpu, tb));
+    let q = logos::nuts::face_point(4, 0.05, 0.275, 0.0);
+    let n = PATCH;
+    let (ax, ay) = patch_at(&fa, ta, 0, q, n);
+    let (bx, by) = patch_at(&fb, tb, 0, q, n);
+    let moved = (ax as f64 - bx as f64).hypot(ay as f64 - by as f64);
+    let a = high_pass(&fa.patch(ax, ay, n), n, 5);
+    // The best within a pixel of the projection (its rounding, the face's slight turn).
+    let best = |x0: usize, y0: usize| {
+        let mut best = -1f64;
+        for j in -1i32..=1 {
+            for i in -1i32..=1 {
+                let (x, y) = ((x0 as i32 + i) as usize, (y0 as i32 + j) as usize);
+                best = best.max(correlation(&a, &high_pass(&fb.patch(x, y, n), n, 5)));
+            }
+        }
+        best
+    };
+    let tracked = best(bx, by);
+    let still = best(ax, ay);
+    eprintln!(
+        "moved {moved:.1} px; relief correlation tracked {tracked:.3}, left in place {still:.3}"
+    );
+    assert!(
+        moved >= 8.0,
+        "the camera moved the patch only {moved:.1} px"
+    );
+    assert!(tracked >= 0.6, "tracked {tracked:.3}");
+    assert!(still <= 0.3, "left in place {still:.3}");
+}
+
+/// The letters keep a faint marbling (the owner: "just a little bit of the texture in the
+/// letters"): on the floors of C R and T U (away from the streaks), at 4K, the mottling and veins
+/// (each pixel's 3 × 3 mean against its 21 × 21 neighbourhood) have an rms of `MARBLE` luma
+/// levels: there, but low in contrast (round 4's veins measured about 3–5 times that), and never
+/// a streak's brightness. The streaks themselves stay as painted
+/// (`the_highlights_are_the_paintings_streaks`, `the_letters_shine_as_painted`).
+#[test]
+fn the_letters_keep_a_faint_marbling() {
+    use logos::nuts::{FACES, LAMPS, face_pieces, face_point, letters_distance, poses};
+    let Some(gpu) = require_adapter() else { return };
+    let t = logos::nuts::FIT_TICK;
+    let f = frame_4k(&gpu, t);
+    let cam = logos::nuts::Camera::at(t);
+    let mut bad = Vec::new();
+    for fi in [0usize, 3] {
+        let face = &FACES[fi];
+        let pieces = face_pieces(face);
+        let mut vals = Vec::new();
+        let mut peak = 0f64;
+        let mut seen = std::collections::HashSet::new();
+        for j in 0..200 {
+            for i in 0..300 {
+                let s = -0.55 + 1.1 * f64::from(i) / 300.0;
+                let z = -0.3 + 0.6 * f64::from(j) / 200.0;
+                // Deep in a stroke (its 21 × 21 neighbourhood on the floor) and far from any
+                // streak.
+                if letters_distance(&pieces, s, z) > -0.03
+                    || LAMPS
+                        .iter()
+                        .any(|l| l.face == fi && (s - l.s).hypot(z - l.z) < 0.15)
+                {
+                    continue;
+                }
+                let (x, y) = f.pixel(cam.project(poses()[face.nut].world(face_point(
+                    face.index,
+                    s,
+                    z,
+                    logos::nuts::ENGRAVE_DEPTH,
+                ))));
+                let (x, y) = (x as usize, y as usize);
+                if !seen.insert((x, y)) {
+                    continue;
+                }
+                let p = f.patch(x - 10, y - 10, 21);
+                let near = mean(&p);
+                let mut c = 0.0;
+                for b in 9..12 {
+                    for a in 9..12 {
+                        c += p[b * 21 + a];
+                    }
+                }
+                vals.push(c / 9.0 - near);
+                peak = peak.max(p[10 * 21 + 10]);
+            }
+        }
+        let marble = rms(&vals);
+        let name: String = face.letters.iter().map(|l| l.ch).collect();
+        eprintln!(
+            "{name}: {} floor pixels, marbling rms {marble:.2}, brightest {peak:.0}",
+            vals.len()
+        );
+        if !(MARBLE.0..=MARBLE.1).contains(&marble) {
+            bad.push(format!("{name}: marbling rms {marble:.2}"));
+        }
+        if peak >= 120.0 {
+            bad.push(format!(
+                "{name}: a floor pixel as bright as a streak ({peak:.0})"
+            ));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// The bounds on [`the_letters_keep_a_faint_marbling`]'s marbling (rms luma levels at 4K).
+const MARBLE: (f64, f64) = (1.5, 5.0);

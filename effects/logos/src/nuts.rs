@@ -1,8 +1,9 @@
 //! The `endlogo-3d` experiment's scene (review round 4): ENDLOGO's two chamfered hex nuts as
 //! real geometry, at the pose fitted to the painting. This is the CPU side: the fitted camera
 //! and poses, the nut's dimensions, the engraved letters' outlines, the key light, the moving
-//! camera (review round 6, [`Camera::at`]), the letters' lamps and the tables
-//! [`crate::nuts_pass`] uploads; `nuts.wgsl` ray-marches the same scene.
+//! camera (review round 6, [`Camera::at`]), the letters' lamps, the metal's grain texture
+//! (review round 6, [`grain_texels`]) and the tables [`crate::nuts_pass`] uploads; `nuts.wgsl`
+//! ray-marches the same scene.
 //!
 //! Coordinates. The fitted camera is a pinhole at the origin looking down −Z, X right, Y up
 //! (the world's frame; the moving camera passes through it at [`FIT_TICK`]). A ray
@@ -1014,6 +1015,94 @@ fn normalize(v: [f64; 3]) -> [f64; 3] {
     v.map(|x| x / l)
 }
 
+// ---- The metal's grain (review round 6, ruling R6-E1, task "texture") ----
+
+/// The grain texture's side in texels. It holds a value noise with a lattice cell every two
+/// texels, so it tiles every [`GRAIN_CELLS`] cells; `nuts.wgsl` samples it (`grain_at`) for
+/// each octave of the metal's micro-relief, one filtered fetch where the same noise computed
+/// in the shader took eight hashes (that put the frame over its 8 ms at 4K).
+pub const GRAIN_SIZE: usize = 64;
+/// The texture's period in lattice cells.
+pub const GRAIN_CELLS: usize = GRAIN_SIZE / 2;
+/// A texel stores the noise's gradient (per cell) over this, in its snorm channels.
+pub const GRAIN_GRAD: f64 = 3.0;
+
+/// The lattice's value at cell corner `(i, j, k)`, periodic in [`GRAIN_CELLS`]: in [0, 1].
+fn lattice(i: i64, j: i64, k: i64) -> f64 {
+    let n = GRAIN_CELLS as i64;
+    let w = |v: i64| v.rem_euclid(n) as u32;
+    let mut h = w(i).wrapping_mul(0x8da6_b343)
+        ^ w(j).wrapping_mul(0xd816_3841)
+        ^ w(k).wrapping_mul(0xcb1a_b31f);
+    h ^= h >> 16;
+    h = h.wrapping_mul(0x7feb_352d);
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x846c_a68b);
+    h ^= h >> 16;
+    f64::from(h) / f64::from(u32::MAX)
+}
+
+/// The grain's value noise at `p` (in cells; periodic in [`GRAIN_CELLS`]): its value in [0, 1]
+/// and its gradient per cell (smoothstep-interpolated lattice values, as `nuts.wgsl`'s
+/// `noise3`).
+pub fn grain_noise(p: [f64; 3]) -> (f64, [f64; 3]) {
+    let i = p.map(|v| v.floor());
+    let f: [f64; 3] = std::array::from_fn(|k| p[k] - i[k]);
+    let w = f.map(|x| x * x * (3.0 - 2.0 * x));
+    let dw = f.map(|x| 6.0 * x * (1.0 - x));
+    let (x, y, z) = (i[0] as i64, i[1] as i64, i[2] as i64);
+    let c = |a: i64, b: i64, d: i64| lattice(x + a, y + b, z + d);
+    let (a, b, cc, d) = (c(0, 0, 0), c(1, 0, 0), c(0, 1, 0), c(1, 1, 0));
+    let (e, g, h, k) = (c(0, 0, 1), c(1, 0, 1), c(0, 1, 1), c(1, 1, 1));
+    let k1 = b - a;
+    let k2 = cc - a;
+    let k3 = e - a;
+    let k4 = a - b - cc + d;
+    let k5 = a - cc - e + h;
+    let k6 = a - b - e + g;
+    let k7 = -a + b + cc - d + e - g - h + k;
+    let v = a
+        + k1 * w[0]
+        + k2 * w[1]
+        + k3 * w[2]
+        + k4 * w[0] * w[1]
+        + k5 * w[1] * w[2]
+        + k6 * w[2] * w[0]
+        + k7 * w[0] * w[1] * w[2];
+    let grad = [
+        dw[0] * (k1 + k4 * w[1] + k6 * w[2] + k7 * w[1] * w[2]),
+        dw[1] * (k2 + k5 * w[2] + k4 * w[0] + k7 * w[2] * w[0]),
+        dw[2] * (k3 + k6 * w[0] + k5 * w[1] + k7 * w[0] * w[1]),
+    ];
+    (v, grad)
+}
+
+/// The grain texture's texels, [`GRAIN_SIZE`]³ `Rgba8Snorm` (x fastest): at each texel's
+/// centre the noise as `2v − 1` and its gradient over [`GRAIN_GRAD`]. Made once.
+pub fn grain_texels() -> &'static [u8] {
+    static TEXELS: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    TEXELS.get_or_init(|| {
+        let n = GRAIN_SIZE;
+        let snorm = |v: f64| ((v.clamp(-1.0, 1.0) * 127.0).round() as i8) as u8;
+        let mut out = Vec::with_capacity(n * n * n * 4);
+        for z in 0..n {
+            for y in 0..n {
+                for x in 0..n {
+                    let at = |t: usize| (t as f64 + 0.5) * GRAIN_CELLS as f64 / n as f64;
+                    let (v, g) = grain_noise([at(x), at(y), at(z)]);
+                    out.extend_from_slice(&[
+                        snorm(2.0 * v - 1.0),
+                        snorm(g[0] / GRAIN_GRAD),
+                        snorm(g[1] / GRAIN_GRAD),
+                        snorm(g[2] / GRAIN_GRAD),
+                    ]);
+                }
+            }
+        }
+        out
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1173,6 +1262,74 @@ mod tests {
     #[test]
     fn r_letter_is_the_shaders() {
         assert!(include_str!("nuts.wgsl").contains("const R_LETTER: f32 = 0.006;"));
+    }
+
+    /// Review round 6 (ruling R6-E1): the grain texture repeats seamlessly (its noise is
+    /// periodic in [`GRAIN_CELLS`]), is the noise at its texels, and its noise's mean square
+    /// gradient along a surface (two components, as trilinear filtering gives it between the
+    /// texels) is the shader's `NOISE_SLOPE2`, which turns the grain's faded slopes into the
+    /// highlight's roughness, so a face keeps its tone at every size.
+    #[test]
+    fn the_grain_texture_is_the_shaders_noise() {
+        let n = GRAIN_CELLS as f64;
+        for p in [[0.3, 1.7, 2.2], [5.5, 0.1, 31.9], [12.25, 7.75, 3.5]] {
+            let (a, ga) = grain_noise(p);
+            let (b, gb) = grain_noise([p[0] + n, p[1] - n, p[2] + 2.0 * n]);
+            assert!((a - b).abs() < 1e-12 && (0..3).all(|k| (ga[k] - gb[k]).abs() < 1e-12));
+        }
+        let t = grain_texels();
+        assert_eq!(t.len(), GRAIN_SIZE.pow(3) * 4);
+        let texel = |x: usize, y: usize, z: usize| {
+            let at = 4
+                * (x % GRAIN_SIZE + GRAIN_SIZE * (y % GRAIN_SIZE + GRAIN_SIZE * (z % GRAIN_SIZE)));
+            [0, 1, 2, 3].map(|k| f64::from(t[at + k] as i8) / 127.0)
+        };
+        let (v, g) = grain_noise([2.25, 3.75, 0.25]);
+        let c = texel(4, 7, 0);
+        assert!((c[0] - (2.0 * v - 1.0)).abs() < 0.01, "{c:?} {v}");
+        assert!((c[1] * GRAIN_GRAD - g[0]).abs() < 0.03, "{c:?} {g:?}");
+        // Trilinear between texels, at points spread over the tile.
+        let mut sum = 0.0;
+        let mut mean = 0.0;
+        let count = 20_000;
+        let mut seed = 0x1234_5678u32;
+        let mut rnd = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            f64::from(seed) / f64::from(u32::MAX) * GRAIN_SIZE as f64
+        };
+        for _ in 0..count {
+            let p = [rnd(), rnd(), rnd()].map(|v| v - 0.5);
+            let i = p.map(|v| v.floor());
+            let f: [f64; 3] = std::array::from_fn(|k| p[k] - i[k]);
+            let i = i.map(|v| v.rem_euclid(GRAIN_SIZE as f64) as usize);
+            let mut s = [0.0; 4];
+            for corner in 0..8 {
+                let (a, b, cc) = (corner & 1, (corner >> 1) & 1, corner >> 2);
+                let w = [a, b, cc]
+                    .iter()
+                    .enumerate()
+                    .map(|(k, &o)| if o == 1 { f[k] } else { 1.0 - f[k] })
+                    .product::<f64>();
+                let c = texel(i[0] + a, i[1] + b, i[2] + cc);
+                for k in 0..4 {
+                    s[k] += w * c[k];
+                }
+            }
+            mean += 0.5 + 0.5 * s[0];
+            let g = [s[1], s[2], s[3]].map(|v| v * GRAIN_GRAD);
+            sum += (g[0] * g[0] + g[1] * g[1] + g[2] * g[2]) * 2.0 / 3.0;
+        }
+        let slope2 = sum / f64::from(count);
+        let mean = mean / f64::from(count);
+        eprintln!("grain: mean {mean:.4}, mean square slope along a surface {slope2:.4}");
+        assert!((mean - 0.5).abs() < 0.01, "{mean}");
+        let want = shader_const("NOISE_SLOPE2");
+        assert!(
+            (slope2 / want - 1.0).abs() < 0.05,
+            "{slope2} against {want}"
+        );
     }
 
     /// A fillet constant `const NAME: f32 = v;` from `nuts.wgsl`.

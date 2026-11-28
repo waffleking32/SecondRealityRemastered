@@ -78,6 +78,12 @@ const N_LAMPS: i32 = 8;
 // [0, 12): per nut and face (nut·6 + face) its letters' pieces (first, count, 0, 0); then 5
 // entries a piece: the ring (cx, cz, r, w; w < 0: none) and four half-planes (a, b, c, 0).
 @group(0) @binding(1) var<storage, read> table: array<vec4<f32>>;
+// The metal's grain (`nuts::grain_texels`): a value noise that repeats every `GRAIN_CELLS`
+// lattice cells, its value (2v − 1) and its gradient per cell over `GRAIN_GRAD`.
+@group(0) @binding(2) var grain: texture_3d<f32>;
+@group(0) @binding(3) var grain_sampler: sampler;
+const GRAIN_CELLS: f32 = 32.0;
+const GRAIN_GRAD: f32 = 3.0;
 @group(1) @binding(0) var gbuf: texture_2d<f32>;
 // The edge pass's output (`cs_edges`, written once per size): how many edge pixels, each
 // pixel's edge index (NONE: not an edge, or past the capacity), and four subsample surfaces an
@@ -621,19 +627,144 @@ fn noise3(p: vec3<f32>) -> f32 {
     return mix(mix(a, b, w.y), mix(c, d, w.y), w.z);
 }
 
+// The grain's value noise at `p` (in lattice cells): (value in [0, 1], its gradient per
+// cell), one filtered fetch (review round 6: the same noise hashed here cost 0.4 ms at 4K).
+fn grain_at(p: vec3<f32>) -> vec4<f32> {
+    let s = textureSampleLevel(grain, grain_sampler, p / GRAIN_CELLS, 0.0);
+    return vec4<f32>(0.5 + 0.5 * s.x, s.yzw * GRAIN_GRAD);
+}
+
+// ---- The metal's surface (review round 6, ruling R6-E1, task "texture") ----
+//
+// The owner: "the nuts are very smooth. I think some rough texture could help." The painting's
+// bodies are cast or sand-blasted steel: an isotropic speckle about one of its pixels across
+// (0.01 apothems), a few levels of luma (rms 3–4 on the lit E W face, 3 on C R, 1.5 on the
+// CREW end face), no direction, on every face alike; the bore is smoother, banded along its
+// axis. So the bodies take a micro-relief fixed in the nut's own frame: four octaves of value
+// noise from `GRAIN_WAVE` up, each turned against the last so no lattice shows, that tilt the
+// shading normal (`GRAIN_SLOPE`) and shade the tone a little (`GRAIN_TONE`); a broad unevenness
+// (`UNEVEN_WAVE`) that tilts the big faces a little and varies their tone and their roughness;
+// and on the end faces and chamfers faint turning marks, rings about the axis (`TURN_WAVE`).
+// Band-limited: each octave fades out as the pixel's footprint on the surface nears half its
+// wavelength, its slopes going into the highlight's roughness (Toksvig), so far away the
+// grain is the satin it averages to and never sparkles or crawls.
+
+struct Relief {
+    // The surface's slope (object frame): the normal tilts against it.
+    g: vec3<f32>,
+    // The tone, a factor about 1 (its mean is 1).
+    tone: f32,
+    // The slopes' variance that has faded out (into the roughness), all of their variance,
+    // and the roughness's factor (about 1).
+    v: f32,
+    va: f32,
+    rough: f32,
+};
+
+// The octaves turn by this rotation, one after another (orthonormal).
+const TURN3: mat3x3<f32> = mat3x3<f32>(
+    vec3<f32>(0.0, 0.8, 0.6),
+    vec3<f32>(-0.8, 0.36, -0.48),
+    vec3<f32>(-0.6, -0.48, 0.64),
+);
+// The finest octave's wavelength (apothems, the noise's lattice), each next one twice it.
+const GRAIN_WAVE: f32 = 0.0035;
+// The octaves' slopes (times the noise's gradient) and the tone they carry.
+const GRAIN_SLOPE: vec4<f32> = vec4<f32>(0.16, 0.13, 0.065, 0.03);
+const GRAIN_TONE: vec4<f32> = vec4<f32>(0.08, 0.10, 0.06, 0.03);
+// The noise's mean squared gradient along a surface (two components), for the faded slopes'
+// variance.
+const NOISE_SLOPE2: f32 = 0.135;
+// The broad unevenness: its wavelength, its slope, its tone and the roughness it varies.
+const UNEVEN_WAVE: f32 = 0.35;
+const UNEVEN_SLOPE: f32 = 0.012;
+const UNEVEN_TONE: f32 = 0.08;
+const UNEVEN_ROUGH: f32 = 0.3;
+// Turning marks on the end faces and chamfers: rings about the axis this far apart, at this
+// slope.
+const TURN_WAVE: f32 = 0.006;
+const TURN_SLOPE: f32 = 0.014;
+// The bore's polished steel takes this much of the grain's slope and of its tone: its
+// reflection's sharp bands would fray with more.
+const THREAD_GRAIN: vec2<f32> = vec2<f32>(0.04, 0.3);
+
+// How much of a detail of wavelength `wave` a footprint `foot` keeps: all of it down to four
+// footprints a wavelength, none at two.
+fn keep(foot: f32, wave: f32) -> f32 {
+    return 1.0 - smoothstep(0.25, 0.5, foot / wave);
+}
+
+// The micro-relief at the object point `q` for a pixel footprint `foot` (object units): its
+// grain's slopes at `k.x` of full strength and its tone at `k.y`, its turning marks at `marks`.
+fn relief(q: vec3<f32>, foot: f32, k: vec2<f32>, marks: f32) -> Relief {
+    var out = Relief(vec3<f32>(0.0), 1.0, 0.0, 0.0, 1.0);
+    var m = mat3x3<f32>(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(0.0, 0.0, 1.0));
+    var wave = GRAIN_WAVE;
+    for (var i = 0; i < 4; i++) {
+        let w = keep(foot, wave);
+        let s = GRAIN_SLOPE[i] * k.x;
+        if (w > 0.0) {
+            let nd = grain_at(m * q / wave + vec3<f32>(f32(i) * 17.3));
+            // The gradient back in the object frame (m is orthonormal).
+            out.g += s * w * (transpose(m) * nd.yzw);
+            out.tone += GRAIN_TONE[i] * k.y * w * (nd.x - 0.5);
+        }
+        out.v += (1.0 - w * w) * s * s * NOISE_SLOPE2;
+        out.va += s * s * NOISE_SLOPE2;
+        m = TURN3 * m;
+        wave *= 2.0;
+    }
+    let un = grain_at(q / UNEVEN_WAVE + vec3<f32>(5.1, 2.7, 8.3));
+    out.g += UNEVEN_SLOPE * k.x * un.yzw;
+    out.tone += UNEVEN_TONE * k.y * (un.x - 0.5);
+    out.rough = 1.0 + UNEVEN_ROUGH * (un.x - 0.5);
+    if (marks > 0.0) {
+        let r = length(q.xy);
+        let w = keep(foot, TURN_WAVE);
+        let phase = TAU * (r / TURN_WAVE + 0.8 * un.x);
+        let s = TURN_SLOPE * marks;
+        out.g += s * w * cos(phase) * vec3<f32>(q.xy / max(r, 1e-4), 0.0);
+        out.v += (1.0 - w * w) * s * s * 0.5;
+        out.va += s * s * 0.5;
+    }
+    return out;
+}
+
 // The letters' floors: dark blue-grey polished metal, as painted (review round 5, ruling
 // R5-E1, which took out round 4's marbled veins). A soft gradient over the face, noise a
 // letter's stroke or two across in the nut's frame `q`, and faint brushed lines along the
 // strokes: the iso-lines of the letters' distance `g`, so they follow each stroke's edges.
 // `blur`: how far `g` moves across one pixel; where that nears a line's spacing the lines give
-// way to their mean, as a filtered texture.
+// way to their mean, as a filtered texture. Review round 6 (ruling R6-E1, the owner: "bring
+// back just a little bit of the texture in the letters"): faint lighter veins again (`marble`),
+// a fraction of round 4's, their mean taken out so the floors keep their tone.
 fn floor_tone(q: vec3<f32>, g: f32, blur: f32) -> vec3<f32> {
     let soft = 0.15 + 1.6 * noise3(q * 6.0 + vec3<f32>(1.7, 4.1, 2.3));
     let x = g * BRUSH_FREQ;
     let line = noise3(vec3<f32>(x, q.z * 3.0, 0.5)) * 2.0 - 1.0;
     let brush = 1.0 + BRUSH * line * (1.0 - smoothstep(0.25, 0.75, blur * BRUSH_FREQ));
-    return FLOOR * soft * brush;
+    let veins = MARBLE * (marble(q, blur) - MARBLE_MEAN);
+    return max(FLOOR * soft * brush + veins, vec3<f32>(0.0));
 }
+
+// The veins: round 4's marbling (three octaves of noise in the nut's frame; a vein where they
+// cross their middle), fixed to the letters (round 4 looked them up by the reflected ray too, so
+// they swam), with softer edges. `blur`: the pixel's footprint (object units); where it nears a
+// vein's width the veins give way to their mean.
+fn marble(q: vec3<f32>, blur: f32) -> f32 {
+    let x = q * MARBLE_FREQ;
+    let v = noise3(x) * 0.55 + noise3(x * 2.1 + 7.0) * 0.3 + noise3(x * 4.7 + 3.0) * 0.15;
+    let vein = 1.0 - abs(2.0 * v - 1.0);
+    let s = smoothstep(0.88, 0.985, vein) * (0.5 + 0.5 * noise3(x * 0.5 + 11.0));
+    return mix(s, MARBLE_MEAN, smoothstep(0.04, 0.12, blur * MARBLE_FREQ));
+}
+
+// The veins' scale (noise lattices an apothem, round 4's), their colour at full strength
+// (linear: a light violet-grey, as the painting's; round 4's mint was (0.10, 0.14, 0.125)), and
+// their mean over the noise (a CPU copy of it, 60,000 random points).
+const MARBLE_FREQ: f32 = 11.0;
+const MARBLE: vec3<f32> = vec3<f32>(0.027, 0.029, 0.036);
+const MARBLE_MEAN: f32 = 0.158;
 
 // The floors' mean tone (linear): the painted letters' violet-grey, (44, 47, 63) on average.
 const FLOOR: vec3<f32> = vec3<f32>(0.023, 0.024, 0.042);
@@ -776,7 +907,7 @@ fn shade(
     px_dir: vec3<f32>,
     t: f32,
     mat: f32,
-    n: vec3<f32>,
+    n_geo: vec3<f32>,
     ao: f32,
     nut: i32,
     sh: f32,
@@ -785,6 +916,21 @@ fn shade(
     let p = u.eye.xyz + px_dir * t;
     let v = -px_dir;
     let l = u.key.xyz;
+    let nn = u.nuts[nut];
+    let q = to_object(p, nn);
+    // The metal's micro-relief (`relief`) on the bodies and, at `THREAD_GRAIN`, the polished
+    // bore; the letters keep their polished floors. The footprint: the pixel's on the surface
+    // in the nut's units, stretched where the surface is seen edge on.
+    var n = n_geo;
+    var rel = Relief(vec3<f32>(0.0), 1.0, 0.0, 0.0, 1.0);
+    if (mat < 0.5 || mat > 1.5) {
+        let foot = u.misc.y * t / nn.t.w / sqrt(max(abs(dot(n_geo, v)), 0.0025));
+        let no = to_object_dir(n_geo, nn) * nn.t.w;
+        let marks = smoothstep(0.5, 0.8, abs(no.z)) * select(1.0, 0.0, mat > 1.5);
+        rel = relief(q, foot, select(vec2<f32>(1.0), THREAD_GRAIN, mat > 1.5), marks);
+        let gw = nn.c0.xyz * rel.g.x + nn.c1.xyz * rel.g.y + nn.c2.xyz * rel.g.z;
+        n = normalize(n_geo - (gw - n_geo * dot(gw, n_geo)));
+    }
     let ndl = max(dot(n, l), 0.0);
     let fill_l = normalize(FILL_DIR);
     let fill = FILL * (0.35 + 0.65 * max(dot(n, fill_l), 0.0)) * ao;
@@ -795,8 +941,6 @@ fn shade(
     // mostly reflection, so the bore reads bright as in the painting and the thread's flanks
     // band light and dark.
     let r = reflect(px_dir, n);
-    let nn = u.nuts[nut];
-    let q = to_object(p, nn);
     let bl = normalize(BOUNCE_DIR);
     var ks = 0.12;
     var ex = 36.0;
@@ -819,7 +963,14 @@ fn shade(
         let bo = vec3<f32>(dot(nn.c0.xyz, bl), dot(nn.c1.xyz, bl), dot(nn.c2.xyz, bl));
         bounce = BOUNCE * max(dot(n, bl), 0.0) * bore_light(q, bo);
     }
-    let satin = BODY_ALBEDO * kd * limb * (KEY * ndl * sh + fill + bounce)
+    // The grain's roughness. The satin's own lobe is the grain's slopes (`rel.va`) and a
+    // sharper lobe under them, so where the grain is drawn its tilts spread the highlight as
+    // they do, and where it has faded out (`rel.v`) the lobe widens by the same (Toksvig): a face
+    // keeps its tone at any size. The broad unevenness varies it a little.
+    ex *= rel.rough;
+    let ex0 = 1.0 / max(1.0 / ex - rel.va, 0.25 / ex);
+    ex = ex0 / (1.0 + ex0 * rel.v);
+    let satin = BODY_ALBEDO * rel.tone * kd * limb * (KEY * ndl * sh + fill + bounce)
         + (ks + 0.3 * fres) * pow(ndh, ex) * (ex + 8.0) / 40.0 * KEY * sh + env;
     if (mat < 0.5 || mat > 1.5) {
         return satin;
