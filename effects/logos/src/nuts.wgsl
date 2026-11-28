@@ -1,4 +1,5 @@
-// The `endlogo-3d` experiment (review round 4): ENDLOGO's two chamfered hex nuts ray-marched as
+// Smooth ENDLOGO (review round 4's `endlogo-3d` experiment; smooth's ENDLOGO since ruling
+// R7-E1): the two chamfered hex nuts ray-marched as
 // a signed-distance scene at the pose fitted to the painting (`nuts.rs` holds the CPU model and
 // the constants; `nuts_pass.rs` writes `U` and the letters' table).
 //

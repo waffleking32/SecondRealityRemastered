@@ -1,5 +1,5 @@
-//! The `endlogo-3d` experiment's scene (review round 4): ENDLOGO's two chamfered hex nuts as
-//! real geometry, at the pose fitted to the painting. This is the CPU side: the fitted camera
+//! Smooth ENDLOGO's scene (review round 4's `endlogo-3d` experiment, smooth's ENDLOGO since
+//! ruling R7-E1): the two chamfered hex nuts as real geometry, at the pose fitted to the painting. This is the CPU side: the fitted camera
 //! and poses, the nut's dimensions, the engraved letters' outlines, the key light, the moving
 //! camera (review round 6, [`Camera::at`]), the letters' lamps, the metal's grain texture
 //! (review round 6, [`grain_texels`]) and the tables [`crate::nuts_pass`] uploads; `nuts.wgsl`

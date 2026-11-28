@@ -1,4 +1,5 @@
-//! The `endlogo-3d` experiment's GPU side: `nuts.wgsl`'s three passes, every frame (review
+//! Smooth ENDLOGO's nuts on the GPU (review round 4's `endlogo-3d` experiment, smooth's ENDLOGO
+//! since ruling R7-E1): `nuts.wgsl`'s three passes, every frame (review
 //! round 6, ruling R6-E1: the camera moves, so each frame has its own geometry). The geometry
 //! pass stores each pixel's centre surface in an `Rgba32Float` buffer; the edge pass (compute)
 //! marks the pixels whose 3×3 neighbourhood shows an edge and stores four more surfaces inside

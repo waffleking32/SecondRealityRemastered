@@ -154,7 +154,13 @@ pub const SLOTS: [Slot; 21] = [
     ),
     slot(17, "jplogo", 262, Opaque, "the jelly, with its stage"),
     slot(18, "u2e", 1138, Opaque, "the city, the full 4:3 frame"),
-    slot(19, "endlogo", 544, EDGE_BLACK, "the end logo"),
+    slot(
+        19,
+        "endlogo",
+        358,
+        EDGE_BLACK,
+        "the end logo: smooth's 3D nuts at the painting's pose (R7-E1)",
+    ),
     slot(
         RECURSIVE,
         "cred",

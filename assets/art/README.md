@@ -98,7 +98,7 @@ writes the PNG: RGB when opaque, else RGBA with straight alpha (premultiplied on
 | 16 | 3dsinfld | 549 | sky | the night sky cut out down to the ridge; CRED's backdrop behind it |
 | 17 | jplogo | 262 | opaque | the jelly with its stage |
 | 18 | u2e | 1138 | opaque | the full 4:3 frame (the original is letterboxed) |
-| 19 | endlogo | 544 | edge black | |
+| 19 | endlogo | 358 | edge black | smooth's 3D nuts (R7-E1) at the painting's pose, in the hold; was the picture at 544 |
 | 20 | cred | 7429 (screen 20, tau 169) | glow | CRED's own screen, rendered 6 times, each showing the last |
 
 Masks: *edge black* makes the near-black (every channel at most 6/255) connected to the frame's
