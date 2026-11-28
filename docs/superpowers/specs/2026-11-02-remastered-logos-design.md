@@ -363,12 +363,21 @@ off, or in classic, the part is the picture byte for byte.
   bowl, the W's crossing strokes), so the union's distance bound `min(dᵢ)` stays near the true
   depth inside the letter (at least half of it past two fillets) and the floor's fillet and the
   soft shadow see no joints (review round 4's fixes).
-- **Camera and framing.** A pinhole through screen units: the ray through `(x, y)` (units of
-  §4.1's ENDLOGO transform) is `((x − 160)/f, (120 − y)/f, −1)`, so every shape frames the
-  scene by the picture's fit-inside rule.
-- **Light.** A key light from the right, a little in front and low (unit `(0.9, 0.18, 0.4)`
-  at rest), turned about the vertical by −15° → +15° over the hold (ticks 175–542, smoothstep),
-  resting at its ends before and after; a blue fill from the upper left; a studio reflection.
+- **Camera and framing.** A pinhole through screen units: for the fitted camera, the ray
+  through `(x, y)` (units of §4.1's ENDLOGO transform) is `((x − 160)/f, (120 − y)/f, −1)`,
+  so every shape frames the scene by the picture's fit-inside rule. Review round 6 (ruling
+  R6-E1): the camera moves, a pure function of the tick (`nuts::Camera::at`).
+  - It orbits the point between the nuts' centres. Azimuth is −7°·`sin(π (t − 358) / 900)`;
+    elevation is 1.2°·`sin(π (t − 358) / 1400)`.
+  - The push-in and the aim follow the two angles, solved so that the outline's left and right
+    extremes stay put to first order. The FUTURE nut slides in behind the CREW nut, 2.1 % of
+    the 16:9 width, and the camera closes in by 11 % over the part.
+  - It passes through the fitted pose at tick 358.
+  - Both nuts stay in every frame shape, never overhanging the cropped 9:16 and 1:1 frames
+    more than the fit does.
+- **Light.** A key light from the right, a little in front and low (`nuts::KEY`), fixed in
+  the world. Its ±15° sweep over the hold went in review round 6, when the camera started to
+  move. A blue fill from the upper left; a studio reflection.
   Soft shadows (closest-approach penumbra, a plain bore in the shadow scene; inside the bore an
   analytic tube visibility) and five-tap ambient occlusion. The letters' chrome is filtered:
   its streak veins give way to their mean where the lookup moves about a vein's width across a
@@ -377,23 +386,41 @@ off, or in classic, the part is the picture byte for byte.
   reflect six soft mint-white lamps (`nuts::LAMPS`, round 5), each placed where one face's
   floor reflects it at a glow the painting has (the E's top bar, the W's right inner stroke,
   the T bar's left end, the U's right stem, the R's leg on C R, a sheen on F U), its lobe
-  widened by the reflection's sweep across the pixel; the lamps turn with the key light by a
-  twentieth of its sweep. The letters' walls are the body's satin: a light rim where lit, a
-  dark line where not.
-- **Passes.** Per output size: a geometry buffer (`Rgba32Float`: octahedral normal, occlusion,
-  nut·64 + material·16 + distance) and an edge pass (compute) that stores four rotated-grid
-  samples for each pixel whose 3×3 neighbourhood shows a silhouette, material, depth or normal
-  step (room for every pixel up to 2^19 pixels, else 8 %; 1.4 % are edges at 4K). Per frame:
-  shading, the edge pixels averaged over five samples.
+  widened by the reflection's sweep across the pixel. Since round 6 the lamps stand still in
+  the world, 0.2 apothems off their streaks, each lighting only its own face's letters. The
+  lobe is measured as the eye sees the lamp's mirror image in the floor, so the streaks glide
+  0.05–0.10 apothems over their letters as the camera moves. The letters' walls are the
+  body's satin: a light rim where lit, a dark line where not.
+- **Passes.** All every frame since round 6; only the buffers are made once per output size.
+  1. The geometry buffer (`Rgba32Float`: octahedral normal, occlusion, nut·64 + material·16 +
+     distance). Each ray is marched only within the nuts' prisms, found exactly.
+  2. `cs_edges` lists the pixels whose 3×3 neighbourhood shows a silhouette, material, depth
+     or normal step. There is room for every pixel up to 2^19 pixels, else 8 %; 1.7 % are
+     edges at 4K.
+  3. `cs_edge_rays` marches four rotated-grid samples in each, one invocation per sample.
+  4. `cs_edge_shade` lights them and eases the pixel from its centre's colour to the five
+     samples' mean, by a soft edge weight, so pixels do not flicker as edges move.
+  5. `fs_shade` lights the rest.
+
+  The frame takes 7.6–7.8 ms at 3840×2160 and 5.9 ms at 2160×3840 (RTX 3090 through Dozen).
 - **Fades.** The shaded colour's display value goes through `fade::art_fade`: white before 47,
   in over 47–175, out over 542–606, black after, as the picture.
-- **Tests.** `nuts.rs` (pose, silhouette IoU ≥ 0.95, contact, letter placement, sweep, the
-  floor flat across the U's joints, the letters' bound against their depth, the bridges inside
-  the outlines, the chamfer arc and the fillets against the painting, each lamp on its own
-  face) and `tests/nuts_3d.rs` (goldens `endlogo-3d-{96,300,576}-smooth-{320x180, 180x320}`,
-  rendered silhouette IoU ≥ 0.95, the letters' highlights against the painting's per face,
-  whites and blacks, the switch, the caching, the edge buffer's room, no sparkling chrome, an
-  ignored 4K timing).
+- **Tests.**
+  - `nuts.rs`:
+    - the pose, the silhouette IoU ≥ 0.95, the contact and the letter placement;
+    - the floor flat across the U's joints, the letters' bound against their depth, the
+      bridges inside the outlines;
+    - the chamfer arc and the fillets against the painting;
+    - each lamp on its own face, each streak on its letter;
+    - the camera through the fit, smooth, in frame, with parallax.
+  - `tests/nuts_3d.rs`:
+    - goldens `endlogo-3d-{96,300,358,576}-smooth-{320x180, 180x320}`;
+    - rendered silhouette IoU ≥ 0.95 at tick 358;
+    - the faces' tones and the letters' highlights against the painting's, per face;
+    - whites and blacks, and the switch;
+    - each frame has its own geometry, and the edge buffer has room;
+    - no sparkling chrome;
+    - an ignored 4K timing, every frame at its own tick.
 
 ### 4.5 JPLOGO
 
