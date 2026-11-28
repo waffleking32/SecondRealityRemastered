@@ -1,9 +1,11 @@
 //! The `endlogo-3d` experiment's scene (review round 4): ENDLOGO's two chamfered hex nuts as
 //! real geometry, at the pose fitted to the painting. This is the CPU side: the fitted camera
-//! and poses, the nut's dimensions, the engraved letters' outlines, the key light's sweep and
-//! the tables [`crate::nuts_pass`] uploads; `nuts.wgsl` ray-marches the same scene.
+//! and poses, the nut's dimensions, the engraved letters' outlines, the key light, the moving
+//! camera (review round 6, [`Camera::at`]), the letters' lamps and the tables
+//! [`crate::nuts_pass`] uploads; `nuts.wgsl` ray-marches the same scene.
 //!
-//! Coordinates. The camera is a pinhole at the origin looking down −Z, X right, Y up. A ray
+//! Coordinates. The fitted camera is a pinhole at the origin looking down −Z, X right, Y up
+//! (the world's frame; the moving camera passes through it at [`FIT_TICK`]). A ray
 //! through screen units `(x, y)` (the 320 × 240 reference screen of [`crate::pass::transform`],
 //! `y` = 0.6·row) has the direction `((x − 160)/f, (120 − y)/f, −1)`: the painting's framing,
 //! so 16:9 and 9:16 frame it by the same fit-inside rule as the picture. A nut's object frame
@@ -648,18 +650,7 @@ pub fn face_point(index: usize, s: f64, z: f64, depth: f64) -> [f64; 3] {
 
 // ---- The light ----
 
-/// The hold (ticks): the key light sweeps from −[`SWEEP_DEG`] to +[`SWEEP_DEG`] in azimuth
-/// over it, eased; before it, during the fade-in, it rests at −; after it, at +.
-pub const SWEEP: (f64, f64) = (175.0, 542.0);
-pub const SWEEP_DEG: f64 = 15.0;
-
-/// The key light's azimuth offset in degrees at tick `t`.
-pub fn sweep_deg(t: f64) -> f64 {
-    let x = ((t - SWEEP.0) / (SWEEP.1 - SWEEP.0)).clamp(0.0, 1.0);
-    SWEEP_DEG * (2.0 * x * x * (3.0 - 2.0 * x) - 1.0)
-}
-
-/// The key light's direction (toward the light) at the sweep's centre: from the right, a
+/// The key light's direction (toward the light), fixed in the world: from the right, a
 /// little in front and a little below, so the faces read as in the painting: brightest the
 /// CREW nut's front-right face (E W), then R E, T U and the lower chamfers; the C R face, F U
 /// and the CREW nut's end face and upper chamfer (which it only grazes) in the blue fill. Review
@@ -668,14 +659,138 @@ pub fn sweep_deg(t: f64) -> f64 {
 /// the painting's faces, `the_faces_take_the_paintings_tones`).
 pub const KEY: [f64; 3] = [0.92, -0.2, 0.38];
 
-/// The key light's unit direction at tick `t`: [`KEY`] turned about the world's vertical.
-pub fn key_light(t: f64) -> [f64; 3] {
-    let a = sweep_deg(t).to_radians();
+/// The key light's unit direction. Review round 6 (ruling R6-E1): the light stays where it is
+/// and the camera moves; until then it swept ±15° about the vertical over the hold, through
+/// [`KEY`] at its middle.
+pub fn key_light() -> [f64; 3] {
+    normalize(KEY)
+}
+
+// ---- The camera (review round 6, ruling R6-E1) ----
+
+/// The tick at which the moving camera passes through the fitted pose: the middle of the hold.
+pub const FIT_TICK: f64 = 358.0;
+
+/// The camera's path (ruling R6-E1): an orbit about [`pivot`], slow and eased through the whole
+/// part, fastest at the fit. Its azimuth is [`ORBIT_DEG`]·`s(t)`, `s(t) = sin(ω (t − FIT_TICK))`
+/// with ω = π / (2 [`PATH_QUARTER`]) (about −0.95 at tick 0, +0.76 at 607); its elevation
+/// [`RISE_DEG`]·`sin(ω_e (t − FIT_TICK))` on a slower rhythm, so the path is a gentle curve. The
+/// camera swings right (and a little down) to the fit and on to the left, so the FUTURE nut
+/// slides from beside the CREW nut toward behind it.
+pub const PATH_QUARTER: f64 = 450.0;
+pub const ORBIT_DEG: f64 = -7.0;
+pub const RISE_DEG: f64 = 1.2;
+pub const RISE_QUARTER: f64 = 700.0;
+/// The push-in and the aim follow the orbit: the eye's distance to the pivot is times
+/// `1 + PUSH_AZ·az + PUSH_EL·el` and the camera turns about its own vertical by
+/// `AIM_AZ·az + AIM_EL·el` (radians), solved so that the two nuts' outline keeps its left and
+/// right extremes to first order. The framing rule crops the picture to its painted width in a
+/// frame narrower than 294 : 240 (9:16, 1:1), where the fitted nuts touch both sides; the orbit
+/// alone would push one nut out on one side of the fit. So as the FUTURE nut slides in behind
+/// the CREW nut the camera moves in (11 % nearer over the part), and the outline shrinks a little
+/// on both sides of the fit (`the_nuts_stay_in_frame`).
+pub const PUSH_AZ: f64 = 0.553_83;
+pub const PUSH_EL: f64 = 0.002_599;
+pub const AIM_AZ: f64 = -0.009_262;
+pub const AIM_EL: f64 = 0.004_932;
+
+/// The point the camera orbits: between the two nuts' centres.
+pub fn pivot() -> [f64; 3] {
+    let [crew, future] = poses();
+    std::array::from_fn(|i| (crew.t[i] + future.t[i]) / 2.0)
+}
+
+/// The path's parameter at tick `t`.
+pub fn path(t: f64) -> f64 {
+    (PI / (2.0 * PATH_QUARTER) * (t - FIT_TICK)).sin()
+}
+
+fn rot_y(a: f64) -> M3 {
     let (c, s) = (a.cos(), a.sin());
-    let k = KEY;
-    let v = [c * k[0] + s * k[2], k[1], -s * k[0] + c * k[2]];
-    let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
-    v.map(|x| x / l)
+    [[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]]
+}
+
+fn rot_x(a: f64) -> M3 {
+    let (c, s) = (a.cos(), a.sin());
+    [[1.0, 0.0, 0.0], [0.0, c, -s], [0.0, s, c]]
+}
+
+fn apply(m: &M3, v: [f64; 3]) -> [f64; 3] {
+    std::array::from_fn(|i| m[i][0] * v[0] + m[i][1] * v[1] + m[i][2] * v[2])
+}
+
+/// A pinhole camera: its eye in the world and its axes (the columns of `r`: right, up and
+/// backward, so it looks down its −z), with the fitted focal length [`FOCAL`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Camera {
+    pub eye: [f64; 3],
+    pub r: M3,
+}
+
+impl Camera {
+    /// The pose fitted to the painting: the world's own frame.
+    pub fn fitted() -> Camera {
+        Camera {
+            eye: [0.0; 3],
+            r: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+        }
+    }
+
+    /// The camera at tick `t` (a pure function of the tick): orbited about [`pivot`] by the
+    /// path's azimuth and elevation, pushed toward it, and turned by the aim.
+    pub fn at(t: f64) -> Camera {
+        let az = (ORBIT_DEG * path(t)).to_radians();
+        let el = (RISE_DEG * (PI / (2.0 * RISE_QUARTER) * (t - FIT_TICK)).sin()).to_radians();
+        Camera::orbit(
+            az,
+            el,
+            1.0 + PUSH_AZ * az + PUSH_EL * el,
+            AIM_AZ * az + AIM_EL * el,
+        )
+    }
+
+    /// The fitted camera orbited about [`pivot`] by azimuth `az` (about the vertical) and
+    /// elevation `el` (radians), its distance to the pivot times `k`, then turned about its own
+    /// vertical by `aim`.
+    pub fn orbit(az: f64, el: f64, k: f64, aim: f64) -> Camera {
+        let q = mul(&rot_y(az), &rot_x(el));
+        let c = pivot();
+        let back = apply(&q, c.map(|v| -v));
+        Camera {
+            eye: std::array::from_fn(|i| c[i] + k * back[i]),
+            r: mul(&q, &rot_y(aim)),
+        }
+    }
+
+    /// A world point in the camera's frame.
+    pub fn view(&self, p: [f64; 3]) -> [f64; 3] {
+        let v = sub(p, self.eye);
+        let r = &self.r;
+        std::array::from_fn(|i| r[0][i] * v[0] + r[1][i] * v[1] + r[2][i] * v[2])
+    }
+
+    /// A world point to screen units, as [`project`] does for the fitted camera.
+    pub fn project(&self, p: [f64; 3]) -> (f64, f64) {
+        project(self.view(p))
+    }
+
+    /// A camera-frame direction in the world.
+    pub fn world_dir(&self, v: [f64; 3]) -> [f64; 3] {
+        apply(&self.r, v)
+    }
+}
+
+/// The two nuts' projected extent through `cam` in screen units: (left, right, top, bottom).
+pub fn extent(cam: &Camera) -> (f64, f64, f64, f64) {
+    let pts = outline_points();
+    let mut e = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
+    for pose in poses() {
+        for &q in &pts {
+            let (x, y) = cam.project(pose.world(q));
+            e = (e.0.min(x), e.1.max(x), e.2.min(y), e.3.max(y));
+        }
+    }
+    e
 }
 
 // ---- The letters' highlights (review round 5) ----
@@ -744,15 +859,22 @@ pub const LAMPS: [Lamp; 8] = [
 /// The lamps' colour: the painted streaks' near-white mint, (235, 255, 227) in linear light.
 pub const LAMP_COLOUR: [f64; 3] = [0.83, 1.0, 0.77];
 
-/// How far the lamps turn with the key light's sweep: a twentieth, ±0.75°, so each streak
-/// glides a little over its face during the hold (`each_lamp_lights_its_own_face`) instead of
-/// leaving it.
-pub const LAMP_TURN: f64 = 0.05;
+/// How far each lamp stands off its streak, in apothems, along the ray its floor reflects there
+/// (review round 6, ruling R6-E1). The lamps are fixed in the world while the camera moves, so
+/// each streak glides over its floor as the view turns: a lamp at infinity would let it glide as
+/// far as the eye moves (half a face and more over the camera's path, off its letters); one this
+/// close to the face holds the glide to a fraction of a stroke's length
+/// (`each_streak_stays_on_its_letter`).
+pub const LAMP_DISTANCE: f64 = 0.2;
 
-/// A lamp's lobe in the world at a tick: its axis (unit), the unit direction (perpendicular to
-/// it) in which the streak runs, and the lobe's angular σ along and across it (radians).
+/// A lamp's lobe in the world: the lamp's position, the axis (unit: the direction from the
+/// fitted camera to the streak's centre), the unit direction (perpendicular to it) in which the
+/// streak runs, and the lobe's angular σ along and across it (radians, as the eye sees them). A
+/// floor point sees the lobe at its [`mirror_offset`], measured along `along` and
+/// `axis × along`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LampFrame {
+    pub position: [f64; 3],
     pub axis: [f64; 3],
     pub along: [f64; 3],
     pub sigma_along: f64,
@@ -760,23 +882,41 @@ pub struct LampFrame {
 }
 
 impl Lamp {
-    /// The lamp's direction (unit, world) at tick `t`: the reflection, off its face's flat
-    /// floor, of the view ray through its streak's centre, turned about the vertical by
-    /// [`LAMP_TURN`] of the key light's sweep.
-    pub fn direction(&self, t: f64) -> [f64; 3] {
-        turn(floor_reflection(self.face, self.s, self.z), t)
+    /// The lamp in the world: [`LAMP_DISTANCE`] out from its streak's centre along the ray the
+    /// floor there reflects for the fitted camera.
+    pub fn position(&self) -> [f64; 3] {
+        self.position_at(LAMP_DISTANCE)
     }
 
-    /// The lamp's lobe at tick `t`: shaped so that the floor reflects it as the streak. The
-    /// reflection's rate of turn along the streak's direction on the face and across it
-    /// (finite differences) carry the streak's σ on the face to angles.
-    pub fn frame(&self, t: f64) -> LampFrame {
-        let r0 = floor_reflection(self.face, self.s, self.z);
+    fn position_at(&self, distance: f64) -> [f64; 3] {
+        let (p, r) = floor_reflection([0.0; 3], self.face, self.s, self.z);
+        std::array::from_fn(|i| p[i] + distance * r[i])
+    }
+
+    /// The lamp's lobe: shaped so that, from the fitted camera, the floor reflects it as the
+    /// streak. The offset's rate of change along the streak's direction on the face and across
+    /// it (finite differences) carries the streak's σ on the face to angles.
+    pub fn frame(&self) -> LampFrame {
+        self.frame_at(LAMP_DISTANCE)
+    }
+
+    fn frame_at(&self, distance: f64) -> LampFrame {
+        let position = self.position_at(distance);
+        let r0 = normalize(floor_point(self.face, self.s, self.z).0);
         let (ca, sa) = (self.axis.to_radians().cos(), self.axis.to_radians().sin());
         let e = 1e-4;
         let rate = |ds: f64, dz: f64| {
-            let a = floor_reflection(self.face, self.s + e * ds, self.z + e * dz);
-            let b = floor_reflection(self.face, self.s - e * ds, self.z - e * dz);
+            let at = |k: f64| {
+                lamp_offset(
+                    position,
+                    [0.0; 3],
+                    self.face,
+                    self.s + k * ds,
+                    self.z + k * dz,
+                )
+                .expect("the lamp is in front of its own floor")
+            };
+            let (a, b) = (at(e), at(-e));
             std::array::from_fn::<f64, 3, _>(|i| (a[i] - b[i]) / (2.0 * e))
         };
         let ta = rate(ca, sa);
@@ -785,32 +925,68 @@ impl Lamp {
         let along = normalize(sub(ta, scale(r0, dot(ta, r0))));
         let across = cross(r0, along);
         LampFrame {
-            axis: turn(r0, t),
-            along: turn(along, t),
+            position,
+            axis: r0,
+            along,
             sigma_along: self.along * dot(ta, along).abs(),
             sigma_across: self.across * dot(tc, across).abs(),
         }
     }
+
+    /// The lobe's offset `(along, across)` in radians at face point `(s, z)` of lettered face
+    /// `face`'s floor seen from `eye` (0 at the streak's centre for the fitted camera); `None`
+    /// where that floor cannot reflect the lamp.
+    pub fn offset(
+        &self,
+        f: &LampFrame,
+        eye: [f64; 3],
+        face: usize,
+        s: f64,
+        z: f64,
+    ) -> Option<(f64, f64)> {
+        let v = lamp_offset(f.position, eye, face, s, z)?;
+        Some((dot(v, f.along), dot(v, cross(f.axis, f.along))))
+    }
 }
 
-/// The reflection, off lettered face `face`'s flat floor at `(s, z)`, of the view ray there.
-fn floor_reflection(face: usize, s: f64, z: f64) -> [f64; 3] {
+/// A point of lettered face `face`'s flat floor at `(s, z)` in the world, and the reflection
+/// there of the ray from `eye`.
+fn floor_reflection(eye: [f64; 3], face: usize, s: f64, z: f64) -> ([f64; 3], [f64; 3]) {
+    let (p, n) = floor_point(face, s, z);
+    let d = normalize(sub(p, eye));
+    (p, sub(d, scale(n, 2.0 * dot(d, n))))
+}
+
+/// A point of lettered face `face`'s flat floor at `(s, z)` in the world, and the floor's
+/// normal.
+fn floor_point(face: usize, s: f64, z: f64) -> ([f64; 3], [f64; 3]) {
     let face = &FACES[face];
     let pose = poses()[face.nut];
     let p = pose.world(face_point(face.index, s, z, ENGRAVE_DEPTH));
     let a = PI / 3.0 * face.index as f64;
     let n = pose.world([a.cos(), a.sin(), 0.0]);
     let o = pose.world([0.0, 0.0, 0.0]);
-    let n = normalize(sub(n, o));
-    let d = normalize(p);
-    sub(d, scale(n, 2.0 * dot(d, n)))
+    (p, normalize(sub(n, o)))
 }
 
-/// `v` turned about the vertical by [`LAMP_TURN`] of the key light's sweep at tick `t`.
-fn turn(v: [f64; 3], t: f64) -> [f64; 3] {
-    let a = (LAMP_TURN * sweep_deg(t)).to_radians();
-    let (c, s) = (a.cos(), a.sin());
-    [c * v[0] + s * v[2], v[1], -s * v[0] + c * v[2]]
+/// The lamp at `lamp` as a floor point `p` with normal `n` mirrors it, seen from `eye`: the
+/// direction to `p` less the direction to the lamp's mirror image in the floor's plane. Zero
+/// where the floor reflects the lamp into the eye; as the eye moves, the place where it is
+/// zero moves as a mirror's reflection does. `None` where the lamp is behind the floor's plane
+/// (the floor cannot reflect it). (`nuts.wgsl`'s `lamps`.)
+pub fn mirror_offset(lamp: [f64; 3], eye: [f64; 3], p: [f64; 3], n: [f64; 3]) -> Option<[f64; 3]> {
+    let h = dot(sub(lamp, p), n);
+    if h <= 0.0 {
+        return None;
+    }
+    let image = sub(lamp, scale(n, 2.0 * h));
+    Some(sub(normalize(sub(p, eye)), normalize(sub(image, eye))))
+}
+
+/// [`mirror_offset`] at face point `(s, z)` of lettered face `face`'s floor.
+fn lamp_offset(lamp: [f64; 3], eye: [f64; 3], face: usize, s: f64, z: f64) -> Option<[f64; 3]> {
+    let (p, n) = floor_point(face, s, z);
+    mirror_offset(lamp, eye, p, n)
 }
 
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
@@ -1271,21 +1447,152 @@ mod tests {
         }
     }
 
+    /// The camera passes through the fitted pose at the middle of the hold, exactly.
     #[test]
-    fn the_sweep_rests_then_eases_across() {
-        assert_eq!(sweep_deg(0.0), -SWEEP_DEG);
-        assert_eq!(sweep_deg(SWEEP.0), -SWEEP_DEG);
-        assert!(sweep_deg((SWEEP.0 + SWEEP.1) / 2.0).abs() < 1e-12);
-        assert_eq!(sweep_deg(SWEEP.1), SWEEP_DEG);
-        assert_eq!(sweep_deg(700.0), SWEEP_DEG);
-        let mut last = -SWEEP_DEG;
-        for k in 0..=600 {
-            let a = sweep_deg(f64::from(k));
-            assert!(a >= last && a - last < 0.2, "tick {k}");
-            last = a;
+    fn the_camera_passes_through_the_fit() {
+        let c = Camera::at(FIT_TICK);
+        let fit = Camera::fitted();
+        for i in 0..3 {
+            assert!(c.eye[i].abs() < 1e-12, "{:?}", c.eye);
+            for j in 0..3 {
+                assert!((c.r[i][j] - fit.r[i][j]).abs() < 1e-12, "{:?}", c.r);
+            }
         }
-        let l = key_light(300.0);
-        assert!(((l[0] * l[0] + l[1] * l[1] + l[2] * l[2]).sqrt() - 1.0).abs() < 1e-12);
+        let q = [0.3, -0.4, 0.2];
+        let p = poses()[0].world(q);
+        let (a, b) = (c.project(p), project(p));
+        assert!((a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9);
+    }
+
+    /// The camera's eye and axes as one vector, for differencing.
+    fn camera_state(t: f64) -> [f64; 12] {
+        let c = Camera::at(t);
+        std::array::from_fn(|i| {
+            if i < 3 {
+                c.eye[i]
+            } else {
+                c.r[(i - 3) / 3][(i - 3) % 3]
+            }
+        })
+    }
+
+    /// A slow, smooth, continuous move through the whole part: the position and its velocity
+    /// change by small steps tick to tick (no jump, no kink), the camera never stops between
+    /// the white (tick 47) and the black (606), and it is fastest in the hold.
+    #[test]
+    fn the_camera_moves_smoothly() {
+        let h = 0.05;
+        let vel = |t: f64| -> [f64; 12] {
+            let (a, b) = (camera_state(t + h), camera_state(t - h));
+            std::array::from_fn(|i| (a[i] - b[i]) / (2.0 * h))
+        };
+        let norm = |v: &[f64]| v[..3].iter().map(|x| x * x).sum::<f64>().sqrt();
+        let (mut fastest, mut slowest) = (0.0f64, f64::MAX);
+        let mut last_p = camera_state(-20.0);
+        let mut last_v = vel(-20.0);
+        let mut k = -20.0;
+        while k <= 640.0 {
+            let p = camera_state(k);
+            let v = vel(k);
+            for i in 0..12 {
+                assert!((p[i] - last_p[i]).abs() < 2e-3, "a jump at tick {k}");
+                assert!((v[i] - last_v[i]).abs() < 2e-5, "a kink at tick {k}");
+            }
+            if (47.0..=606.0).contains(&k) {
+                fastest = fastest.max(norm(&v));
+                slowest = slowest.min(norm(&v));
+            }
+            (last_p, last_v) = (p, v);
+            k += 0.5;
+        }
+        eprintln!("the eye moves {slowest:.5} to {fastest:.5} apothems a tick");
+        assert!(slowest > 0.25 * fastest, "{slowest} against {fastest}");
+        assert!(fastest < 4e-3, "{fastest}");
+        // A pure function of the tick.
+        assert_eq!(Camera::at(123.25), Camera::at(123.25));
+    }
+
+    /// The output's extent in screen units `(left, right, top, bottom)` at aspect `w : h`, by
+    /// the picture's framing rule.
+    fn frame_extent(w: u32, h: u32) -> (f64, f64, f64, f64) {
+        let (w, h) = (w * 120, h * 120);
+        let v = crate::pass::transform(
+            crate::timeline::Kind::End,
+            &srr_core::Framing {
+                width: w,
+                height: h,
+            },
+            srr_core::Style::Smooth,
+        );
+        let (x0, y0) = (f64::from(v[2]), f64::from(v[3]));
+        (
+            x0,
+            x0 + f64::from(v[0]) * f64::from(w),
+            y0,
+            y0 + f64::from(v[1]) * f64::from(h),
+        )
+    }
+
+    /// Both nuts stay inside the frame along the whole path, in every shape: by at least a
+    /// fiftieth of the frame's width or height on each side, or, on a side where the fitted
+    /// pose itself comes closer (the framing rule crops the picture to its painted width,
+    /// 12–306, in a frame narrower than 294 : 240, and the fitted FUTURE nut reaches 307.9),
+    /// never closer than the fitted pose does there. Tested on the projected outline (the hull
+    /// of the end circles, the chamfer arcs and the corners) every half tick.
+    #[test]
+    fn the_nuts_stay_in_frame() {
+        let fit = extent(&Camera::fitted());
+        let margins = |e: (f64, f64, f64, f64), f: (f64, f64, f64, f64)| {
+            [e.0 - f.0, f.1 - e.1, e.2 - f.2, f.3 - e.3]
+        };
+        for (w, h) in [(16, 9), (9, 16), (4, 3), (1, 1), (21, 9)] {
+            let f = frame_extent(w, h);
+            let need: Vec<f64> = margins(fit, f)
+                .iter()
+                .enumerate()
+                .map(|(i, &m)| {
+                    let span = if i < 2 { f.1 - f.0 } else { f.3 - f.2 };
+                    m.min(span / 50.0)
+                })
+                .collect();
+            let mut worst = [f64::MAX; 4];
+            for k in 0..=1214 {
+                let m = margins(extent(&Camera::at(f64::from(k) / 2.0)), f);
+                for i in 0..4 {
+                    worst[i] = worst[i].min(m[i]);
+                }
+            }
+            eprintln!(
+                "{w}:{h}: margins (left, right, top, bottom) at the fit {:.2?}, worst {:.2?}",
+                margins(fit, f),
+                worst
+            );
+            for i in 0..4 {
+                assert!(worst[i] >= need[i] - 1e-6, "{w}:{h} side {i}: {}", worst[i]);
+            }
+        }
+    }
+
+    /// The parallax is plain: over the part the FUTURE nut's centre slides against the CREW
+    /// nut's by a few percent of the 16:9 frame's width (427 screen units), and both nuts turn.
+    #[test]
+    fn the_nuts_slide_against_each_other() {
+        let sep = |t: f64| {
+            let c = Camera::at(t);
+            let [a, b] = poses().map(|p| c.project(p.world([0.0; 3])));
+            (b.0 - a.0, b.1 - a.1)
+        };
+        let (a, b) = (sep(47.0), sep(606.0));
+        let slide = (b.0 - a.0).hypot(b.1 - a.1);
+        let width = {
+            let f = frame_extent(16, 9);
+            f.1 - f.0
+        };
+        eprintln!(
+            "FUTURE against CREW: {slide:.1} units, {:.1} % of the 16:9 width",
+            100.0 * slide / width
+        );
+        assert!((0.015..0.05).contains(&(slide / width)), "{slide}");
     }
 
     #[test]
@@ -1293,92 +1600,169 @@ mod tests {
         let src = include_str!("nuts.wgsl");
         let n = LAMPS.len();
         assert!(src.contains(&format!("const N_LAMPS: i32 = {n};")));
-        assert!(src.contains(&format!("lamps: array<vec4<f32>, {}>,", 3 * n)));
+        assert!(src.contains(&format!("lamps: array<vec4<f32>, {}>,", 4 * n)));
     }
 
-    fn angle(a: [f64; 3], b: [f64; 3]) -> f64 {
-        (a[0] * b[0] + a[1] * b[1] + a[2] * b[2])
-            .clamp(-1.0, 1.0)
-            .acos()
-            .to_degrees()
-    }
-
-    /// Each lamp lights only its own face: over the sweep, every other lettered face's floor
-    /// reflects directions at least four of the lobe's widest σ away from its axis (its core
-    /// under e⁻⁸ of the peak there, its glow under a fifth of its own), and its own face's
-    /// floor keeps reflecting the lamp's axis somewhere (the streak glides across the face, it
-    /// does not leave it). The drift over the hold, measured: 0.10–0.42 apothems.
-    #[test]
-    fn each_lamp_lights_its_own_face() {
-        let lim = (PI / 6.0).tan();
-        let grid = |face: usize| -> Vec<(f64, f64, [f64; 3])> {
-            let mut v = Vec::new();
-            for j in 0..=48 {
-                let z = -HEIGHT / 2.0 + HEIGHT * f64::from(j) / 48.0;
-                for i in 0..=48 {
-                    let s = -lim + 2.0 * lim * f64::from(i) / 48.0;
-                    v.push((s, z, floor_reflection(face, s, z)));
-                }
-            }
-            v
+    /// Where the floor of lamp `lamp`'s face reflects it most, seen from `eye`: the face point
+    /// `(s, z)` of the least lobe offset (in σ) within 0.4 × 0.3 apothems of the painted
+    /// streak, and that offset.
+    fn streak_centre(lamp: &Lamp, f: &LampFrame, eye: [f64; 3]) -> (f64, f64, f64) {
+        let k = |s: f64, z: f64| {
+            let (x, y) = lamp.offset(f, eye, lamp.face, s, z).expect("in front");
+            (x / f.sigma_along).powi(2) + (y / f.sigma_across).powi(2)
         };
-        let grids: Vec<_> = (0..FACES.len()).map(grid).collect();
-        for (k, lamp) in LAMPS.iter().enumerate() {
-            let mut glow = Vec::new();
-            let f = lamp.frame((SWEEP.0 + SWEEP.1) / 2.0);
-            let widest = f.sigma_along.max(f.sigma_across).to_degrees();
-            for t in [0.0, (SWEEP.0 + SWEEP.1) / 2.0, 700.0] {
-                let d = lamp.direction(t);
-                for (f, g) in grids.iter().enumerate() {
-                    let (nearest, s, z) = g
-                        .iter()
-                        .map(|&(s, z, r)| (angle(r, d), s, z))
-                        .fold((f64::MAX, 0.0, 0.0), |a, b| if b.0 < a.0 { b } else { a });
-                    if f == lamp.face {
-                        assert!(nearest < 0.2, "lamp {k} off its face at {t}: {nearest:.2}°");
-                        glow.push((s, z));
-                    } else {
-                        assert!(
-                            nearest > 4.0 * widest,
-                            "lamp {k} reaches face {f}: {nearest:.2}° (σ {widest:.2}°)"
-                        );
-                    }
+        let (mut best, mut bs, mut bz) = (f64::MAX, 0.0, 0.0);
+        for j in 0..=120 {
+            for i in 0..=160 {
+                let s = lamp.s - 0.4 + 0.8 * f64::from(i) / 160.0;
+                let z = lamp.z - 0.3 + 0.6 * f64::from(j) / 120.0;
+                let v = k(s, z);
+                if v < best {
+                    (best, bs, bz) = (v, s, z);
                 }
             }
-            let drift = (glow[2].0 - glow[0].0).hypot(glow[2].1 - glow[0].1);
-            eprintln!(
-                "lamp {k}: on its face at ({:+.2},{:+.2}), σ {:.2}° × {:.2}°, drifting {drift:.2} over the hold",
-                glow[1].0,
-                glow[1].1,
-                f.sigma_along.to_degrees(),
-                f.sigma_across.to_degrees()
+        }
+        (bs, bz, best.sqrt())
+    }
+
+    /// The ticks the lamps' tests follow the camera through.
+    const PATH_TICKS: [f64; 7] = [0.0, 100.0, 200.0, FIT_TICK, 450.0, 542.0, 607.0];
+
+    /// The share of lamp `lamp`'s lobe, as its face's floor sees it from `eye`, that falls on
+    /// the letters (inside them by more than their fillets): the streak's weight on a 141 × 101
+    /// grid of the face about the painted streak.
+    fn on_letters(lamp: &Lamp, f: &LampFrame, eye: [f64; 3]) -> f64 {
+        let pieces = face_pieces(&FACES[lamp.face]);
+        let mut on = 0.0;
+        for j in 0..=100 {
+            for i in 0..=140 {
+                let s = lamp.s - 0.5 + f64::from(i) / 140.0;
+                let z = lamp.z - 0.35 + 0.7 * f64::from(j) / 100.0;
+                if letters_distance(&pieces, s, z) < -0.012 {
+                    let (x, y) = lamp.offset(f, eye, lamp.face, s, z).expect("in front");
+                    on +=
+                        (-0.5 * ((x / f.sigma_along).powi(2) + (y / f.sigma_across).powi(2))).exp();
+                }
+            }
+        }
+        on
+    }
+
+    /// Review round 6: the lamps stay in the world and the streaks glide over their letters as
+    /// the camera moves. Along the path each streak's centre glides (by at least 0.03 apothems
+    /// and at most 0.15) and stays on its letter: the lobe's weight on the letters stays at
+    /// least 40 % of what it is at the fit, where the streak is the painted one. Measured: the
+    /// glides 0.05–0.09 apothems, the weight kept 0.46 (the W's stroke, which the camera's
+    /// sideways move crosses) to 0.93. A lamp at infinity would glide 0.8–1.0 apothems and
+    /// leave every letter; one an apothem off its face, 0.22–0.41, keeping 0–73 %.
+    #[test]
+    fn each_streak_stays_on_its_letter() {
+        for (k, lamp) in LAMPS.iter().enumerate() {
+            let f = lamp.frame();
+            let centres: Vec<(f64, f64, f64)> = PATH_TICKS
+                .iter()
+                .map(|&t| streak_centre(lamp, &f, Camera::at(t).eye))
+                .collect();
+            let at_fit = centres[3];
+            assert!(
+                (at_fit.0 - lamp.s).abs() < 0.006 && (at_fit.1 - lamp.z).abs() < 0.006,
+                "lamp {k} at the fit: {at_fit:?}"
             );
-            assert!(drift < 0.5, "lamp {k}: {drift}");
+            let first = centres[0];
+            let last = centres[centres.len() - 1];
+            let drift = (last.0 - first.0).hypot(last.1 - first.1);
+            let fit = on_letters(lamp, &f, [0.0; 3]);
+            let kept = PATH_TICKS
+                .iter()
+                .map(|&t| on_letters(lamp, &f, Camera::at(t).eye) / fit)
+                .fold(f64::MAX, f64::min);
+            eprintln!(
+                "lamp {k}: from ({:+.3},{:+.3}) to ({:+.3},{:+.3}), {drift:.3} apothems; on its letter at least {kept:.2} of the fit's",
+                first.0, first.1, last.0, last.1
+            );
+            assert!((0.03..0.15).contains(&drift), "lamp {k}: {drift}");
+            assert!(kept >= 0.4, "lamp {k} leaves its letter: {kept}");
+            for c in &centres {
+                assert!(c.2 < 0.5, "lamp {k}: the floor never reflects it ({})", c.2);
+            }
         }
     }
 
-    /// A lamp's frame carries its streak to the floor: stepping σ along the streak's direction
-    /// on the face turns the floor's reflection by σ_along along the lobe's `along` axis, and
-    /// stepping σ across turns it by σ_across across it.
+    /// Each lamp lights only its own face: along the camera's path, every other lettered
+    /// face's letters see the lamp at least four σ off the lobe's centre (in σ along and across:
+    /// its core under e⁻⁸ of the peak there, its glow under a fifth of its own).
+    #[test]
+    fn each_lamp_lights_its_own_face() {
+        let lim = (PI / 6.0).tan();
+        for (k, lamp) in LAMPS.iter().enumerate() {
+            let f = lamp.frame();
+            let mut nearest = (f64::MAX, 0, 0.0);
+            for &t in &PATH_TICKS {
+                let eye = Camera::at(t).eye;
+                for face in (0..FACES.len()).filter(|&i| i != lamp.face) {
+                    let pieces = face_pieces(&FACES[face]);
+                    for j in 0..=60 {
+                        let z = -HEIGHT / 2.0 + HEIGHT * f64::from(j) / 60.0;
+                        for i in 0..=80 {
+                            let s = -lim + 2.0 * lim * f64::from(i) / 80.0;
+                            if letters_distance(&pieces, s, z) > 0.0 {
+                                continue;
+                            }
+                            let Some((x, y)) = lamp.offset(&f, eye, face, s, z) else {
+                                continue;
+                            };
+                            let d = (x / f.sigma_along).hypot(y / f.sigma_across);
+                            if d < nearest.0 {
+                                nearest = (d, face, t);
+                            }
+                        }
+                    }
+                }
+            }
+            if nearest.0 < f64::MAX {
+                eprintln!(
+                    "lamp {k}: the nearest other letters (face {} at tick {}) {:.1} σ off",
+                    nearest.1, nearest.2, nearest.0
+                );
+            } else {
+                eprintln!("lamp {k}: no other letters' floor faces it");
+            }
+            assert!(nearest.0 > 4.0, "lamp {k}: {nearest:?}");
+        }
+    }
+
+    /// A lamp's frame carries its streak to the floor: from the fitted camera, stepping σ
+    /// along the streak's direction on the face moves the lobe's offset by σ_along along
+    /// `along`, and stepping σ across moves it by σ_across across it.
     #[test]
     fn a_lamps_lobe_is_its_streak() {
         for lamp in &LAMPS {
-            let f = lamp.frame((SWEEP.0 + SWEEP.1) / 2.0);
+            let f = lamp.frame();
             let (ca, sa) = (lamp.axis.to_radians().cos(), lamp.axis.to_radians().sin());
-            let a = floor_reflection(
-                lamp.face,
-                lamp.s + lamp.along * ca,
-                lamp.z + lamp.along * sa,
-            );
-            let c = floor_reflection(
-                lamp.face,
-                lamp.s - lamp.across * sa,
-                lamp.z + lamp.across * ca,
-            );
-            let across = cross(f.axis, f.along);
-            assert!((dot(a, f.along).abs() / f.sigma_along - 1.0).abs() < 0.02);
-            assert!((dot(c, across).abs() / f.sigma_across - 1.0).abs() < 0.05);
-            assert!(dot(a, across).abs() < 0.2 * f.sigma_along);
+            let fit = [0.0; 3];
+            let a = lamp
+                .offset(
+                    &f,
+                    fit,
+                    lamp.face,
+                    lamp.s + lamp.along * ca,
+                    lamp.z + lamp.along * sa,
+                )
+                .unwrap();
+            let c = lamp
+                .offset(
+                    &f,
+                    fit,
+                    lamp.face,
+                    lamp.s - lamp.across * sa,
+                    lamp.z + lamp.across * ca,
+                )
+                .unwrap();
+            let o = lamp.offset(&f, fit, lamp.face, lamp.s, lamp.z).unwrap();
+            assert!(o.0.abs() < 1e-12 && o.1.abs() < 1e-12);
+            assert!((a.0.abs() / f.sigma_along - 1.0).abs() < 0.05, "{a:?}");
+            assert!((c.1.abs() / f.sigma_across - 1.0).abs() < 0.05, "{c:?}");
+            assert!(a.1.abs() < 0.2 * f.sigma_along);
         }
     }
 }

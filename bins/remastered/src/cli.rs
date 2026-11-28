@@ -93,8 +93,9 @@ pub struct Cli {
     pub bit_depth: BitDepth,
 
     /// Switch on an experimental look to try, by name (repeatable): endlogo-3d (ENDLOGO's two
-    /// nuts as real 3D geometry with a threaded bore and a sweeping light, smooth only). The
-    /// default looks are unchanged without it. Applies to the window, the menu and exports.
+    /// nuts as real 3D geometry with a threaded bore, seen by a slowly orbiting camera, smooth
+    /// only). The default looks are unchanged without it. Applies to the window, the menu and
+    /// exports.
     #[arg(long = "experiment", value_name = "NAME")]
     pub experiment: Vec<Experiment>,
 

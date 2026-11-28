@@ -2,17 +2,19 @@
 // a signed-distance scene at the pose fitted to the painting (`nuts.rs` holds the CPU model and
 // the constants; `nuts_pass.rs` writes `U` and the letters' table).
 //
-// Three passes. The camera never moves, so the first two run only when the output size changes:
-// `fs_geometry` marches one ray through each pixel's centre and stores its surface (normal,
-// ambient occlusion, nut, material, distance) in a float target; `cs_edges` marks the pixels
-// whose 3×3 neighbourhood shows an edge (silhouette, material, depth or normal step) and
-// stores four more surfaces inside each. `fs_shade` runs every frame: it lights the stored
-// surfaces (the key light sweeps, so only its soft shadow is marched per frame) and averages an
-// edge pixel's five.
+// Every frame (review round 6, ruling R6-E1: the camera moves, so each frame has its own
+// geometry): `fs_geometry` marches one ray through each pixel's centre, within the nuts'
+// prisms only, and stores its surface (normal, ambient occlusion, nut, material, distance) in a
+// float target; `cs_edges` lists the pixels whose 3×3 neighbourhood shows an edge (silhouette,
+// material, depth or normal step); `cs_edge_rays` marches four more samples inside each and
+// `cs_edge_shade` lights and blends them, one invocation a sample and a pixel, so the work is
+// dense; `fs_shade` lights every other pixel's centre (the key light's soft shadow marched) and
+// applies the fade.
 //
-// World: camera at the origin looking down −Z, units of the CREW nut's apothem. A nut's object
-// point q maps to p = scale·R·q + t. Colours are linear light; the part's fade is applied to the
-// display value (`fade::art_fade`), as the picture's.
+// World: units of the CREW nut's apothem, the fitted camera at the origin looking down −Z; the
+// moving camera (`nuts::Camera::at`) is `u.eye` and its axes. A nut's object point q maps to
+// p = scale·R·q + t. Colours are linear light; the part's fade is applied to the display value
+// (`fade::art_fade`), as the picture's.
 
 const PI: f32 = 3.14159265358979;
 const TAU: f32 = 6.28318530717959;
@@ -57,10 +59,16 @@ struct U {
     // xy: the fade (k, t), display = mix(k, shaded, t); zw: the output size in pixels.
     fade: vec4<f32>,
     nuts: array<Nut, 2>,
+    // The camera at this frame (`nuts::Camera::at`): its eye (xyz) and its axes in the world
+    // (right, up, backward).
+    eye: vec4<f32>,
+    cam_x: vec4<f32>,
+    cam_y: vec4<f32>,
+    cam_z: vec4<f32>,
     // Per lamp (`nuts::LAMPS`, `nuts::Lamp::frame`): its axis (xyz) and the lobe's σ along
     // the streak (w, radians); the streak's direction (xyz) and the σ across it (w); its colour
-    // times its peak.
-    lamps: array<vec4<f32>, 24>,
+    // times its peak (rgb) and its face (w: nut·6 + side); its position in the world (xyz).
+    lamps: array<vec4<f32>, 32>,
 };
 
 // The studio's lamps (`nuts::LAMPS`).
@@ -77,8 +85,13 @@ const N_LAMPS: i32 = 8;
 @group(2) @binding(0) var<storage, read_write> edge_count: atomic<u32>;
 @group(2) @binding(1) var<storage, read_write> edge_index_rw: array<u32>;
 @group(2) @binding(2) var<storage, read_write> edge_subs_rw: array<vec4<f32>>;
+// Per edge slot: its pixel (x, `edge_pixel`), its soft edge weight (y, `cs_edge_shade`) and
+// the depths its samples search (zw), for `cs_edge_rays`;
+// its colour, for `fs_shade` (`cs_edge_shade`, linear).
+@group(2) @binding(3) var<storage, read_write> edge_list: array<vec4<f32>>;
+@group(2) @binding(4) var<storage, read_write> edge_colour_rw: array<vec4<f32>>;
 @group(3) @binding(0) var<storage, read> edge_index: array<u32>;
-@group(3) @binding(1) var<storage, read> edge_subs: array<vec4<f32>>;
+@group(3) @binding(1) var<storage, read> edge_colour: array<vec4<f32>>;
 const NONE: u32 = 0xffffffffu;
 
 @vertex
@@ -100,25 +113,75 @@ fn smin(a: f32, b: f32, k: f32) -> f32 {
 // ---- Geometry ----
 
 // The letters on (nut, face) at face coordinates (s, z): a distance bound, negative inside.
-fn letters(nut: i32, face: i32, p: vec2<f32>) -> f32 {
+// A letter whose cell (`nuts_pass::letter_table`'s boxes) lies `cutoff` and `CELL_MARGIN` or
+// more away is not evaluated; its cell's distance stands in for it. So wherever the result is
+// under `cutoff` it is the letters' own bound (review round 6: the letters were most of the
+// cost of a step near a lettered face). The margin covers the pieces' bound, which falls short
+// of the true distance off a sharp corner.
+fn letters(nut: i32, face: i32, p: vec2<f32>, cutoff: f32) -> f32 {
     let e = table[nut * 6 + face];
     let first = i32(e.x);
     let count = i32(e.y);
+    let split = i32(e.z);
     var g = 1e9;
-    for (var k = 0; k < count; k++) {
-        let at = 12 + 5 * (first + k);
-        let ring = table[at];
-        var d = -1e9;
-        if (ring.w >= 0.0) {
-            d = abs(length(p - ring.xy) - ring.z) - ring.w;
+    for (var l = 0; l < 2; l++) {
+        let cell = table[12 + 2 * (nut * 6 + face) + l];
+        let out = abs(p - cell.xy) - cell.zw;
+        let boxed = length(max(out, vec2<f32>(0.0))) + min(max(out.x, out.y), 0.0);
+        if (boxed >= cutoff + CELL_MARGIN) {
+            g = min(g, boxed);
+            continue;
         }
-        for (var j = 1; j <= 4; j++) {
-            let pl = table[at + j];
-            d = max(d, dot(pl.xy, p) + pl.z);
+        var k0 = 0;
+        var k1 = split;
+        if (l == 1) {
+            k0 = split;
+            k1 = count;
         }
-        g = min(g, d);
+        for (var k = k0; k < k1; k++) {
+            let at = 36 + 5 * (first + k);
+            let ring = table[at];
+            var d = -1e9;
+            if (ring.w >= 0.0) {
+                d = abs(length(p - ring.xy) - ring.z) - ring.w;
+            }
+            for (var j = 1; j <= 4; j++) {
+                let pl = table[at + j];
+                d = max(d, dot(pl.xy, p) + pl.z);
+            }
+            g = min(g, d);
+        }
     }
     return g;
+}
+
+const CELL_MARGIN: f32 = 0.02;
+
+// The six side faces' outward normals, face i at 60°·i.
+const FACE_N: array<vec2<f32>, 6> = array<vec2<f32>, 6>(
+    vec2<f32>(1.0, 0.0),
+    vec2<f32>(0.5, 0.8660254),
+    vec2<f32>(-0.5, 0.8660254),
+    vec2<f32>(-1.0, 0.0),
+    vec2<f32>(-0.5, -0.8660254),
+    vec2<f32>(0.5, -0.8660254),
+);
+
+// The side face whose plane `xy` is farthest out of (0–5): the sector it lies in.
+fn sector_of(xy: vec2<f32>) -> i32 {
+    let a = dot(xy, FACE_N[0]);
+    let b = dot(xy, FACE_N[1]);
+    let c = dot(xy, FACE_N[2]);
+    var i = select(3, 0, a >= 0.0);
+    var best = abs(a);
+    if (abs(b) > best) {
+        best = abs(b);
+        i = select(4, 1, b >= 0.0);
+    }
+    if (abs(c) > best) {
+        i = select(5, 2, c >= 0.0);
+    }
+    return i;
 }
 
 // One nut in its object frame: (distance in apothems, material).
@@ -126,12 +189,10 @@ fn letters(nut: i32, face: i32, p: vec2<f32>) -> f32 {
 // scene, see `soft_shadow`).
 fn nut_map(q: vec3<f32>, nut: i32, threaded: bool) -> vec2<f32> {
     let half = u.cam.y;
-    let ang = atan2(q.y, q.x);
-    let sector = round(ang / (PI / 3.0));
-    let a0 = sector * (PI / 3.0);
-    let n0 = vec2<f32>(cos(a0), sin(a0));
-    let n1 = vec2<f32>(cos(a0 + PI / 3.0), sin(a0 + PI / 3.0));
-    let n2 = vec2<f32>(cos(a0 - PI / 3.0), sin(a0 - PI / 3.0));
+    let face = sector_of(q.xy);
+    let n0 = FACE_N[face];
+    let n1 = FACE_N[(face + 1) % 6];
+    let n2 = FACE_N[(face + 5) % 6];
     let d0 = dot(q.xy, n0) - 1.0;
     let hex = smax(d0, max(dot(q.xy, n1), dot(q.xy, n2)) - 1.0, R_CORNER);
     let r = length(q.xy);
@@ -146,10 +207,10 @@ fn nut_map(q: vec3<f32>, nut: i32, threaded: bool) -> vec2<f32> {
     let rim = u.bore.x;
     if (r < rim + 0.05) {
         let pitch = u.bore.w;
-        let ph = fract(q.z / pitch - ang / TAU);
-        let e = abs(ph - 0.5) * pitch;
         var rs = u.bore.y;
         if (threaded) {
+            let ph = fract(q.z / pitch - atan2(q.y, q.x) / TAU);
+            let e = abs(ph - 0.5) * pitch;
             rs -= clamp((e - pitch / 16.0) * SQRT3, 0.0, u.bore.z);
         }
         rs = max(rs, rim - (half - az));
@@ -160,11 +221,11 @@ fn nut_map(q: vec3<f32>, nut: i32, threaded: bool) -> vec2<f32> {
         d = smax(d, hole, R_BORE);
     }
 
-    // The engraved letters on this face.
-    let face = (i32(sector) + 6) % 6;
+    // The engraved letters on this face. The carve changes nothing (`smax` leaves `d`) where
+    // the letters are `R_LETTER − d` or more away, so they need not be closer than that.
     if (table[nut * 6 + face].y > 0.0 && d0 > -0.08 && d0 < 0.1) {
         let fp = vec2<f32>(dot(q.xy, vec2<f32>(-n0.y, n0.x)), q.z);
-        let g = letters(nut, face, fp);
+        let g = letters(nut, face, fp, R_LETTER - d);
         let carve = smin(-g, d0 + u.misc.x, R_LETTER);
         if (g < 0.0 && d0 < -0.002) {
             mat = LETTER;
@@ -173,6 +234,7 @@ fn nut_map(q: vec3<f32>, nut: i32, threaded: bool) -> vec2<f32> {
     }
     return vec2<f32>(d, mat);
 }
+
 
 fn to_object(p: vec3<f32>, n: Nut) -> vec3<f32> {
     let v = p - n.t.xyz;
@@ -226,35 +288,164 @@ fn span(o: vec3<f32>, d: vec3<f32>) -> vec2<f32> {
     return s;
 }
 
+// The ray through output pixel position `px`, in the world (from the eye, `u.eye`).
 fn ray_dir(px: vec2<f32>) -> vec3<f32> {
     let s = px * u.view.xy + u.view.zw;
     let f = u.cam.x;
-    return normalize(vec3<f32>((s.x - 160.0) / f, (120.0 - s.y) / f, -1.0));
+    let c = normalize(vec3<f32>((s.x - 160.0) / f, (120.0 - s.y) / f, -1.0));
+    return c.x * u.cam_x.xyz + c.y * u.cam_y.xyz + c.z * u.cam_z.xyz;
 }
+
+fn to_object_dir(v: vec3<f32>, n: Nut) -> vec3<f32> {
+    return vec3<f32>(dot(n.c0.xyz, v), dot(n.c1.xyz, v), dot(n.c2.xyz, v)) / n.t.w;
+}
+
+// The span (enter, leave) of the ray `o + d·t` over nut `i`'s hex prism (its three pairs of
+// side faces and its end faces) widened by `m` apothems; leave < enter where it misses. Every
+// surface of the nut lies inside the prism: the fillets, the chamfer, the bore and the letters
+// only take material away.
+fn prism(o: vec3<f32>, d: vec3<f32>, i: i32, m: f32) -> vec2<f32> {
+    let n = u.nuts[i];
+    let q = to_object(o, n);
+    let v = to_object_dir(d, n);
+    let axes = array<vec3<f32>, 4>(
+        vec3<f32>(1.0, 0.0, 0.0),
+        vec3<f32>(0.5, 0.8660254, 0.0),
+        vec3<f32>(-0.5, 0.8660254, 0.0),
+        vec3<f32>(0.0, 0.0, 1.0),
+    );
+    var lo = -1e9;
+    var hi = 1e9;
+    for (var k = 0; k < 4; k++) {
+        let lim = select(1.0, u.cam.y, k == 3) + m;
+        let qo = dot(q, axes[k]);
+        let vd = dot(v, axes[k]);
+        if (abs(vd) < 1e-9) {
+            if (abs(qo) > lim) {
+                return vec2<f32>(1e9, -1e9);
+            }
+            continue;
+        }
+        let t0 = (-lim - qo) / vd;
+        let t1 = (lim - qo) / vd;
+        lo = max(lo, min(t0, t1));
+        hi = min(hi, max(t0, t1));
+    }
+    return vec2<f32>(lo, hi);
+}
+
+// The primary rays' over-relaxation (`march_in`).
+const OMEGA: f32 = 1.4;
+
+// How far the primary rays' prisms are widened: under the hit tolerance (a quarter pixel,
+// 3·10⁻⁴ apothems at 4K), so a ray that meets a flat face starts on it. Sphere tracing toward a
+// plane seen at a grazing angle closes in by only `1 − cos` a step: started a hundredth out,
+// the CREW nut's end face took twenty steps.
+const PRISM_MARGIN: f32 = 1e-4;
 
 struct Hit {
     t: f32,
     mat: f32,
     hit: bool,
+    nut: i32,
 };
 
-// Marches `d` over [t0, t1] (clipped to the bounding spheres).
+// Marches the ray from the eye along `d` over [t0, t1], every frame (review round 6: the
+// camera moves). Only within the two nuts' prisms (`prism`, found exactly): a ray that misses
+// both costs nothing, one that meets a side face starts on it, and the sphere tracing is left
+// to where the detail is (the chamfer, the fillets, the letters, the bore). In a prism only that
+// nut is evaluated, and a step never passes where the other's prism begins.
 fn march_in(d: vec3<f32>, t0: f32, t1: f32) -> Hit {
-    var out = Hit(0.0, BODY, false);
-    let s = span(vec3<f32>(0.0), d);
-    let end = min(s.y, t1);
-    if (end < 0.0) {
+    var out = Hit(0.0, BODY, false, 0);
+    let o = u.eye.xyz;
+    let a = prism(o, d, 0, PRISM_MARGIN);
+    let b = prism(o, d, 1, PRISM_MARGIN);
+    let has_a = a.x <= a.y && a.y > 0.0;
+    let has_b = b.x <= b.y && b.y > 0.0;
+    var end = -1.0;
+    var start = 1e9;
+    if (has_a) {
+        end = a.y;
+        start = a.x;
+    }
+    if (has_b) {
+        end = max(end, b.y);
+        start = min(start, b.x);
+    }
+    end = min(end, t1);
+    var t = max(max(start, t0), 0.0);
+    if (t > end) {
         return out;
     }
     let pix = u.misc.y;
-    var t = max(s.x, t0);
+    // Over-relaxed (Keinert et al. 2014): steps of `OMEGA` times the distance, and where the
+    // spheres before and after a step do not overlap (it may have passed a surface), back to a
+    // plain step from the previous point.
+    var omega = OMEGA;
+    var prev_h = 0.0;
+    var step = 0.0;
     for (var i = 0; i < 192; i++) {
-        let h = map(d * t);
-        if (h.x < 0.25 * pix * t) {
-            out = Hit(t, h.y, true);
-            break;
+        let in_a = has_a && t >= a.x && t <= a.y;
+        let in_b = has_b && t >= b.x && t <= b.y;
+        if (!in_a && !in_b) {
+            // Between the prisms: on to the next one ahead.
+            var next = 1e9;
+            if (has_a && a.x > t) {
+                next = a.x;
+            }
+            if (has_b && b.x > t) {
+                next = min(next, b.x);
+            }
+            if (next > end) {
+                break;
+            }
+            t = next;
+            prev_h = 0.0;
+            step = 0.0;
+            continue;
         }
-        t += h.x;
+        let p = o + d * t;
+        var h = vec2<f32>(1e9, BODY);
+        var which = 0;
+        var relax = omega;
+        if (in_a) {
+            let q = to_object(p, u.nuts[0]);
+            let r = nut_map(q, 0, true);
+            h = vec2<f32>(r.x * u.nuts[0].t.w, r.y);
+            relax = select(1.0, relax, length(q.xy) > u.bore.x + 0.1);
+        }
+        if (in_b) {
+            let q = to_object(p, u.nuts[1]);
+            relax = select(1.0, relax, length(q.xy) > u.bore.x + 0.1);
+            let r = nut_map(q, 1, true);
+            if (r.x * u.nuts[1].t.w < h.x) {
+                h = vec2<f32>(r.x * u.nuts[1].t.w, r.y);
+                which = 1;
+            }
+        }
+        let fail = omega > 1.0 && h.x + prev_h < step;
+        if (fail) {
+            t -= step;
+            step = prev_h;
+            omega = 1.0;
+        } else {
+            if (h.x < 0.25 * pix * t) {
+                out = Hit(t, h.y, true, which);
+                break;
+            }
+            // Plain steps where the two prisms overlap (near the contact the rays pass close to
+            // both nuts) and in the bores (the thread's distance is a looser bound): there the
+            // relaxed steps' hits flickered as the camera moved.
+            step = h.x * select(1.0, relax, in_a != in_b);
+            prev_h = h.x;
+        }
+        if (!in_b && has_b && b.x > t) {
+            step = min(step, b.x - t);
+        }
+        if (!in_a && has_a && a.x > t) {
+            step = min(step, a.x - t);
+        }
+        t += step;
         if (t > end) {
             break;
         }
@@ -262,17 +453,18 @@ fn march_in(d: vec3<f32>, t0: f32, t1: f32) -> Hit {
     return out;
 }
 
-fn march(d: vec3<f32>) -> Hit {
-    return march_in(d, 0.0, 1e9);
-}
-
-fn normal_at(p: vec3<f32>, t: f32) -> vec3<f32> {
+// The normal of nut `nut`'s surface at `p` (the tetrahedron of differences, a pixel wide).
+fn normal_at(p: vec3<f32>, t: f32, nut: i32) -> vec3<f32> {
     let e = max(1.0 * u.misc.y * t, 8e-4);
     let k = vec2<f32>(1.0, -1.0);
-    return normalize(
-        k.xyy * dist(p + k.xyy * e) + k.yyx * dist(p + k.yyx * e) + k.yxy * dist(p + k.yxy * e)
-            + k.xxx * dist(p + k.xxx * e),
+    let n = u.nuts[nut];
+    let f = vec4<f32>(
+        nut_map(to_object(p + k.xyy * e, n), nut, true).x,
+        nut_map(to_object(p + k.yyx * e, n), nut, true).x,
+        nut_map(to_object(p + k.yxy * e, n), nut, true).x,
+        nut_map(to_object(p + k.xxx * e, n), nut, true).x,
     );
+    return normalize(k.xyy * f.x + k.yyx * f.y + k.yxy * f.z + k.xxx * f.w);
 }
 
 fn occlusion(p: vec3<f32>, n: vec3<f32>) -> f32 {
@@ -286,29 +478,102 @@ fn occlusion(p: vec3<f32>, n: vec3<f32>) -> f32 {
     return clamp(1.0 - 2.2 * occ, 0.0, 1.0);
 }
 
-fn soft_shadow(p: vec3<f32>, l: vec3<f32>) -> f32 {
-    let s = span(p, l);
-    if (s.y < 0.0) {
-        return 1.0;
-    }
-    // Marched through the scene without the thread's crests (a plain bore at the root radius;
-    // the bore's own surfaces are lit by `bore_light`). The penumbra comes from the ray's
-    // closest approach between two steps (Aaltonen's estimate), not just at the steps, so it
-    // does not band where the steps fall. The steps are at least 0.004 apothems (about five
-    // pixels on the CREW nut at 4K; review round 5's lower key grazes C R and the lower faces,
-    // where finer steps crept along the surface at 1.2 ms a frame more).
+// A nut's solid (the hex prism, the end slab and the chamfer cones; no fillets, bore or
+// letters) in its object frame: a distance bound, cheap (review round 6).
+fn solid(q: vec3<f32>) -> f32 {
+    let a = abs(q.xy);
+    let hex = max(a.x, dot(a, vec2<f32>(0.5, 0.8660254))) - 1.0;
+    let az = abs(q.z);
+    let cone = (length(q.xy) - u.cam.z - (u.cam.y - az) * u.cam.w) * 0.5;
+    return max(max(hex, az - u.cam.y), cone);
+}
+
+// How far the shadow rays' prisms are widened: a ray passing this close to the other nut
+// still darkens in its penumbra.
+const SHADOW_MARGIN: f32 = 0.3;
+
+// The key light's soft shadow at `p` on nut `nut` (`letter`: on a letter's floor or wall). The
+// penumbra is the least of `6 h / t` along the ray (h the distance to the scene at t). Review
+// round 6 (every frame has its own geometry now, so the shadows had to get cheaper; before, one
+// march crept through the whole scene at steps of at least 0.004):
+// - Its own nut is convex but for its letters and its bore, so the ray leaves it at once: the
+//   nut (`nut_map` unthreaded) is sampled at five distances out to where the ray leaves the
+//   nuts' bounding spheres, as far as the old march went. From a letter's floor or wall the ray
+//   is first followed out of the engraving in the face's plane (below). (Skipping the samples
+//   where the plane the ray leaves alone keeps `6 h / t` at 1 or more was exact for the true
+//   distance, but the distance bound falls short of it near the edges, which the old march
+//   darkened; the skip's threshold flickered as the camera turned.)
+// - The other nut is marched, as its solid, only within its prism widened by `SHADOW_MARGIN`,
+//   the penumbra from the ray's closest approach between two steps (Aaltonen's estimate), so it
+//   does not band where the steps fall.
+// The bore's own surfaces are lit by `bore_light` instead.
+fn soft_shadow(p: vec3<f32>, l: vec3<f32>, nut: i32, letter: bool) -> f32 {
+    let no = u.nuts[nut];
+    let nf = u.nuts[1 - nut];
     var res = 1.0;
-    var t = 0.01;
-    var ph = 1e10;
-    for (var i = 0; i < 96; i++) {
-        let h = map_scene(p + l * t, false).x;
-        let y = h * h / (2.0 * ph);
-        let d = sqrt(max(h * h - y * y, 0.0));
-        res = min(res, 6.0 * d / max(t - y, 1e-4));
-        ph = h;
-        t += clamp(h, 0.004, 0.12);
-        if (t > s.y || res < 0.002) {
-            break;
+    var t_out = 0.0;
+    if (letter) {
+        // Out of the engraving: until the ray is past the face's plane by two fillets. In the
+        // face's plane, along the light's direction there, the steps are the way to the
+        // letter's outline (`letters`), not to the floor the ray leaves, so they are few; the
+        // distance to the material at each step is to the walls while the ray is below the
+        // face, to the outline's top edge above it.
+        let q = to_object(p, no);
+        let face = sector_of(q.xy);
+        let n0 = FACE_N[face];
+        let tn = vec2<f32>(-n0.y, n0.x);
+        let lo = to_object_dir(l, no) * no.t.w;
+        let nl = dot(lo.xy, n0);
+        if (nl <= 0.0) {
+            return 0.0;
+        }
+        let below = 1.0 - dot(q.xy, n0);
+        let along = vec2<f32>(dot(lo.xy, tn), lo.z);
+        let fp = vec2<f32>(dot(q.xy, tn), q.z);
+        let end = min(below + 2.0 * R_LETTER, 0.6 * nl / no.t.w) / nl;
+        t_out = end * no.t.w;
+        var t = 0.01 / no.t.w;
+        for (var i = 0; i < 24; i++) {
+            let a = -letters(nut, face, fp + along * t, 0.05);
+            let z = t * nl - below;
+            var h = a;
+            if (z > 0.0) {
+                h = select(z, length(vec2<f32>(a, z)), a > 0.0);
+            }
+            res = min(res, 6.0 * h / t);
+            t += clamp(h, 0.004, 0.12);
+            if (t > end || res < 0.002) {
+                break;
+            }
+        }
+        // The floor the ray rose from: its penumbra `6 (h₀ + t·nl) / t` is least at the end.
+        res = min(res, 6.0 * (max(u.misc.x - below, 0.0) + end * nl) / end);
+    }
+    let far = span(p, l).y;
+    for (var k = 0; k < 5; k++) {
+        var t = 0.02 * pow(3.0, f32(k));
+        if (k == 4) {
+            t = far;
+        }
+        if (t > t_out && t <= far) {
+            let h = nut_map(to_object(p + l * t, no), nut, false).x * no.t.w;
+            res = min(res, 6.0 * h / t);
+        }
+    }
+    let other = prism(p, l, 1 - nut, SHADOW_MARGIN);
+    if (other.x <= other.y && other.y > 0.0 && res > 0.002) {
+        var t = max(other.x, 0.01);
+        var ph = 1e10;
+        for (var i = 0; i < 48; i++) {
+            let h = solid(to_object(p + l * t, nf)) * nf.t.w;
+            let y = h * h / (2.0 * ph);
+            let e = sqrt(max(h * h - y * y, 0.0));
+            res = min(res, 6.0 * e / max(t - y, 1e-4));
+            ph = h;
+            t += clamp(h, 0.004, 0.12);
+            if (t > other.y || res < 0.002) {
+                break;
+            }
         }
     }
     let r = clamp(res, 0.0, 1.0);
@@ -383,23 +648,38 @@ const BRUSH_FREQ: f32 = 300.0;
 const BRUSH: f32 = 0.08;
 
 // The lamps the letters' floors reflect (review round 5: the painting's highlights in the
-// text), in the reflected direction `r`. Each is a long narrow lobe, so a flat floor reflects
-// it as a streak along its stroke (`nuts::Lamp::frame`), with a softer glow around the core.
-// Both are widened on each axis by `blur`, the angle the reflection sweeps across the pixel,
-// with their energy kept: on a flat floor that is the pixel's own angle, far under a lobe; on
-// a fillet, whose normal turns within a pixel, a lobe spreads to a faint band instead of
-// lighting the pixels whose one sample caught it.
-fn lamps(r: vec3<f32>, blur: f32) -> vec3<f32> {
+// text) at the floor point `p` with normal `n`. Each is a long narrow lobe, so a flat floor
+// reflects it as a streak along its stroke (`nuts::Lamp::frame`), with a softer glow around the
+// core. Review round 6: the lamps stand still in the world, close to their faces, and the camera
+// moves; a lamp's lobe is measured as the eye sees it, between the direction to `p` and the
+// direction to the lamp's mirror image in the surface's plane (`nuts::mirror_offset`), so the
+// streak glides over its floor as a reflection does. Both the core and the glow are widened on
+// each axis by how far that offset moves across the pixel, with their energy kept: the pixel's
+// own angle, and the image's swing where the normal turns within the pixel (`spread`, radians):
+// on a flat floor far under a lobe; on a fillet a lobe spreads to a faint band instead of
+// lighting the pixels whose one sample caught it. Each lamp lights only the letters of its own
+// face (`face`: nut·6 + side), as `nuts::Lamp` places it; the others' floors see it four of its
+// σ and more away (`each_lamp_lights_its_own_face`).
+fn lamps(p: vec3<f32>, n: vec3<f32>, spread: f32, face: i32) -> vec3<f32> {
     var c = vec3<f32>(0.0);
-    let b2 = blur * blur;
+    let to_p = normalize(p - u.eye.xyz);
     for (var i = 0; i < N_LAMPS; i++) {
-        let a = u.lamps[3 * i];
-        let t = u.lamps[3 * i + 1];
-        if (dot(r, a.xyz) <= 0.0) {
+        if (i32(u.lamps[4 * i + 2].w) != face) {
             continue;
         }
-        let x = dot(r, t.xyz);
-        let y = dot(r, cross(a.xyz, t.xyz));
+        let a = u.lamps[4 * i];
+        let t = u.lamps[4 * i + 1];
+        let pos = u.lamps[4 * i + 3].xyz;
+        let h = dot(pos - p, n);
+        if (h <= 0.0) {
+            continue;
+        }
+        let w = pos - 2.0 * h * n - u.eye.xyz;
+        let off = to_p - normalize(w);
+        let x = dot(off, t.xyz);
+        let y = dot(off, cross(a.xyz, t.xyz));
+        let blur = u.misc.y + 2.0 * spread * length(pos - p) / length(w);
+        let b2 = blur * blur;
         let sa = a.w * a.w;
         let sc = t.w * t.w;
         let ga = GLOW_SCALE * GLOW_SCALE * sa;
@@ -408,7 +688,7 @@ fn lamps(r: vec3<f32>, blur: f32) -> vec3<f32> {
         let core = sqrt(sa * sc / ((sa + b2) * (sc + b2))) * exp(-0.5 * pow(k, 1.5));
         let glow = sqrt(ga * gc / ((ga + b2) * (gc + b2)))
             * exp(-0.5 * (x * x / (ga + b2) + y * y / (gc + b2)));
-        c += u.lamps[3 * i + 2].rgb * (core + GLOW * glow);
+        c += u.lamps[4 * i + 2].rgb * (core + GLOW * glow);
     }
     return c;
 }
@@ -487,7 +767,7 @@ fn key_shadow(p: vec3<f32>, n: vec3<f32>, t: f32, mat: f32, nut: i32) -> f32 {
     }
     // Off the surface by the hit tolerance and then some, so the march never shadows the
     // surface it starts on (acne at the grazing key light).
-    return soft_shadow(p + n * (0.004 + 2.0 * u.misc.y * t), l) * fade;
+    return soft_shadow(p + n * (0.004 + 2.0 * u.misc.y * t), l, nut, mat > 0.5) * fade;
 }
 
 // Shades a surface; `sh` is its key-light visibility (`key_shadow`); `nl` the length of its
@@ -502,7 +782,7 @@ fn shade(
     sh: f32,
     nl: f32,
 ) -> vec3<f32> {
-    let p = px_dir * t;
+    let p = u.eye.xyz + px_dir * t;
     let v = -px_dir;
     let l = u.key.xyz;
     let ndl = max(dot(n, l), 0.0);
@@ -556,12 +836,12 @@ fn shade(
     let sector = round(atan2(q.y, q.x) / (PI / 3.0));
     let a0 = sector * (PI / 3.0);
     let face = (i32(sector) + 6) % 6;
-    let g = letters(nut, face, vec2<f32>(dot(q.xy, vec2<f32>(-sin(a0), cos(a0))), q.z));
+    let g = letters(nut, face, vec2<f32>(dot(q.xy, vec2<f32>(-sin(a0), cos(a0))), q.z), 0.05);
     let tone = floor_tone(q, g, foot / nn.t.w) * (0.4 + 0.6 * ao);
     // No highlight of the key light itself: the key now lies almost where E W's floor reflects
     // (review round 5), and the painting's highlights are the lamps'.
     let chrome = vec3<f32>(0.02, 0.02, 0.03) * (KEY * ndl * sh + fill) + tone
-        + lamps(r, u.misc.y + 2.0 * spread) * (0.4 + 0.6 * ao) * smoothstep(0.008, 0.025, -g);
+        + lamps(p, n, spread, nut * 6 + face) * (0.4 + 0.6 * ao) * smoothstep(0.008, 0.025, -g);
     // The walls are the same dark metal with the body's satin light on it, so the wall that
     // faces a light reads as a thin bright rim along the letter, as painted, and the one turned
     // away stays dark: by how far the normal (in the nut's frame) turns from the face's toward
@@ -574,23 +854,34 @@ fn shade(
 
 // One ray's surface, encoded as the geometry buffer: (oct normal xy, occlusion, code), code −1
 // for a miss, else nut·64 + material·16 + t. `t0`, `t1` bound the march.
-fn encode_ray(px: vec2<f32>, t0: f32, t1: f32) -> vec4<f32> {
+// `c`: the pixel's centre for an edge sample (whose occlusion the sample takes where it lies on
+// the same surface, within 0.03 in depth: the occlusion is smooth across a pixel), else a miss.
+fn encode_ray(px: vec2<f32>, t0: f32, t1: f32, c: Surface) -> vec4<f32> {
     let d = ray_dir(px);
     let hit = march_in(d, t0, t1);
     if (!hit.hit) {
         return vec4<f32>(0.0, 0.0, 0.0, -1.0);
     }
-    let p = d * hit.t;
-    let n = normal_at(p, hit.t);
-    let nut = map(p).z;
-    return vec4<f32>(oct_encode(n), occlusion(p, n), nut * 64.0 + hit.mat * 16.0 + hit.t);
+    let p = u.eye.xyz + d * hit.t;
+    let n = normal_at(p, hit.t, hit.nut);
+    let nut = f32(hit.nut);
+    var ao = c.ao;
+    if (!(c.hit && c.nut == nut && c.mat == hit.mat && abs(c.t - hit.t) < 0.03)) {
+        ao = occlusion(p, n);
+    }
+    return vec4<f32>(oct_encode(n), ao, nut * 64.0 + hit.mat * 16.0 + hit.t);
+}
+
+// No surface.
+fn no_surface() -> Surface {
+    return Surface(false, vec3<f32>(0.0), 0.0, 0.0, 0.0, 0.0);
 }
 
 // ---- Pass 1: the geometry buffer ----
 
 @fragment
 fn fs_geometry(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
-    return encode_ray(pos.xy, 0.0, 1e9);
+    return encode_ray(pos.xy, 0.0, 1e9, no_surface());
 }
 
 // ---- Pass 2: shading ----
@@ -619,16 +910,28 @@ fn decode_surface(g: vec4<f32>) -> Surface {
     return Surface(true, oct_decode(g.xy), g.z, nut, mat, rest - mat * 16.0);
 }
 
-fn differs(a: Surface, b: Surface, pix_t: f32) -> bool {
+// How much of an edge two neighbouring surfaces make: 1 across a silhouette or a change of nut
+// or material, and toward a step in depth (0.01 + 3 pixels' footprint) or a turn of the normal
+// (cos 0.9, 26°). Review round 6: it was all or nothing at the step and the turn, and with
+// the camera moving a pixel beside a crease or a fillet flipped between its centre's colour
+// and its five samples' mean; now it eases in from 0.9 of the step and from cos `EDGE_SOFT`
+// (22°), and the pixel's colour eases from the one to the other (`cs_edge_shade`).
+fn edge_weight(a: Surface, b: Surface, pix_t: f32) -> f32 {
     if (a.hit != b.hit) {
-        return true;
+        return 1.0;
     }
     if (!a.hit) {
-        return false;
+        return 0.0;
     }
-    return a.nut != b.nut || a.mat != b.mat || abs(a.t - b.t) > 0.01 + 3.0 * pix_t
-        || dot(a.n, b.n) < 0.9;
+    if (a.nut != b.nut || a.mat != b.mat) {
+        return 1.0;
+    }
+    let step = 0.01 + 3.0 * pix_t;
+    let depth = smoothstep(0.9 * step, step, abs(a.t - b.t));
+    let turn = 1.0 - smoothstep(0.9, EDGE_SOFT, dot(a.n, b.n));
+    return max(depth, turn);
 }
+const EDGE_SOFT: f32 = 0.93;
 
 // Rotated-grid offsets inside the pixel, with the centre the fifth sample.
 const SS: array<vec2<f32>, 4> = array<vec2<f32>, 4>(
@@ -654,7 +957,8 @@ fn cs_edges(@builtin(global_invocation_id) id: vec3<u32>) {
     let ip = vec2<i32>(id.xy);
     let at = id.y * size.x + id.x;
     let c = surface(ip);
-    var edge = false;
+    var w = 0.0;
+    var soft = 0.0;
     let pix_t = u.misc.y * c.t;
     var lo = 1e9;
     var hi = -1.0;
@@ -666,7 +970,11 @@ fn cs_edges(@builtin(global_invocation_id) id: vec3<u32>) {
         for (var i = -1; i <= 1; i++) {
             if (i != 0 || j != 0) {
                 let o = surface(ip + vec2<i32>(i, j));
-                edge = edge || differs(c, o, pix_t);
+                let ew = edge_weight(c, o, pix_t);
+                w = max(w, ew);
+                if (o.hit && c.hit && o.nut == c.nut && o.mat == c.mat) {
+                    soft = max(soft, ew);
+                }
                 if (o.hit) {
                     lo = min(lo, o.t);
                     hi = max(hi, o.t);
@@ -675,7 +983,7 @@ fn cs_edges(@builtin(global_invocation_id) id: vec3<u32>) {
         }
     }
     edge_index_rw[at] = NONE;
-    if (!edge) {
+    if (w <= 0.0) {
         return;
     }
     let slot = atomicAdd(&edge_count, 1u);
@@ -683,10 +991,39 @@ fn cs_edges(@builtin(global_invocation_id) id: vec3<u32>) {
         return;
     }
     edge_index_rw[at] = slot;
-    let centre = vec2<f32>(id.xy) + 0.5;
-    for (var k = 0u; k < 4u; k++) {
-        edge_subs_rw[4u * slot + k] = encode_ray(centre + SS[k], lo - 0.08, hi + 0.15);
+    edge_list[slot] = vec4<f32>(bitcast<f32>(id.x | (id.y << 16u)), soft, lo - 0.08, hi + 0.15);
+}
+
+// An edge slot's pixel (`edge_list`'s x: its column and row, 16 bits each).
+fn edge_pixel(e: vec4<f32>) -> vec2<i32> {
+    let b = bitcast<u32>(e.x);
+    return vec2<i32>(i32(b & 0xffffu), i32(b >> 16u));
+}
+
+// An invocation's index in a 1D dispatch laid out over two dimensions (`nuts_pass`'s
+// `dispatch_linear`: at most 65,535 workgroups of 64 a row).
+fn linear_id(id: vec3<u32>, groups: vec3<u32>) -> u32 {
+    return id.x + id.y * groups.x * 64u;
+}
+
+// The edge pixels' samples, one invocation a sample. Review round 6: every frame marches its
+// edges now, and marched in `cs_edges`, or shaded in `fs_shade`, the few edge pixels of a
+// workgroup or a warp held up the rest while they did four samples' work; packed by the edge
+// list, the work is dense.
+@compute @workgroup_size(64)
+fn cs_edge_rays(
+    @builtin(global_invocation_id) gid: vec3<u32>,
+    @builtin(num_workgroups) groups: vec3<u32>,
+) {
+    let id = linear_id(gid, groups);
+    let slot = id / 4u;
+    let k = id % 4u;
+    if (slot >= atomicLoad(&edge_count) || 4u * slot + 3u >= arrayLength(&edge_subs_rw)) {
+        return;
     }
+    let e = edge_list[slot];
+    let ip = edge_pixel(e);
+    edge_subs_rw[4u * slot + k] = encode_ray(vec2<f32>(ip) + 0.5 + SS[k], e.z, e.w, surface(ip));
 }
 
 // ---- Pass 3: shading (every frame) ----
@@ -699,7 +1036,7 @@ fn shade_surface(d: vec3<f32>, s: Surface, c: Surface, c_sh: f32, nl: f32) -> ve
     // centre's shadow; elsewhere it marches its own.
     var sh = c_sh;
     if (!(c.hit && s.nut == c.nut && s.mat == c.mat && abs(s.t - c.t) < 0.03)) {
-        sh = key_shadow(d * s.t, s.n, s.t, s.mat, i32(s.nut));
+        sh = key_shadow(u.eye.xyz + d * s.t, s.n, s.t, s.mat, i32(s.nut));
     }
     return shade(d, s.t, s.mat, s.n, s.ao, i32(s.nut), sh, nl);
 }
@@ -726,44 +1063,86 @@ fn normal_spread(ip: vec2<i32>, c: Surface) -> f32 {
     return length(sum) / count;
 }
 
+// A pixel's centre surface, lit: its colour (linear), its key-light visibility and its
+// normals' spread (`normal_spread`).
+struct Centre {
+    s: Surface,
+    col: vec3<f32>,
+    sh: f32,
+    nl: f32,
+};
+
+fn shade_centre(ip: vec2<i32>) -> Centre {
+    let c = surface(ip);
+    var out = Centre(c, vec3<f32>(0.0), 0.0, 1.0);
+    if (c.hit) {
+        let d = ray_dir(vec2<f32>(ip) + 0.5);
+        out.nl = normal_spread(ip, c);
+        out.sh = key_shadow(u.eye.xyz + d * c.t, c.n, c.t, c.mat, i32(c.nut));
+        out.col = shade(d, c.t, c.mat, c.n, c.ao, i32(c.nut), out.sh, out.nl);
+    }
+    return out;
+}
+
+// An edge pixel's colour (linear), its centre and its four samples averaged, one invocation an
+// edge pixel (see `cs_edge_rays`). The spread of the normals within the pixel, its five
+// samples' on the centre's nut too: a fillet or rim narrower than a pixel (its samples' normals
+// far apart) then blurs the floors' lamps and damps the bore's reflections as a curved surface
+// does, instead of one sample catching a lamp's core and glinting.
+@compute @workgroup_size(64)
+fn cs_edge_shade(
+    @builtin(global_invocation_id) gid: vec3<u32>,
+    @builtin(num_workgroups) groups: vec3<u32>,
+) {
+    let slot = linear_id(gid, groups);
+    if (slot >= atomicLoad(&edge_count) || 4u * slot + 3u >= arrayLength(&edge_subs_rw)) {
+        return;
+    }
+    let e = edge_list[slot];
+    let ip = edge_pixel(e);
+    let cen = shade_centre(ip);
+    let c = cen.s;
+    let pos = vec2<f32>(ip) + 0.5;
+    var col = cen.col;
+    var subs: array<Surface, 4>;
+    var sum = c.n;
+    var count = 1.0;
+    var inside = false;
+    for (var k = 0u; k < 4u; k++) {
+        subs[k] = decode_surface(edge_subs_rw[4u * slot + k]);
+        inside = inside || subs[k].hit != c.hit
+            || (c.hit && (subs[k].nut != c.nut || subs[k].mat != c.mat));
+        if (c.hit && subs[k].hit && subs[k].nut == c.nut) {
+            sum += subs[k].n;
+            count += 1.0;
+        }
+    }
+    let ne = min(cen.nl, length(sum) / count);
+    if (c.hit && ne < cen.nl) {
+        col = shade(ray_dir(pos), c.t, c.mat, c.n, c.ao, i32(c.nut), cen.sh, ne);
+    }
+    for (var k = 0u; k < 4u; k++) {
+        col += shade_surface(ray_dir(pos + SS[k]), subs[k], c, cen.sh, ne);
+    }
+    // How much of the five samples' mean the pixel shows: all of it where a sample meets
+    // another surface than the centre (a silhouette, the other nut, another material inside
+    // the pixel); else the most its 3×3 neighbourhood makes of a step in depth or a turn of
+    // the normal (`edge_weight`, `edge_list`'s y), so a pixel near such an edge eases in as the
+    // edge comes and goes instead of flipping between its centre and the mean.
+    let w = select(e.y, 1.0, inside);
+    edge_colour_rw[slot] = vec4<f32>(mix(cen.col, col / 5.0, w), 1.0);
+}
+
 @fragment
 fn fs_shade(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let ip = vec2<i32>(pos.xy);
-    let c = surface(ip);
-    var col = vec3<f32>(0.0);
-    let d = ray_dir(pos.xy);
-    var c_sh = 0.0;
-    var nl = 1.0;
-    if (c.hit) {
-        nl = normal_spread(ip, c);
-        c_sh = key_shadow(d * c.t, c.n, c.t, c.mat, i32(c.nut));
-        col = shade(d, c.t, c.mat, c.n, c.ao, i32(c.nut), c_sh, nl);
-    }
     let size = vec2<u32>(u.fade.zw);
     let slot = edge_index[u32(ip.y) * size.x + u32(ip.x)];
+    var col = vec3<f32>(0.0);
     if (slot != NONE) {
-        // The spread of the normals within the pixel, its five samples' on the centre's nut
-        // too: a fillet or rim narrower than a pixel (its samples' normals far apart) then
-        // blurs the floors' lamps and damps the bore's reflections as a curved surface does,
-        // instead of one sample catching a lamp's core and glinting.
-        var subs: array<Surface, 4>;
-        var sum = c.n;
-        var count = 1.0;
-        for (var k = 0u; k < 4u; k++) {
-            subs[k] = decode_surface(edge_subs[4u * slot + k]);
-            if (c.hit && subs[k].hit && subs[k].nut == c.nut) {
-                sum += subs[k].n;
-                count += 1.0;
-            }
-        }
-        let ne = min(nl, length(sum) / count);
-        if (c.hit && ne < nl) {
-            col = shade(d, c.t, c.mat, c.n, c.ao, i32(c.nut), c_sh, ne);
-        }
-        for (var k = 0u; k < 4u; k++) {
-            col += shade_surface(ray_dir(pos.xy + SS[k]), subs[k], c, c_sh, ne);
-        }
-        col /= 5.0;
+        col = edge_colour[slot].rgb;
+    } else {
+        col = shade_centre(ip).col;
     }
     let shown = srgb_encode(clamp(col, vec3<f32>(0.0), vec3<f32>(1.0)));
     let faded = mix(vec3<f32>(u.fade.x), shown, u.fade.y);

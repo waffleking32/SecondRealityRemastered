@@ -9,8 +9,8 @@ use std::str::FromStr;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Experiment {
     /// ENDLOGO, smooth: the two nuts as ray-marched 3D geometry at the painting's pose, with a
-    /// threaded bore, engraved letters and a slowly sweeping key light (review round 4, first
-    /// milestone).
+    /// threaded bore and engraved letters (review round 4, first milestone); since review round 6
+    /// seen by a slowly orbiting camera, rendered every frame.
     Endlogo3d,
 }
 

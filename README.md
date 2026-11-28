@@ -42,8 +42,9 @@ adapter.
   that lists the known ones:
   - `endlogo-3d`: ENDLOGO (smooth) draws its two hex nuts as real 3D geometry, ray-marched at
     the painting's pose and framing: the CREW nut's bore with a helical thread and countersink,
-    the letters engraved with the painting's soft highlights in them, and a key light that
-    sweeps ±15° over the hold. The fades are the picture's. A first milestone to judge; the
+    the letters engraved with the painting's highlights in them, and a camera that slowly orbits
+    the two nuts through the part, rendered live every frame (it passes through the painting's
+    pose in the middle of the hold). The fades are the picture's. A first milestone to judge; the
     look is not yet the painting's.
 - ENDSCRL ends the way the demo does: the music fades from tick 22,968 and is audible through tick 23,030 (0.899 s), then is silent from 23,031 to the end at 23,052 (0.300 s).
 

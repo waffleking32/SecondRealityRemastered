@@ -1,8 +1,9 @@
 //! The `endlogo-3d` experiment (review round 4): ENDLOGO smooth's two nuts as ray-marched
 //! geometry, driven through `Effect` into a 4-sample target as the player and export create it.
-//! Goldens at the picture's three ticks (96 fading in, 300 held, 576 fading out) in both
-//! aspects; the silhouette against the painting; the faces' tones, the letters' fill and
-//! their highlights' streaks against the painting's; the fades' whites and blacks; the switch; the geometry pass's caching; and an
+//! Goldens at the picture's three ticks (96 fading in, 300 held, 576 fading out) and at the
+//! fit (358) in both aspects; the silhouette against the painting; the faces' tones, the
+//! letters' fill and their highlights' streaks against the painting's; the fades' whites and
+//! blacks; the switch; the moving camera (review round 6: each frame's own geometry); and an
 //! ignored 4K frame-time measurement.
 
 use logos::Logo;
@@ -63,7 +64,7 @@ fn off_it_draws_the_picture() {
 fn endlogo_3d_frames_match_their_goldens() {
     let Some(gpu) = require_adapter() else { return };
     let mut effect = Logo::endlogo_with(Style::Smooth, three_d());
-    for tick in [96, 300, 576] {
+    for tick in [96, 300, 358, 576] {
         for (w, h) in SHAPES {
             let rgba = render(&gpu, &mut effect, f64::from(tick), w, h);
             golden::check(&format!("endlogo-3d-{tick}-smooth-{w}x{h}"), w, h, &rgba);
@@ -87,15 +88,16 @@ fn whites_and_blacks() {
     }
 }
 
-/// Rendered at the painting's 4:3 framing (two output pixels a screen unit), the nuts cover
-/// the painting's non-black pixels at intersection-over-union ≥ 0.95 (the shader's geometry,
-/// the bore and letters included, against the picture).
+/// Rendered at the painting's 4:3 framing (two output pixels a screen unit) at tick 358, where
+/// the moving camera passes through the fitted pose, the nuts cover the painting's non-black
+/// pixels at intersection-over-union ≥ 0.95 (the shader's geometry, the bore and letters
+/// included, against the picture).
 #[test]
 fn the_rendered_silhouette_fits_the_painting() {
     let Some(gpu) = require_adapter() else { return };
     let mut effect = Logo::endlogo_with(Style::Smooth, three_d());
     let (w, h) = (640u32, 480u32);
-    let rgba = render(&gpu, &mut effect, 300.0, w, h);
+    let rgba = render(&gpu, &mut effect, logos::nuts::FIT_TICK, w, h);
     let pic = picture::endlogo().unwrap();
     let (mut inter, mut union) = (0usize, 0usize);
     for row in 0..pic.height {
@@ -164,31 +166,44 @@ fn the_letters_chrome_does_not_sparkle() {
 /// streaks, faded out at the walls; the bore's crest edges damped) 14 and 19.
 const SPARKS: usize = 40;
 
-/// The geometry buffer is built once per output size; the light's sweep only reshades.
+/// Draws `pass` at tick `t` (the part's fade) at `w × h` and reads it back.
+fn draw_pass(gpu: &Gpu, pass: &mut NutsPass, t: f64, w: u32, h: u32) -> Vec<u8> {
+    let frame = Framing {
+        width: w,
+        height: h,
+    };
+    let f = logos::fade::smooth_c(logos::fade::Part::End, t);
+    render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
+        pass.draw(gpu, enc, target, f, t, &frame)
+    })
+}
+
+/// Review round 6: every frame marches its own geometry from its own camera. Two ticks in the
+/// hold give different silhouettes (the pixels that are black in one frame and not in the
+/// other: the nuts moved); the same tick drawn twice, and after another tick in between, gives
+/// the same bytes.
 #[test]
-fn the_geometry_pass_runs_once_per_size() {
+fn each_frame_has_its_own_geometry() {
     let Some(gpu) = require_adapter() else { return };
     let mut pass = NutsPass::new(&gpu);
-    let draw = |pass: &mut NutsPass, t: f64, w: u32, h: u32| {
-        let frame = Framing {
-            width: w,
-            height: h,
-        };
-        let f = logos::fade::smooth_c(logos::fade::Part::End, t);
-        render_to_rgba_samples(&gpu, w, h, SAMPLES, |enc, target| {
-            pass.draw(&gpu, enc, target, f, t, &frame)
-        })
-    };
-    let a = draw(&mut pass, 200.0, 160, 90);
-    let b = draw(&mut pass, 400.0, 160, 90);
-    assert_eq!(pass.geometry_runs(), 1);
-    assert_ne!(a, b, "the key light moved");
-    draw(&mut pass, 400.0, 90, 160);
-    assert_eq!(pass.geometry_runs(), 2);
+    let (w, h) = (320, 180);
+    let a = draw_pass(&gpu, &mut pass, 200.0, w, h);
+    let b = draw_pass(&gpu, &mut pass, 500.0, w, h);
+    let again = draw_pass(&gpu, &mut pass, 200.0, w, h);
+    assert_eq!(a, again, "the same tick twice");
+    let lit = |v: &[u8], i: usize| v[4 * i..4 * i + 3].iter().any(|&c| c > 0);
+    let moved = (0..(w * h) as usize)
+        .filter(|&i| lit(&a, i) != lit(&b, i))
+        .count();
+    eprintln!("silhouette pixels that changed from tick 200 to 500: {moved}");
+    assert!(moved > 200, "{moved}");
+    let mut fresh = NutsPass::new(&gpu);
+    assert_eq!(a, draw_pass(&gpu, &mut fresh, 200.0, w, h), "a fresh pass");
 }
 
 /// The edge buffer never runs out: at the goldens' sizes, the common window sizes and 4K, in
-/// both aspects, every edge pixel has its slot (so the supersampling is the same on any GPU).
+/// both aspects, at the path's ends and at the fit, every edge pixel has its slot (so the
+/// supersampling is the same on any GPU).
 #[test]
 fn the_edge_buffer_has_room() {
     let Some(gpu) = require_adapter() else { return };
@@ -202,27 +217,25 @@ fn the_edge_buffer_has_room() {
         (3840, 2160),
     ] {
         for (w, h) in [(w, h), (h, w)] {
-            pass.prepare(
-                &gpu,
-                &Framing {
-                    width: w,
-                    height: h,
-                },
-            );
-            let (count, slots) = pass.edge_count(&gpu).expect("built");
-            let share = f64::from(count) / f64::from(w * h);
-            eprintln!(
-                "{w}x{h}: {count} edge pixels ({:.2}%), {slots} slots",
-                100.0 * share
-            );
-            assert!(u64::from(count) <= slots, "{w}x{h}: {count} > {slots}");
+            for t in [175.0, logos::nuts::FIT_TICK, 542.0] {
+                draw_pass(&gpu, &mut pass, t, w, h);
+                let (count, slots) = pass.edge_count(&gpu).expect("built");
+                let share = f64::from(count) / f64::from(w * h);
+                eprintln!(
+                    "{w}x{h} tick {t}: {count} edge pixels ({:.2}%), {slots} slots",
+                    100.0 * share
+                );
+                assert!(u64::from(count) <= slots, "{w}x{h}: {count} > {slots}");
+            }
         }
     }
 }
 
 /// `cargo test -p logos --release --test nuts_3d -- --ignored --nocapture frame_time_at_4k`:
-/// the shading pass's GPU time at 3840×2160 and 2160×3840 over the light's sweep, the geometry
-/// buffer built (the first frame, reported apart).
+/// the GPU time of a whole frame (geometry, edges, shading) at 3840×2160 and 2160×3840, every
+/// frame at its own tick, so its own camera (review round 6: nothing is cached but the
+/// buffers): 120 frames 2.5 ticks apart through the hold, after 10 to warm up; the mean, the
+/// median and the worst. Wall time from submit to the queue's completion, one frame at a time.
 #[test]
 #[ignore]
 fn frame_time_at_4k() {
@@ -234,9 +247,10 @@ fn frame_time_at_4k() {
             width: w,
             height: h,
         };
+        pass.prepare(&gpu, &frame);
         let mut times = Vec::new();
-        for k in 0..50 {
-            let tick = 180.0 + f64::from(k) * 7.0;
+        for k in 0..130 {
+            let tick = 176.0 + f64::from(k) * 2.5 + 0.37;
             let f = logos::fade::smooth_c(logos::fade::Part::End, tick);
             let start = std::time::Instant::now();
             let mut enc = gpu.device.create_command_encoder(&Default::default());
@@ -249,19 +263,19 @@ fn frame_time_at_4k() {
                 })
                 .expect("poll");
             let ms = start.elapsed().as_secs_f64() * 1000.0;
-            if k == 0 {
-                eprintln!("{w}x{h}: first frame (geometry pass too) {ms:.2} ms");
-            } else if k >= 10 {
+            if k >= 10 {
                 times.push(ms);
             }
         }
-        times.sort_by(f64::total_cmp);
         let mean = times.iter().sum::<f64>() / times.len() as f64;
+        let mut sorted = times.clone();
+        sorted.sort_by(f64::total_cmp);
         eprintln!(
-            "{w}x{h}: mean {mean:.2} ms, median {:.2} ms, min {:.2} ms, max {:.2} ms",
-            times[times.len() / 2],
-            times[0],
-            times[times.len() - 1]
+            "{w}x{h}: {} frames, mean {mean:.2} ms, median {:.2} ms, min {:.2} ms, max {:.2} ms",
+            times.len(),
+            sorted[sorted.len() / 2],
+            sorted[0],
+            sorted[sorted.len() - 1]
         );
     }
 }
