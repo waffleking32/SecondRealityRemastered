@@ -403,3 +403,119 @@ To see it: `remastered --part endlogo --experiment endlogo-3d`.
 - **Shimmer.** The grain moves with the nut and adds no flicker of 10/255 or more on the plain
   faces. The finest octave is at the edge of resolving at 4K: a few pixels reverse by 3–4
   levels.
+
+### The bore lip's twinkle (task "fix", commit ea69533)
+
+The reviewers of the moving camera and the textures found one important fault: the CREW
+bore's right tip flickered strongly as the camera moved, where the countersink's lip meets the
+end face. At 4K, 120 fps from tick 330, about 30 pixels swung 15 to 20 levels from frame to
+frame for about 8 frames each time; pixel (2071, 1096) read 40, 53, 32, 44, 32, 48, 37, 22, 34,
+21. It was there before the texture commit too.
+
+#### Found
+
+- **Confirmed.** Re-exported from c7e5aba: 607 bounces (a change of 10/255 or more that the
+  next change reverses; `round6/camera/tools/flicker.py`) in one second in the 300×250 window at
+  (2000, 1000), on 287 pixels; pixel (2071, 1096) read 41, 41, 37, 37, 40, 53, 32, 44, 32, 48.
+- **Not the all-or-nothing edge weight.** A debug render of the edge weights showed every pixel
+  of the tip already taking the full five-sample mean (weight 1, from the turn between the
+  countersink's and the end face's normals). Blending by the share of samples on another
+  material, the review's option (a), would change nothing there, and at silhouettes it would
+  undo antialiasing that is right.
+- **The bore's polished reflection of the sky on the lip.** With the reflection switched off the
+  pixel was steady; with the key's highlight or the diffuse switched off it still flickered.
+  The brightest sample was on the lip's rounding (`R_BORE`, its normal 25° from the end face's),
+  where the reflection through the bore's way out (`bore_light`) is a line thinner than the
+  lip. One sample of five caught it in one frame (luma 0.05–0.13 linear) and none in the next
+  (0.01).
+- **The crests' damping did not reach it.** `pow(nl, 32)` already applies to the lip, which is
+  the bore's material on its countersink half. But the five samples' normals lie within about
+  30° of each other there, so it damps only a little.
+- **More samples, option (b).** 16 more samples in every edge pixel of the bore that straddles
+  a depth or material step: 304 → 164 bounces in half a second. 64 samples: 5 bounces, but the
+  4K frame took 14.4 ms.
+- **The same at 1920×1080, and worse.** There the lip is narrower than a pixel all round the
+  bore. At c7e5aba the whole CREW bore had 1,813 bounces in a second, most of them a twinkling
+  line along the far lip.
+
+#### Changed
+
+`nuts.wgsl` `lip_keep`, used in `shade`:
+
+- On the lip (the end face and the countersink within 1–1.5 `R_BORE` of each other, the band
+  that `nut_map`'s `smax` rounds), the bore's polished reflection fades out as the pixel's
+  footprint grows from a quarter to half of `R_BORE` (`keep`).
+- It is the crest damping carried through to the lip, by the lip's own size instead of the
+  samples' normals.
+- Elsewhere nothing changes. The body's half of the lip keeps its satin.
+
+Tried and dropped:
+
+- **The lip's mean over its rounding** (3, then 8 normals across the turn, weighted by how much
+  of each the eye sees). It flickered as little at 4K. But it lit lip pixels that a 256-sample
+  render has dark: the left tip at 1920×1080 read 99 and 91 where the reference reads 15 and
+  12.
+- **A footprint box filter across the lip.** At 1920×1080 the CREW bore still had 879
+  bounces.
+- **The same filter blended by the share of polished metal.** 790 bounces.
+- **Letting `bore_light` ignore the lip's own small overhang past the countersink.** No change
+  (307 bounces against 304).
+
+#### Numbers
+
+Bounces in one second from tick 330, release build, Dozen. Before is c7e5aba, after is
+ea69533:
+
+| window | before | after |
+|---|---|---|
+| CREW tip at 4K, 300×250 at (2000, 1000) | 607 on 287 px | 21 on 20 px |
+| whole CREW bore at 4K, 1100×250 at (1000, 1000) | 688 | 102 |
+| whole CREW bore at 1920×1080, 700×150 at (400, 480) | 1,813 on 876 px | 76 on 71 px |
+| CREW bore at 2160×3840, 1000×200 at (300, 1840) | 766 | 106 |
+| FUTURE bore and the E W edge at 4K, 500×250 at (2400, 1100) | 2,640 | 2,642 (untouched) |
+
+- **Reference:** a 64-sample-per-pixel bore gives 5 bounces in the tip window in half a second;
+  after gives 11.
+- **Frame time** (`frame_time_at_4k`, three interleaved pairs in one session): before
+  8.00–8.04 ms mean at 3840×2160 and 5.94–6.00 ms at 2160×3840; after 7.97–8.04 ms and
+  6.00 ms (one run 6.28 with a 38 ms outlier). No difference within the noise. The machine ran
+  about 0.1 ms slower than in the texture task, so the 8 ms target is at its edge, as before.
+- **Look at tick 358.** At 1920×1080, 0.065 % of the pixels differ from before by more than
+  3/255 (1080×1920: 0.045 %; 4K: 0.045 %), all on the bores' lips; the most, up to 206 levels,
+  are single lip pixels that caught the glint. The lip's polished line is
+  thinner and dimmer where the lip is narrower than a pixel: at 1080p and at the tips at 4K.
+  Against a 256-sample render of the old shading (0.14 % differ), the new one differs on 0.17 %,
+  along the far lip, where the reference keeps a faint steady line.
+- **Tests:** the painting checks, the face tones, the streaks and the grain tests pass
+  unchanged; sparks 14 and 8 (were 14 and 9). No golden needed re-blessing.
+
+`the_bore_lip_does_not_twinkle` (`tests/nuts_3d.rs`) renders 24 frames from tick 330 at 120 fps
+and counts bounces:
+
+| window | before | after | limit |
+|---|---|---|---|
+| tip at 4K | 100 | 2 | 20 |
+| whole bore at 1920×1080 | 360 | 10 | 40 |
+
+#### Not fixed here
+
+The FUTURE bore seen from below, by E W's right edge, still has about 2,600 bounces a second in
+its 500×250 window at 4K. That is the thread's crests, not a lip. The texture task measured it
+too (its region D). It was not in this finding.
+
+#### Left to the owner's eye
+
+The evidence is in `~/.cache/srr-scratch/round6/fix/`:
+
+- `tip_frames_38_41.png`: the CREW tip, 2× at 4K, frames 38–41 from tick 330, before (top) and
+  after.
+- `bounces_1080_crew_bore.png`: where the CREW bore bounces at 1920×1080 over a second, before
+  and after.
+- `still_358_1920x1080_bore.png`: the CREW bore at 1:1 at tick 358 in the build the owner
+  reviewed, before and after.
+- `still_358_1920x1080_full.png` and `still_358_1080x1920_full.png`: the whole frame in the same
+  three builds.
+- `farlip_4k_before_after_ref64.png`: the far lip at 4K: before, after, and 64 samples a pixel.
+
+The question for the owner: the lip's thin bright line is gone where the lip is narrower than a
+pixel. Is the bore's rim too plain without it?

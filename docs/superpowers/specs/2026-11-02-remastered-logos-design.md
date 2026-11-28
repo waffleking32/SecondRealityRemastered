@@ -414,7 +414,12 @@ off, or in classic, the part is the picture byte for byte.
      edges at 4K.
   3. `cs_edge_rays` marches four rotated-grid samples in each, one invocation per sample.
   4. `cs_edge_shade` lights them and eases the pixel from its centre's colour to the five
-     samples' mean, by a soft edge weight, so pixels do not flicker as edges move.
+     samples' mean, by a soft edge weight, so pixels do not flicker as edges move. Where the
+     countersink's lip (its `R_BORE` rounding) is narrower than a pixel, its polished
+     reflection fades out (`lip_keep`, between a quarter and half the rounding's radius a
+     footprint), as the crests' does where their normal turns within the pixel: five samples
+     caught the lip's thin reflection in one frame and missed it in the next (review round 6,
+     task "fix").
   5. `fs_shade` lights the rest.
 
   The frame takes 7.85–7.98 ms at 3840×2160 and 5.8–6.0 ms at 2160×3840 (RTX 3090 through
@@ -440,6 +445,9 @@ off, or in classic, the part is the picture byte for byte.
     - no sparkling chrome;
     - at 4K: the bodies' grain within bounds and their tone unchanged by size, the grain fixed
       to the nut as the camera moves, and the letters' faint marbling within bounds;
+    - the CREW bore's lip does not twinkle as the camera moves: bounces of 10 levels both ways
+      over 24 frames at 120 fps, in a window about the bore's right tip at 4K (at most 20) and
+      about the whole bore at 1920×1080 (at most 40);
     - an ignored 4K timing, every frame at its own tick.
 
 ### 4.5 JPLOGO
