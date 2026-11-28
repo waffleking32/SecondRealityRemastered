@@ -901,6 +901,31 @@ fn key_shadow(p: vec3<f32>, n: vec3<f32>, t: f32, mat: f32, nut: i32) -> f32 {
     return soft_shadow(p + n * (0.004 + 2.0 * u.misc.y * t), l, nut, mat > 0.5) * fade;
 }
 
+// How much of its polished reflection a point of the bore keeps on the countersink's lip, the
+// rounding (`R_BORE`) between the end face and the countersink. Review round 6, task "fix": the
+// lip's reflection of the sky through the bore's way out (`bore_light`) is a line still thinner
+// than the lip, and where the lip is narrower than a pixel (seen almost edge on at the CREW
+// bore's tips, and all around it at 1920 × 1080) one of an edge pixel's five samples caught it
+// in one frame and none in the next: a point twinkling at the end of the bright lip, 15 to 20
+// levels from frame to frame, as the camera moved. The crests' damping by the normals' spread
+// (`normal_spread`) barely touched it, the lip's samples' normals lying within 30° of each
+// other; 16 more samples in the pixel halved it, 64 settled it at twice the frame's cost. So on
+// the lip the reflection fades out as the pixel's footprint grows from a quarter of the
+// rounding's radius to half of it (`keep`), as the thread's crests give theirs up (`nl`). (Its
+// mean over the rounding instead, evaluated across the lip's normals, lit lip pixels that the
+// supersampled picture has dark.) 1 off the lip.
+fn lip_keep(q: vec3<f32>, d: vec3<f32>, t: f32, n_geo: vec3<f32>, nn: Nut) -> f32 {
+    let half = u.cam.y;
+    let az = abs(q.z);
+    // The two surfaces `nut_map` rounds into each other, the end face and the countersink: on
+    // the rounding they are within `R_BORE` of each other.
+    let face = az - half;
+    let hole = (u.bore.x - (half - az) - length(q.xy)) * 0.5;
+    let lip = 1.0 - smoothstep(R_BORE, 1.5 * R_BORE, abs(face - hole));
+    let foot = u.misc.y * t / nn.t.w / sqrt(max(abs(dot(n_geo, d)), 0.0025));
+    return mix(1.0, keep(foot, R_BORE), lip);
+}
+
 // Shades a surface; `sh` is its key-light visibility (`key_shadow`); `nl` the length of its
 // pixel's mean normal (`normal_spread`).
 fn shade(
@@ -959,7 +984,13 @@ fn shade(
         let ro = vec3<f32>(dot(nn.c0.xyz, r), dot(nn.c1.xyz, r), dot(nn.c2.xyz, r));
         // Where the thread's normal turns within the pixel (a crest's edge, `nl` < 1) its sharp
         // reflection gives way, or the crests' edges glint as dotted lines.
-        env = studio(r, BORE_BASE, BORE_FRONT, BORE_SKY) * bore_light(q, ro) * pow(nl, 32.0);
+        // On the countersink's lip, narrower than the pixel, it gives way too (`lip_keep`).
+        let lk = lip_keep(q, px_dir, t, n_geo, nn);
+        env = vec3<f32>(0.0);
+        if (lk > 0.0) {
+            env = studio(r, BORE_BASE, BORE_FRONT, BORE_SKY) * bore_light(q, ro) * pow(nl, 32.0)
+                * lk;
+        }
         let bo = vec3<f32>(dot(nn.c0.xyz, bl), dot(nn.c1.xyz, bl), dot(nn.c2.xyz, bl));
         bounce = BOUNCE * max(dot(n, bl), 0.0) * bore_light(q, bo);
     }

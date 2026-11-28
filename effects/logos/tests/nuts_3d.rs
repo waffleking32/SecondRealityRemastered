@@ -4,8 +4,8 @@
 //! fit (358) in both aspects; the silhouette against the painting; the faces' tones, the
 //! letters' fill and their highlights' streaks against the painting's; the fades' whites and
 //! blacks; the switch; the moving camera (review round 6: each frame's own geometry); the
-//! metal's grain and the letters' faint marbling at 4K (review round 6, task "texture"); and an
-//! ignored 4K frame-time measurement.
+//! metal's grain and the letters' faint marbling at 4K (review round 6, task "texture"); the
+//! bore's lip, still as the camera moves (task "fix"); and an ignored 4K frame-time measurement.
 
 use logos::Logo;
 use logos::nuts_pass::NutsPass;
@@ -1103,3 +1103,67 @@ fn the_letters_keep_a_faint_marbling() {
 
 /// The bounds on [`the_letters_keep_a_faint_marbling`]'s marbling (rms luma levels at 4K).
 const MARBLE: (f64, f64) = (1.5, 5.0);
+
+// ---- Review round 6, task "fix" (ruling R6-E1): the CREW bore's right tip twinkled as the
+// camera moved. ----
+
+/// Counts a window's bounces over a run of frames: a pixel's luma changing by 10 levels or
+/// more one way and then, at its next change of 3 or more, by 10 or more back (a shimmer or a
+/// twinkle; a moving camera changes a pixel one way).
+fn bounces(frames: &[Vec<u8>], w: usize, (x0, y0, ww, wh): (usize, usize, usize, usize)) -> usize {
+    let mut count = 0;
+    for y in y0..y0 + wh {
+        for x in x0..x0 + ww {
+            let at = (y * w + x) * 4;
+            let l = |f: &Vec<u8>| luma([0, 1, 2].map(|k| f64::from(f[at + k])));
+            let mut last = 0.0f64;
+            let mut prev = l(&frames[0]);
+            for f in &frames[1..] {
+                let v = l(f);
+                let d = v - prev;
+                prev = v;
+                if d.abs() >= 3.0 {
+                    if last.abs() >= 10.0 && d.abs() >= 10.0 && d.signum() != last.signum() {
+                        count += 1;
+                    }
+                    last = d;
+                }
+            }
+        }
+    }
+    count
+}
+
+/// The CREW bore's lip does not twinkle as the camera moves: 24 frames from tick 330 at 120
+/// frames a second (the 31st to the 54th, as the export draws them), counting bounces
+/// (`bounces`) in a window at 3840 × 2160 about the bore's right tip, where the lip, seen almost
+/// edge on, is narrower than a pixel, and at 1920 × 1080 about the whole bore, where it is
+/// narrower than a pixel all round. Its polished reflection of the sky caught one of a pixel's
+/// five samples in one frame and none in the next (`nuts.wgsl`'s `lip_keep`). On Dozen: 100 and
+/// 360 before the fix, 2 and 10 after.
+#[test]
+fn the_bore_lip_does_not_twinkle() {
+    let Some(gpu) = require_adapter() else { return };
+    let mut effect = Logo::endlogo_with(Style::Smooth, three_d());
+    let mut bad = Vec::new();
+    for (w, h, window, most) in [
+        (3840u32, 2160u32, (2000, 1000, 300, 250), LIP_BOUNCES.0),
+        (1920, 1080, (400, 480, 700, 150), LIP_BOUNCES.1),
+    ] {
+        let frames: Vec<Vec<u8>> = (30..54)
+            .map(|k| {
+                let t = 330.0 + f64::from(k) * srr_core::TICK_HZ / 120.0;
+                render(&gpu, &mut effect, t, w, h)
+            })
+            .collect();
+        let n = bounces(&frames, w as usize, window);
+        eprintln!("{w}x{h}: {n} bounces in 24 frames in {window:?}");
+        if n > most {
+            bad.push(format!("{w}x{h}: {n} bounces"));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// The most [`the_bore_lip_does_not_twinkle`] allows at 3840 × 2160 and at 1920 × 1080.
+const LIP_BOUNCES: (usize, usize) = (20, 40);
