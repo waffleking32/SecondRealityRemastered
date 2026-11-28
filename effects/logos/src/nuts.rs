@@ -1652,8 +1652,8 @@ mod tests {
     /// the camera moves. Along the path each streak's centre glides (by at least 0.03 apothems
     /// and at most 0.15) and stays on its letter: the lobe's weight on the letters stays at
     /// least 40 % of what it is at the fit, where the streak is the painted one. Measured: the
-    /// glides 0.05–0.09 apothems, the weight kept 0.46 (the W's stroke, which the camera's
-    /// sideways move crosses) to 0.93. A lamp at infinity would glide 0.8–1.0 apothems and
+    /// glides 0.050–0.095 apothems, the weight kept 0.58 (the W's stroke, which the camera's
+    /// sideways move crosses) to 1.00. A lamp at infinity would glide 0.8–1.0 apothems and
     /// leave every letter; one an apothem off its face, 0.22–0.41, keeping 0–73 %.
     #[test]
     fn each_streak_stays_on_its_letter() {
