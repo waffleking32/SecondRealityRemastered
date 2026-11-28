@@ -785,13 +785,16 @@ const BRUSH: f32 = 0.08;
 // moves; a lamp's lobe is measured as the eye sees it, between the direction to `p` and the
 // direction to the lamp's mirror image in the surface's plane (`nuts::mirror_offset`), so the
 // streak glides over its floor as a reflection does. Both the core and the glow are widened on
-// each axis by how far that offset moves across the pixel, with their energy kept: the pixel's
-// own angle, and the image's swing where the normal turns within the pixel (`spread`, radians):
-// on a flat floor far under a lobe; on a fillet a lobe spreads to a faint band instead of
-// lighting the pixels whose one sample caught it. Each lamp lights only the letters of its own
+// each axis by the pixel's own angle, with their energy kept. (Review round 6, task "stability":
+// they were also widened by the image's swing where the pixel's normals turned, `spread`, so that
+// on a fillet a lobe spread to a faint band. But the lamps are faded out over the fillets
+// (`shade`, 0.008 apothems from the walls and more), and the spread was the whole edge pixel's,
+// its wall samples' included: its floor samples took a lobe widened by it, brighter in the tail,
+// and a pixel by a letter's outline spiked by 10 levels for one frame as the outline crossed
+// it.) Each lamp lights only the letters of its own
 // face (`face`: nut·6 + side), as `nuts::Lamp` places it; the others' floors see it four of its
 // σ and more away (`each_lamp_lights_its_own_face`).
-fn lamps(p: vec3<f32>, n: vec3<f32>, spread: f32, face: i32) -> vec3<f32> {
+fn lamps(p: vec3<f32>, n: vec3<f32>, face: i32) -> vec3<f32> {
     var c = vec3<f32>(0.0);
     let to_p = normalize(p - u.eye.xyz);
     for (var i = 0; i < N_LAMPS; i++) {
@@ -809,7 +812,7 @@ fn lamps(p: vec3<f32>, n: vec3<f32>, spread: f32, face: i32) -> vec3<f32> {
         let off = to_p - normalize(w);
         let x = dot(off, t.xyz);
         let y = dot(off, cross(a.xyz, t.xyz));
-        let blur = u.misc.y + 2.0 * spread * length(pos - p) / length(w);
+        let blur = u.misc.y;
         let b2 = blur * blur;
         let sa = a.w * a.w;
         let sc = t.w * t.w;
@@ -868,6 +871,13 @@ const BODY_ALBEDO: vec3<f32> = vec3<f32>(0.55, 0.58, 0.64);
 // face give the narrowest margin to the wall, as a penumbra: a smooth function of the point, so
 // it does not band as a marched shadow does on the concave wall. Other occluders are ignored.
 fn bore_light(q: vec3<f32>, lo: vec3<f32>) -> f32 {
+    return bore_light_soft(q, lo, 6.0);
+}
+
+// The same with the penumbra's steepness `k` (6 in `bore_light`): a smaller `k` widens the
+// penumbra about the same half-way margin, so the light through the way out spreads over a wider
+// cone and keeps about its total (review round 6, task "stability": the thread's glints).
+fn bore_light_soft(q: vec3<f32>, lo: vec3<f32>, k: f32) -> f32 {
     let half = u.cam.y;
     if (abs(lo.z) < 1e-4) {
         return 0.0;
@@ -878,7 +888,7 @@ fn bore_light(q: vec3<f32>, lo: vec3<f32>) -> f32 {
         let t = tp * f32(i) / 16.0;
         let x = q + lo * t;
         let allowed = max(u.bore.y, u.bore.x - (half - abs(x.z)));
-        res = min(res, 6.0 * (allowed - length(x.xy)) / (t + 0.01));
+        res = min(res, 0.5 + k * ((allowed - length(x.xy)) / (t + 0.01) - 1.0 / 12.0));
     }
     let r = clamp(res, 0.0, 1.0);
     return r * r * (3.0 - 2.0 * r);
@@ -914,6 +924,12 @@ fn key_shadow(p: vec3<f32>, n: vec3<f32>, t: f32, mat: f32, nut: i32) -> f32 {
 // rounding's radius to half of it (`keep`), as the thread's crests give theirs up (`nl`). (Its
 // mean over the rounding instead, evaluated across the lip's normals, lit lip pixels that the
 // supersampled picture has dark.) 1 off the lip.
+// The world normal `n` tilted against the relief's slope `g` (nut `nn`'s object frame).
+fn tilt(n: vec3<f32>, g: vec3<f32>, nn: Nut) -> vec3<f32> {
+    let gw = nn.c0.xyz * g.x + nn.c1.xyz * g.y + nn.c2.xyz * g.z;
+    return normalize(n - (gw - n * dot(gw, n)));
+}
+
 fn lip_keep(q: vec3<f32>, d: vec3<f32>, t: f32, n_geo: vec3<f32>, nn: Nut) -> f32 {
     let half = u.cam.y;
     let az = abs(q.z);
@@ -924,6 +940,35 @@ fn lip_keep(q: vec3<f32>, d: vec3<f32>, t: f32, n_geo: vec3<f32>, nn: Nut) -> f3
     let lip = 1.0 - smoothstep(R_BORE, 1.5 * R_BORE, abs(face - hole));
     let foot = u.misc.y * t / nn.t.w / sqrt(max(abs(dot(n_geo, d)), 0.0025));
     return mix(1.0, keep(foot, R_BORE), lip);
+}
+
+// The thread's profile (review round 6, task "stability", see `shade`): whether the bore's point
+// `q` (object frame) lies on the thread rather than the countersink, and the thread's own normal
+// there, of the profile `nut_map` cuts (60° flanks between root and crest flats; the helix's lean
+// left out, a few degrees), pointing into the bore. Its corners are rounded `THREAD_ROUND` pixel
+// footprints wide (along the axis), at most `THREAD_ROUND_MAX` apothems: less than the root flat.
+const THREAD_ROUND: f32 = 5.0;
+const THREAD_ROUND_MAX: f32 = 0.012;
+
+fn on_thread(q: vec3<f32>) -> bool {
+    return length(q.xy) > u.bore.x - (u.cam.y - abs(q.z)) + 0.002;
+}
+
+// `w`: how wide each corner's rounding is along the axis (object units). Returns the normal
+// (xyz) and how near a rounding the point is (w): 1 on it, easing to 0 on the flats from half a
+// rounding's width beyond it.
+fn thread_normal(q: vec3<f32>, w: f32) -> vec4<f32> {
+    let pitch = u.bore.w;
+    let inward = -q.xy / max(length(q.xy), 1e-4);
+    let ph = fract(q.z / pitch - atan2(q.y, q.x) / TAU);
+    let e = abs(ph - 0.5) * pitch;
+    let e1 = pitch / 16.0;
+    let e2 = e1 + u.bore.z / SQRT3;
+    let a = clamp((e - e1) / w + 0.5, 0.0, 1.0);
+    let b = clamp((e - e2) / w + 0.5, 0.0, 1.0);
+    let turn = (PI / 3.0) * (a - b);
+    let mid = 1.0 - smoothstep(0.5, 0.8, min(abs(e - e1), abs(e - e2)) / w);
+    return vec4<f32>(cos(turn) * inward, -sin(turn) * sign(ph - 0.5), mid);
 }
 
 // Shades a surface; `sh` is its key-light visibility (`key_shadow`); `nl` the length of its
@@ -953,8 +998,7 @@ fn shade(
         let no = to_object_dir(n_geo, nn) * nn.t.w;
         let marks = smoothstep(0.5, 0.8, abs(no.z)) * select(1.0, 0.0, mat > 1.5);
         rel = relief(q, foot, select(vec2<f32>(1.0), THREAD_GRAIN, mat > 1.5), marks);
-        let gw = nn.c0.xyz * rel.g.x + nn.c1.xyz * rel.g.y + nn.c2.xyz * rel.g.z;
-        n = normalize(n_geo - (gw - n_geo * dot(gw, n_geo)));
+        n = tilt(n_geo, rel.g, nn);
     }
     let ndl = max(dot(n, l), 0.0);
     let fill_l = normalize(FILL_DIR);
@@ -981,14 +1025,42 @@ fn shade(
         // In the bore, light and reflections reach only along the ways out through either end
         // (`bore_light`): the far wall seen from above reflects the sky, a bore seen from below
         // reflects its own wall and stays dark.
-        let ro = vec3<f32>(dot(nn.c0.xyz, r), dot(nn.c1.xyz, r), dot(nn.c2.xyz, r));
-        // Where the thread's normal turns within the pixel (a crest's edge, `nl` < 1) its sharp
-        // reflection gives way, or the crests' edges glint as dotted lines.
-        // On the countersink's lip, narrower than the pixel, it gives way too (`lip_keep`).
+        // On the countersink, where its normal turns within the pixel (`nl` < 1), the sharp
+        // reflection gives way; on its lip, narrower than the pixel, too (`lip_keep`).
+        // On the thread, the reflection is pre-filtered. Review round 6, task "stability": the
+        // normal's finite differences (`normal_at`, a pixel wide) rounded each corner of the
+        // profile by about one pixel at any size, and where that rounding turned the normal
+        // through the bore's narrow way out to the sky it drew a glint along the crest, never
+        // wider than a pixel, caught by a sample in one frame and missed in the next: 2,600
+        // bounces a second in the FUTURE bore at 4K. Now the profile's normal is analytic
+        // (`thread_normal`, with the grain's tilt), its corners rounded `THREAD_ROUND` footprints
+        // wide along the axis (`fa`, the pixel's footprint there, stretched as the wall turns
+        // edge on; at most `THREAD_ROUND_MAX`), and about each rounding the glint keeps the
+        // energy the one-pixel rounding gave it (`w_old / w`), its way out to the sky softened
+        // (`bore_light_soft`) so that it spreads over the rounding instead of a line within it.
+        // A glint is so a soft band a few pixels wide, of the mean it had, and the bore keeps its
+        // tone at any size (`the_faces_take_the_paintings_tones`); the flats band as before.
+        var nr = n;
+        var damp = pow(nl, 32.0);
+        var soft = 6.0;
+        if (on_thread(q)) {
+            let foot0 = u.misc.y * t / nn.t.w;
+            let inward = -q.xy / max(length(q.xy), 1e-4);
+            let iw = nn.c0.xyz * inward.x + nn.c1.xyz * inward.y;
+            let fa = foot0 / max(abs(dot(iw, v)), 0.05);
+            let w_old = 2.0 * max(foot0, 8e-4 / nn.t.w);
+            let w = min(max(THREAD_ROUND * fa, w_old), THREAD_ROUND_MAX);
+            let tn = thread_normal(q, w);
+            nr = tilt(nn.c0.xyz * tn.x + nn.c1.xyz * tn.y + nn.c2.xyz * tn.z, rel.g, nn);
+            damp = mix(1.0, min(w_old / w, 1.0), tn.w);
+            soft = mix(6.0, clamp(w / (8.0 * fa), 1.0, 6.0), tn.w);
+        }
+        let rb = reflect(px_dir, nr);
+        let ro = vec3<f32>(dot(nn.c0.xyz, rb), dot(nn.c1.xyz, rb), dot(nn.c2.xyz, rb));
         let lk = lip_keep(q, px_dir, t, n_geo, nn);
         env = vec3<f32>(0.0);
         if (lk > 0.0) {
-            env = studio(r, BORE_BASE, BORE_FRONT, BORE_SKY) * bore_light(q, ro) * pow(nl, 32.0)
+            env = studio(rb, BORE_BASE, BORE_FRONT, BORE_SKY) * bore_light_soft(q, ro, soft) * damp
                 * lk;
         }
         let bo = vec3<f32>(dot(nn.c0.xyz, bl), dot(nn.c1.xyz, bl), dot(nn.c2.xyz, bl));
@@ -1003,7 +1075,33 @@ fn shade(
     ex = ex0 / (1.0 + ex0 * rel.v);
     let satin = BODY_ALBEDO * rel.tone * kd * limb * (KEY * ndl * sh + fill + bounce)
         + (ks + 0.3 * fres) * pow(ndh, ex) * (ex + 8.0) / 40.0 * KEY * sh + env;
-    if (mat < 0.5 || mat > 1.5) {
+    if (mat > 1.5) {
+        return satin;
+    }
+    // The face this point is on, its outward normal and how far the geometric normal (in the
+    // nut's frame) has turned from it toward a letter's wall.
+    let face = sector_of(q.xy);
+    let fo = vec3<f32>(FACE_N[face], 0.0);
+    let turn = dot(to_object_dir(n_geo, nn) * nn.t.w, fo);
+    let wall = 1.0 - smoothstep(0.35, 0.85, turn);
+    let fs = vec2<f32>(dot(q.xy, vec2<f32>(-fo.y, fo.x)), q.z);
+    let rim = RIM * pow(max(dot(r, fill_l), 0.0), 2.0) * ao;
+    // The engraving's top fillet, where the face turns down into a letter's wall: its upper part
+    // is the body's material, its lower part the letter's (`nut_map`). Review round 6, task
+    // "stability": shaded as the body down to the switch and as the letter's wall below it, the
+    // fillet changed tone there, and where the wall is turned from the key the body's part, past
+    // the key's terminator, drew a dark line two pixels wide between the lit face and the wall's
+    // lighter rim, which crawled along the outlines of E W as the camera moved (2,700 bounces a
+    // second in one 500 × 250 window at 4K). Now the body's part takes the wall's shading by the
+    // same turn of the normal, so the fillet's tone is one smooth function across the switch.
+    // (One path for both, so the letters and their tone are evaluated in one place: two call
+    // sites cost the whole frame 0.3 ms at 4K.)
+    let body = mat < 0.5;
+    if (body && !(wall > 0.0 && table[nut * 6 + face].y > 0.0 && dot(q.xy, fo.xy) > 0.99)) {
+        return satin;
+    }
+    let g = letters(nut, face, fs, 0.05);
+    if (body && g >= R_LETTER) {
         return satin;
     }
     // The letters: dark polished floors, bare walls. The floors reflect the studio's lamps
@@ -1011,27 +1109,22 @@ fn shade(
     // 0.025 apothems to the walls (`g`, the letters' distance), where the floor's fillet turns
     // the reflection and the lamps' blur would leave a seam of single bright pixels.
     // The lookup's move across the pixel: its footprint on the surface (the side of a square of
-    // its area, stretched where the surface is seen edge on), and the reflected ray's turn,
-    // twice the normals' spread.
+    // its area, stretched where the surface is seen edge on).
     let foot = u.misc.y * t / sqrt(max(abs(dot(n, v)), 0.0025));
-    let spread = sqrt(max(2.0 * (1.0 - nl), 0.0));
-    let sector = round(atan2(q.y, q.x) / (PI / 3.0));
-    let a0 = sector * (PI / 3.0);
-    let face = (i32(sector) + 6) % 6;
-    let g = letters(nut, face, vec2<f32>(dot(q.xy, vec2<f32>(-sin(a0), cos(a0))), q.z), 0.05);
     let tone = floor_tone(q, g, foot / nn.t.w) * (0.4 + 0.6 * ao);
-    // No highlight of the key light itself: the key now lies almost where E W's floor reflects
-    // (review round 5), and the painting's highlights are the lamps'.
-    let chrome = vec3<f32>(0.02, 0.02, 0.03) * (KEY * ndl * sh + fill) + tone
-        + lamps(p, n, spread, nut * 6 + face) * (0.4 + 0.6 * ao) * smoothstep(0.008, 0.025, -g);
     // The walls are the same dark metal with the body's satin light on it, so the wall that
     // faces a light reads as a thin bright rim along the letter, as painted, and the one turned
     // away stays dark: by how far the normal (in the nut's frame) turns from the face's toward
-    // the wall's.
-    let no = vec3<f32>(dot(nn.c0.xyz, n), dot(nn.c1.xyz, n), dot(nn.c2.xyz, n));
-    let wall = 1.0 - smoothstep(0.35, 0.85, dot(no, vec3<f32>(cos(a0), sin(a0), 0.0)));
-    let rim = RIM * pow(max(dot(r, fill_l), 0.0), 2.0) * ao;
-    return mix(chrome, tone + WALL * satin + rim, wall);
+    // the wall's (`wall`, above).
+    let walls = tone + WALL * satin + rim;
+    if (body) {
+        return mix(satin, walls, wall);
+    }
+    // No highlight of the key light itself: the key now lies almost where E W's floor reflects
+    // (review round 5), and the painting's highlights are the lamps'.
+    let chrome = vec3<f32>(0.02, 0.02, 0.03) * (KEY * ndl * sh + fill) + tone
+        + lamps(p, n, nut * 6 + face) * (0.4 + 0.6 * ao) * smoothstep(0.008, 0.025, -g);
+    return mix(chrome, walls, wall);
 }
 
 // One ray's surface, encoded as the geometry buffer: (oct normal xy, occlusion, code), code −1

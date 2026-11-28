@@ -5,7 +5,8 @@
 //! letters' fill and their highlights' streaks against the painting's; the fades' whites and
 //! blacks; the switch; the moving camera (review round 6: each frame's own geometry); the
 //! metal's grain and the letters' faint marbling at 4K (review round 6, task "texture"); the
-//! bore's lip, still as the camera moves (task "fix"); and an ignored 4K frame-time measurement.
+//! bore's lip, still as the camera moves (task "fix"); the FUTURE bore's thread and the letters'
+//! outlines, still too (task "stability"); and an ignored 4K frame-time measurement.
 
 use logos::Logo;
 use logos::nuts_pass::NutsPass;
@@ -1107,23 +1108,51 @@ const MARBLE: (f64, f64) = (1.5, 5.0);
 // ---- Review round 6, task "fix" (ruling R6-E1): the CREW bore's right tip twinkled as the
 // camera moved. ----
 
-/// Counts a window's bounces over a run of frames: a pixel's luma changing by 10 levels or
-/// more one way and then, at its next change of 3 or more, by 10 or more back (a shimmer or a
+/// A run of frames as lumas, one `Vec` a frame.
+type Lumas = std::sync::Arc<Vec<Vec<u8>>>;
+
+/// The frames the twinkle tests count over, as lumas (rounded to levels): 24 frames from tick 330
+/// at 120 frames a second (the 31st to the 54th, as the export draws them), at `w × h`, drawn
+/// once and shared.
+fn frames_from_330(gpu: &Gpu, w: u32, h: u32) -> Lumas {
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex, OnceLock};
+    static RUNS: OnceLock<Mutex<HashMap<(u32, u32), Lumas>>> = OnceLock::new();
+    let mut m = RUNS.get_or_init(Default::default).lock().unwrap();
+    m.entry((w, h))
+        .or_insert_with(|| {
+            let mut effect = Logo::endlogo_with(Style::Smooth, three_d());
+            Arc::new(
+                (30..54)
+                    .map(|k| {
+                        let t = 330.0 + f64::from(k) * srr_core::TICK_HZ / 120.0;
+                        render(gpu, &mut effect, t, w, h)
+                            .chunks(4)
+                            .map(|p| luma([0, 1, 2].map(|k| f64::from(p[k]))).round() as u8)
+                            .collect()
+                    })
+                    .collect(),
+            )
+        })
+        .clone()
+}
+
+/// Counts a window's bounces over a run of frames (lumas): a pixel's luma changing by 10 levels
+/// or more one way and then, at its next change of 3 or more, by 10 or more back (a shimmer or a
 /// twinkle; a moving camera changes a pixel one way).
 fn bounces(frames: &[Vec<u8>], w: usize, (x0, y0, ww, wh): (usize, usize, usize, usize)) -> usize {
     let mut count = 0;
     for y in y0..y0 + wh {
         for x in x0..x0 + ww {
-            let at = (y * w + x) * 4;
-            let l = |f: &Vec<u8>| luma([0, 1, 2].map(|k| f64::from(f[at + k])));
-            let mut last = 0.0f64;
-            let mut prev = l(&frames[0]);
+            let at = y * w + x;
+            let mut last = 0i32;
+            let mut prev = i32::from(frames[0][at]);
             for f in &frames[1..] {
-                let v = l(f);
+                let v = i32::from(f[at]);
                 let d = v - prev;
                 prev = v;
-                if d.abs() >= 3.0 {
-                    if last.abs() >= 10.0 && d.abs() >= 10.0 && d.signum() != last.signum() {
+                if d.abs() >= 3 {
+                    if last.abs() >= 10 && d.abs() >= 10 && d.signum() != last.signum() {
                         count += 1;
                     }
                     last = d;
@@ -1134,29 +1163,21 @@ fn bounces(frames: &[Vec<u8>], w: usize, (x0, y0, ww, wh): (usize, usize, usize,
     count
 }
 
-/// The CREW bore's lip does not twinkle as the camera moves: 24 frames from tick 330 at 120
-/// frames a second (the 31st to the 54th, as the export draws them), counting bounces
-/// (`bounces`) in a window at 3840 × 2160 about the bore's right tip, where the lip, seen almost
-/// edge on, is narrower than a pixel, and at 1920 × 1080 about the whole bore, where it is
-/// narrower than a pixel all round. Its polished reflection of the sky caught one of a pixel's
-/// five samples in one frame and none in the next (`nuts.wgsl`'s `lip_keep`). On Dozen: 100 and
-/// 360 before the fix, 2 and 10 after.
+/// The CREW bore's lip does not twinkle as the camera moves: bounces (`bounces`) over the frames
+/// from tick 330 (`frames_from_330`), in a window at 3840 × 2160 about the bore's right tip,
+/// where the lip, seen almost edge on, is narrower than a pixel, and at 1920 × 1080 about the
+/// whole bore, where it is narrower than a pixel all round. Its polished reflection of the sky
+/// caught one of a pixel's five samples in one frame and none in the next (`nuts.wgsl`'s
+/// `lip_keep`). On Dozen: 100 and 360 before the fix, 2 and 10 after.
 #[test]
 fn the_bore_lip_does_not_twinkle() {
     let Some(gpu) = require_adapter() else { return };
-    let mut effect = Logo::endlogo_with(Style::Smooth, three_d());
     let mut bad = Vec::new();
     for (w, h, window, most) in [
         (3840u32, 2160u32, (2000, 1000, 300, 250), LIP_BOUNCES.0),
         (1920, 1080, (400, 480, 700, 150), LIP_BOUNCES.1),
     ] {
-        let frames: Vec<Vec<u8>> = (30..54)
-            .map(|k| {
-                let t = 330.0 + f64::from(k) * srr_core::TICK_HZ / 120.0;
-                render(&gpu, &mut effect, t, w, h)
-            })
-            .collect();
-        let n = bounces(&frames, w as usize, window);
+        let n = bounces(&frames_from_330(&gpu, w, h), w as usize, window);
         eprintln!("{w}x{h}: {n} bounces in 24 frames in {window:?}");
         if n > most {
             bad.push(format!("{w}x{h}: {n} bounces"));
@@ -1167,3 +1188,82 @@ fn the_bore_lip_does_not_twinkle() {
 
 /// The most [`the_bore_lip_does_not_twinkle`] allows at 3840 × 2160 and at 1920 × 1080.
 const LIP_BOUNCES: (usize, usize) = (20, 40);
+
+// ---- Review round 6, task "stability" (ruling R6-E1): the FUTURE bore's thread and the
+// letters' rims still twinkled as the camera moved. ----
+
+/// The FUTURE nut's bore, seen from below by the E W face's right edge, does not twinkle: its
+/// thread's crests drew thin bright lines, each the polished reflection of the sky on a corner of
+/// the profile that the normal's finite differences round by one pixel, so narrower than a pixel
+/// at any size, caught by a sample in one frame and missed in the next (`nuts.wgsl`'s
+/// `thread_normal`, `bore_light_soft`). Bounces over the frames from tick 330 in that window at
+/// 3840 × 2160 and at 1920 × 1080. On Dozen: 306 and 131 before the fix, 24 and 11 after.
+#[test]
+fn the_future_bore_does_not_twinkle() {
+    let Some(gpu) = require_adapter() else { return };
+    let mut bad = Vec::new();
+    for (w, h, window, most) in [
+        (3840u32, 2160u32, (2400, 1100, 500, 250), THREAD_BOUNCES.0),
+        (1920, 1080, (1200, 550, 250, 125), THREAD_BOUNCES.1),
+    ] {
+        let n = bounces(&frames_from_330(&gpu, w, h), w as usize, window);
+        eprintln!("{w}x{h}: {n} bounces in 24 frames in {window:?}");
+        if n > most {
+            bad.push(format!("{w}x{h}: {n} bounces"));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// The most [`the_future_bore_does_not_twinkle`] allows at 3840 × 2160 and at 1920 × 1080.
+const THREAD_BOUNCES: (usize, usize) = (60, 30);
+
+/// The letters' outlines do not crawl: as an outline passes a pixel, its value moves one way.
+/// Two faults made it dip and spike instead, and so bounce: the engraving's top fillet changed
+/// its shading where its material turns from the body to the letter, two pixels of key-lit
+/// satin's terminator against the wall's lighter rim (E W); and an edge pixel's floor samples
+/// took the lamps' lobe widened by the normals' spread of its wall samples, a step brighter than
+/// the floor beside it (C R). Bounces over the frames from tick 330 at 3840 × 2160 in windows on
+/// the E W letters and on C R's R. On Dozen: 961, 703 and 500 before the fix, 38, 11 and 0 after.
+#[test]
+fn the_letters_outlines_do_not_crawl() {
+    let Some(gpu) = require_adapter() else { return };
+    let frames = frames_from_330(&gpu, 3840, 2160);
+    let mut bad = Vec::new();
+    for window in [
+        (2000, 1350, 500, 250),
+        (1950, 1600, 500, 250),
+        (1400, 1625, 500, 250),
+    ] {
+        let n = bounces(&frames, 3840, window);
+        eprintln!("{n} bounces in 24 frames in {window:?}");
+        if n > OUTLINE_BOUNCES {
+            bad.push(format!("{window:?}: {n} bounces"));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// The most [`the_letters_outlines_do_not_crawl`] allows in a window.
+const OUTLINE_BOUNCES: usize = 60;
+
+/// No part of the frame twinkles: over the frames from tick 330 at 3840 × 2160, every 500 × 250
+/// window (at steps of half a window) holds at most [`WINDOW_BOUNCES`] bounces. On Dozen: 974
+/// (E W's letters) before the fixes of task "stability", 46 after.
+#[test]
+fn no_part_of_the_frame_twinkles() {
+    let Some(gpu) = require_adapter() else { return };
+    let frames = frames_from_330(&gpu, 3840, 2160);
+    let mut worst = (0, (0, 0));
+    for y in (0..=2160 - 250).step_by(125) {
+        for x in (0..=3840 - 500).step_by(250) {
+            let n = bounces(&frames, 3840, (x, y, 500, 250));
+            worst = worst.max((n, (x, y)));
+        }
+    }
+    eprintln!("the most bounces in a window: {} at {:?}", worst.0, worst.1);
+    assert!(worst.0 <= WINDOW_BOUNCES, "{} at {:?}", worst.0, worst.1);
+}
+
+/// The most [`no_part_of_the_frame_twinkles`] allows in a window.
+const WINDOW_BOUNCES: usize = 60;
