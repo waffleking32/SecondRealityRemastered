@@ -19,7 +19,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::Context;
-use srr_core::{Effect, Experiments, Framing, Style, Time};
+use srr_core::{Effect, Framing, Style, Time};
 use srr_gpu::{Gpu, SAMPLES, Target, Tonemap};
 use srr_music::{Live, Music};
 use winit::application::ApplicationHandler;
@@ -43,8 +43,6 @@ pub struct Options {
     pub aspect: Option<(u32, u32)>,
     pub fullscreen: bool,
     pub style: Style,
-    /// `--experiment`: the experimental looks every effect is made with, from the menu too.
-    pub experiments: Experiments,
     /// The noise the tonemap adds before the surface quantises (never in exports).
     pub dither: DitherMode,
     /// The surface's bits per channel (`--bit-depth`).
@@ -373,7 +371,7 @@ impl App {
 
     fn play(&mut self, entry: &'static EffectEntry, from_menu: bool) {
         let Some(gfx) = &self.gfx else { return };
-        let mut effect = (entry.make)(self.options.style, self.options.experiments);
+        let mut effect = (entry.make)(self.options.style);
         let display = (gfx.config.width.max(1), gfx.config.height.max(1));
         let (w, h) = picture_rect(display, self.options.letterbox()).size();
         effect.prepare(
@@ -959,7 +957,6 @@ mod tests {
             aspect,
             fullscreen,
             style: Style::Smooth,
-            experiments: Experiments::NONE,
             dither: DitherMode::Temporal,
             bit_depth: BitDepth::Auto,
             no_audio: true,
@@ -1065,7 +1062,7 @@ mod tests {
                     None => picture_rect(size, None),
                 };
                 let out = into.unwrap_or(size);
-                let mut effect = (entry.make)(style, Experiments::NONE);
+                let mut effect = (entry.make)(style);
                 let framing = Framing {
                     width: rect.width,
                     height: rect.height,

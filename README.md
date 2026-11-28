@@ -10,7 +10,10 @@ LNS&ZOOM (the glass ball over the demon face, and the rotozoomer; in smooth its 
 a floor that recedes to a horizon over the middle of the rotozoom), U2E (the city flight), U2A (the
 ships over the landscape), PAM (the explosion over the landscape), MNTSCRL (the tree and the sky
 scroller), RAYSCRL (the mirror-ball scroller), BEGLOGO (the title picture), JPLOGO (the jelly
-picture), ENDLOGO (the Future Crew logo), CRED (the credits) and ENDSCRL (the end scroller). U2E and U2A share the VISU engine (`effects/visu`), and
+picture), ENDLOGO (the Future Crew logo; in smooth its two hex nuts are real 3D geometry,
+ray-marched at the painting's pose and framing, with the CREW nut's threaded bore and
+countersink, the engraved letters and the painting's highlights, seen by a camera that slowly
+orbits them, under the picture's fades; classic shows the original picture), CRED (the credits) and ENDSCRL (the end scroller). U2E and U2A share the VISU engine (`effects/visu`), and
 ALKU, U2A and PAM share the landscape (`effects/landscape`). U2A, PAM and BEGLOGO follow one another
 on block 1's music (MUSIC0), with no gap between them. The original data and music come from the
 [faithful Rust port](https://github.com/waffleking32/SecondRealityRust).
@@ -37,15 +40,6 @@ adapter.
 - `--dither off|static|temporal`: noise of one display step against banding in the window (default: `temporal` in smooth, `off` in classic). Exports are never dithered; the option is ignored with `--export` and `--frames`.
 - `--bit-depth auto|8|10`: the window's bits per channel. `auto` (default) takes a 10-bit surface where there is one, else 8; a surface can be 10-bit on a display that shows 8, so the dither stays one 8-bit step (1/255) unless the display reports 10 bits (Windows only). `10` is for a display you know shows 10 bits: the dither drops to 1/1023, and if bands appear the display is not showing 10 bits. `8` is for a driver that shows 10-bit wrongly. Exports stay 8-bit.
 - `--no-audio`: play without sound, timed by the system clock.
-- `--experiment NAME` (repeatable): switch on an experimental look to try, in the window, from
-  the menu and in exports; without it every effect looks as before. An unknown name is an error
-  that lists the known ones:
-  - `endlogo-3d`: ENDLOGO (smooth) draws its two hex nuts as real 3D geometry, ray-marched at
-    the painting's pose and framing: the CREW nut's bore with a helical thread and countersink,
-    the letters engraved with the painting's highlights in them, and a camera that slowly orbits
-    the two nuts through the part, rendered live every frame (it passes through the painting's
-    pose in the middle of the hold). The fades are the picture's. A first milestone to judge; the
-    look is not yet the painting's.
 - ENDSCRL ends the way the demo does: the music fades from tick 22,968 and is audible through tick 23,030 (0.899 s), then is silent from 23,031 to the end at 23,052 (0.300 s).
 
 ESC leaves the effect and returns to the menu when you came from the menu; otherwise, and from

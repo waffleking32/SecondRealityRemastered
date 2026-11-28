@@ -1,24 +1,26 @@
-//! The `endlogo-3d` experiment (review round 4): ENDLOGO smooth's two nuts as ray-marched
-//! geometry, driven through `Effect` into a 4-sample target as the player and export create it.
-//! Goldens at the picture's three ticks (96 fading in, 300 held, 576 fading out) and at the
-//! fit (358) in both aspects; the silhouette against the painting; the faces' tones, the
-//! letters' fill and their highlights' streaks against the painting's; the fades' whites and
-//! blacks; the switch; the moving camera (review round 6: each frame's own geometry); the
-//! metal's grain and the letters' faint marbling at 4K (review round 6, task "texture"); the
-//! bore's lip, still as the camera moves (task "fix"); the FUTURE bore's thread and the letters'
-//! outlines, still too (task "stability"); and an ignored 4K frame-time measurement.
+//! ENDLOGO smooth's two nuts as ray-marched geometry (review round 4's `endlogo-3d` experiment,
+//! smooth's ENDLOGO since ruling R7-E1), driven through `Effect` into a 4-sample target as the
+//! player and export create it. Goldens at the picture's three ticks (96 fading in, 300 held, 576
+//! fading out) and at the fit (358) in both aspects; the silhouette against the painting; the
+//! faces' tones, the letters' fill and their highlights' streaks against the painting's; the
+//! fades' whites and blacks; which style draws what (smooth the nuts, classic the picture); the
+//! moving camera (review round 6: each frame's own geometry); the metal's grain and the letters'
+//! faint marbling at 4K (review round 6, task "texture"); the bore's lip, still as the camera
+//! moves (task "fix"); the FUTURE bore's thread and the letters' outlines, still too (task
+//! "stability"); and an ignored 4K frame-time measurement.
 
 use logos::Logo;
 use logos::nuts_pass::NutsPass;
+use logos::pass::LogoPass;
 use logos::picture;
-use srr_core::{Effect, Experiment, Experiments, Framing, Style, Time};
+use logos::timeline::{Kind, Timeline};
+use srr_core::{Effect, Framing, Style, Time};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 
-fn three_d() -> Experiments {
-    Experiments::NONE.with(Experiment::Endlogo3d)
-}
+/// Ticks across the part: white, fading in, held, the fit, fading out, black.
+const TICKS: [f64; 7] = [20.0, 96.0, 200.5, 300.0, 358.0, 576.0, 607.0];
 
 fn render(gpu: &Gpu, effect: &mut Logo, ticks: f64, w: u32, h: u32) -> Vec<u8> {
     let frame = Framing {
@@ -31,45 +33,70 @@ fn render(gpu: &Gpu, effect: &mut Logo, ticks: f64, w: u32, h: u32) -> Vec<u8> {
     })
 }
 
+/// Ruling R7-E1: ENDLOGO's smooth style draws the nuts; classic, BEGLOGO and JPLOGO do not.
 #[test]
-fn only_endlogo_smooth_with_the_experiment_is_3d() {
-    assert!(Logo::endlogo_with(Style::Smooth, three_d()).three_d());
-    assert!(!Logo::endlogo_with(Style::Classic, three_d()).three_d());
-    assert!(!Logo::endlogo_with(Style::Smooth, Experiments::NONE).three_d());
-    assert!(!Logo::endlogo(Style::Smooth).three_d());
-}
-
-/// With the experiment off, or in classic, the part is the picture, byte for byte.
-#[test]
-fn off_it_draws_the_picture() {
-    let Some(gpu) = require_adapter() else { return };
-    let (w, h) = SHAPES[0];
+fn only_endlogo_smooth_draws_the_nuts() {
+    assert!(Logo::endlogo(Style::Smooth).draws_nuts());
+    assert!(!Logo::endlogo(Style::Classic).draws_nuts());
     for style in [Style::Smooth, Style::Classic] {
-        let mut plain = Logo::endlogo(style);
-        let mut off = Logo::endlogo_with(style, Experiments::NONE);
-        assert_eq!(
-            render(&gpu, &mut plain, 300.0, w, h),
-            render(&gpu, &mut off, 300.0, w, h),
-            "{style:?} off"
-        );
+        assert!(!Logo::beglogo(style).draws_nuts(), "{style:?}");
+        assert!(!Logo::jplogo(style).draws_nuts(), "{style:?}");
     }
-    let mut plain = Logo::endlogo(Style::Classic);
-    let mut on = Logo::endlogo_with(Style::Classic, three_d());
-    assert_eq!(
-        render(&gpu, &mut plain, 300.0, w, h),
-        render(&gpu, &mut on, 300.0, w, h),
-        "classic with the experiment"
-    );
+}
+
+/// Classic ENDLOGO is the picture, byte for byte: the effect's frame is `LogoPass`'s draw of
+/// the timeline's classic state.
+#[test]
+fn classic_draws_the_picture() {
+    let Some(gpu) = require_adapter() else { return };
+    let pic = picture::endlogo().unwrap();
+    let timeline = Timeline::new(Kind::End, &pic);
+    let mut pass = LogoPass::new(&gpu, Kind::End, &pic);
+    let mut effect = Logo::endlogo(Style::Classic);
+    for (w, h) in SHAPES {
+        let frame = Framing {
+            width: w,
+            height: h,
+        };
+        for t in TICKS {
+            let state = timeline.at(t, Style::Classic);
+            let want = render_to_rgba_samples(&gpu, w, h, SAMPLES, |enc, target| {
+                pass.draw(&gpu, enc, target, &state, &frame, Style::Classic)
+            });
+            assert!(
+                render(&gpu, &mut effect, t, w, h) == want,
+                "tick {t} {w}x{h}"
+            );
+        }
+    }
+}
+
+/// Smooth ENDLOGO is the nuts, byte for byte: the effect's frame is `NutsPass`'s draw at the
+/// tick, under the part's smooth fade.
+#[test]
+fn smooth_draws_the_nuts() {
+    let Some(gpu) = require_adapter() else { return };
+    let mut pass = NutsPass::new(&gpu);
+    let mut effect = Logo::endlogo(Style::Smooth);
+    for (w, h) in SHAPES {
+        for t in TICKS {
+            let want = draw_pass(&gpu, &mut pass, t, w, h);
+            assert!(
+                render(&gpu, &mut effect, t, w, h) == want,
+                "tick {t} {w}x{h}"
+            );
+        }
+    }
 }
 
 #[test]
-fn endlogo_3d_frames_match_their_goldens() {
+fn endlogo_smooth_frames_match_their_goldens() {
     let Some(gpu) = require_adapter() else { return };
-    let mut effect = Logo::endlogo_with(Style::Smooth, three_d());
+    let mut effect = Logo::endlogo(Style::Smooth);
     for tick in [96, 300, 358, 576] {
         for (w, h) in SHAPES {
             let rgba = render(&gpu, &mut effect, f64::from(tick), w, h);
-            golden::check(&format!("endlogo-3d-{tick}-smooth-{w}x{h}"), w, h, &rgba);
+            golden::check(&format!("endlogo-{tick}-smooth-{w}x{h}"), w, h, &rgba);
         }
     }
 }
@@ -78,7 +105,7 @@ fn endlogo_3d_frames_match_their_goldens() {
 #[test]
 fn whites_and_blacks() {
     let Some(gpu) = require_adapter() else { return };
-    let mut effect = Logo::endlogo_with(Style::Smooth, three_d());
+    let mut effect = Logo::endlogo(Style::Smooth);
     for (t, want) in [(20.0, 255u8), (607.0, 0)] {
         for (w, h) in SHAPES {
             let rgba = render(&gpu, &mut effect, t, w, h);
@@ -97,7 +124,7 @@ fn whites_and_blacks() {
 #[test]
 fn the_rendered_silhouette_fits_the_painting() {
     let Some(gpu) = require_adapter() else { return };
-    let mut effect = Logo::endlogo_with(Style::Smooth, three_d());
+    let mut effect = Logo::endlogo(Style::Smooth);
     let (w, h) = (640u32, 480u32);
     let rgba = render(&gpu, &mut effect, logos::nuts::FIT_TICK, w, h);
     let pic = picture::endlogo().unwrap();
@@ -127,7 +154,7 @@ fn the_rendered_silhouette_fits_the_painting() {
 #[test]
 fn the_letters_chrome_does_not_sparkle() {
     let Some(gpu) = require_adapter() else { return };
-    let mut effect = Logo::endlogo_with(Style::Smooth, three_d());
+    let mut effect = Logo::endlogo(Style::Smooth);
     for (w, h) in [(1920u32, 1080u32), (1080, 1920)] {
         let rgba = render(&gpu, &mut effect, 350.0, w, h);
         let (w, h) = (w as usize, h as usize);
@@ -471,7 +498,7 @@ fn region_means(pic: &picture::Picture, rgba: &[u8]) -> Vec<(Region, usize, [f64
 #[test]
 fn the_faces_take_the_paintings_tones() {
     let Some(gpu) = require_adapter() else { return };
-    let mut effect = Logo::endlogo_with(Style::Smooth, three_d());
+    let mut effect = Logo::endlogo(Style::Smooth);
     let rgba = render(&gpu, &mut effect, 358.0, 640, 480);
     let pic = picture::endlogo().unwrap();
     let means = region_means(&pic, &rgba);
@@ -668,7 +695,7 @@ type Floors = Vec<(String, Vec<FloorSample>, usize)>;
 
 fn painted_and_rendered_floors() -> Option<(Floors, Floors)> {
     let gpu = require_adapter()?;
-    let mut effect = Logo::endlogo_with(Style::Smooth, three_d());
+    let mut effect = Logo::endlogo(Style::Smooth);
     let rgba = render(&gpu, &mut effect, 358.0, 640, 480);
     let pic = picture::endlogo().unwrap();
     let painting = floor_samples(&|x, y| {
@@ -832,7 +859,7 @@ struct Frame {
 
 impl Frame {
     fn draw(gpu: &Gpu, t: f64, w: u32, h: u32) -> Frame {
-        let mut effect = Logo::endlogo_with(Style::Smooth, three_d());
+        let mut effect = Logo::endlogo(Style::Smooth);
         let rgba = render(gpu, &mut effect, t, w, h);
         let view = logos::pass::transform(
             logos::timeline::Kind::End,
@@ -1121,7 +1148,7 @@ fn frames_from_330(gpu: &Gpu, w: u32, h: u32) -> Lumas {
     let mut m = RUNS.get_or_init(Default::default).lock().unwrap();
     m.entry((w, h))
         .or_insert_with(|| {
-            let mut effect = Logo::endlogo_with(Style::Smooth, three_d());
+            let mut effect = Logo::endlogo(Style::Smooth);
             Arc::new(
                 (30..54)
                     .map(|k| {

@@ -1,6 +1,6 @@
 //! Golden frames of the LOGOS full-screen pass (spec §5): BEGLOGO 20, 100,
-//! 171; JPLOGO 40, 100, 235, 300, 635; ENDLOGO 96, 300, 576, in both styles,
-//! landscape and portrait, rendered through `LogoPass` into a 4-sample target
+//! 171; JPLOGO 40, 100, 235, 300, 635, in both styles; ENDLOGO 96, 300, 576
+//! in classic (smooth ENDLOGO is the nuts, `nuts_3d.rs`); landscape and portrait, rendered through `LogoPass` into a 4-sample target
 //! as the player and export create it (the pass draws single-sample into the
 //! resolved `view`). Also the golden-free checks: whites and blacks, classic's
 //! cells against the CPU model, the transforms, JPLOGO's portrait flight and
@@ -95,6 +95,15 @@ fn pixel(rgba: &[u8], w: u32, x: usize, y: usize) -> [u8; 3] {
     [rgba[at], rgba[at + 1], rgba[at + 2]]
 }
 
+/// The styles the pass draws `kind` in: ENDLOGO's smooth frames are the nuts (`nuts_3d.rs`,
+/// ruling R7-E1), so the pass draws ENDLOGO in classic only.
+fn pass_styles(kind: Kind) -> &'static [(Style, &'static str)] {
+    match kind {
+        Kind::End => &STYLES[1..],
+        _ => &STYLES,
+    }
+}
+
 #[test]
 fn logos_frames_match_their_goldens() {
     let Some(mut rig) = Rig::new() else { return };
@@ -105,7 +114,7 @@ fn logos_frames_match_their_goldens() {
     ];
     for (kind, ticks) in ticks {
         for &tick in ticks {
-            for (style, style_name) in STYLES {
+            for &(style, style_name) in pass_styles(kind) {
                 for (w, h) in SHAPES {
                     let rgba = rig.render(kind, tick as f64, style, w, h);
                     golden::check(

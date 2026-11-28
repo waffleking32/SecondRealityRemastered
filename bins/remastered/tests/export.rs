@@ -5,7 +5,7 @@ use std::process::Command;
 
 use remastered::export::{self, Job, Output};
 use remastered::registry;
-use srr_core::{Experiment, Experiments, Framing, Style, Time};
+use srr_core::{Effect, Framing, Style, Time};
 use srr_gpu::{SAMPLES, render_to_rgba_samples, require_adapter};
 
 fn scratch(name: &str) -> PathBuf {
@@ -20,7 +20,6 @@ fn job(size: (u32, u32), fps: u32, seconds: f64, out: Output) -> Job {
         size,
         fps,
         style: Style::Smooth,
-        experiments: Experiments::NONE,
         codec: None,
         crf: None,
         out,
@@ -73,7 +72,7 @@ fn exporting_frames_writes_every_frame_and_the_audio() {
         height: 90,
     };
     for i in [0u64, 30, 59] {
-        let mut effect = (entry.make)(Style::Smooth, Experiments::NONE);
+        let mut effect = (entry.make)(Style::Smooth);
         effect.prepare(&gpu, &frame);
         let t = Time {
             seconds: i as f64 / 30.0,
@@ -113,28 +112,37 @@ fn alku_exports_are_deterministic() {
     assert!(runs[0].1 == runs[1].1, "the two exports' WAVs differ");
 }
 
-/// `--experiment` reaches the effect through the export: ENDLOGO with `endlogo-3d` draws its
-/// nuts as geometry, so a frame of the hold is not the picture's.
+/// Ruling R7-E1: an ENDLOGO export draws the nuts in smooth (the frames of
+/// `logos::Logo::endlogo(Style::Smooth)`, which draws them) and the picture in classic, so a
+/// frame of the hold differs between the two styles.
 #[test]
-fn an_export_carries_the_experiments() {
-    let Some(_gpu) = require_adapter() else {
-        return;
-    };
+fn an_endlogo_export_draws_the_nuts_in_smooth() {
+    let Some(gpu) = require_adapter() else { return };
     let entry = registry::find("endlogo").unwrap();
+    let (w, h) = (32, 18);
     let mut frames = Vec::new();
-    for (name, experiments) in [
-        ("plain", Experiments::NONE),
-        ("3d", Experiments::NONE.with(Experiment::Endlogo3d)),
-    ] {
-        let dir = scratch(&format!("experiment-{name}"));
-        let mut job = job((32, 18), 1, 5.0, Output::Frames(dir.clone()));
-        job.experiments = experiments;
+    for style in [Style::Smooth, Style::Classic] {
+        let dir = scratch(&format!("endlogo-{style:?}"));
+        let mut job = job((w, h), 1, 5.0, Output::Frames(dir.clone()));
+        job.style = style;
         assert_eq!(export::run(&job, entry).unwrap(), 5);
         // Frame 4 is tick 280, in the hold.
         frames.push(read_png(&dir.join("000004.png")).2);
         let _ = std::fs::remove_dir_all(&dir);
     }
-    assert!(frames[0] != frames[1], "the 3D frame is the picture");
+    let mut nuts = logos::Logo::endlogo(Style::Smooth);
+    assert!(nuts.draws_nuts());
+    let frame = Framing {
+        width: w,
+        height: h,
+    };
+    nuts.prepare(&gpu, &frame);
+    let t = Time { seconds: 4.0 };
+    let expected = render_to_rgba_samples(&gpu, w, h, SAMPLES, |_, target| {
+        nuts.render(&gpu, target, &t, &frame)
+    });
+    assert!(frames[0] == expected, "the smooth export is not the nuts");
+    assert!(frames[0] != frames[1], "classic draws the nuts too");
 }
 
 /// `--at`: frames from a tick of the part are the frames of a plain export at the same times,
@@ -153,7 +161,7 @@ fn an_export_starts_at_a_tick() {
         height: 36,
     };
     for i in 0..5u64 {
-        let mut effect = (entry.make)(Style::Smooth, Experiments::NONE);
+        let mut effect = (entry.make)(Style::Smooth);
         effect.prepare(&gpu, &frame);
         let t = Time {
             seconds: export::tick_seconds(140) + i as f64 / 10.0,

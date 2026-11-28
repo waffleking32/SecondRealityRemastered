@@ -2,24 +2,33 @@
 //! drawn by [`LogoPass`], as a pure function of time. Classic steps the
 //! port's frames per whole tick; smooth runs at continuous ticks. BEGLOGO
 //! lasts 172 ticks, JPLOGO 785 and ENDLOGO 608 (spec §3); after the end the
-//! last whole tick holds.
+//! last whole tick holds. Smooth ENDLOGO draws its two nuts as ray-marched
+//! geometry instead ([`NutsPass`], ruling R7-E1), under the picture's fades.
 
-use srr_core::{Effect, Experiment, Experiments, Framing, Style, Time};
+use srr_core::{Effect, Framing, Style, Time};
 use srr_gpu::{Gpu, Target};
 
+use crate::fade::{self, Part};
 use crate::nuts_pass::NutsPass;
 use crate::pass::LogoPass;
 use crate::picture;
-use crate::timeline::{Kind, LogoState, PictureFade, Timeline};
+use crate::timeline::{Kind, Timeline};
 
 /// BEGLOGO, JPLOGO or ENDLOGO remastered, in one style.
 pub struct Logo {
     kind: Kind,
     style: Style,
-    built: Option<(Timeline, LogoPass)>,
-    /// The `endlogo-3d` experiment (ENDLOGO, smooth only): the nuts as real geometry.
-    nuts: Option<NutsPass>,
-    three_d: bool,
+    built: Option<Draw>,
+}
+
+/// What draws the part's frames, built on first use (both boxed: the jelly's tables and the
+/// pass's palettes are inline, and the variants stay one pointer each).
+enum Draw {
+    /// The picture or the jelly through its timeline: every part in classic, BEGLOGO and
+    /// JPLOGO in smooth.
+    Pass(Box<(Timeline, LogoPass)>),
+    /// ENDLOGO in smooth: the nuts, under the picture's smooth fade.
+    Nuts(Box<NutsPass>),
 }
 
 impl Logo {
@@ -33,17 +42,10 @@ impl Logo {
         Logo::new(Kind::Jp, style)
     }
 
-    /// ENDLOGO: the Future Crew logo, in from white and out to black.
+    /// ENDLOGO: the Future Crew logo, in from white and out to black. Classic shows the
+    /// picture; smooth its two nuts as ray-marched geometry ([`NutsPass`]).
     pub fn endlogo(style: Style) -> Logo {
         Logo::new(Kind::End, style)
-    }
-
-    /// ENDLOGO with the experiments switched on; it reads [`Experiment::Endlogo3d`], which in
-    /// the smooth style draws the two nuts as ray-marched geometry ([`NutsPass`]).
-    pub fn endlogo_with(style: Style, experiments: Experiments) -> Logo {
-        let mut logo = Logo::new(Kind::End, style);
-        logo.three_d = style == Style::Smooth && experiments.has(Experiment::Endlogo3d);
-        logo
     }
 
     fn new(kind: Kind, style: Style) -> Logo {
@@ -51,14 +53,12 @@ impl Logo {
             kind,
             style,
             built: None,
-            nuts: None,
-            three_d: false,
         }
     }
 
-    /// Whether the `endlogo-3d` experiment draws this part.
-    pub fn three_d(&self) -> bool {
-        self.three_d
+    /// Whether this part draws ENDLOGO's nuts (ENDLOGO in smooth).
+    pub fn draws_nuts(&self) -> bool {
+        self.kind == Kind::End && self.style == Style::Smooth
     }
 
     pub fn kind(&self) -> Kind {
@@ -69,64 +69,56 @@ impl Logo {
         self.style
     }
 
-    /// Decodes the part's picture (JPLOGO: its strip), builds the timeline
-    /// (JPLOGO: the jelly) and the pass, once. The pictures are embedded, so
-    /// their decode failing is a build defect.
-    fn ensure(&mut self, gpu: &Gpu) -> &mut (Timeline, LogoPass) {
-        let kind = self.kind;
-        self.built.get_or_insert_with(|| build(kind, gpu))
+    /// Builds what draws the part, once: the nuts' pass, or the part's picture (JPLOGO: its
+    /// strip) decoded, its timeline (JPLOGO: the jelly) and the picture pass. The pictures are
+    /// embedded, so their decode failing is a build defect.
+    fn ensure(&mut self, gpu: &Gpu) -> &mut Draw {
+        let (kind, nuts) = (self.kind, self.draws_nuts());
+        self.built.get_or_insert_with(|| {
+            if nuts {
+                return Draw::Nuts(Box::new(NutsPass::new(gpu)));
+            }
+            let picture = match kind {
+                Kind::Beg => picture::beglogo(),
+                Kind::Jp => picture::jplogo_strip(),
+                Kind::End => picture::endlogo(),
+            }
+            .expect("the LOGOS pictures are embedded and decode");
+            Draw::Pass(Box::new((
+                Timeline::new(kind, &picture),
+                LogoPass::new(gpu, kind, &picture),
+            )))
+        })
     }
 }
 
-fn build(kind: Kind, gpu: &Gpu) -> (Timeline, LogoPass) {
-    let picture = match kind {
-        Kind::Beg => picture::beglogo(),
-        Kind::Jp => picture::jplogo_strip(),
-        Kind::End => picture::endlogo(),
-    }
-    .expect("the LOGOS pictures are embedded and decode");
-    let tl = Timeline::new(kind, &picture);
-    let pass = LogoPass::new(gpu, kind, &picture);
-    (tl, pass)
-}
-
-/// Works with a target of any sample count: the pass draws single-sample
+/// Works with a target of any sample count: the passes draw single-sample
 /// into the target's resolved `view`. `render` records and submits its own
 /// encoder.
 impl Effect<Gpu> for Logo {
     fn prepare(&mut self, gpu: &Gpu, frame: &Framing) {
-        self.ensure(gpu);
-        if self.three_d {
-            self.nuts
-                .get_or_insert_with(|| NutsPass::new(gpu))
-                .prepare(gpu, frame);
+        if let Draw::Nuts(nuts) = self.ensure(gpu) {
+            nuts.prepare(gpu, frame);
         }
     }
 
     fn render(&mut self, gpu: &Gpu, target: &Target, t: &Time, frame: &Framing) {
-        let style = self.style;
-        let name = self.name();
-        let three_d = self.three_d;
-        if three_d && self.nuts.is_none() {
-            self.nuts = Some(NutsPass::new(gpu));
-        }
-        let (tl, pass) = self.built.get_or_insert_with(|| build(self.kind, gpu));
-        // `at` clamps to [0, last tick], so the last frame holds after the end.
-        let state = tl.at(t.ticks(), style);
+        let (style, name, last) = (self.style, self.name(), self.kind.last_tick());
         let mut enc = gpu
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some(name) });
-        match (&mut self.nuts, state) {
-            (
-                Some(nuts),
-                LogoState::Picture {
-                    fade: PictureFade::Smooth(f),
-                },
-            ) if three_d => {
-                let tick = t.ticks().clamp(0.0, self.kind.last_tick() as f64);
-                nuts.draw(gpu, &mut enc, target, f, tick, frame);
+        // Both clamp to [0, last tick], so the last frame holds after the end.
+        match self.ensure(gpu) {
+            Draw::Pass(built) => {
+                let (tl, pass) = &mut **built;
+                let state = tl.at(t.ticks(), style);
+                pass.draw(gpu, &mut enc, target, &state, frame, style);
             }
-            _ => pass.draw(gpu, &mut enc, target, &state, frame, style),
+            Draw::Nuts(nuts) => {
+                let tick = t.ticks().clamp(0.0, last as f64);
+                let fade = fade::smooth_c(Part::End, tick);
+                nuts.draw(gpu, &mut enc, target, fade, tick, frame);
+            }
         }
         gpu.queue.submit([enc.finish()]);
     }
