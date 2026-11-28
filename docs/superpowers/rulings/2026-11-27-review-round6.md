@@ -15,8 +15,8 @@ very smooth. I think some rough texture could help. Maybe bring back just a litt
 texture in the letters too. I think some subtle animation moving the camera would also be nice
 here. That will make it really obvious this is a real-time render now."
 
-This section covers the camera (task "camera"). The rough texture of the nuts and the letters
-is a separate task.
+The camera (task "camera") comes first; the rough texture of the nuts and the letters (task
+"texture") is under "Texture" below.
 
 ### Found
 
@@ -196,3 +196,210 @@ To see it: `remastered --part endlogo --experiment endlogo-3d`.
 - **The light no longer sweeps.**
 - **Residual shimmer.** There is some on a few crest lines in the bore and at the contact
   (about one pixel a frame flickers by 10/255 or more in each 512-pixel region).
+
+### Texture (task "texture", commit 9bb448a)
+
+The note's other two points: "The problem is the nuts are very smooth. I think some rough
+texture could help. Maybe bring back just a little bit of the texture in the letters too."
+
+#### Found
+
+The painting's bodies, enlarged (`picrev/src/endlogo.png`; `round6/texture/tools/grain.py`,
+each pixel against its 3×3 mean, in clean boxes away from letters and edges):
+
+| surface | mean luma | grain (rms) | lag-1 correlation (x, y) |
+|---|---|---|---|
+| CREW E W face, lit | 149 | 3.8 | +0.19, −0.18 |
+| CREW C R face, fill only | 36 | 2.8 | −0.08, −0.03 |
+| CREW end face | 33 | 1.5 | +0.03, −0.10 |
+| CREW bore | 129 | 2.1 | −0.26, +0.07 |
+
+- The grain is an isotropic speckle one picture pixel across: the painting's own resolution,
+  0.0101 apothems on the CREW nut, about nine 4K pixels. The neighbours hardly correlate, in
+  either direction.
+- No direction anywhere: no brushing on the side faces, no turning on the end face or the
+  chamfer. That is cast or sand-blasted metal.
+- It is about as strong in contrast on the lit face as on the dark ones. It is weaker on the
+  end face, and the bore is smoother, banded along its axis by its reflections.
+- The letters' fill shows thin, lighter, crack-like veins and a soft mottling. Round 4's
+  marbling had the veins, in mint, and much stronger (`round4/fix/ov.png`).
+
+The round-6 render had none of it: inside a plain face at 4K, the rms of each pixel against its
+5×5 mean was 0.00–0.02 levels.
+
+#### Changed (`nuts.wgsl` `relief`, `shade`, `floor_tone`, `marble`; `nuts.rs` `grain_*`; `nuts_pass.rs` `grain_texture`)
+
+- **A micro-relief fixed in each nut's own frame**, so it moves with the nut:
+  - Four octaves of value noise, wavelengths 0.0035, 0.007, 0.014 and 0.028 apothems
+    (`GRAIN_WAVE`). Each is turned against the last (`TURN3`), so no lattice shows.
+  - Each tilts the shading normal (`GRAIN_SLOPE` 0.16–0.03 times the noise's gradient) and
+    shades the albedo a little (`GRAIN_TONE`, at most ±5 % an octave).
+  - The finest is a third of a picture pixel, so the 4K frame shows the grain the painting
+    could only hint at; the 0.014 octave is the painting's speckle.
+- **A broad unevenness** (`UNEVEN_*`, 0.35 apothems): the big faces tilt by a degree or two,
+  their tone varies ±4 % and their roughness ±15 %, so no face is flat in tone.
+- **Turning marks** on the end faces and chamfers: rings 0.006 apothems apart about the axis,
+  wavering, at a slope of 0.014. They are faint by design; the painting shows none.
+- **The bore** takes 4 % of the slopes and 30 % of the tone (`THREAD_GRAIN`). With more, the
+  sharp edges of its reflected bands frayed (0.35 of the slope did, visibly) and its crest
+  lines broke into sparks. **The letters** keep their polished floors; their walls are
+  untouched.
+- **Band-limited.**
+  - Each octave fades out between four and two pixel footprints a wavelength (`keep`). The
+    footprint is the pixel's on the surface, stretched where the face is seen edge on.
+  - What fades out goes into the highlight's roughness (Toksvig: `ex / (1 + ex·σ²)`).
+  - The satin's base lobe is sharpened by the grain's whole slope variance. So the drawn grain
+    spreads the highlight as much as the faded grain widens it, and a face keeps its tone at any
+    size. Without this, Toksvig alone left the E W face 3 levels darker at 640×480.
+  - `NOISE_SLOPE2` (0.135) is the texture's measured mean square slope along a surface
+    (`the_grain_texture_is_the_shaders_noise`).
+- **The noise is a texture.** The first version hashed the noise in the shader, eight hashes an
+  octave. It cost 0.39 ms at 4K and put the frame at 8.17 ms, over the 8 ms budget.
+  - Now: a 64³ `Rgba8Snorm` texture (`nuts::grain_texels`) holding the value and the gradient
+    of a periodic value noise, a cell every two texels. It is made once on the CPU and fetched
+    once an octave with trilinear filtering.
+  - The texture repeats every 32 cells (0.11 apothems for the finest octave). The four turned
+    octaves never line up, and no repeat is visible in the crops.
+- **The letters' marbling** (`marble`):
+  - Round 4's three octaves of noise, a vein where they cross their middle.
+  - Fixed to the letters. Round 4 also looked them up by the reflected ray, so they swam.
+  - Softer edged (`smoothstep(0.88, 0.985)` against round 4's 0.93–0.99).
+  - A light violet-grey (`MARBLE`, linear (0.027, 0.029, 0.036)) where round 4's were mint
+    (0.10, 0.14, 0.125).
+  - Their mean (0.158, measured on a CPU copy, `tools/noise_stats.py`) is taken out, so the
+    floors keep their tone.
+  - They give way to that mean where a vein nears a pixel's footprint.
+
+#### Tests
+
+- `the_bodies_are_rough_metal`. At 3840×2160, tick 358, 40-pixel patches on five plain
+  surfaces (E W above and below its letters, C R, T U and the CREW end face):
+  - The grain (rms of each pixel against its 5×5 mean) must lie within 0.6–6 levels.
+  - Each patch's mean at 960×540 must be the 4K mean within 2.5 levels.
+- `the_grain_is_fixed_to_the_nut`. A patch on E W is tracked by its projection from tick 300 to
+  tick 416, where it has moved 71 pixels. Its grain must correlate ≥ 0.6 with the first, and
+  the patch left in place ≤ 0.3.
+- `the_letters_keep_a_faint_marbling`. At 4K, on the floors of C R and T U, at least 0.03
+  apothems in from the walls and 0.15 from any streak, the marbling (3×3 mean against 21×21
+  mean) must lie within 1.5–5 levels rms, and no floor pixel may reach a streak's luma 120.
+- `the_grain_texture_is_the_shaders_noise` (`nuts.rs`): the noise is periodic, the texels are
+  the noise, and the trilinear slope variance is `NOISE_SLOPE2` within 5 %.
+- Unchanged and passing, with no bound loosened: `the_faces_take_the_paintings_tones`,
+  `the_letters_shine_as_painted`, `the_highlights_are_the_paintings_streaks`, the silhouette,
+  `the_letters_chrome_does_not_sparkle` (bound 40).
+
+#### Numbers
+
+Before is the camera task's build (b07d503 + 640db96), measured in the same session.
+
+| 4K, tick 358 | grain rms before → after | patch mean before → after | after at 960×540 |
+|---|---|---|---|
+| E W above its letters | 0.02 → 1.38 | 132.3 → 133.5 | 132.9 |
+| E W below its letters | 0.02 → 1.37 | 131.4 → 133.0 | 132.9 |
+| C R above its letters | 0.00 → 0.83 | 45.2 → 44.6 | 44.8 |
+| T U above its letters | 0.00 → 1.38 | 92.7 → 93.2 | 93.3 |
+| CREW end face | 0.00 → 2.59 | 46.6 → 46.3 | 46.7 |
+
+- **The painting's faces** at 640×480: every surface within 1 level a channel of the camera
+  task's means (E W (122, 133, 145) → (122, 134, 145)). The worst channel against the painting
+  is unchanged at 13.
+- **Tracking:** the tracked patch correlates 0.773, the one left in place 0.079.
+- **The letters' marbling,** rms at 4K:
+  - Before: C R 0.29 and T U 0.32 (the brushed lines only).
+  - After: 3.16 and 2.85; brightest floor pixel 66 and 85.
+  - Round 4's veins at full strength, measured the same way (its colour and edges put back in
+    the same code): 12.7 and 10.9. So the marbling is back at about a quarter of round 4's.
+- **Letters against the painting** (`the_letters_shine_as_painted`, painting → before → after):
+
+  | face | luma p98 | bright area |
+  |---|---|---|
+  | C R | 101 → 93 → 95 | 1.1 → 0.8 → 0.9 % |
+  | E W | 237 → 224 → 223 | 9.1 → 8.0 → 8.2 % |
+  | F U | 92 → 91 → 99 | 0 → 0.6 → 0.8 % |
+  | T U | 200 → 193 → 197 | 8.0 → 7.6 → 9.1 % |
+  | R E | 92 → 80 → 82 | 0 → 0 → 0 % |
+
+  The streaks (`the_highlights_are_the_paintings_streaks`) are 0.002–0.020 apothems from the
+  painted ones (bound 0.03), peaks 149–251 against 162–249 painted.
+- **Sparks** (tick 350): 14 at 1920×1080 and 9 at 1080×1920, before and after, the same
+  pixels.
+- **Flicker.** One second at 120 fps from tick 300 at 4K (`round6/camera/tools/flicker.py`), the
+  same frames from both builds. These six 512-pixel regions are not the camera task's (its
+  coordinates were not recorded), so its numbers and these do not compare:
+
+  | region (top left at 4K) | bounces ≥ 10/255, before → after | mean change a frame |
+  |---|---|---|
+  | A: CREW silhouette and C (600, 1200) | 0 → 6 | 0.02 → 0.08 |
+  | B: T's rims (2160, 480) | 10 → 26 | 0.13 → 0.28 |
+  | C: CREW bore (1000, 1000) | 172 → 185 | 0.09 → 0.18 |
+  | D: FUTURE bore from below, E W's right edge (2400, 1040) | 5,932 → 6,794 | 0.19 → 0.26 |
+  | E: E W face and letters (1720, 1280) | 4,946 → 4,402 | 0.33 → 0.58 |
+  | F: CREW upper chamfer and end face (640, 1040) | 59 → 67 | 0.05 → 0.10 |
+
+  - The mean change doubles: the grain moves under the pixels with the nut, as it should.
+  - The large reversals barely move. The flicker maps of D, before and after, are the same
+    picture: the FUTURE thread seen from below and the W's wall. Region D's 5,932 is the camera
+    task's and is not about the texture.
+  - On a plain patch of the lit E W face (300×60 pixels at (2000, 1190)) there are no bounces
+    of 10/255. The largest change in a frame is 4 levels (3 before). There are 280 reversals
+    of 3/255 or more, on 38 of the 18,000 pixels (none before): the grain is still at the
+    edge of resolving there.
+- **Frame time** (`frame_time_at_4k`, release, Dozen, GPU otherwise idle; the before build,
+  0246e07, measured in the same session):
+
+  | frame | before | first version (noise hashed in the shader) | after (noise texture) |
+  |---|---|---|---|
+  | 3840×2160 mean | 7.77–7.81 ms | 8.17–8.19 ms | 7.85–7.98 ms |
+  | 3840×2160 max | 8.3–8.8 ms | 9.3–9.4 ms | 8.8–9.2 ms |
+  | 2160×3840 mean | 5.70–5.85 ms | 6.11–6.15 ms | 5.82–6.01 ms |
+
+  The texture costs 0.05–0.2 ms at 4K. That is within the half millisecond allowed, but the
+  4K mean is now 7.9 ms, with very little margin under 8.
+
+#### Gate
+
+At 9bb448a: `cargo test --workspace` 1,114 passed, 0 failed, 11 ignored, 0 warnings, on Dozen
+and on lavapipe (`SRR_REQUIRE_GPU=1`). Clippy is clean in debug and release, and rustfmt is
+clean. Re-blessed: `endlogo-3d-{96,300,358,576}-smooth-{320x180,180x320}`. They had passed
+unblessed, being within tolerance. No other golden changed. With the experiment off, or in
+classic, the part is the picture byte for byte (`off_it_draws_the_picture`).
+
+#### Deviations
+
+- **The noise is a texture, not computed in the shader.** The frame budget needed it (above).
+  It is made on the CPU at start-up: 1 MB, no asset.
+- **Turning marks on the end faces and chamfers,** though the painting shows none. The task
+  asked for them where a real nut has them, kept very low. They read as faint ripples at a
+  grazing view and are invisible face on.
+- **No machining marks along the bore.** The thread is itself the turned surface, and grain on
+  the polished bore frayed its reflections and added sparks along the crest lines, so the bore
+  keeps only 4 % of the slopes.
+- **The grain is finer than the painting's.** The painting's speckle is its own pixel, 0.01
+  apothems; ours runs from 0.0035 up, which a 4K frame can show. Its contrast (1–2.6 levels at
+  4K, against 1.5–3.8 in the painting's pixels) is a little lower, so it stays subtle seen
+  whole.
+
+#### Left to the owner's eye
+
+The evidence is in `~/.cache/srr-scratch/round6/texture/`. "Before" is the build the owner
+reviewed.
+
+- `sheet_358_1920x1080.png` and `sheet_358_1080x1920.png`: painting | before | after, tick 358.
+- `crops_1to1.png`: 1:1 at 4K, before | after, for the lit E W face, the CREW end face and
+  bore, the CREW chamfer, and the T U letters.
+- `grain_2x.png`: painting | before | after, E W and C R faces, 2× at 4K.
+- `strip_169.png` and `strip_916.png`: ticks 180, 270, 358, 450 and 540.
+
+To see it: `remastered --part endlogo --experiment endlogo-3d`.
+
+- **How rough.** The grain reads as cast or sand-blasted steel up close. On faces seen at a
+  grazing angle (the chamfers, the R E face) it shows as relief, which reads as stucco at 1:1.
+  Seen whole, it is subtle. Every strength is one constant: `GRAIN_SLOPE`, `GRAIN_TONE` and
+  `TURN_SLOPE`.
+- **The turning marks** on the end faces and chamfers read as faint ripples at a grazing view.
+  Keep them, or drop them (`TURN_SLOPE` 0)?
+- **The veins.** They are back at about a quarter of round 4's strength, in violet-grey. They
+  are most visible on the C R and T U letters.
+- **Shimmer.** The grain moves with the nut and adds no flicker of 10/255 or more on the plain
+  faces. The finest octave is at the edge of resolving at 4K: a few pixels reverse by 3–4
+  levels.

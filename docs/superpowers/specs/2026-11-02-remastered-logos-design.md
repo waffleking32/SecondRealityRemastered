@@ -379,11 +379,9 @@ off, or in classic, the part is the picture byte for byte.
   the world. Its ±15° sweep over the hold went in review round 6, when the camera started to
   move. A blue fill from the upper left; a studio reflection.
   Soft shadows (closest-approach penumbra, a plain bore in the shadow scene; inside the bore an
-  analytic tube visibility) and five-tap ambient occlusion. The letters' chrome is filtered:
-  its streak veins give way to their mean where the lookup moves about a vein's width across a
-  pixel (a wall seen edge on, a fillet's turning normal), and its highlights take Toksvig's
-  exponent from the spread of the pixel's and its four neighbours' normals. The floors also
-  reflect six soft mint-white lamps (`nuts::LAMPS`, round 5), each placed where one face's
+  analytic tube visibility) and five-tap ambient occlusion. The letters' floors are dark
+  violet-grey metal with faint brushed lines along the strokes (round 5). They reflect the
+  studio's lamps (`nuts::LAMPS`, round 5), each placed where one face's
   floor reflects it at a glow the painting has (the E's top bar, the W's right inner stroke,
   the T bar's left end, the U's right stem, the R's leg on C R, a sheen on F U), its lobe
   widened by the reflection's sweep across the pixel. Since round 6 the lamps stand still in
@@ -391,6 +389,23 @@ off, or in classic, the part is the picture byte for byte.
   lobe is measured as the eye sees the lamp's mirror image in the floor, so the streaks glide
   0.05–0.10 apothems over their letters as the camera moves. The letters' walls are the
   body's satin: a light rim where lit, a dark line where not.
+- **Surface** (review round 6, ruling R6-E1, task "texture"). The bodies are rough cast steel,
+  as the painting's speckle reads. A micro-relief fixed in each nut's own frame (`relief` in
+  `nuts.wgsl`):
+  - Four octaves of value noise, wavelengths 0.0035–0.028 apothems, each turned against the
+    last. They tilt the shading normal and shade the tone a little.
+  - A broad unevenness (0.35 apothems) that tilts the big faces slightly and varies their tone
+    and roughness.
+  - Faint turning marks, rings 0.006 apart about the axis, on the end faces and chamfers.
+  - The bore's polished steel takes 4 % of the slopes and 30 % of the tone; the letters none.
+
+  The noise is a 64³ `Rgba8Snorm` texture of value and gradient (`nuts::grain_texels`,
+  periodic), one filtered fetch an octave. Band-limited: an octave fades out between four and
+  two pixel footprints a wavelength, its slopes going into the highlight's roughness (Toksvig);
+  the satin's base lobe is sharpened by the grain's whole slope variance, so a face keeps its
+  tone at every size. The letters' floors carry round 4's marbling again, fixed to the letters,
+  soft-edged, a quarter of its strength, its mean taken out (`marble`), faded out where a vein
+  nears a pixel's footprint.
 - **Passes.** All every frame since round 6; only the buffers are made once per output size.
   1. The geometry buffer (`Rgba32Float`: octahedral normal, occlusion, nut·64 + material·16 +
      distance). Each ray is marched only within the nuts' prisms, found exactly.
@@ -402,7 +417,8 @@ off, or in classic, the part is the picture byte for byte.
      samples' mean, by a soft edge weight, so pixels do not flicker as edges move.
   5. `fs_shade` lights the rest.
 
-  The frame takes 7.6–7.8 ms at 3840×2160 and 5.9 ms at 2160×3840 (RTX 3090 through Dozen).
+  The frame takes 7.85–7.98 ms at 3840×2160 and 5.8–6.0 ms at 2160×3840 (RTX 3090 through
+  Dozen; the surface texture adds 0.05–0.2 ms).
 - **Fades.** The shaded colour's display value goes through `fade::art_fade`: white before 47,
   in over 47–175, out over 542–606, black after, as the picture.
 - **Tests.**
@@ -412,7 +428,9 @@ off, or in classic, the part is the picture byte for byte.
       bridges inside the outlines;
     - the chamfer arc and the fillets against the painting;
     - each lamp on its own face, each streak on its letter;
-    - the camera through the fit, smooth, in frame, with parallax.
+    - the camera through the fit, smooth, in frame, with parallax;
+    - the grain texture is the shader's noise, periodic, with the slope variance the shader
+      assumes.
   - `tests/nuts_3d.rs`:
     - goldens `endlogo-3d-{96,300,358,576}-smooth-{320x180, 180x320}`;
     - rendered silhouette IoU ≥ 0.95 at tick 358;
@@ -420,6 +438,8 @@ off, or in classic, the part is the picture byte for byte.
     - whites and blacks, and the switch;
     - each frame has its own geometry, and the edge buffer has room;
     - no sparkling chrome;
+    - at 4K: the bodies' grain within bounds and their tone unchanged by size, the grain fixed
+      to the nut as the camera moves, and the letters' faint marbling within bounds;
     - an ignored 4K timing, every frame at its own tick.
 
 ### 4.5 JPLOGO
