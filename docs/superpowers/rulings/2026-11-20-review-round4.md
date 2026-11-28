@@ -192,6 +192,13 @@ the frame's top edge by the tree), `aspects-after-t1261.png` (1:1, 4:5, 3:4, 9:1
 > Review round 5 (2026-11-26, ruling R5-L1): the owner approved the tilted floor; it is now
 > smooth LNS&ZOOM's default and the name `lnszoom-tilt` is gone. The switch and `endlogo-3d`
 > stay. Its goldens are `lnszoom-{1896,2796}-smooth-*`.
+>
+> Review round 7 (2026-11-28, ruling R7-E1 in `2026-11-27-review-round6.md`): the owner
+> approved `endlogo-3d` too; the nuts are smooth ENDLOGO's default. It was the last experiment,
+> so **the switch is retired**: `--experiment`, `srr_core::Experiment`/`Experiments`, the
+> registry's `Experiments` parameter, `app::Options::experiments` and `export::Job::experiments`
+> are gone. The commands below that pass `--experiment` no longer parse; `--part endlogo` in
+> smooth shows the nuts.
 
 ### Asked
 
@@ -305,6 +312,10 @@ moments, k 276–1748), `sheet-9x16-today-vs-tilt.png` (four, k 556–1537),
   show big sharp blocks.
 
 ## ENDLOGO as real 3D geometry (`endlogo-3d`, ruling R4-E1), first milestone
+
+> Review round 7 (2026-11-28, ruling R7-E1): approved; the nuts are smooth ENDLOGO's default and
+> the `--experiment` switch is retired (see the note under "The `--experiment` switch" above).
+> `Logo::endlogo_with` is gone: `Logo::endlogo(Style::Smooth)` draws the nuts.
 
 ### Asked
 

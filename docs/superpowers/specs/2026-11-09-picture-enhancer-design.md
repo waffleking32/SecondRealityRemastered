@@ -199,7 +199,8 @@ the palette for the tick and re-runs (§3.6); `fade6` leaves the shader. JPLOGO'
 (columns 70–253, the remapped 0→64 and the border byte) stays an index-space operation for
 classic; smooth samples the enhanced full picture at the strip's picture-space coordinates,
 with the border drawn by the shader as it is now. The JL-M2 backdrop is unchanged. Names for
-art lookup: `beglogo`, `endlogo`, `jplogo` (§5.1).
+art lookup: `beglogo`, `endlogo`, `jplogo` (§5.1; `endlogo` was removed by ruling R7-E1, when
+smooth ENDLOGO became the 3D nuts).
 
 ### 4.3 CRED
 
@@ -265,7 +266,8 @@ RAYSCRL's `BKG.CLX` and GLENZ's `FC.UH` are classic-only pictures and are out of
 ### 5.1 Convention
 
 `assets/art/<name>.png`, names: `beglogo`, `endlogo`, `jplogo`, `troll`, `lens`, `hoi`,
-`cred-00` … `cred-20`. A file is the **whole** original picture (JPLOGO: 320×400, not the strip;
+`cred-00` … `cred-20` (`endlogo` removed by ruling R7-E1; the current list is
+`srr_picture::art::NAMES`). A file is the **whole** original picture (JPLOGO: 320×400, not the strip;
 HOI: 640×150, the band) at a whole-number multiple from 2 to 8. PNG, 8-bit, RGB or RGBA, treated
 as sRGB. Alpha is the mask for `cred-*` and is ignored for the rest (forced to 1).
 

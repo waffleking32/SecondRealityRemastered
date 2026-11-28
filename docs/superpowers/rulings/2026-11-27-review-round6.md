@@ -685,3 +685,120 @@ To see it: `remastered --part endlogo --experiment endlogo-3d`.
   as the painting's "thin light rims along the strokes' upper edges", where a dark seam was.
 - **The remaining shimmer:** where the CREW nut's silhouette slides across the FUTURE bore's
   bands, and in 9:16 on one band edge.
+
+## ENDLOGO: the 3D nuts are smooth's default (R7-E1)
+
+### The note
+
+The owner (2026-11-28), after the stability round above: "Looks good! Let's use the new 3d nut
+scene."
+
+### Ruling
+
+The ray-marched nuts that sat behind `--experiment endlogo-3d` (R4-E1, R5-E1, R6-E1) are smooth
+ENDLOGO. Classic ENDLOGO stays the original picture, byte for byte; BEGLOGO and JPLOGO are
+untouched in both styles. `endlogo-3d` was the last experiment (`lnszoom-tilt` became LNS&ZOOM's
+default in round 5, R5-L1), so the switch is retired with it: an option with no valid value is
+dead weight.
+
+### Changed (commits 57c7a78, 8ab51cb, 8125317)
+
+- **The effect** (`effects/logos/src/effect.rs`). `Logo` builds one of two things on first use
+  (`enum Draw`): the picture pass with its timeline (every part in classic, BEGLOGO and JPLOGO in
+  smooth) or the nuts' pass (`Logo::draws_nuts`: ENDLOGO in smooth). The nuts are drawn at the
+  tick clamped to [0, 607] under `fade::smooth_c(Part::End, tick)`, the fade the picture had.
+  Smooth ENDLOGO no longer decodes the picture, builds a timeline or runs the enhancer.
+  `Logo::endlogo_with` is gone; `Logo::endlogo(style)` is the part in either style.
+- **The switch, removed.** The player's `--experiment` option and its `--help` text
+  (`bins/remastered/src/cli.rs`); `crates/srr-core/src/experiments.rs` (`Experiment`,
+  `Experiments`, `ParseExperimentError`); the registry's `make` is `fn(Style)`;
+  `app::Options::experiments`, `export::Job::experiments`, and tools/cred-stills' use of them.
+  Nothing of it was kept. README: the option's entry is gone and the part list says what smooth
+  ENDLOGO shows.
+- **Dead code, removed.** `LogoPass` keeps BEGLOGO's and JPLOGO's smooth picture (the enhancer,
+  the decoded picture or art, its index texture and fade key) in a `SmoothPicture` that
+  ENDLOGO's pass has none of: it builds no enhancer and decodes nothing, binds a 1×1 stand-in,
+  and draws in classic only (a smooth state there is a defect and panics). The draw's End/Beg
+  fade-part choice went with it. Kept: ENDLOGO's framing (`pass::transform`, the painted
+  columns 12–305), which classic draws with and the nuts' pass reads, and the smooth fade
+  (`fade::smooth_c`, `fade::art_fade`), which the nuts use. The `endlogo` replacement-art slot
+  is gone from `srr_picture::art` (28 names), from `assets/art/README.md` and from
+  tools/picture-review's sources: nothing read it, and no `endlogo.png` was ever shipped.
+- **The credit still.** Slot 19 renders ENDLOGO in smooth, so it shows the nuts now; its tick
+  moved from 544 to 358 (below).
+
+### Goldens
+
+- Moved onto the normal names, same bytes (`git mv`): `endlogo-3d-{96,300,576}-smooth-
+  {320x180,180x320}` onto `endlogo-{96,300,576}-smooth-*` (replacing the picture's six), and
+  `endlogo-3d-358-smooth-{320x180,180x320}` to the new `endlogo-358-smooth-*`. No
+  `endlogo-3d-*` file is left. The nuts' golden test is `endlogo_smooth_frames_match_their_goldens`
+  in `effects/logos/tests/nuts_3d.rs`; the pass's golden test draws ENDLOGO in classic only.
+- No classic golden changed, and no other golden changed. The smooth cred goldens show screens
+  0 and 9, not 19; re-blessing them wrote the same bytes.
+
+### Tests
+
+- `nuts_3d.rs`: `only_endlogo_smooth_draws_the_nuts` (smooth ENDLOGO only; BEGLOGO and JPLOGO
+  never), `classic_draws_the_picture` (the effect's classic frame equals `LogoPass`'s draw of
+  the timeline's classic state, byte for byte) and `smooth_draws_the_nuts` (the effect's smooth
+  frame equals `NutsPass`'s draw at the tick, byte for byte), each at ticks 20, 96, 200.5, 300,
+  358, 576 and 607 in 320×180 and 180×320. They replace `only_endlogo_smooth_with_the_experiment_is_3d`
+  and `off_it_draws_the_picture`. Every test that pins the nuts to the painting, the stability
+  (twinkle) tests, the determinism tests and the ignored 4K timing are kept, now on
+  `Logo::endlogo(Style::Smooth)`.
+- `logos_golden.rs`: ENDLOGO through `LogoPass` in classic only (goldens, whites and blacks,
+  the black side columns, the 4K dump); the sharp-pixel check is BEGLOGO's;
+  `endlogos_pass_decodes_no_smooth_picture` pins that ENDLOGO's pass runs the enhancer 0 times.
+  `tests/effect.rs`: the classic-between-smooth-draws check is BEGLOGO's.
+- `bins/remastered`: `there_is_no_experiment_switch` (`--experiment` in any form is an unknown
+  argument; `--help` never says "experiment"); `an_endlogo_export_draws_the_nuts_in_smooth`
+  (the smooth export's frame is the nuts' frame, and differs from classic's) replaces
+  `an_export_carries_the_experiments`.
+- `srr-picture`: `endlogo_has_no_art_slot`.
+
+### Byte identity with the approved build
+
+The approved build (`~/.cache/srr-scratch/round7/bin/remastered`) against this branch's release
+build, `--frames` exports of three frames at 120 fps from each of ticks 20, 96, 200, 300, 358,
+450, 576 and 607, at 320×180, 180×320, 1280×720 and 720×1280:
+
+- the approved build's `--experiment endlogo-3d --style smooth` = this build's
+  `--style smooth`: identical, all 92 PNGs;
+- the approved build's `--style classic` = this build's `--style classic`: identical, all 92;
+- BEGLOGO (ticks 20, 100, 171) and JPLOGO (40, 235, 300, 635), both styles, 320×180 and
+  720×1280: identical, all 80.
+
+### The credit still (cred-19)
+
+`cargo run -p cred-stills --release` at the branch head rewrote only `cred-19.png`; the other 20
+are byte-identical. The tick is now 358, in the hold, where the moving camera passes through the
+painting's pose (`logos::nuts::FIT_TICK`): the nuts read as the painting's logo at full
+brightness (544, the old tick, is the picture's first fade-out tick; the nuts orbit only a few
+degrees, so every hold tick reads, but 358 is the painting's own framing). Mask unchanged,
+edge black: 56.6 % transparent against the original picture's 56.1 % background (within the
+12-point check). The cut-out is clean: the black around the nuts goes, the bores' dark insides
+stay (not edge-connected), and the edge has no dark rim over a light backdrop. 1280×800 RGBA,
+539,888 bytes (was 151,043: rendered metal and marbling compress less than the flat picture).
+In CRED at 3840×2160 and 2160×3840 (tick 7066) it sits above "GRAPHICS - PIXEL / MUSIC -
+SKAVEN" as the picture did. The slot table (`tools/cred-stills/src/table.rs`,
+`assets/art/README.md`) says so.
+
+### Numbers
+
+- Executable (`target/release/remastered`): 29,026,000 bytes before, 29,397,424 bytes after. The
+  larger cred-19 (+388,845 bytes embedded) outweighs the removed code.
+- Gate: `cargo test --workspace` 1,119 passed, 0 failed, 11 ignored on Dozen and the same on lavapipe
+  (`SRR_REQUIRE_GPU=1`), 0 warnings; clippy clean in debug and release; rustfmt clean.
+- One unexplained event: in the first full run on Dozen the `remastered` export test binary
+  passed its 8 tests and then died with SIGSEGV as the process shut down. It exited normally in
+  36 of 36 runs on its own, in the full re-run on Dozen, and in both lavapipe runs. Not
+  reproduced, cause unknown; if it recurs, look at teardown order on Dozen first (compare the
+  GLENZ note in the round-3 ruling).
+
+### Left to the owner's eye
+
+- **cred-19**: tick 358 (the painting's pose). Another hold tick (200 to 530) would show the
+  orbit's other angles; the difference is small.
+- To see it: `remastered --part endlogo` (smooth is the default); `--style classic` is the
+  original picture.

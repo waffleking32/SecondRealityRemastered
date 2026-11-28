@@ -20,7 +20,9 @@ The three picture parts of Second Reality. They are short and artwork-heavy, so 
   (`JPLOGO/ICEKNGDM.UP`, cropped to 184 columns) drops in from the top, hits the floor and wobbles
   like jelly: it squashes and bulges, springs up, stretches thin, and settles. 785 ticks.
 - **ENDLOGO** is the end picture. The Future Crew logo (`END/PIC.UH`) fades in out of white,
-  holds until a music cue, then fades to black. 608 ticks.
+  holds until a music cue, then fades to black. 608 ticks. Since ruling R7-E1 (review round 7)
+  the smooth style draws the logo's two hex nuts as ray-marched 3D geometry under the picture's
+  fades (§4.4.1); classic draws the picture.
 
 The foundation's binding decisions apply unchanged: 4K at ≥ 120 fps; 16:9 and 9:16 recomposed
 natively, with no bars and no crop; continuous time; the music unchanged (48 kHz enhanced); the
@@ -342,13 +344,18 @@ All three originals are 320×400 screens at 4:3, so a row is 0.6 units and the s
   fade-out `c = 63 − (T − 543)` for 543 ≤ T ≤ 606 (entries `p·c/64`, truncated); black after.
 - **Smooth:** fade-in `c = clamp(t − 47, 0, 128)`. Fade-out `c = clamp(64 − (t − 542), 0, 64)`,
   `pal = p·c/64`: it starts from the held picture at 542 (classic's first step already drops 63 to
-  62) and reaches black at 606 (ruling EL3).
+  62) and reaches black at 606 (ruling EL3). Since ruling R7-E1 this fade is applied to the nuts
+  (§4.4.1), not to the picture: smooth ENDLOGO no longer draws the picture.
 
-#### 4.4.1 The `endlogo-3d` experiment (review round 4)
+#### 4.4.1 The 3D nuts: smooth's ENDLOGO (review round 4; the default since ruling R7-E1)
 
-Behind `--experiment endlogo-3d`, smooth only, ENDLOGO draws its two hex nuts as geometry
-instead of the picture (`nuts.rs`, `nuts_pass.rs`, `nuts.wgsl`; ruling R4-E1). With the switch
-off, or in classic, the part is the picture byte for byte.
+Smooth ENDLOGO draws its two hex nuts as geometry instead of the picture (`nuts.rs`,
+`nuts_pass.rs`, `nuts.wgsl`). Review round 4 built them behind `--experiment endlogo-3d`
+(ruling R4-E1); rounds 5 and 6 refined them (R5-E1, R6-E1); the owner approved them on
+2026-11-28 ("Looks good! Let's use the new 3d nut scene."), and ruling R7-E1 made them smooth's
+ENDLOGO and retired the switch. `Logo::endlogo(Style::Smooth)` builds only the nuts' pass (no
+picture, no timeline, no enhancer); classic builds only the picture pass and is the picture
+byte for byte, as before. ENDLOGO has no replacement-art slot.
 
 - **Scene.** Two identical chamfered hex nuts (apothem 1, height 0.718, end-face radius 0.953,
   30° chamfer both ends) at the pose fitted to the painting (focal 683.7 screen units; refitted
@@ -437,10 +444,12 @@ off, or in classic, the part is the picture byte for byte.
     - the grain texture is the shader's noise, periodic, with the slope variance the shader
       assumes.
   - `tests/nuts_3d.rs`:
-    - goldens `endlogo-3d-{96,300,358,576}-smooth-{320x180, 180x320}`;
+    - goldens `endlogo-{96,300,358,576}-smooth-{320x180, 180x320}` (named
+      `endlogo-3d-*` until ruling R7-E1);
     - rendered silhouette IoU ≥ 0.95 at tick 358;
     - the faces' tones and the letters' highlights against the painting's, per face;
-    - whites and blacks, and the switch;
+    - whites and blacks; which style draws what (`only_endlogo_smooth_draws_the_nuts`; smooth
+      byte-identical to `NutsPass`'s draw, classic to `LogoPass`'s draw of the classic state);
     - each frame has its own geometry, and the edge buffer has room;
     - no sparkling chrome;
     - at 4K: the bodies' grain within bounds and their tone unchanged by size, the grain fixed
@@ -524,6 +533,9 @@ single-sample into the target's `view`, with a mode branch (picture or jelly). R
 - a uniform block written per draw (`queue.write_buffer`): mode, style, transform, fade c and its
   kind (in/out), background index, k, s, y1, y2, the output size;
 - an `R8Uint` texture: the 320×400 picture (BEGLOGO, ENDLOGO) or the 185×400 strip (JPLOGO);
+- BEGLOGO's and JPLOGO's smooth picture (`SmoothPicture`: the enhancer's decode or art).
+  ENDLOGO's pass draws in classic only (smooth ENDLOGO is the nuts, §4.4.1) and binds a 1×1
+  stand-in there;
 - a storage buffer: the 256-entry 6-bit palette (JPLOGO: after its upload rules). Classic
   BEGLOGO/ENDLOGO write the tick's DAC per draw; smooth and JPLOGO use the picture's own palette,
   written once at creation (and again only if a classic draw replaced it);
@@ -533,7 +545,8 @@ single-sample into the target's `view`, with a mode branch (picture or jelly). R
   −160..399 (b, a; b = −1 for black), written per draw. Entry ticks send s·k in the uniform
   instead and the shader maps rows analytically (§4.5).
 
-Each `Logo` effect uploads only its own picture.
+Each `Logo` effect uploads only its own picture; smooth ENDLOGO uploads none (its nuts' pass
+has its own resources, §4.4.1).
 
 ### 4.7 The styles, side by side
 
@@ -545,6 +558,7 @@ Each `Logo` effect uploads only its own picture.
 | JPLOGO entry | the 83 integer scrolls | the closed-form fall |
 | JPLOGO jelly | `doit` with the guard, integer rows and even widths | the spring at f/4, real rows and widths, AA silhouette |
 | recomposed rows above JPLOGO's screen | marched by the replay | analytic |
+| ENDLOGO | the picture | the two nuts, ray-marched (§4.4.1, ruling R7-E1) |
 
 ### 4.8 Out of scope
 
@@ -580,7 +594,9 @@ Each `Logo` effect uploads only its own picture.
 - **Music** (`srr-music`): the anchor tables of §3.1–§3.3, the ENDLOGO `musplus` facts, the
   JPLOGO gate facts, and JPLOGO's ring overflow.
 - **Golden images** at 320×180 and 180×320, both styles: BEGLOGO 20, 100, 171; JPLOGO 40, 100,
-  235, 300, 635; ENDLOGO 96, 300, 576: 44 PNGs. Golden-free:
+  235, 300, 635; ENDLOGO 96, 300, 576: 44 PNGs. Since ruling R7-E1 the smooth ENDLOGO ones are
+  the nuts' (`tests/nuts_3d.rs`, with 358 too); the pass draws ENDLOGO's in classic only.
+  Golden-free:
   - classic at 1600×1200 (5 × 3 output pixels per original pixel): every cell centre equals the
     CPU classic colour within 1/255, at BEGLOGO 100, ENDLOGO 576, JPLOGO 235 and 435;
   - white everywhere at BEGLOGO 10 and ENDLOGO 20; black everywhere at ENDLOGO 607 and JPLOGO 0;

@@ -180,7 +180,7 @@ fn grain_texture(gpu: &Gpu) -> (wgpu::TextureView, wgpu::Sampler) {
         depth_or_array_layers: n,
     };
     let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("endlogo-3d grain"),
+        label: Some("endlogo nuts grain"),
         size,
         mip_level_count: 1,
         sample_count: 1,
@@ -205,7 +205,7 @@ fn grain_texture(gpu: &Gpu) -> (wgpu::TextureView, wgpu::Sampler) {
         size,
     );
     let sampler = gpu.device.create_sampler(&wgpu::SamplerDescriptor {
-        label: Some("endlogo-3d grain"),
+        label: Some("endlogo nuts grain"),
         address_mode_u: wgpu::AddressMode::Repeat,
         address_mode_v: wgpu::AddressMode::Repeat,
         address_mode_w: wgpu::AddressMode::Repeat,
@@ -256,18 +256,18 @@ impl NutsPass {
     pub fn new(gpu: &Gpu) -> NutsPass {
         let device = &gpu.device;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("endlogo-3d"),
+            label: Some("endlogo nuts"),
             source: wgpu::ShaderSource::Wgsl(srgb::with_wgsl(include_str!("nuts.wgsl")).into()),
         });
         let params = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("endlogo-3d params"),
+            label: Some("endlogo nuts params"),
             size: std::mem::size_of::<Uniforms>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         let table = letter_table();
         let letters = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("endlogo-3d letters"),
+            label: Some("endlogo nuts letters"),
             size: (table.len() * 16) as u64,
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
@@ -277,7 +277,7 @@ impl NutsPass {
         let (grain_view, grain_sampler) = grain_texture(gpu);
         let both = wgpu::ShaderStages::FRAGMENT | wgpu::ShaderStages::COMPUTE;
         let scene_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("endlogo-3d scene"),
+            label: Some("endlogo nuts scene"),
             entries: &[
                 layout_entry(0, both, buffer_type(wgpu::BufferBindingType::Uniform)),
                 layout_entry(
@@ -302,7 +302,7 @@ impl NutsPass {
             ],
         });
         let gbuf_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("endlogo-3d geometry"),
+            label: Some("endlogo nuts geometry"),
             entries: &[layout_entry(
                 0,
                 both,
@@ -318,7 +318,7 @@ impl NutsPass {
         let compute = wgpu::ShaderStages::COMPUTE;
         let fragment = wgpu::ShaderStages::FRAGMENT;
         let edge_rw_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("endlogo-3d edges (write)"),
+            label: Some("endlogo nuts edges (write)"),
             entries: &[
                 layout_entry(0, compute, rw),
                 layout_entry(1, compute, rw),
@@ -328,11 +328,11 @@ impl NutsPass {
             ],
         });
         let edge_ro_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("endlogo-3d edges (read)"),
+            label: Some("endlogo nuts edges (read)"),
             entries: &[layout_entry(0, fragment, ro), layout_entry(1, fragment, ro)],
         });
         let scene_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("endlogo-3d scene"),
+            label: Some("endlogo nuts scene"),
             layout: &scene_layout,
             entries: &[
                 wgpu::BindGroupEntry {
@@ -387,15 +387,15 @@ impl NutsPass {
             })
         };
         let geometry_pipeline = render(
-            "endlogo-3d geometry",
-            &pipeline_layout("endlogo-3d geometry", &[Some(&scene_layout)]),
+            "endlogo nuts geometry",
+            &pipeline_layout("endlogo nuts geometry", &[Some(&scene_layout)]),
             "fs_geometry",
             GBUF_FORMAT,
         );
         let shade_pipeline = render(
-            "endlogo-3d shade",
+            "endlogo nuts shade",
             &pipeline_layout(
-                "endlogo-3d shade",
+                "endlogo nuts shade",
                 &[
                     Some(&scene_layout),
                     Some(&gbuf_layout),
@@ -407,7 +407,7 @@ impl NutsPass {
             COLOR_FORMAT,
         );
         let edge_layout = pipeline_layout(
-            "endlogo-3d edges",
+            "endlogo nuts edges",
             &[
                 Some(&scene_layout),
                 Some(&gbuf_layout),
@@ -424,11 +424,11 @@ impl NutsPass {
                 cache: None,
             })
         };
-        let edge_pipeline = compute_pipeline("endlogo-3d edges", "cs_edges", &edge_layout);
+        let edge_pipeline = compute_pipeline("endlogo nuts edges", "cs_edges", &edge_layout);
         let edge_rays_pipeline =
-            compute_pipeline("endlogo-3d edge rays", "cs_edge_rays", &edge_layout);
+            compute_pipeline("endlogo nuts edge rays", "cs_edge_rays", &edge_layout);
         let edge_shade_pipeline =
-            compute_pipeline("endlogo-3d edge shade", "cs_edge_shade", &edge_layout);
+            compute_pipeline("endlogo nuts edge shade", "cs_edge_shade", &edge_layout);
 
         NutsPass {
             geometry_pipeline,
@@ -450,7 +450,7 @@ impl NutsPass {
     pub fn edge_count(&self, gpu: &Gpu) -> Option<(u32, u64)> {
         let g = self.geometry.as_ref()?;
         let staging = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("endlogo-3d edge count readback"),
+            label: Some("endlogo nuts edge count readback"),
             size: 4,
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
@@ -482,7 +482,7 @@ impl NutsPass {
     fn geometry_for(&self, gpu: &Gpu, size: (u32, u32)) -> Geometry {
         let device = &gpu.device;
         let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("endlogo-3d geometry"),
+            label: Some("endlogo nuts geometry"),
             size: wgpu::Extent3d {
                 width: size.0,
                 height: size.1,
@@ -507,32 +507,32 @@ impl NutsPass {
             })
         };
         let count = storage(
-            "endlogo-3d edge count",
+            "endlogo nuts edge count",
             4,
             wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
         );
         let index = storage(
-            "endlogo-3d edge index",
+            "endlogo nuts edge index",
             4 * pixels,
             wgpu::BufferUsages::empty(),
         );
         let subs = storage(
-            "endlogo-3d edge samples",
+            "endlogo nuts edge samples",
             4 * 16 * slots,
             wgpu::BufferUsages::empty(),
         );
         let list = storage(
-            "endlogo-3d edge list",
+            "endlogo nuts edge list",
             16 * slots,
             wgpu::BufferUsages::empty(),
         );
         let colours = storage(
-            "endlogo-3d edge colours",
+            "endlogo nuts edge colours",
             16 * slots,
             wgpu::BufferUsages::empty(),
         );
         let gbuf_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("endlogo-3d geometry"),
+            label: Some("endlogo nuts geometry"),
             layout: &self.gbuf_layout,
             entries: &[wgpu::BindGroupEntry {
                 binding: 0,
@@ -540,7 +540,7 @@ impl NutsPass {
             }],
         });
         let edge_rw_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("endlogo-3d edges (write)"),
+            label: Some("endlogo nuts edges (write)"),
             layout: &self.edge_rw_layout,
             entries: &[
                 wgpu::BindGroupEntry {
@@ -566,7 +566,7 @@ impl NutsPass {
             ],
         });
         let edge_ro_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("endlogo-3d edges (read)"),
+            label: Some("endlogo nuts edges (read)"),
             layout: &self.edge_ro_layout,
             entries: &[
                 wgpu::BindGroupEntry {
@@ -602,7 +602,7 @@ impl NutsPass {
     fn march(&self, enc: &mut wgpu::CommandEncoder, g: &Geometry) {
         {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("endlogo-3d geometry"),
+                label: Some("endlogo nuts geometry"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &g.view,
                     depth_slice: None,
@@ -623,7 +623,7 @@ impl NutsPass {
         }
         enc.clear_buffer(&g.count, 0, None);
         let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
-            label: Some("endlogo-3d edges"),
+            label: Some("endlogo nuts edges"),
             timestamp_writes: None,
         });
         pass.set_pipeline(&self.edge_pipeline);
@@ -660,7 +660,7 @@ impl NutsPass {
         let g = self.geometry.as_ref().expect("made above");
         self.march(enc, g);
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("endlogo-3d shade"),
+            label: Some("endlogo nuts shade"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: &target.view,
                 depth_slice: None,

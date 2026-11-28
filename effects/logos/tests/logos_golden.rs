@@ -1,6 +1,7 @@
 //! Golden frames of the LOGOS full-screen pass (spec §5): BEGLOGO 20, 100,
 //! 171; JPLOGO 40, 100, 235, 300, 635, in both styles; ENDLOGO 96, 300, 576
-//! in classic (smooth ENDLOGO is the nuts, `nuts_3d.rs`); landscape and portrait, rendered through `LogoPass` into a 4-sample target
+//! in classic (smooth ENDLOGO is the nuts, `nuts_3d.rs`); landscape and portrait, rendered
+//! through `LogoPass` into a 4-sample target
 //! as the player and export create it (the pass draws single-sample into the
 //! resolved `view`). Also the golden-free checks: whites and blacks, classic's
 //! cells against the CPU model, the transforms, JPLOGO's portrait flight and
