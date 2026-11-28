@@ -9,6 +9,7 @@
 //! `docs/superpowers/specs/2026-11-02-remastered-glenz-design.md`.
 
 mod effect;
+pub mod entry;
 pub mod fixed;
 pub mod geometry;
 pub mod intro;

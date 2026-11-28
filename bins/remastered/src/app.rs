@@ -7,8 +7,10 @@
 //!   format is preferred where there is one (`--bit-depth`); the tonemap's dither stays one
 //!   8-bit step there unless the display is known to show 10 bits ([`dither_step`]).
 //! - Each redraw takes `t` from [`Live`], renders the effect into a [`SAMPLES`]-sample MSAA [`Target`] at the
-//!   surface's physical size, tonemaps, presents and asks for the next redraw. Presenting blocks
-//!   on vsync, so this never spins.
+//!   picture's size, tonemaps, presents and asks for the next redraw. Presenting blocks on vsync,
+//!   so this never spins. The picture is the whole surface, except with `--fullscreen --aspect`:
+//!   then it is the largest rectangle of that shape, centred ([`picture_rect`]), drawn one to one
+//!   with the rest of the surface cleared to black every frame.
 //! - At the effect's end the clock clamps to its duration, so the last frame holds; redraws then
 //!   stop until the window needs one.
 //! - ESC ends the effect: back to the menu if it was shown, else quit. Closing the window quits.
@@ -17,7 +19,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::Context;
-use srr_core::{Effect, Experiments, Framing, Style, Time};
+use srr_core::{Effect, Framing, Style, Time};
 use srr_gpu::{Gpu, SAMPLES, Target, Tonemap};
 use srr_music::{Live, Music};
 use winit::application::ApplicationHandler;
@@ -36,16 +38,87 @@ use crate::registry::{EFFECTS, EffectEntry};
 pub struct Options {
     /// Play this effect; with none, show the menu.
     pub part: Option<&'static EffectEntry>,
-    pub aspect: (u32, u32),
+    /// `--aspect`, if given: the window's shape ([`DEFAULT_ASPECT`] without it), and with
+    /// `fullscreen` the shape of the picture inside the display ([`picture_rect`]).
+    pub aspect: Option<(u32, u32)>,
     pub fullscreen: bool,
     pub style: Style,
-    /// `--experiment`: the experimental looks every effect is made with, from the menu too.
-    pub experiments: Experiments,
     /// The noise the tonemap adds before the surface quantises (never in exports).
     pub dither: DitherMode,
     /// The surface's bits per channel (`--bit-depth`).
     pub bit_depth: BitDepth,
     pub no_audio: bool,
+}
+
+impl Options {
+    /// The shape the picture is held to inside the surface, black bars around it: `--aspect`
+    /// with `--fullscreen`. `None` (a window, or fullscreen without `--aspect`) fills the
+    /// surface, whatever its shape.
+    pub fn letterbox(&self) -> Option<(u32, u32)> {
+        self.aspect.filter(|_| self.fullscreen)
+    }
+}
+
+/// The window's shape without `--aspect`.
+pub const DEFAULT_ASPECT: (u32, u32) = (16, 9);
+
+/// A rectangle of the surface, in whole physical pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rect {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+impl Rect {
+    pub fn size(&self) -> (u32, u32) {
+        (self.width, self.height)
+    }
+
+    pub fn origin(&self) -> (u32, u32) {
+        (self.x, self.y)
+    }
+}
+
+/// Where the picture goes on a `display`-sized surface.
+///
+/// - `aspect` `None`: the whole surface.
+/// - `Some((w, h))`: the largest `w:h` rectangle that fits, centred, in whole pixels: the full
+///   height (bars left and right) when the display is wider than `w:h`, else the full width
+///   (bars above and below). The other side is the nearest whole pixel to the exact shape, at
+///   least 1 and never more than the display; an odd bar total puts the extra pixel on the
+///   right or at the bottom.
+///
+/// The effect is told this rectangle's size and drawn into it one to one, so the picture is
+/// never scaled.
+pub fn picture_rect(display: (u32, u32), aspect: Option<(u32, u32)>) -> Rect {
+    let (dw, dh) = display;
+    let full = Rect {
+        x: 0,
+        y: 0,
+        width: dw,
+        height: dh,
+    };
+    let Some((aw, ah)) = aspect else { return full };
+    if aw == 0 || ah == 0 || dw == 0 || dh == 0 {
+        return full;
+    }
+    let (dw64, dh64, aw, ah) = (u64::from(dw), u64::from(dh), u64::from(aw), u64::from(ah));
+    // Round to nearest: (2·n + d) / (2·d) = floor(n/d + 1/2).
+    let near = |n: u64, d: u64| (2 * n + d) / (2 * d);
+    let (w, h) = if dw64 * ah >= dh64 * aw {
+        (near(dh64 * aw, ah).clamp(1, dw64), dh64)
+    } else {
+        (dw64, near(dw64 * ah, aw).clamp(1, dh64))
+    };
+    let (w, h) = (w as u32, h as u32);
+    Rect {
+        x: (dw - w) / 2,
+        y: (dh - h) / 2,
+        width: w,
+        height: h,
+    }
 }
 
 /// The largest size at `aspect` within 80% of the monitor's logical size.
@@ -240,7 +313,7 @@ impl App {
             let s = m.size().to_logical::<f64>(m.scale_factor());
             (s.width.round() as u32, s.height.round() as u32)
         });
-        let (w, h) = window_size(self.options.aspect, logical);
+        let (w, h) = window_size(self.options.aspect.unwrap_or(DEFAULT_ASPECT), logical);
         let mut attrs = Window::default_attributes()
             .with_title("Second Reality Remastered")
             .with_inner_size(LogicalSize::new(w, h));
@@ -298,8 +371,9 @@ impl App {
 
     fn play(&mut self, entry: &'static EffectEntry, from_menu: bool) {
         let Some(gfx) = &self.gfx else { return };
-        let mut effect = (entry.make)(self.options.style, self.options.experiments);
-        let (w, h) = (gfx.config.width.max(1), gfx.config.height.max(1));
+        let mut effect = (entry.make)(self.options.style);
+        let display = (gfx.config.width.max(1), gfx.config.height.max(1));
+        let (w, h) = picture_rect(display, self.options.letterbox()).size();
         effect.prepare(
             &gfx.gpu,
             &Framing {
@@ -365,8 +439,9 @@ impl App {
                 Key::Named(NamedKey::ArrowLeft | NamedKey::ArrowRight) => {
                     let Some(gfx) = &self.gfx else { return };
                     let size = gfx.window.inner_size();
+                    let rect = picture_rect((size.width, size.height), self.options.letterbox());
                     let titles: Vec<_> = EFFECTS.iter().map(|e| e.title).collect();
-                    let rows = menu::layout(&titles, (size.width, size.height)).rows as usize;
+                    let rows = menu::layout(&titles, rect.size()).rows as usize;
                     if *key == Key::Named(NamedKey::ArrowLeft) {
                         state.left(rows);
                     } else {
@@ -453,23 +528,33 @@ impl App {
                 label: Some("remastered frame"),
             });
         let mut again = false;
+        // The picture's rectangle of the surface: all of it, or the `--aspect` shape centred in
+        // a fullscreen display with black bars (every pass below clears the whole surface).
+        let rect = picture_rect((w, h), self.options.letterbox());
+        let display = (w, h);
         match scene {
             Scene::Playing(p) => {
-                if (p.target.width(), p.target.height()) != (w, h) {
-                    p.target = Target::new(gpu, w, h, SAMPLES);
-                }
-                let framing = Framing {
-                    width: w,
-                    height: h,
-                };
                 let t = Time {
                     seconds: p.live.time(),
                 };
-                p.effect.render(gpu, &p.target, &t, &framing);
                 // The presented-frame count moves the noise; the menu is an 8-bit image blitted
                 // as it is, so it has nothing to dither.
                 let dither = self.options.dither.at(p.frames);
-                gfx.tonemap.run(gpu, &mut enc, &p.target, &view, dither);
+                let into = Placement {
+                    view: &view,
+                    display,
+                    rect,
+                };
+                let p = &mut **p;
+                draw_effect(
+                    gpu,
+                    &mut enc,
+                    &mut gfx.tonemap,
+                    (p.effect.as_mut(), &mut p.target),
+                    &t,
+                    into,
+                    dither,
+                );
                 p.frames += 1;
                 if t.seconds >= p.effect.duration().seconds {
                     // The clock holds at the end: this frame stays on screen, redrawn only when
@@ -480,14 +565,12 @@ impl App {
                 }
             }
             Scene::Menu { state, drawn } => {
-                if *drawn != Some((state.selected, (w, h))) {
-                    let titles: Vec<_> = EFFECTS.iter().map(|e| e.title).collect();
-                    let layout = menu::layout(&titles, (w, h));
-                    let rgba = menu::render_image(&titles, state, &layout);
-                    gfx.menu.upload(gpu, &rgba, layout.size);
-                    *drawn = Some((state.selected, (w, h)));
-                }
-                gfx.menu.draw(&mut enc, &view);
+                let into = Placement {
+                    view: &view,
+                    display,
+                    rect,
+                };
+                draw_menu(gpu, &mut enc, &mut gfx.menu, state, drawn, into);
             }
         }
         gpu.queue.submit([enc.finish()]);
@@ -502,6 +585,68 @@ impl App {
         }
         Ok(())
     }
+}
+
+/// Where a frame goes: the swapchain view, its size, and the picture's rectangle of it
+/// ([`picture_rect`]).
+#[derive(Clone, Copy)]
+struct Placement<'a> {
+    view: &'a wgpu::TextureView,
+    display: (u32, u32),
+    rect: Rect,
+}
+
+/// Renders `effect` at `t` into `target` (remade at the rectangle's size when that changed:
+/// the effect is told the rectangle's size, not the display's), then tonemaps it one to one
+/// into the rectangle, the rest of the view black.
+fn draw_effect(
+    gpu: &Gpu,
+    enc: &mut wgpu::CommandEncoder,
+    tonemap: &mut Tonemap,
+    (effect, target): (&mut dyn Effect<Gpu>, &mut Target),
+    t: &Time,
+    into: Placement,
+    dither: srr_gpu::Dither,
+) {
+    let (w, h) = into.rect.size();
+    if (target.width(), target.height()) != (w, h) {
+        *target = Target::new(gpu, w, h, SAMPLES);
+    }
+    let framing = Framing {
+        width: w,
+        height: h,
+    };
+    effect.render(gpu, target, t, &framing);
+    tonemap.run_at(
+        gpu,
+        enc,
+        target,
+        into.view,
+        into.display,
+        into.rect.origin(),
+        dither,
+    );
+}
+
+/// Lays the menu out for the rectangle's size (uploading a new image when the selection or the
+/// size changed since `drawn`) and blits it into the rectangle, the rest of the view black.
+fn draw_menu(
+    gpu: &Gpu,
+    enc: &mut wgpu::CommandEncoder,
+    blit: &mut MenuBlit,
+    state: &MenuState,
+    drawn: &mut Option<(usize, (u32, u32))>,
+    into: Placement,
+) {
+    let size = into.rect.size();
+    if *drawn != Some((state.selected, size)) {
+        let titles: Vec<_> = EFFECTS.iter().map(|e| e.title).collect();
+        let layout = menu::layout(&titles, size);
+        let rgba = menu::render_image(&titles, state, &layout);
+        blit.upload(gpu, &rgba, layout.size);
+        *drawn = Some((state.selected, size));
+    }
+    blit.draw_in(enc, into.view, into.display, into.rect);
 }
 
 impl ApplicationHandler for App {
@@ -678,6 +823,325 @@ fn surface_config(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn rect(x: u32, y: u32, width: u32, height: u32) -> Rect {
+        Rect {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    #[test]
+    fn without_an_aspect_the_picture_fills_the_display() {
+        for d in [(3840, 2160), (2160, 3840), (1, 1), (1081, 7), (2560, 1080)] {
+            assert_eq!(picture_rect(d, None), rect(0, 0, d.0, d.1));
+        }
+    }
+
+    #[test]
+    fn the_picture_is_the_largest_centred_rectangle_of_its_aspect() {
+        // The display's own shape: all of it.
+        assert_eq!(
+            picture_rect((3840, 2160), Some((16, 9))),
+            rect(0, 0, 3840, 2160)
+        );
+        assert_eq!(
+            picture_rect((1920, 1080), Some((32, 18))),
+            rect(0, 0, 1920, 1080)
+        );
+        // Portrait on a landscape 4K monitor: full height, 2160·9/16 = 1215 wide, centred with
+        // the odd pixel of the 2625 bar total on the right.
+        assert_eq!(
+            picture_rect((3840, 2160), Some((9, 16))),
+            rect(1312, 0, 1215, 2160)
+        );
+        // 4:3 on 1440p: 1920 wide, 320 each side.
+        assert_eq!(
+            picture_rect((2560, 1440), Some((4, 3))),
+            rect(320, 0, 1920, 1440)
+        );
+        // 21:9 on 16:9: full width, bars above and below (3840·9/21 = 1645.7 -> 1646).
+        assert_eq!(
+            picture_rect((3840, 2160), Some((21, 9))),
+            rect(0, 257, 3840, 1646)
+        );
+        // 16:9 on an ultrawide: bars left and right (1080·16/9 = 1920).
+        assert_eq!(
+            picture_rect((2560, 1080), Some((16, 9))),
+            rect(320, 0, 1920, 1080)
+        );
+        // Landscape on a portrait display: bars above and below.
+        assert_eq!(
+            picture_rect((2160, 3840), Some((16, 9))),
+            rect(0, 1312, 2160, 1215)
+        );
+        // 1:1.
+        assert_eq!(
+            picture_rect((1920, 1080), Some((1, 1))),
+            rect(420, 0, 1080, 1080)
+        );
+    }
+
+    #[test]
+    fn odd_sizes_round_to_the_nearest_pixel_and_never_exceed_the_display() {
+        // 1001·9/16 = 563.06 -> 563 wide; (1003 - 563) / 2 = 220.
+        assert_eq!(
+            picture_rect((1003, 1001), Some((9, 16))),
+            rect(220, 0, 563, 1001)
+        );
+        // A 1-pixel bar total goes right, or to the bottom.
+        assert_eq!(
+            picture_rect((1921, 1080), Some((16, 9))),
+            rect(0, 0, 1920, 1080)
+        );
+        assert_eq!(
+            picture_rect((1920, 1081), Some((16, 9))),
+            rect(0, 0, 1920, 1080)
+        );
+        // Extreme shapes still get a pixel.
+        assert_eq!(
+            picture_rect((100, 100), Some((1000, 1))),
+            rect(0, 49, 100, 1)
+        );
+        assert_eq!(picture_rect((1, 1), Some((9, 16))), rect(0, 0, 1, 1));
+        for d in [
+            (1, 1),
+            (7, 3),
+            (3, 7),
+            (1366, 768),
+            (3440, 1440),
+            (2160, 3840),
+        ] {
+            for a in [
+                (16, 9),
+                (9, 16),
+                (4, 3),
+                (1, 1),
+                (21, 9),
+                (64, 27),
+                (3, 1000),
+            ] {
+                let r = picture_rect(d, Some(a));
+                let what = format!("{a:?} in {d:?}: {r:?}");
+                assert!(r.width >= 1 && r.height >= 1, "{what}");
+                assert!(r.x + r.width <= d.0 && r.y + r.height <= d.1, "{what}");
+                // One side is the display's, and the bars on the other are centred.
+                assert!(r.width == d.0 || r.height == d.1, "{what}");
+                assert_eq!(r.x, (d.0 - r.width) / 2, "{what}");
+                assert_eq!(r.y, (d.1 - r.height) / 2, "{what}");
+                // As near the asked shape as whole pixels allow: within half a pixel on the
+                // side that was rounded (unless clamped to 1 or to the display).
+                let (aw, ah) = (f64::from(a.0), f64::from(a.1));
+                if r.height == d.1 {
+                    let exact = f64::from(d.1) * aw / ah;
+                    let w = f64::from(r.width);
+                    assert!(
+                        (w - exact).abs() <= 0.5 || w == 1.0 || r.width == d.0,
+                        "{what}"
+                    );
+                } else {
+                    let exact = f64::from(d.0) * ah / aw;
+                    let h = f64::from(r.height);
+                    assert!((h - exact).abs() <= 0.5 || h == 1.0, "{what}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn only_fullscreen_with_an_aspect_letterboxes() {
+        let options = |aspect, fullscreen| Options {
+            part: None,
+            aspect,
+            fullscreen,
+            style: Style::Smooth,
+            dither: DitherMode::Temporal,
+            bit_depth: BitDepth::Auto,
+            no_audio: true,
+        };
+        assert_eq!(options(None, false).letterbox(), None);
+        assert_eq!(options(Some((9, 16)), false).letterbox(), None);
+        assert_eq!(options(None, true).letterbox(), None);
+        assert_eq!(options(Some((9, 16)), true).letterbox(), Some((9, 16)));
+    }
+
+    /// An 8-bit, shader-encoded destination of `size` (the player's swapchain view format).
+    fn surface(gpu: &Gpu, size: (u32, u32)) -> (wgpu::Texture, wgpu::TextureView) {
+        let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("test surface"),
+            size: wgpu::Extent3d {
+                width: size.0,
+                height: size.1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: SURFACE,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&Default::default());
+        (texture, view)
+    }
+
+    const SURFACE: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+
+    /// Submits `enc` with a copy of `texture` and returns its pixels.
+    fn read(gpu: &Gpu, enc: wgpu::CommandEncoder, texture: &wgpu::Texture) -> Vec<u8> {
+        let mut ring = srr_gpu::Readback::new(gpu, texture.width(), texture.height());
+        ring.submit(gpu, enc, texture, 0);
+        ring.next_ready(gpu, true).expect("frame").1
+    }
+
+    /// Checks that `got` (a `display` frame) holds `want` (a `rect`-sized frame) at `rect` and
+    /// opaque black everywhere else.
+    fn assert_placed(got: &[u8], display: (u32, u32), want: &[u8], rect: Rect, what: &str) {
+        assert_eq!(got.len(), (display.0 * display.1 * 4) as usize, "{what}");
+        assert_eq!(
+            want.len(),
+            (rect.width * rect.height * 4) as usize,
+            "{what}"
+        );
+        let row = (rect.width * 4) as usize;
+        let mut bar_pixels = 0;
+        for y in 0..display.1 {
+            let line = &got[(y * display.0 * 4) as usize..((y + 1) * display.0 * 4) as usize];
+            let (l, r) = ((rect.x * 4) as usize, ((rect.x + rect.width) * 4) as usize);
+            let (bars, inside): (Vec<&[u8]>, Option<&[u8]>) =
+                if y >= rect.y && y < rect.y + rect.height {
+                    (vec![&line[..l], &line[r..]], Some(&line[l..r]))
+                } else {
+                    (vec![line], None)
+                };
+            if let Some(inside) = inside {
+                let wy = (y - rect.y) as usize;
+                assert!(
+                    inside == &want[wy * row..(wy + 1) * row],
+                    "{what}: row {y} inside the picture differs from the plain render"
+                );
+            }
+            for bar in bars {
+                for p in bar.chunks(4) {
+                    assert_eq!(p, [0, 0, 0, 255], "{what}: a bar pixel in row {y}");
+                    bar_pixels += 1;
+                }
+            }
+        }
+        let area = |w: u32, h: u32| u64::from(w) * u64::from(h);
+        assert_eq!(
+            bar_pixels as u64,
+            area(display.0, display.1) - area(rect.width, rect.height),
+            "{what}"
+        );
+    }
+
+    /// The letterbox, headless: each part is drawn as the player draws it into a display with
+    /// `--fullscreen --aspect` (`draw_effect` into `picture_rect`), and the picture inside the
+    /// rectangle equals a plain render of the part at the rectangle's size (dithered or not),
+    /// and the bars are exactly black.
+    #[test]
+    fn the_letterboxed_picture_is_the_part_rendered_at_the_rectangles_size() {
+        let Some(gpu) = srr_gpu::require_adapter() else {
+            return;
+        };
+        let find = |name| crate::registry::find(name).unwrap();
+        // (part, style, seconds): smooth and classic, a 3D part and a pixel-art one.
+        let parts = [
+            (find("glenz"), Style::Smooth, 20.0),
+            (find("rayscrl"), Style::Classic, 3.0),
+            (find("tunneli"), Style::Smooth, 4.0),
+        ];
+        let display = (320, 180);
+        for (entry, style, seconds) in parts {
+            let render = |size: (u32, u32), into: Option<(u32, u32)>, aspect, dither| {
+                let rect = match into {
+                    Some(display) => picture_rect(display, aspect),
+                    None => picture_rect(size, None),
+                };
+                let out = into.unwrap_or(size);
+                let mut effect = (entry.make)(style);
+                let framing = Framing {
+                    width: rect.width,
+                    height: rect.height,
+                };
+                effect.prepare(&gpu, &framing);
+                let mut target = Target::new(&gpu, rect.width, rect.height, SAMPLES);
+                let mut tonemap = Tonemap::with_dither_step(&gpu, SURFACE, 1.0 / 255.0);
+                let (texture, view) = surface(&gpu, out);
+                let mut enc = gpu.device.create_command_encoder(&Default::default());
+                let placement = Placement {
+                    view: &view,
+                    display: out,
+                    rect,
+                };
+                draw_effect(
+                    &gpu,
+                    &mut enc,
+                    &mut tonemap,
+                    (effect.as_mut(), &mut target),
+                    &Time { seconds },
+                    placement,
+                    dither,
+                );
+                (read(&gpu, enc, &texture), rect)
+            };
+            for aspect in [(9, 16), (21, 9), (4, 3), (16, 9)] {
+                for dither in [srr_gpu::Dither::Off, srr_gpu::Dither::On { phase: 5 }] {
+                    let what = format!("{} {style:?} {aspect:?} {dither:?}", entry.name);
+                    let (got, rect) = render(display, Some(display), Some(aspect), dither);
+                    let (want, _) = render(rect.size(), None, None, dither);
+                    // A frame with a picture in it, so the comparison means something.
+                    let lit = want.chunks(4).filter(|p| p[..3] != [0, 0, 0]).count();
+                    assert!(lit * 20 > want.len() / 4, "{what}: only {lit} lit pixels");
+                    assert_placed(&got, display, &want, rect, &what);
+                }
+            }
+        }
+    }
+
+    /// The menu in the letterbox: laid out for the rectangle, blitted one to one, bars black.
+    #[test]
+    fn the_letterboxed_menu_is_the_menu_at_the_rectangles_size() {
+        let Some(gpu) = srr_gpu::require_adapter() else {
+            return;
+        };
+        let draw = |out: (u32, u32), rect: Rect| {
+            let mut blit = MenuBlit::new(&gpu, SURFACE);
+            let mut state = MenuState::new(EFFECTS.len());
+            state.down();
+            let mut drawn = None;
+            let (texture, view) = surface(&gpu, out);
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            let placement = Placement {
+                view: &view,
+                display: out,
+                rect,
+            };
+            draw_menu(&gpu, &mut enc, &mut blit, &state, &mut drawn, placement);
+            assert_eq!(drawn, Some((1, rect.size())));
+            read(&gpu, enc, &texture)
+        };
+        for (display, aspect) in [
+            ((640, 360), (9, 16)),
+            ((640, 360), (21, 9)),
+            ((360, 640), (16, 9)),
+            ((641, 359), (4, 3)),
+        ] {
+            let rect = picture_rect(display, Some(aspect));
+            let got = draw(display, rect);
+            let want = draw(rect.size(), picture_rect(rect.size(), None));
+            assert_placed(
+                &got,
+                display,
+                &want,
+                rect,
+                &format!("menu {aspect:?} in {display:?}"),
+            );
+        }
+    }
 
     #[test]
     fn window_size_keeps_aspect_within_the_monitor() {

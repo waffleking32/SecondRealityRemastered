@@ -556,11 +556,24 @@ Smooth renders the model of §4.4 at every output pixel, with 4 rotated-grid sam
 - Everything is formed in display units and decoded to linear (`srr_gpu::srgb`) once per sample,
   after the fade.
 
-**Update (review round 4, ruling R4-A1).** When `assets/art/` holds `sword` (bundled since
-round 4: the strip cut-out, xBRZ 4x, 1600 × 136 RGBA), smooth's strip is that art, premultiplied,
-filtered (de-ringed Catmull-Rom) at the view's level in the art's own texels instead of drawn as
-the strip's sharp pixels; the window's and the strip's edges and the fade are unchanged. Without
-the file the decoded strip stands.
+**Update (review round 5, ruling R5-R1).** Round 4 (R4-A1) drew a bundled `sword` replacement
+art (xBRZ 4x) filtered in place of the strip; the owner asked for sharp square pixels, so that
+art, its slot and `RayscrlPass::with_art` are gone. Smooth's strip is always the decoded 400 × 34
+strip read as sharp pixels by `picture_pixels` (review round 3), in the direct view and in every
+reflection.
+
+**Update (review round 5, ruling R5-R1, the squeeze).** Where a pixel covers more than one texel
+on an axis, the hand-over above no longer goes to the mips at the larger axis's level. The
+samples on the path are also fitted to a linear map (least squares over the rotated grid's
+offsets), whose singular values are the footprint's extents along its major direction d (L) and
+minor direction e (W), texels a pixel. While W < 1 each sample averages `STRIP_TAPS` = 3 sharp
+boxes spread along d over its quarter of L, each box's footprint per axis the gradient length of
+(L/12 along d, W/4 along e): the minor direction stays sharp. It blends to the mips as W goes
+from 1 to 2 or a box's length from 1 to 2 texels (L from 12 to 24), and is the mips where fewer
+than three samples share the path; the step from round 3's single box to all this is the old
+hand-over (the larger per-axis footprint from 1 to 2). Pixels within a texel on both axes are
+round 3's exactly. The filter is `effects/rayscrl/src/strip_filter.wgsl`, with no bindings, put
+ahead of `rayscrl.wgsl`; `tests/strip_filter.rs` draws it on synthetic views.
 
 ### 4.8 Rendering
 

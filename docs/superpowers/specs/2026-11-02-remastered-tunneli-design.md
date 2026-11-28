@@ -39,12 +39,12 @@ The foundation's binding decisions apply unchanged:
   the chain one record toward the camera. Treating each record as a ring whose depth decreases
   continuously reproduces every whole-tick frame exactly. Between ticks it moves the rings
   smoothly toward you (§4.2).
-- **Portrait is the landscape picture rotated a quarter turn.** The original's ellipses are 1.7
-  times wider than they are tall, to fill a 4:3 screen. In 9:16 the tunnel's geometry is rotated
-  90° clockwise: reference x runs down the screen, and reference y runs right to left. A
-  rotation, not a transpose, so the bends keep their handedness. The tunnel then fills the tall
-  frame the way it fills the wide one, instead of sitting in a wide oval band between empty black
-  areas (§4.4).
+- **The rings keep one shape in every frame shape (smooth).** The original's rings are 1.7 : 1.2
+  on its 4:3 display, 1.417 times wider than tall. Smooth shows them so at every output aspect:
+  a portrait frame is upright with one scale for both axes and shows the square frame's height of
+  tunnel, cropping the sides (§4.4, review round 5, ruling R5-T1). Classic portrait keeps the
+  earlier quarter turn: the tunnel's geometry rotated 90° clockwise, reference x running down the
+  screen and reference y right to left, its rings 1.417 times taller than wide.
 - **The two styles.** `classic` draws each dot as one original pixel, a hard-edged cell on the
   320×200 grid, with the original's integer tables and 6-bit grey ramps. `smooth` draws
   fine anti-aliased points from the continuous formulas, a fraction of the original pixel across,
@@ -263,24 +263,34 @@ The bands are per record, so a ring's grey never blends with its neighbour's ban
 - **The reference frame.** Mode 13h is 320×200 shown at 4:3, so a row is 1.2 pixel-widths tall.
   The reference frame is 320 × 240 square units, and original (x, row) sits at (x, 1.2·row).
   Pixel (X, Y) is the cell [X, X+1) × [1.2Y, 1.2Y+1.2), and its centre is the dot's position.
-- **Landscape** (`!frame.is_portrait()`): `fit_inside(320, 240)`, centred. A 16:9 screen gains
-  53 units at each side. The near rings fill it, because their ellipses run up to ±243 pixels
-  wide (ring 6: ±219 + offset), and they show dots that the original clipped at x 0..319. The
-  vertical extent is the original's.
-- **Portrait** (`frame.is_portrait()`): the tunnel is rotated 90° clockwise about the reference
-  centre (160, 120). Reference x runs down the screen, and reference y runs from right to left.
-  Being a rotation, not a transpose, keeps the handedness of the bends. The extent is
-  `fit_inside(240, 320)` in screen axes, centred:
+- **Landscape and square** (`!frame.is_portrait()`), both styles: `fit_inside(320, 240)`,
+  centred. A 16:9 screen gains 53 units at each side. The near rings fill it, because their
+  ellipses run up to ±243 pixels wide (ring 6: ±219 + offset), and they show dots that the
+  original clipped at x 0..319. The vertical extent is the original's.
+- **Portrait, smooth** (review round 5, ruling R5-T1): upright, one scale for both axes, so a ring
+  is 1.417 times wider than tall on screen, as on the original's 4:3 display and in every other
+  frame shape. The extent is `320·w/h × 320` units, centred: the square frame's height, so the
+  framing meets the landscape one at 1:1. At 9:16 that is 180 × 320 units (12 output pixels a
+  unit at 2160×3840). Over ticks 120–1000 the near rings leave on average 1.5% of the height
+  unlit at the top and at the bottom (as at 1:1; 0 at 4:3 and 16:9), and 17% of the dots of the
+  rings at d ≥ 50 fall outside the side edges (7.3% at 4:3, 6.5% at 16:9): the mouth runs off
+  the side when the path bends far. Showing the 16:9 frame's area instead (240 × 427) would cut
+  only 5.8% of them but leave 13% unlit bands at the top and the bottom.
+- **Portrait, classic**: the tunnel is rotated 90° clockwise about the reference centre (160,
+  120). Reference x runs down the screen, and reference y from right to left. Being a rotation,
+  not a transpose, keeps the handedness of the bends. The extent is `fit_inside(240, 320)` in
+  screen axes, centred:
 
   ```
   ndc_x = −(y − 120) · 2 / ew        ndc_y = −(x − 160) · 2 / eh
   ```
 
   The ellipses' long axis is vertical. The path's y wander is the larger one (standard deviation
-  57 units, against 20 for x, over the run). It now crosses the screen's narrow axis, the width,
-  just as in landscape it crosses the narrow axis, the height.
+  57 units, against 20 for x, over the run). It crosses the screen's narrow axis, the width,
+  just as in landscape it crosses the narrow axis, the height. (Smooth used this too until
+  review round 5.)
 - The mapping is an affine map from reference units to NDC (scale, offset, and a rotate flag), in
-  `view_transform(frame)`. Dot sizes are in reference units, so they scale with the frame.
+  `view_transform(frame, style)`. Dot sizes are in reference units, so they scale with the frame.
 
 ### 4.5 The dots
 
@@ -381,8 +391,15 @@ negligible at 4K and ≥ 120 fps.
     classic's dots have gain 1;
   - at most 4,864 dots at any time;
   - `view_transform`: the reference centre maps to NDC (0, 0) in both orientations; in 16:9
-    the reference x range 0..320 maps inside ±0.75; in 9:16 (rotated) reference x 0 maps to
-    NDC y +0.75 (top) and reference y 0 to NDC x +1.0 (right edge).
+    the reference x range 0..320 maps inside ±0.75; in classic 9:16 (rotated) reference x 0
+    maps to NDC y +0.75 (top) and reference y 0 to NDC x +1.0 (right edge). Landscape and square
+    frames are the same in both styles. Smooth portrait is unrotated, one scale for both axes,
+    and 320 units tall (review round 5).
+  - ring aspect (review round 5, `tests/ring_aspect.rs`): a lone smooth ring's width:height,
+    from the second moments of its 64 dots, is 1.7/1.2 within 1% at 3840×2160, 2160×3840,
+    1440×1080, 1080×1080 and 2560×1080, projected (d = 6, 20, 80) and drawn on the GPU at half
+    of those sizes (d = 50, 80, unclipped; each dot's centre is the centroid of its pixels, and
+    the 64 centres count alike);
   - (GPU) a classic cell is never smaller than one output pixel: a single classic dot of grey 63
     drawn at 160×90 (0.375 px per unit) at any of several sub-pixel positions lights at least one
     pixel.
@@ -407,7 +424,9 @@ negligible at 4K and ≥ 120 fps.
     full, those a skip-0 order-0 player drains over its polls 3,314–3,316, after 3,313 polls whose
     samples are dropped.
 - **Golden images:** ticks 60 (forming), 300 (full), 700 (bent, mouth low right) and 1000
-  (emptying), at 320×180 and 180×320, in both styles: 16 PNGs.
+  (emptying), at 320×180 and 180×320, in both styles: 16 PNGs. Smooth at 320×240 at ticks 300
+  and 700 (review round 5): 2 PNGs, blessed before the smooth portrait change so it provably
+  leaves 4:3 alone.
   - Golden-free assertions:
     - the frame is black at ticks 10, 1055 and 1100;
     - classic at 1600×1200 (5 × 6 output pixels per original pixel) at tick 300: the centre of

@@ -45,7 +45,7 @@ impl Framing {
 /// A landscape or square frame (width ≥ height) is its own layout, and so is
 /// every frame in classic. A portrait frame in smooth takes the layout of the
 /// same frame lying on its side, `height × width`, and shows it turned a
-/// quarter turn clockwise, the way TUNNELI turns its tunnel: the layout's
+/// quarter turn clockwise, the way classic TUNNELI turns its tunnel: the layout's
 /// left edge is the output's top edge and its top edge the output's right
 /// edge. Strips that stand side by side in landscape then lie one under
 /// another, the first at the top, and what falls down a strip in landscape

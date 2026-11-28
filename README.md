@@ -6,10 +6,14 @@ done so far are ALKU (the opening credits and the panning landscape), PLZPART (t
 GLENZ (the glass polyhedra), TUNNELI (the dot tunnel), TECHNO (the interference rings, the bars and
 the troll), PANICEND (the fake ending), MINVBALL (the mini vector balls), 3DSINFLD (the sinus field
 flight), DDSTARS (the hidden starfield, which the original plays only when started as `SECOND U`),
-LNS&ZOOM (the glass ball over the demon face, and the rotozoomer), U2E (the city flight), U2A (the
+LNS&ZOOM (the glass ball over the demon face, and the rotozoomer; in smooth its plane tilts into
+a floor that recedes to a horizon over the middle of the rotozoom), U2E (the city flight), U2A (the
 ships over the landscape), PAM (the explosion over the landscape), MNTSCRL (the tree and the sky
 scroller), RAYSCRL (the mirror-ball scroller), BEGLOGO (the title picture), JPLOGO (the jelly
-picture), ENDLOGO (the Future Crew logo), CRED (the credits) and ENDSCRL (the end scroller). U2E and U2A share the VISU engine (`effects/visu`), and
+picture), ENDLOGO (the Future Crew logo; in smooth its two hex nuts are real 3D geometry,
+ray-marched at the painting's pose and framing, with the CREW nut's threaded bore and
+countersink, the engraved letters and the painting's highlights, seen by a camera that slowly
+orbits them, under the picture's fades; classic shows the original picture), CRED (the credits) and ENDSCRL (the end scroller). U2E and U2A share the VISU engine (`effects/visu`), and
 ALKU, U2A and PAM share the landscape (`effects/landscape`). U2A, PAM and BEGLOGO follow one another
 on block 1's music (MUSIC0), with no gap between them. The original data and music come from the
 [faithful Rust port](https://github.com/waffleking32/SecondRealityRust).
@@ -30,21 +34,12 @@ adapter.
     cargo run --release -p remastered -- --part plzpart
 
 - `--part NAME`: the effect to play (`alku`, `plzpart`, `glenz`, `tunneli`, `techno`, `panicend`, `minvball`, `3dsinfld`, `ddstars`, `lnszoom`, `u2e`, `u2a`, `pam`, `mntscrl`, `rayscrl`, `beglogo`, `jplogo`, `endlogo`, `cred`, `endscrl`; `ddstars` is the hidden part, to MUSIC0, and `alku`, `u2e`, `u2a`, `pam`, `beglogo`, `endlogo`, `cred` and `endscrl` also play to MUSIC0). With none, a menu of the effects, sized to show every entry in any window shape (arrows to move, Left and Right between columns, Enter to play).
-- `--aspect W:H`: window shape: `16:9` (default), `9:16`, `4:3` or any W:H.
+- `--aspect W:H`: picture shape: `16:9`, `9:16`, `4:3` or any W:H. In a window it is the window's shape (`16:9` without it). With `--fullscreen` the picture is the largest W:H rectangle that fits the display, centred, with black bars around it, and every part lays itself out for that shape: `--fullscreen --aspect 9:16` on a landscape monitor is the portrait demo, pixel for pixel, not a squeezed landscape one.
 - `--style smooth|classic`: smooth (default) or the original look.
-- `--fullscreen`: borderless fullscreen on the current monitor.
+- `--fullscreen`: borderless fullscreen on the current monitor. Without `--aspect` the picture fills the display in the display's own shape.
 - `--dither off|static|temporal`: noise of one display step against banding in the window (default: `temporal` in smooth, `off` in classic). Exports are never dithered; the option is ignored with `--export` and `--frames`.
 - `--bit-depth auto|8|10`: the window's bits per channel. `auto` (default) takes a 10-bit surface where there is one, else 8; a surface can be 10-bit on a display that shows 8, so the dither stays one 8-bit step (1/255) unless the display reports 10 bits (Windows only). `10` is for a display you know shows 10 bits: the dither drops to 1/1023, and if bands appear the display is not showing 10 bits. `8` is for a driver that shows 10-bit wrongly. Exports stay 8-bit.
 - `--no-audio`: play without sound, timed by the system clock.
-- `--experiment NAME` (repeatable): switch on an experimental look to try, in the window, from
-  the menu and in exports; without it every effect looks as before. An unknown name is an error
-  that lists the known ones:
-  - `lnszoom-tilt`: LNS&ZOOM's rotozoomer (smooth) tilts into a floor with a horizon and depth
-    fog over its middle, on the music's order changes; it is flat at the start and the end.
-  - `endlogo-3d`: ENDLOGO (smooth) draws its two hex nuts as real 3D geometry, ray-marched at
-    the painting's pose and framing: the CREW nut's bore with a helical thread and countersink,
-    the letters engraved, and a key light that sweeps ±15° over the hold. The fades are the
-    picture's. A first milestone to judge; the look is not yet the painting's.
 - ENDSCRL ends the way the demo does: the music fades from tick 22,968 and is audible through tick 23,030 (0.899 s), then is silent from 23,031 to the end at 23,052 (0.300 s).
 
 ESC leaves the effect and returns to the menu when you came from the menu; otherwise, and from
@@ -76,12 +71,12 @@ Exports run without a window and need `ffmpeg` (and `ffprobe` for the tests) on 
   window size (`crates/srr-picture`, `picture_pixels`). A picture drawn smaller than its pixels
   blends into mip-mapped filtering. `--style classic` is untouched. Replacement art can be
   dropped into `assets/art/` (see its README) and is compiled into the executable; art is drawn
-  filtered, not as blocks. Two pictures ship with art (made by `scripts/art/make.sh`): the
-  RAYSCRL sword and MNTSCRL's tree and sky (xBRZ 4x, the sky de-dithered first); without those
-  files they too are drawn as their pixels. The 21 credit pictures ship as 1280x800 stills of
-  the remaster itself, each taken from its part at the moment the original picture shows
-  (`cargo run -p cred-stills --release`; they are snapshots, to be made again when a part's
-  smooth look changes). `cargo run -p picture-review --release -- DIR`
+  filtered, not as blocks. One picture ships with art (made by `scripts/art/make.sh`):
+  MNTSCRL's tree and sky (xBRZ 4x, the sky de-dithered first); without those files they too are
+  drawn as their pixels. The RAYSCRL sword is always its own sharp pixels. The 21 credit
+  pictures ship as 1280x800 stills of the remaster itself, each taken from its part at the
+  moment the original picture shows (`cargo run -p cred-stills --release`; they are snapshots,
+  to be made again when a part's smooth look changes). `cargo run -p picture-review --release -- DIR`
   dumps each picture into `DIR`: at 1× (`src/`, and `art-src/` for the art recipe), filtered
   (`bicubic/`), as smooth draws it (`sharp/`), and the two side by side (`pairs/`, `crops/`);
   `--mag M` sets the output pixels per source column.

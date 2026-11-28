@@ -1,13 +1,15 @@
-//! The `lnszoom-tilt` experiment (review round 4, proposal design A): smooth's rotozoomer plane
-//! tilted into a floor that recedes to a horizon, fogged to black with depth.
+//! Smooth's tilted floor (review round 4's `lnszoom-tilt` experiment, proposal design A; the
+//! owner approved it on 2026-11-26 and it is smooth's rotozoomer since review round 5): the
+//! rotozoomer's plane tilted into a floor that recedes to a horizon, fogged to black with depth.
+//! Classic keeps the original's flat rotozoom.
 //!
 //! - The plane turns about the screen row through the frame's centre (the hinge), so that row
-//!   keeps today's scale; below it the floor comes nearer, above it recedes. The original's
+//!   keeps the flat scale; below it the floor comes nearer, above it recedes. The original's
 //!   angle, zoom, centre path and timing are untouched: the tilt only moves where a screen
 //!   position lands on the plane before `rotozoom::smooth_uv`.
 //! - The angle follows [`tilt_deg`]: flat until the music's order boundary at k 264, up to 50°
 //!   by the next (k 522), 58° over k 1040-1299, back to flat over k 1557-1816. So the flash,
-//!   the zoom-in, the zero crossing (k 1860) and the whitening (k 1871 on) are today's frames.
+//!   the zoom-in, the zero crossing (k 1860) and the whitening (k 1871 on) are the flat frames.
 //! - At the peak angle the horizon is [`horizon_fraction`] of the frame's height from its top:
 //!   just inside the top in landscape, about 28 % down a 9:16 frame, which shows a long floor.
 //!
@@ -83,7 +85,7 @@ pub struct Tilt {
 }
 
 /// The tilt at rotozoomer frame `k` for `frame`, whose height is `units_per_px · height`
-/// units; `None` while the plane is flat, which draws today's rotozoomer.
+/// units; `None` while the plane is flat, which draws the flat rotozoomer.
 pub fn tilt_at(k: f64, frame: &Framing, units_per_px: f64) -> Option<Tilt> {
     let deg = tilt_deg(k);
     if deg <= 0.0 {
@@ -225,7 +227,7 @@ mod tests {
     #[test]
     fn the_mapping_keeps_the_hinge_and_never_fails() {
         let t = tilt_at(1400.0, &frame(2160, 3840), 320.0 / 2160.0).unwrap();
-        // The hinge row is today's.
+        // The hinge row is the flat mapping's.
         for x in [-50.0, 0.0, 160.0, 333.3] {
             let g = t.ground([x, 120.0]);
             assert!((g.p[0] - x).abs() < 1e-9 && (g.p[1] - 120.0).abs() < 1e-9);

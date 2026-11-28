@@ -231,8 +231,9 @@ interpolated separately, as today, and their composites (ruling A2, A3) are unch
 as it is today, with the `lod` its consumer already computes from `Enhanced::scale()`. Nothing
 else about the art slot changes (§5).
 
-**Update (review round 4).** The slot is no longer empty: `sword`, `hillback-leaves` and
-`hillback-sky` ship (rulings R4-A1, R4-A2 in `rulings/2026-11-20-review-round4.md`). Their
+**Update (review round 4).** The slot is no longer empty: `hillback-leaves` and `hillback-sky`
+ship (ruling R4-A2 in `rulings/2026-11-20-review-round4.md`; round 4's `sword`, R4-A1, was
+removed in review round 5, R5-R1, so RAYSCRL's strip is sharp pixels again). Their
 consumers pass `picture_pixels` the level in the art's own texels (the footprint times
 `picture_art_scale`), so art is filtered at its true level rather than at level 0.
 

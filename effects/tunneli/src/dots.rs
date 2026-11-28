@@ -75,9 +75,10 @@ const CAMERA_DEPTH: f64 = 5.0;
 /// classic's light and the far wall faded into black at viewing size. The
 /// tunnel's light goes with the square of this number; 0.6 gives about 0.95
 /// of classic's (`smooth_keeps_about_classics_light`), with each dot well
-/// under half the old disc. At 3840×2160 and 2160×3840 (9 output pixels a
-/// unit) the dots are 5.4 output pixels across at the far end and 10.6 at
-/// the camera (the old discs were 10.8 and 21), at 1920×1080 2.7 to 5.3:
+/// under half the old disc. At 3840×2160 (9 output pixels a unit) the dots
+/// are 5.4 output pixels across at the far end and 10.6 at the camera (the
+/// old discs were 10.8 and 21; 2160×3840, upright since review round 5, has
+/// 12 pixels a unit: 7.2 and 14.2), at 1920×1080 2.7 to 5.3:
 /// about the original pixel's width at the camera and half of it far away.
 /// The shader's 1.5-pixel floor (`FLOOR_DIAMETER_PX` in `tunneli.wgsl`),
 /// below which a dot keeps its light and not its size, now only acts under

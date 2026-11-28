@@ -47,6 +47,20 @@ fn tunneli_frames_match_their_goldens() {
     }
 }
 
+/// Smooth at 4:3, the original's own display shape (review round 5): blessed
+/// before the portrait framing changed, so that change provably leaves the
+/// 4:3 frame alone.
+#[test]
+fn smooth_4_3_frames_match_their_goldens() {
+    let Some(gpu) = require_adapter() else { return };
+    let pass = TunneliPass::new(&gpu);
+    let (w, h) = (320, 240);
+    for tick in [300, 700] {
+        let rgba = render(&gpu, &pass, tick as f64, Style::Smooth, w, h);
+        golden::check(&format!("tunneli-{tick}-smooth-{w}x{h}"), w, h, &rgba);
+    }
+}
+
 #[test]
 fn the_frame_is_black_before_and_after() {
     let Some(gpu) = require_adapter() else { return };

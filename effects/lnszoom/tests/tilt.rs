@@ -1,28 +1,25 @@
-//! The `lnszoom-tilt` experiment on the GPU (review round 4): off, and wherever the plane is
-//! flat, it is today's frame byte for byte; on, the tilted plane is the CPU reference's
-//! (`tilt::ground`), black above the horizon; and its golden frames.
+//! Smooth's tilted floor on the GPU (review round 4's `lnszoom-tilt` experiment, smooth's
+//! default since review round 5): wherever the plane is flat the effect draws the flat
+//! rotozoomer byte for byte; tilted, the plane is the CPU reference's (`tilt::ground`), black
+//! above the horizon; classic is the original's flat rotozoom whatever the tick. The tilted
+//! golden frames are in `lnszoom_golden.rs`.
 
 use lnszoom::Lnszoom;
-use lnszoom::palette::to_rgb8;
+use lnszoom::classic::{classic_grid, grid_for};
+use lnszoom::palette::{classic_palette, to_rgb8};
 use lnszoom::pass::{
     Draw, LnszoomPass, ROT, smooth_uniforms, smooth_uniforms_with, view_transform,
 };
 use lnszoom::rotozoom::smooth_params;
 use lnszoom::tilt::{tilt_at, tilt_uv};
 use lnszoom::timeline::ROT_START;
-use srr_core::{Effect, Experiment, Experiments, Framing, Style, Time};
-use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
+use srr_core::{Effect, Framing, Style, Time};
+use srr_gpu::{Gpu, SAMPLES, render_to_rgba_samples, require_adapter};
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
-/// k 700 (50°, close in) and k 1600 (58° easing down, the far zoom-out).
-const GOLDEN_TICKS: [i64; 2] = [1896, 2796];
 
 fn framing(width: u32, height: u32) -> Framing {
     Framing { width, height }
-}
-
-fn tilted() -> Experiments {
-    Experiments::NONE.with(Experiment::LnszoomTilt)
 }
 
 fn render_effect(gpu: &Gpu, effect: &mut Lnszoom, ticks: f64, w: u32, h: u32) -> Vec<u8> {
@@ -53,20 +50,20 @@ fn pixel(rgba: &[u8], w: u32, x: usize, y: usize) -> [u8; 3] {
     [rgba[at], rgba[at + 1], rgba[at + 2]]
 }
 
-/// Off, the uniforms are the default look's at every tick; on, they differ only in the tilt's
-/// lanes and only while the plane is tilted.
+/// The default uniforms are the tilted ones; against the flat mapping they differ only in the
+/// tilt's lanes and only while the plane is tilted.
 #[test]
-fn the_experiment_changes_only_the_tilted_frames_uniforms() {
+fn the_tilt_changes_only_the_tilted_frames_uniforms() {
     for (w, h) in [(320, 180), (180, 320), (3840, 2160), (900, 900)] {
         let f = framing(w, h);
         let mut tick = -3.0;
         while tick < 3300.0 {
-            let plain = smooth_uniforms(tick, &f, 1);
-            assert_eq!(smooth_uniforms_with(tick, &f, 1, false), plain);
-            assert_eq!((plain.tilt, plain.fog), ([0.0; 4], 0.0), "tick {tick}");
-            let on = smooth_uniforms_with(tick, &f, 1, true);
+            let flat = smooth_uniforms_with(tick, &f, 1, false);
+            assert_eq!((flat.tilt, flat.fog), ([0.0; 4], 0.0), "tick {tick}");
+            let on = smooth_uniforms(tick, &f, 1);
+            assert_eq!(smooth_uniforms_with(tick, &f, 1, true), on);
             let k = tick - ROT_START as f64;
-            let tilting = plain.phase == ROT && tilt_at(k, &f, 1.0).is_some();
+            let tilting = flat.phase == ROT && tilt_at(k, &f, 1.0).is_some();
             assert_eq!(on.tilt[0] > 0.0, tilting, "tick {tick}");
             assert_eq!(
                 lnszoom::pass::SmoothUniforms {
@@ -74,7 +71,7 @@ fn the_experiment_changes_only_the_tilted_frames_uniforms() {
                     fog: 0.0,
                     ..on
                 },
-                plain,
+                flat,
                 "tick {tick}"
             );
             tick += 7.3;
@@ -82,46 +79,46 @@ fn the_experiment_changes_only_the_tilted_frames_uniforms() {
     }
 }
 
-/// With the experiment off, or on where the plane is flat (before k 264, from k 1816, and every
-/// other phase), the effect draws the default frame byte for byte; on and tilted it differs.
+/// Where the plane is flat (before k 264, from k 1816, and every other phase) smooth draws the
+/// flat mapping byte for byte; tilted it differs. Classic draws the original's flat rotozoom
+/// (its CPU grid) at every tick, tilted span included.
 #[test]
-fn flat_frames_are_todays_byte_for_byte() {
+fn flat_frames_are_the_flat_mapping_byte_for_byte() {
     let Some(gpu) = require_adapter() else { return };
+    let mut pass = LnszoomPass::new(&gpu);
     for (w, h) in SHAPES {
-        let mut plain = Lnszoom::new(Style::Smooth);
-        let mut off = Lnszoom::with_experiments(Style::Smooth, Experiments::NONE);
-        let mut on = Lnszoom::with_experiments(Style::Smooth, tilted());
-        assert!(!plain.tilt() && !off.tilt() && on.tilt());
+        let mut smooth = Lnszoom::new(Style::Smooth);
         for tick in [20.0, 1000.0, 1200.5, 1459.0, 1460.0, 3012.0, 3100.0, 3195.5] {
-            let want = render_effect(&gpu, &mut plain, tick, w, h);
+            let flat = render_pass(&gpu, &mut pass, tick, false, w, h);
             assert!(
-                render_effect(&gpu, &mut off, tick, w, h) == want,
-                "off {tick} {w}x{h}"
-            );
-            assert!(
-                render_effect(&gpu, &mut on, tick, w, h) == want,
-                "on {tick} {w}x{h}"
+                render_effect(&gpu, &mut smooth, tick, w, h) == flat,
+                "flat {tick} {w}x{h}"
             );
         }
         for tick in [1500.0, 2448.0, 2796.0] {
-            let want = render_effect(&gpu, &mut plain, tick, w, h);
-            assert!(
-                render_effect(&gpu, &mut off, tick, w, h) == want,
-                "off {tick} {w}x{h}"
-            );
-            assert!(
-                render_effect(&gpu, &mut on, tick, w, h) != want,
-                "on {tick} {w}x{h}"
-            );
+            let flat = render_pass(&gpu, &mut pass, tick, false, w, h);
+            let tilted = render_pass(&gpu, &mut pass, tick, true, w, h);
+            let got = render_effect(&gpu, &mut smooth, tick, w, h);
+            assert!(got == tilted, "tilted {tick} {w}x{h}");
+            assert!(got != flat, "flat at {tick} {w}x{h}");
         }
-        // Classic ignores the experiment.
         let mut classic = Lnszoom::new(Style::Classic);
-        let mut classic_on = Lnszoom::with_experiments(Style::Classic, tilted());
-        for tick in [1500.0, 2448.0] {
-            let want = render_effect(&gpu, &mut classic, tick, w, h);
+        let frame = framing(w, h);
+        for tick in [1500i64, 1896, 2448, 2796] {
+            let grid = grid_for(&frame);
+            let cells = classic_grid(tick, &grid);
+            let palette = classic_palette(tick);
+            let want = render_to_rgba_samples(&gpu, w, h, SAMPLES, |enc, target| {
+                let draw = Draw::Classic {
+                    grid: &grid,
+                    cells: &cells,
+                    palette: &palette,
+                };
+                pass.draw(&gpu, enc, target, &frame, draw)
+            });
             assert!(
-                render_effect(&gpu, &mut classic_on, tick, w, h) == want,
-                "classic {tick}"
+                render_effect(&gpu, &mut classic, tick as f64, w, h) == want,
+                "classic {tick} {w}x{h}"
             );
         }
     }
@@ -136,7 +133,7 @@ fn the_tilt_starts_and_ends_without_a_pop() {
     let mut pass = LnszoomPass::new(&gpu);
     for (w, h) in [(640u32, 360u32), (360, 640)] {
         for tick in [1460.05, 3011.95] {
-            let on = smooth_uniforms_with(tick, &framing(w, h), 1, true);
+            let on = smooth_uniforms(tick, &framing(w, h), 1);
             assert!(
                 on.tilt[0] > 0.0 && on.tilt[0] < 1e-6,
                 "tick {tick}: {:?}",
@@ -176,7 +173,7 @@ fn the_tilted_floor_is_the_cpu_reference() {
     let tick = 1896.0;
     for (w, h) in [(1600u32, 900u32), (900, 1600)] {
         let frame = framing(w, h);
-        let u = smooth_uniforms_with(tick, &frame, 1, true);
+        let u = smooth_uniforms(tick, &frame, 1);
         assert_eq!((u.phase, u.flash, u.whiten), (ROT, 0.0, 0.0));
         let upp = f64::from(view_transform(&frame).units_per_px);
         let k = tick - ROT_START as f64;
@@ -260,24 +257,12 @@ fn the_far_floor_fades_into_the_horizon() {
     assert!(far > 0.5 && far < 0.8 * near, "far {far}, near {near}");
 }
 
-#[test]
-fn tilted_frames_match_their_goldens() {
-    let Some(gpu) = require_adapter() else { return };
-    let mut pass = LnszoomPass::new(&gpu);
-    for tick in GOLDEN_TICKS {
-        for (w, h) in SHAPES {
-            let rgba = render_pass(&gpu, &mut pass, tick as f64, true, w, h);
-            golden::check(&format!("lnszoom-tilt-{tick}-smooth-{w}x{h}"), w, h, &rgba);
-        }
-    }
-}
-
 /// The far field's temporal stability, measured (review round 4: shimmer at the far zoom-out).
 /// Renders 120 fps runs at 3840×2160 and 2160×3840 around k 1400–1700 and prints, per depth
 /// band, how much the mean display value (0–255) of each 4-row strip across the whole frame
 /// changes from one frame to the next, relative to its mean. On the tilted floor a row is a line
 /// of one depth through dozens of tiles, so a well-filtered floor keeps a steady strip mean
-/// however fast it moves, while shimmer and moiré make it beat. Today's flat frames, over the
+/// however fast it moves, while shimmer and moiré make it beat. The flat mapping's frames, over the
 /// same strips, are the yardstick. Slow; run with
 /// `cargo test --release -p lnszoom --test tilt -- --ignored --nocapture`.
 /// `SRR_TILT_FOG` overrides the fog density for a trial.

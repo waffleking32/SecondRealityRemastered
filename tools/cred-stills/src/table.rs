@@ -128,7 +128,13 @@ pub const SLOTS: [Slot; 21] = [
         EDGE_BLACK,
         "the lens; no pentagram (edited in the original)",
     ),
-    slot(11, "lnszoom", 2561, EDGE_BLACK, "the rotozoomer"),
+    slot(
+        11,
+        "lnszoom",
+        2667,
+        EDGE_BLACK,
+        "the rotozoomer as smooth's tilted floor, the faces upright in rows to the horizon",
+    ),
     slot(12, "plzpart", 719, Opaque, "the plasma, the full 4:3 frame"),
     slot(13, "plzpart", 3084, EDGE_BLACK, "the cube"),
     slot(
@@ -148,7 +154,13 @@ pub const SLOTS: [Slot; 21] = [
     ),
     slot(17, "jplogo", 262, Opaque, "the jelly, with its stage"),
     slot(18, "u2e", 1138, Opaque, "the city, the full 4:3 frame"),
-    slot(19, "endlogo", 544, EDGE_BLACK, "the end logo"),
+    slot(
+        19,
+        "endlogo",
+        358,
+        EDGE_BLACK,
+        "the end logo: smooth's 3D nuts at the painting's pose (R7-E1)",
+    ),
     slot(
         RECURSIVE,
         "cred",

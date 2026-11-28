@@ -7,8 +7,10 @@
 //! per draw; smooth and JPLOGO: the picture's own, written once and faded in
 //! the shader); the picture's `R8Uint` indices (320×400, or JPLOGO's 185×400
 //! strip); for JPLOGO classic's doit ticks the 560 row entries −160..399,
-//! written per draw; and JPLOGO smooth's ambient backdrop (ruling JL-M2,
-//! [`crate::backdrop`]) with its linear sampler.
+//! written per draw; JPLOGO smooth's ambient backdrop (ruling JL-M2,
+//! [`crate::backdrop`]) with its linear sampler; and BEGLOGO's and JPLOGO's
+//! smooth picture ([`SmoothPicture`]). ENDLOGO's pass is classic only: smooth
+//! ENDLOGO draws the nuts ([`crate::nuts_pass`], ruling R7-E1).
 //!
 //! The transforms follow TECHNO's (`effects/techno/src/pass.rs`
 //! `view_transform`, `troll_transform`).
@@ -231,6 +233,18 @@ fn palette_entries(out: &mut Palette, palette: &[[u8; 3]; 256]) {
     }
 }
 
+/// BEGLOGO's and JPLOGO's smooth picture: the whole 320×400 painting through
+/// the enhancer, decoded at its own size, or hand-made art.
+struct SmoothPicture {
+    enhancer: Enhancer,
+    picture: Enhanced,
+    /// The whole picture's indices, the enhancer's input.
+    index_view: wgpu::TextureView,
+    /// The fade `picture` was last built under: (kind code, c).
+    last_fade: Option<(u32, f32)>,
+    is_art: bool,
+}
+
 /// The pass: its pipeline, uniform buffer, buffers and texture.
 pub struct LogoPass {
     kind: Kind,
@@ -248,17 +262,11 @@ pub struct LogoPass {
     dac: Palette,
     row_entries: Vec<[i32; 2]>,
     background: u8,
-    /// The whole 320×400 picture the enhancer was fed (its palette is the
-    /// strip's for JPLOGO).
+    /// The whole 320×400 picture (the enhancer's, for BEGLOGO and JPLOGO; its
+    /// palette is the strip's for JPLOGO).
     whole: Picture,
-    enhancer: Enhancer,
-    /// The smooth picture: 320×400 whole, decoded at its own size (or art).
-    picture: Enhanced,
-    /// The whole picture's indices (the classic texture; JPLOGO's own).
-    index_view: wgpu::TextureView,
-    /// The fade `picture` was last built under: (kind code, c).
-    last_fade: Option<(u32, f32)>,
-    is_art: bool,
+    /// The smooth picture; none for ENDLOGO.
+    smooth: Option<SmoothPicture>,
     runs: u32,
 }
 
@@ -266,8 +274,9 @@ impl LogoPass {
     /// Builds the pipeline and uploads `picture` (the part's 320×400
     /// picture, or JPLOGO's 185×400 strip) as an `R8Uint` texture. For
     /// JPLOGO the smooth picture is the whole painting
-    /// ([`picture::jplogo`], loaded here), decoded once; BEGLOGO's and
-    /// ENDLOGO's is `picture` itself.
+    /// ([`picture::jplogo`], loaded here), decoded once; BEGLOGO's is
+    /// `picture` itself; ENDLOGO has none (it binds a 1×1 stand-in it never
+    /// reads, and draws in classic only).
     pub fn new(gpu: &Gpu, kind: Kind, picture: &Picture) -> LogoPass {
         let device = &gpu.device;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -351,52 +360,69 @@ impl LogoPass {
 
         // The smooth picture: the whole 320×400 painting through the
         // enhancer (hand-made art instead, when there is some).
-        let name = match kind {
-            Kind::Beg => "beglogo",
-            Kind::Jp => "jplogo",
-            Kind::End => "endlogo",
-        };
-        let (whole, whole_view) = match kind {
-            Kind::Jp => {
-                let whole = picture::jplogo().expect("JPLOGO's painting is embedded and decodes");
-                let view = index_texture(gpu, "logos jplogo whole", &whole);
-                (whole, view)
-            }
-            _ => (
-                picture.clone(),
-                index_texture(gpu, "logos picture whole", picture),
-            ),
-        };
         let size = (WIDTH as u32, HEIGHT as u32);
-        let enhancer = Enhancer::new(gpu);
         let mut runs = 0;
-        let (enhanced, is_art) = match art::lookup(name) {
-            Some(png) => (
-                Enhanced::from_art(gpu, png, size, false).unwrap_or_else(|e| {
-                    panic!("assets/art/{name}.png (bundled replacement art) is unusable: {e:#}")
-                }),
-                true,
-            ),
+        let (whole, smooth) = match kind {
+            Kind::Beg | Kind::Jp => {
+                let (name, whole) = match kind {
+                    Kind::Jp => (
+                        "jplogo",
+                        picture::jplogo().expect("JPLOGO's painting is embedded and decodes"),
+                    ),
+                    _ => ("beglogo", picture.clone()),
+                };
+                let index_view = index_texture(gpu, &format!("logos {name} whole"), &whole);
+                let enhancer = Enhancer::new(gpu);
+                let (enhanced, is_art) = match art::lookup(name) {
+                    Some(png) => (
+                        Enhanced::from_art(gpu, png, size, false).unwrap_or_else(|e| {
+                            panic!(
+                                "assets/art/{name}.png (bundled replacement art) is unusable: {e:#}"
+                            )
+                        }),
+                        true,
+                    ),
+                    None => {
+                        let enhanced = Enhanced::new(gpu, size);
+                        let mut enc =
+                            device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                                label: Some("logos decode"),
+                            });
+                        enhancer.run(
+                            gpu,
+                            &mut enc,
+                            &Input {
+                                index: &index_view,
+                                size,
+                                mask: MaskRule::None,
+                                cutout: false,
+                            },
+                            &PicPalette::from_6bit(&whole.palette),
+                            &enhanced,
+                        );
+                        gpu.queue.submit([enc.finish()]);
+                        runs += 1;
+                        (enhanced, false)
+                    }
+                };
+                let smooth = SmoothPicture {
+                    enhancer,
+                    picture: enhanced,
+                    index_view,
+                    last_fade: Some(HELD_KEY),
+                    is_art,
+                };
+                (whole, Some(smooth))
+            }
+            Kind::End => (picture.clone(), None),
+        };
+        // ENDLOGO binds a 1×1 stand-in for the smooth picture.
+        let stand_in;
+        let smooth_view = match &smooth {
+            Some(s) => s.picture.view(),
             None => {
-                let enhanced = Enhanced::new(gpu, size);
-                let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("logos decode"),
-                });
-                enhancer.run(
-                    gpu,
-                    &mut enc,
-                    &Input {
-                        index: &whole_view,
-                        size,
-                        mask: MaskRule::None,
-                        cutout: false,
-                    },
-                    &PicPalette::from_6bit(&whole.palette),
-                    &enhanced,
-                );
-                gpu.queue.submit([enc.finish()]);
-                runs += 1;
-                (enhanced, false)
+                stand_in = Enhanced::new(gpu, (1, 1));
+                stand_in.view()
             }
         };
 
@@ -482,7 +508,7 @@ impl LogoPass {
                 },
                 wgpu::BindGroupEntry {
                     binding: 6,
-                    resource: wgpu::BindingResource::TextureView(enhanced.view()),
+                    resource: wgpu::BindingResource::TextureView(smooth_view),
                 },
                 wgpu::BindGroupEntry {
                     binding: 7,
@@ -529,11 +555,7 @@ impl LogoPass {
             row_entries: Vec::with_capacity(ROWS),
             background: picture.background,
             whole,
-            enhancer,
-            picture: enhanced,
-            index_view: whole_view,
-            last_fade: Some(HELD_KEY),
-            is_art,
+            smooth,
             runs,
         }
     }
@@ -599,36 +621,35 @@ impl LogoPass {
             },
         ) = (style, state)
         {
+            let smooth = self
+                .smooth
+                .as_mut()
+                .expect("ENDLOGO's pass draws in classic only (smooth ENDLOGO is the nuts)");
             let key = (fade_code(f.kind) as u32, f.c as f32);
-            if !self.is_art && Some(key) != self.last_fade {
-                // JPLOGO has no picture fade, so its part never matters.
-                let part = if self.kind == Kind::End {
-                    Part::End
-                } else {
-                    Part::Beg
-                };
-                let pal = fade::smooth_palette(part, &self.whole, *f);
-                self.enhancer.run(
+            if !smooth.is_art && Some(key) != smooth.last_fade {
+                // Only BEGLOGO's picture fades here: JPLOGO's state is the jelly.
+                let pal = fade::smooth_palette(Part::Beg, &self.whole, *f);
+                smooth.enhancer.run(
                     gpu,
                     enc,
                     &Input {
-                        index: &self.index_view,
+                        index: &smooth.index_view,
                         size: (WIDTH as u32, HEIGHT as u32),
                         mask: MaskRule::None,
                         cutout: false,
                     },
                     &PicPalette::from_6bit_f32(&pal),
-                    &self.picture,
+                    &smooth.picture,
                 );
                 self.runs += 1;
             }
-            self.last_fade = Some(key);
+            smooth.last_fade = Some(key);
         }
         let look = Look {
             background: self.background,
             palette: &self.whole.palette,
-            is_art: self.is_art,
-            scale: self.picture.scale(),
+            is_art: self.smooth.as_ref().is_some_and(|s| s.is_art),
+            scale: self.smooth.as_ref().map_or(1, |s| s.picture.scale()),
         };
         let u = uniforms(self.kind, state, frame, style, &look);
         gpu.queue

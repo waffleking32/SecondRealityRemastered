@@ -14,8 +14,8 @@ struct Smooth {
     rot: vec4<f32>,
     // flash, whitening a, rotpic's LOD, the tilt's fog density
     c: vec4<f32>,
-    // The `lnszoom-tilt` experiment's plane (`tilt.rs`): tan and 1/cos of its angle, the hinge
-    // row and the viewer's distance (units). All 0: the flat rotozoomer.
+    // Smooth's tilted floor (`tilt.rs`): tan and 1/cos of its angle, the hinge row and the
+    // viewer's distance (units). All 0: the flat rotozoomer.
     tilt: vec4<f32>,
 };
 
@@ -205,7 +205,8 @@ fn rotozoom(px: f32, py: f32) -> vec3<f32> {
 // The deepest the tilted plane goes, in multiples of the hinge's depth (`tilt::Z_MAX`).
 const TILT_Z_MAX: f32 = 64.0;
 
-// The `lnszoom-tilt` experiment (review round 4, `tilt.rs`): the rotozoomer's plane tilted
+// Smooth's tilted floor (review round 4's `lnszoom-tilt` experiment, the default since review
+// round 5; `tilt.rs`): the rotozoomer's plane tilted
 // about the hinge row into a floor that recedes to a horizon, at reference position `r`
 // (units). The point it lands on maps as the flat rotozoomer's does. The texel position is
 // continuous across the screen (unwrapped, its depth clamped, no branch on the fragment), so its

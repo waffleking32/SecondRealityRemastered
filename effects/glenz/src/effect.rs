@@ -49,7 +49,7 @@ impl Effect<Gpu> for Glenz {
             .timeline
             .as_ref()
             .expect("ensured")
-            .at(t.ticks(), self.style);
+            .at_in(t.ticks(), self.style, frame);
         let mut enc = gpu
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {

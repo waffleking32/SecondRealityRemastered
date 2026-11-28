@@ -1,5 +1,6 @@
 //! TUNNELI's GPU side (spec §4.4, §4.5): the view transform from reference
-//! units to NDC, landscape or rotated a quarter turn for portrait, and the
+//! units to NDC (upright in smooth, rotated a quarter turn for portrait in
+//! classic), and the
 //! instanced dot pass, one quad per dot, single-sample into the target's
 //! resolved `view`.
 
@@ -22,7 +23,7 @@ const QUAD_VERTICES: u32 = 6;
 pub struct ViewTransform {
     pub scale: [f32; 2],
     pub offset: [f32; 2],
-    /// Portrait: the tunnel turned 90° clockwise about (160, 120).
+    /// Classic portrait: the tunnel turned 90° clockwise about (160, 120).
     pub rotate: bool,
     /// Reference units per output pixel.
     pub units_per_px: f32,
@@ -39,34 +40,55 @@ impl ViewTransform {
     }
 }
 
-/// Spec §4.4. Landscape fits 320 × 240 inside the frame, centred. Portrait
-/// fits 240 × 320 in screen axes, centred, rotated 90° clockwise: reference
-/// x runs down the screen and reference y from right to left,
-/// `ndc_x = −(y − 120)·2/ew`, `ndc_y = −(x − 160)·2/eh`.
-pub fn view_transform(frame: &Framing) -> ViewTransform {
+/// Smooth's portrait extent's height in reference units: the square frame's
+/// (review round 5, ruling R5-T1).
+const SMOOTH_PORTRAIT_H: f64 = REF_W;
+
+/// Spec §4.4. Landscape and square frames, in both styles, fit 320 × 240
+/// inside the frame, centred.
+///
+/// Portrait in smooth (review round 5, ruling R5-T1) stays upright with one
+/// scale for both axes, so a ring keeps the original's shape on its 4:3
+/// display, 1.7 : 1.2 (1.417 wide), in every frame shape. The extent is
+/// `320·w/h × 320` units, centred: the square frame's height, which meets
+/// the landscape framing at 1:1, keeps the near rings filling the frame's
+/// top and bottom, and crops the sides (the tunnel's mouth runs further off
+/// the side edges than at 4:3).
+///
+/// Portrait in classic is the tunnel turned 90° clockwise, as before:
+/// it fits 240 × 320 in screen axes, centred; reference x runs down the
+/// screen and reference y from right to left,
+/// `ndc_x = −(y − 120)·2/ew`, `ndc_y = −(x − 160)·2/eh`. Its rings stand
+/// 1.417 tall.
+pub fn view_transform(frame: &Framing, style: Style) -> ViewTransform {
     let (cx, cy) = (REF_W / 2.0, REF_H / 2.0);
-    if frame.is_portrait() {
-        let (ew, eh) = frame.fit_inside(REF_H, REF_W);
-        ViewTransform {
-            scale: [(-2.0 / ew) as f32, (-2.0 / eh) as f32],
-            offset: [(2.0 * cy / ew) as f32, (2.0 * cx / eh) as f32],
-            rotate: true,
-            units_per_px: (ew / f64::from(frame.width)) as f32,
-        }
-    } else {
+    let upright = |ew: f64, eh: f64| ViewTransform {
+        scale: [(2.0 / ew) as f32, (-2.0 / eh) as f32],
+        offset: [(-2.0 * cx / ew) as f32, (2.0 * cy / eh) as f32],
+        rotate: false,
+        units_per_px: (ew / f64::from(frame.width)) as f32,
+    };
+    if !frame.is_portrait() {
         let (ew, eh) = frame.fit_inside(REF_W, REF_H);
-        ViewTransform {
-            scale: [(2.0 / ew) as f32, (-2.0 / eh) as f32],
-            offset: [(-2.0 * cx / ew) as f32, (2.0 * cy / eh) as f32],
-            rotate: false,
-            units_per_px: (ew / f64::from(frame.width)) as f32,
+        return upright(ew, eh);
+    }
+    match style {
+        Style::Smooth => upright(SMOOTH_PORTRAIT_H * frame.aspect(), SMOOTH_PORTRAIT_H),
+        Style::Classic => {
+            let (ew, eh) = frame.fit_inside(REF_H, REF_W);
+            ViewTransform {
+                scale: [(-2.0 / ew) as f32, (-2.0 / eh) as f32],
+                offset: [(2.0 * cy / ew) as f32, (2.0 * cx / eh) as f32],
+                rotate: true,
+                units_per_px: (ew / f64::from(frame.width)) as f32,
+            }
         }
     }
 }
 
 /// The uniform block for `frame` and `style`.
 fn view_uniforms(frame: &Framing, style: Style) -> [f32; VIEW_FLOATS] {
-    let t = view_transform(frame);
+    let t = view_transform(frame, style);
     let flag = |b: bool| if b { 1.0 } else { 0.0 };
     [
         t.scale[0],
@@ -241,15 +263,21 @@ mod tests {
     }
 
     #[test]
-    fn view_transform_centres_and_rotates() {
-        let wide = view_transform(&Framing {
-            width: 320,
-            height: 180,
-        });
-        let tall = view_transform(&Framing {
-            width: 180,
-            height: 320,
-        });
+    fn classic_view_transform_centres_and_rotates() {
+        let wide = view_transform(
+            &Framing {
+                width: 320,
+                height: 180,
+            },
+            Style::Classic,
+        );
+        let tall = view_transform(
+            &Framing {
+                width: 180,
+                height: 320,
+            },
+            Style::Classic,
+        );
         assert!(close(wide.apply(160.0, 120.0), [0.0, 0.0]));
         assert!(close(tall.apply(160.0, 120.0), [0.0, 0.0]));
 
@@ -277,5 +305,60 @@ mod tests {
 
         assert!((wide.units_per_px - 240.0 / 180.0).abs() < 1e-6);
         assert!((tall.units_per_px - 240.0 / 180.0).abs() < 1e-6);
+    }
+
+    fn frame(width: u32, height: u32) -> Framing {
+        Framing { width, height }
+    }
+
+    /// Landscape and square frames are the same in both styles, as before
+    /// review round 5: `fit_inside(320, 240)`, centred, unrotated.
+    #[test]
+    fn landscape_is_the_same_in_both_styles() {
+        for (w, h) in [
+            (1440, 1080),
+            (3840, 2160),
+            (1080, 1080),
+            (2560, 1080),
+            (320, 181),
+        ] {
+            let f = frame(w, h);
+            let (ew, eh) = f.fit_inside(REF_W, REF_H);
+            let want = ViewTransform {
+                scale: [(2.0 / ew) as f32, (-2.0 / eh) as f32],
+                offset: [(-REF_W / ew) as f32, (REF_H / eh) as f32],
+                rotate: false,
+                units_per_px: (ew / f64::from(w)) as f32,
+            };
+            assert_eq!(view_transform(&f, Style::Smooth), want, "{w}x{h}");
+            assert_eq!(view_transform(&f, Style::Classic), want, "{w}x{h}");
+        }
+    }
+
+    /// Smooth portrait (review round 5, ruling R5-T1): no quarter turn, one
+    /// scale for both axes, the square frame's 320 units of height, centred.
+    #[test]
+    fn smooth_portrait_is_upright_and_uniform() {
+        for (w, h) in [(180, 320), (2160, 3840), (1080, 1081), (1000, 3000)] {
+            let f = frame(w, h);
+            let t = view_transform(&f, Style::Smooth);
+            assert!(!t.rotate, "{w}x{h}");
+            assert!(close(t.apply(160.0, 120.0), [0.0, 0.0]), "{w}x{h}");
+            // 320 units tall, `320·w/h` wide.
+            let top = t.apply(160.0, 120.0 - 160.0);
+            let right = t.apply(160.0 + 160.0 * f.aspect() as f32, 120.0);
+            assert!(close(top, [0.0, 1.0]), "{w}x{h}: {top:?}");
+            assert!(close(right, [1.0, 0.0]), "{w}x{h}: {right:?}");
+            // Square output pixels: a unit is as many pixels across as down.
+            let px_x = f64::from(t.scale[0]) * 0.5 * f64::from(w);
+            let px_y = -f64::from(t.scale[1]) * 0.5 * f64::from(h);
+            assert!((px_x / px_y - 1.0).abs() < 1e-6, "{w}x{h}");
+            assert!((f64::from(t.units_per_px) * px_x - 1.0).abs() < 1e-6);
+        }
+        // At the square it meets the landscape framing.
+        let s = view_transform(&frame(1080, 1080), Style::Smooth);
+        let p = view_transform(&frame(1080, 1081), Style::Smooth);
+        assert!((s.scale[0] / p.scale[0] - 1.0).abs() < 2e-3);
+        assert!((s.scale[1] / p.scale[1] - 1.0).abs() < 2e-3);
     }
 }

@@ -74,9 +74,7 @@ struct Palettes {
 @group(0) @binding(4) var grid_texel: texture_2d<u32>;
 @group(0) @binding(5) var grid_bg: texture_2d<u32>;
 // Smooth's strip: linear colour premultiplied by the mask (index ≠ 0), alpha
-// the mask, 400×34 with mips, or the `sword` replacement art (premultiplied,
-// a whole multiple of 400×34, review round 4); and its linear clamping
-// sampler.
+// the mask, 400×34 with mips; and its linear clamping sampler.
 @group(0) @binding(6) var strip_tex: texture_2d<f32>;
 @group(0) @binding(7) var strip_sampler: sampler;
 
@@ -149,12 +147,7 @@ const LEVELS: u32 = 6u;
 const SAMPLES: u32 = 4u;
 // The samples' extent in output pixels (−3/8..3/8).
 const SAMPLE_EXTENT: f32 = 0.75;
-// One sample's share of the pixel's footprint, per axis: the four samples sit
-// a quarter pixel apart on each axis (−3/8, −1/8, 1/8, 3/8), so four boxes a
-// quarter pixel wide add up to the one-output-pixel box of the sharp rule
-// (sharp-pixels spec §2.1) along either axis.
-const SAMPLE_FOOTPRINT: f32 = 0.25;
-const STRIP_SIZE: vec2<f32> = vec2<f32>(400.0, 34.0);
+// SAMPLE_FOOTPRINT and STRIP_SIZE are strip_filter.wgsl's.
 
 const NONE: u32 = 0u;
 const SPHERE0: u32 = 1u;
@@ -334,25 +327,15 @@ fn strip_uvw(a: f32, b: f32) -> vec3<f32> {
     return vec3<f32>(u, v, w);
 }
 
-// The strip at strip position (u, v) as sharp pixels (review round 3; the
-// sharp-pixels spec §2): premultiplied linear rgb and coverage. `fw` is the
-// whole output pixel's footprint in strip texels per axis; each sample takes
-// its quarter of it, and the pixel's own footprint sets the hand-over to the
-// filtered mips. Replacement art is the filtered picture (de-ringed
-// Catmull-Rom, `picture_sample`) at the view's level in its own texels, so
-// a 4x file magnified shows smooth edges and minified uses its mips (review
-// round 4). Nothing past the strip's 400 × 34 is sampled: its edges are the
-// coverage of the footprint inside it.
-fn strip_pixels(uv: vec2<f32>, fw: vec2<f32>) -> vec4<f32> {
-    // The level in the texture's own texels: the strip's footprint times
-    // the art's multiple (1 for the decoded strip; review round 4).
-    let scale = picture_art_scale(strip_tex, STRIP_SIZE);
-    let lod = picture_pixels_lod(strip_tex, fw * scale, 0.0, STRIP_SIZE * scale);
-    let c = picture_pixels(strip_tex, strip_sampler, uv / STRIP_SIZE, fw * SAMPLE_FOOTPRINT, lod, STRIP_SIZE);
-    let k = fw * SAMPLE_FOOTPRINT;
-    let rect = picture_cover(uv.x, max(k.x, PICTURE_MIN_FOOTPRINT), 0.0, STRIP_SIZE.x)
-        * picture_cover(uv.y, max(k.y, PICTURE_MIN_FOOTPRINT), 0.0, STRIP_SIZE.y);
-    return c * rect;
+// The strip at strip position (u, v) as sharp pixels (review rounds 3 and 5;
+// the sharp-pixels spec §2): premultiplied linear rgb and coverage. `fw` is
+// the whole output pixel's footprint in strip texels per axis and `sp` the
+// pixel's samples on this path; `strip_filter` (strip_filter.wgsl) gives each
+// sample its share and hands over to the mips only where the footprint
+// minifies on both axes. Nothing past the strip's 400 × 34 is sampled: its
+// edges are the coverage of the footprint inside it.
+fn strip_pixels(uv: vec2<f32>, fw: vec2<f32>, sp: StripSpread) -> vec4<f32> {
+    return strip_filter(strip_tex, strip_sampler, uv, fw, sp);
 }
 
 // One segment's shading is a map of the colour beyond it, per channel:
@@ -362,26 +345,16 @@ fn strip_pixels(uv: vec2<f32>, fw: vec2<f32>) -> vec4<f32> {
 // F = (hi, a, b), F ∘ (hk, ak, bk) = (min(hi, a + b·hk), a + b·ak, b·bk).
 
 // The strip's colour (display units) and coverage at (u, v, w), the output
-// pixel's footprint `fw` in strip texels per axis. The window's columns
-// [−0.5, 157.5) are a hard edge as the strip's own.
-fn strip_colour(uvw: vec3<f32>, fw: vec2<f32>) -> vec4<f32> {
+// pixel's footprint `fw` in strip texels per axis, its samples' fit `sp`. The
+// window's columns [−0.5, 157.5) are a hard edge as the strip's own.
+fn strip_colour(uvw: vec3<f32>, fw: vec2<f32>, sp: StripSpread) -> vec4<f32> {
     let window = picture_cover(uvw.z, max(fw.x * SAMPLE_FOOTPRINT, PICTURE_MIN_FOOTPRINT), -0.5, 157.5);
-    let f = strip_pixels(uvw.xy, fw);
+    let f = strip_pixels(uvw.xy, fw, sp);
     if (window <= 0.0 || f.a <= 1e-4) {
         return vec4<f32>(0.0);
     }
     let lin = clamp(f.rgb / f.a, vec3<f32>(0.0), vec3<f32>(1.0));
     return vec4<f32>(srgb_encode(lin), window * clamp(f.a, 0.0, 1.0));
-}
-
-// Sample s's offset in output pixels: (−1/8, −3/8) turned by s quarter
-// turns, the rotated grid (±1/8, ±3/8), (±3/8, ∓1/8).
-fn rgss(s: u32) -> vec2<f32> {
-    var v = vec2<f32>(-0.125, -0.375);
-    for (var i = 0u; i < s; i++) {
-        v = vec2<f32>(-v.y, v.x);
-    }
-    return v;
 }
 
 // The strip coordinates (u, v) that the sample through reference position r
@@ -445,8 +418,11 @@ fn trace(pos: vec2<f32>, s: u32) -> vec3<f32> {
                 // over its samples on the same path, per axis, over the
                 // samples' extent (no screen-space derivatives: the path
                 // branches per sample).
+                // The same samples, fitted, give the footprint's
+                // direction (ruling R5-R1).
                 var lo = uvw.xy;
                 var hi = lo;
+                var sp = strip_spread(s);
                 for (var q = 0u; q < SAMPLES; q++) {
                     if (q == s) {
                         continue;
@@ -455,9 +431,10 @@ fn trace(pos: vec2<f32>, s: u32) -> vec3<f32> {
                     if (other.z > 0.5) {
                         lo = min(lo, other.xy);
                         hi = max(hi, other.xy);
+                        sp = strip_spread_add(sp, other.xy - uvw.xy, q);
                     }
                 }
-                st = strip_colour(uvw, (hi - lo) / SAMPLE_EXTENT);
+                st = strip_colour(uvw, (hi - lo) / SAMPLE_EXTENT, sp);
             }
         }
         let c = st.a;

@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use clap::Parser;
 use remastered::export::{Job, Output};
-use srr_core::{Experiment, Experiments, Style};
+use srr_core::Style;
 use srr_gpu::Dither;
 
 /// `--dither`: the noise the live player adds before the display's 8 or 10 bits.
@@ -64,11 +64,14 @@ pub struct Cli {
     #[arg(long)]
     pub part: Option<String>,
 
-    /// Window shape: 16:9, 9:16, 4:3 or any W:H.
-    #[arg(long, default_value = "16:9", value_parser = parse_aspect)]
-    pub aspect: (u32, u32),
+    /// Picture shape: 16:9, 9:16, 4:3 or any W:H. In a window, the window's shape (default
+    /// 16:9). With --fullscreen, the largest W:H rectangle that fits the display, centred, with
+    /// black bars around it, so the parts lay out for that shape (9:16 on a landscape monitor
+    /// is the portrait demo); without it, fullscreen fills the display in its own shape.
+    #[arg(long, value_parser = parse_aspect)]
+    pub aspect: Option<(u32, u32)>,
 
-    /// Borderless fullscreen on the current monitor.
+    /// Borderless fullscreen on the current monitor (see --aspect for its shape).
     #[arg(long)]
     pub fullscreen: bool,
 
@@ -88,13 +91,6 @@ pub struct Cli {
     /// not). Exports are always 8-bit.
     #[arg(long, value_enum, default_value = "auto")]
     pub bit_depth: BitDepth,
-
-    /// Switch on an experimental look to try, by name (repeatable): lnszoom-tilt (LNS&ZOOM's
-    /// rotozoomer as a tilted floor with a horizon, smooth only), endlogo-3d (ENDLOGO's two nuts
-    /// as real 3D geometry with a threaded bore and a sweeping light, smooth only). The default
-    /// looks are unchanged without it. Applies to the window, the menu and exports.
-    #[arg(long = "experiment", value_name = "NAME")]
-    pub experiment: Vec<Experiment>,
 
     /// Play without sound (time from the system clock).
     #[arg(long)]
@@ -135,11 +131,6 @@ pub struct Cli {
 }
 
 impl Cli {
-    /// The experiments switched on.
-    pub fn experiments(&self) -> Experiments {
-        self.experiment.iter().collect()
-    }
-
     /// Whether any export option asks for headless output.
     pub fn wants_export(&self) -> bool {
         self.export.is_some() || self.frames.is_some()
@@ -175,7 +166,6 @@ impl Cli {
             size: self.size,
             fps: self.fps,
             style: self.style,
-            experiments: self.experiments(),
             codec: self.codec.clone(),
             crf: self.crf,
             out,
@@ -220,7 +210,9 @@ mod tests {
         assert!(parse_size("axb").is_err());
 
         let cli = Cli::try_parse_from(["remastered"]).unwrap();
-        assert_eq!(cli.aspect, (16, 9));
+        // No --aspect: the player's default window shape, or the display's when fullscreen.
+        assert_eq!(cli.aspect, None);
+        assert!(!cli.fullscreen);
         assert_eq!(cli.style, Style::Smooth);
         assert_eq!(cli.size, (3840, 2160));
         assert_eq!(cli.fps, 120);
@@ -239,9 +231,16 @@ mod tests {
         ])
         .unwrap();
         assert_eq!(cli.part.as_deref(), Some("plzpart"));
-        assert_eq!(cli.aspect, (9, 16));
+        assert_eq!(cli.aspect, Some((9, 16)));
         assert_eq!(cli.style, Style::Classic);
         assert!(cli.no_audio && cli.fullscreen);
+        let cli = Cli::try_parse_from(["remastered", "--fullscreen"]).unwrap();
+        assert_eq!((cli.aspect, cli.fullscreen), (None, true));
+        assert!(Cli::try_parse_from(["remastered", "--aspect", "0:9"]).is_err());
+        let help = <Cli as clap::CommandFactory>::command()
+            .render_long_help()
+            .to_string();
+        assert!(help.contains("black bars"), "{help}");
 
         assert!(Cli::try_parse_from(["remastered", "--size", "0x10"]).is_err());
         assert!(Cli::try_parse_from(["remastered", "--style", "neon"]).is_err());
@@ -250,48 +249,23 @@ mod tests {
         assert!(Cli::try_parse_from(["remastered", "--frames", "a", "--export", "b.mp4"]).is_err());
     }
 
+    /// Ruling R7-E1: `endlogo-3d`, the last experiment, is smooth ENDLOGO's default, and the
+    /// `--experiment` switch is gone with it (as `lnszoom-tilt` went in review round 5).
     #[test]
-    fn experiments_are_named_repeatable_and_reach_the_export() {
-        let parse = |args: &[&str]| {
-            let mut all = vec!["remastered"];
-            all.extend_from_slice(args);
-            Cli::try_parse_from(all)
-        };
-        let cli = parse(&[]).unwrap();
-        assert!(cli.experiments().is_empty());
-        let cli = parse(&["--experiment", "lnszoom-tilt"]).unwrap();
-        assert_eq!(
-            cli.experiments(),
-            Experiments::NONE.with(Experiment::LnszoomTilt)
-        );
-        let cli = parse(&[
-            "--experiment",
-            "endlogo-3d",
-            "--experiment",
-            "lnszoom-tilt",
-            "--frames",
-            "f",
-        ])
-        .unwrap();
-        assert_eq!(
-            cli.experiments().iter().collect::<Vec<_>>(),
-            Experiment::ALL
-        );
-        assert_eq!(cli.export_job(None).unwrap().experiments, cli.experiments());
-        let e = parse(&["--experiment", "wobble"]).unwrap_err().to_string();
-        assert!(e.contains("wobble"), "{e}");
-        for known in Experiment::ALL {
-            assert!(e.contains(known.name()), "{e}");
+    fn there_is_no_experiment_switch() {
+        for args in [
+            &["remastered", "--experiment", "endlogo-3d"][..],
+            &["remastered", "--experiment", "lnszoom-tilt"],
+            &["remastered", "--experiment"],
+        ] {
+            let e = Cli::try_parse_from(args).unwrap_err();
+            assert_eq!(e.kind(), clap::error::ErrorKind::UnknownArgument, "{e}");
         }
-        assert!(parse(&["--experiment"]).is_err());
-        // --help documents the option and every name.
         let help = <Cli as clap::CommandFactory>::command()
             .render_long_help()
             .to_string();
-        assert!(help.contains("--experiment <NAME>"), "{help}");
-        for known in Experiment::ALL {
-            assert!(help.contains(known.name()), "{help}");
-        }
+        assert!(!help.to_lowercase().contains("experiment"), "{help}");
+        assert!(!help.contains("endlogo-3d"), "{help}");
     }
 
     #[test]

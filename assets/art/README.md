@@ -6,14 +6,19 @@ from its original pixels. Classic never reads them.
 
 ## What ships
 
-Twenty-four files (review round 4, `docs/superpowers/rulings/2026-11-20-review-round4.md`).
-Three are made by `scripts/art/make.sh`:
+Twenty-three files (review round 4, `docs/superpowers/rulings/2026-11-20-review-round4.md`).
+Two are made by `scripts/art/make.sh`:
 
 | file                  | size        | what                                                       |
 |-----------------------|-------------|------------------------------------------------------------|
-| `sword.png`           | 1600x136 RGBA | RAYSCRL's strip cut out (alpha = index not 0), xBRZ 4x   |
 | `hillback-leaves.png` | 1280x800 RGBA | MNTSCRL's leaves (alpha = leaf, the blue fringe clear), xBRZ 4x |
 | `hillback-sky.png`    | 1280x800 RGB  | MNTSCRL's sky, filled under the leaves, de-dithered and upscaled 4x |
+
+Round 4 also shipped a `sword.png` for RAYSCRL's strip; review round 5 removed it and its slot
+(`docs/superpowers/rulings/2026-11-26-review-round5.md`, R5-R1): the sword is drawn as its own
+sharp pixels. ENDLOGO has no slot either since ruling R7-E1
+(`docs/superpowers/rulings/2026-11-27-review-round6.md`): smooth ENDLOGO draws its two nuts as
+geometry, and classic never reads art.
 
 The two `hillback-*` files go together (one without the other is refused). MNTSCRL fades each
 layer in the shader as the palette fades its group, so the art needs no palette.
@@ -24,16 +29,15 @@ of the remaster itself, made by `tools/cred-stills` (see "The credit stills" bel
 ## Convention
 
 A file is the whole picture, named `<name>.png`, at a whole multiple k (2 to 8) of the picture
-size below. 8-bit RGB or RGBA, sRGB. Alpha is read for `cred-*`, `sword` and `hillback-leaves`
+size below. 8-bit RGB or RGBA, sRGB. Alpha is read for `cred-*` and `hillback-leaves`
 (straight alpha; it is premultiplied on load); elsewhere it is ignored.
 
 | name                      | picture size | allowed k            | alpha read |
 |---------------------------|--------------|----------------------|------------|
-| beglogo, endlogo, jplogo  | 320x400      | 2 to 8               | no         |
+| beglogo, jplogo           | 320x400      | 2 to 8               | no         |
 | troll                     | 320x400      | 2 to 8               | no         |
 | lens                      | 320x200      | 2 to 8               | no         |
 | hoi                       | 640x150      | 2, 4 or 8 only       | no         |
-| sword                     | 400x34       | 2 to 8               | yes        |
 | hillback-leaves           | 320x200      | 2 to 8               | yes        |
 | hillback-sky              | 320x200      | 2 to 8               | no         |
 | cred-00 ... cred-20       | 160x100      | 2 to 8               | yes        |
@@ -45,12 +49,11 @@ its stars (sky where they were), or they show twice. The folder must hold only
 
 ## Making the shipped files
 
-`XBRZ=/path/to/xbrz-cli scripts/art/make.sh [REVIEW_DIR]` regenerates all three:
+`XBRZ=/path/to/xbrz-cli scripts/art/make.sh [REVIEW_DIR]` regenerates both:
 
 1. `cargo run -p picture-review --release -- DIR` writes the 1x sources to `DIR/art-src/`
-   (`sword.png`, `hillback-leaves.png`, `hillback-sky.png`; the code is `rayscrl::art` and
-   `mntscrl::art`). The script runs it into a temporary folder unless given `REVIEW_DIR`.
-2. `sword` and `hillback-leaves`: `xbrz-cli -f 4`. It keeps the alpha channel and blends colour
+   (`hillback-leaves.png`, `hillback-sky.png`; the code is `mntscrl::art`). The script runs it into a temporary folder unless given `REVIEW_DIR`.
+2. `hillback-leaves`: `xbrz-cli -f 4`. It keeps the alpha channel and blends colour
    weighted by alpha, so the cut-out's edge has no dark or bright rim.
 3. `hillback-sky`: plain xBRZ turns the dithered clouds into contour "worms", so the sky is first
    de-dithered: ffmpeg `nlmeans` (s=3, p=3, r=7) at 1x, `xbrz-cli -f 6`, a bilateral filter, an
@@ -69,7 +72,7 @@ into this program, and none may be.
 `cargo run -p cred-stills --release` writes all 21 `cred-NN.png` here in about 15 s
 (`--only 4,5` for some, `--out DIR` elsewhere, `--frames DIR` to also keep each full render).
 For each slot in `tools/cred-stills/src/table.rs` it renders the slot's part at its tick in the
-default smooth look (no `--experiment`), 4:3 at 2560x1920, clamps it to the display range,
+default smooth look, 4:3 at 2560x1920, clamps it to the display range,
 reduces it by area in linear light to 1280x800 (a picture row is 1.2 units, so the 4:3 frame's
 2560x1920 maps onto 1280x800 and circles stay round on screen), applies the slot's mask, and
 writes the PNG: RGB when opaque, else RGBA with straight alpha (premultiplied on load).
@@ -87,15 +90,15 @@ writes the PNG: RGB when opaque, else RGBA with straight alpha (premultiplied on
 | 08 | techno | 3748 | rectangle x 44-277 of 320 | the troll painting without its stage |
 | 09 | mntscrl | 409 | opaque | |
 | 10 | lnszoom | 597 | edge black | no pentagram (edited into the original) |
-| 11 | lnszoom | 2561 | edge black | |
+| 11 | lnszoom | 2667 | edge black | the tilted floor (R5-L1): faces upright in rows to the horizon |
 | 12 | plzpart | 719 | opaque | the full 4:3 frame (the original is letterboxed) |
 | 13 | plzpart | 3084 | edge black | |
 | 14 | minvball | 1487 | edge black | the ring out on the floor |
-| 15 | rayscrl | 1020 | opaque | |
+| 15 | rayscrl | 1020 | opaque | the sword as sharp pixels (R5-R1) |
 | 16 | 3dsinfld | 549 | sky | the night sky cut out down to the ridge; CRED's backdrop behind it |
 | 17 | jplogo | 262 | opaque | the jelly with its stage |
 | 18 | u2e | 1138 | opaque | the full 4:3 frame (the original is letterboxed) |
-| 19 | endlogo | 544 | edge black | |
+| 19 | endlogo | 358 | edge black | smooth's 3D nuts (R7-E1) at the painting's pose, in the hold; was the picture at 544 |
 | 20 | cred | 7429 (screen 20, tau 169) | glow | CRED's own screen, rendered 6 times, each showing the last |
 
 Masks: *edge black* makes the near-black (every channel at most 6/255) connected to the frame's

@@ -5,6 +5,10 @@
 // both kinds of destination match.
 
 override OUT_SRGB: bool = true;
+// The destination pixel of the picture's top-left texel: (0, 0) except in the live player's
+// letterbox (`Tonemap::run_at`), which draws the picture into a rectangle of a larger swapchain.
+override ORIGIN_X: i32 = 0;
+override ORIGIN_Y: i32 = 0;
 
 @group(0) @binding(0) var src: texture_2d<f32>;
 
@@ -20,7 +24,7 @@ fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
 @fragment
 fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let dims = vec2<i32>(textureDimensions(src));
-    let p = clamp(vec2<i32>(pos.xy), vec2<i32>(0), dims - 1);
+    let p = clamp(vec2<i32>(pos.xy) - vec2<i32>(ORIGIN_X, ORIGIN_Y), vec2<i32>(0), dims - 1);
     let c = textureLoad(src, p, 0);
     let lin = clamp(c.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
     let a = clamp(c.a, 0.0, 1.0);
@@ -53,7 +57,7 @@ fn ign(p: vec2<f32>) -> f32 {
 @fragment
 fn fs_dither(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let dims = vec2<i32>(textureDimensions(src));
-    let p = clamp(vec2<i32>(pos.xy), vec2<i32>(0), dims - 1);
+    let p = clamp(vec2<i32>(pos.xy) - vec2<i32>(ORIGIN_X, ORIGIN_Y), vec2<i32>(0), dims - 1);
     let c = textureLoad(src, p, 0);
     let lin = clamp(c.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
     let a = clamp(c.a, 0.0, 1.0);

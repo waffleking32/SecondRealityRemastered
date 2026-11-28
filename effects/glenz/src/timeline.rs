@@ -4,6 +4,7 @@
 
 use srr_core::{Framing, Style};
 
+use crate::entry::{self, Fall};
 use crate::model::{POINTS, POINTSB, TRIANGLES, WORDS1};
 use crate::physics::{self, MainFrame};
 use crate::plate::{self, Picture};
@@ -77,6 +78,10 @@ const ERASE_START_ROW: f64 = 152.0;
 /// bottom edge (ruling G1).
 const ERASE_DONE_ROW: f64 = 200.0;
 
+/// The first main frame smooth's fall-in may draw the solid at: the
+/// plate's rest, from its 177th bounce body (tick 932).
+const EARLIEST_FALL: f64 = (BOUNCE_FIRST - 1 + intro::BOUNCE_BODIES as i64 - MAIN_ORIGIN) as f64;
+
 /// The last instant `at` evaluates.
 const LAST_TICK: f64 = DURATION_TICKS - 0.001;
 
@@ -132,9 +137,29 @@ impl Timeline {
         &self.frames
     }
 
-    /// The part at `ticks` (spec §3). From 3313 on it holds the state at
-    /// 3312.999.
+    /// The part at `ticks` (spec §3), as a 4:3 or wider frame shows it.
+    /// From 3313 on it holds the state at 3312.999.
     pub fn at(&self, ticks: f64, style: Style) -> GlenzState {
+        self.at_with(ticks, style, None)
+    }
+
+    /// The part at `ticks` for `frame`: in smooth, a frame narrower than
+    /// 4:3 drops the first solid from above its own top edge ([`entry`],
+    /// ruling R5-G1); otherwise [`Timeline::at`].
+    pub fn at_in(&self, ticks: f64, style: Style, frame: &Framing) -> GlenzState {
+        self.at_with(ticks, style, self.fall(style, frame).as_ref())
+    }
+
+    /// Smooth's fall-in for `frame`, if it has one.
+    pub fn fall(&self, style: Style, frame: &Framing) -> Option<Fall> {
+        if style != Style::Smooth {
+            return None;
+        }
+        let (_, eh) = frame.fit_inside(REF_W, REF_H);
+        Fall::new(&self.frames, entry::top_row(eh), EARLIEST_FALL)
+    }
+
+    fn at_with(&self, ticks: f64, style: Style, fall: Option<&Fall>) -> GlenzState {
         let ticks = ticks.min(LAST_TICK);
         let mut state = GlenzState {
             phase: Phase::Black,
@@ -168,13 +193,33 @@ impl Timeline {
             state.band = intro::band(yy, style);
             state.pal = picture_pal;
             state.backpal = picture_pal;
+            // Smooth's fall-in can start during the plate's rest.
+            let f = ticks - MAIN_ORIGIN as f64;
+            if let Some(fall) = fall.filter(|fall| f >= fall.start) {
+                let first = self.first_solid(f, style, Some(fall));
+                if let Some(p) = &first {
+                    state.base = smooth_bases(p, self.frames[0].lightshift);
+                }
+                state.solids[0] = first;
+            }
             return state;
         }
-        self.main(ticks - MAIN_ORIGIN as f64, style, state)
+        self.main(ticks - MAIN_ORIGIN as f64, style, fall, state)
+    }
+
+    /// The first solid's projection at fractional frame `f`, on smooth's
+    /// fall-in before the source's lowest frame where there is one.
+    fn first_solid(&self, f: f64, style: Style, fall: Option<&Fall>) -> Option<[[f64; 3]; 14]> {
+        let mut pose = geometry::pose1(&self.frames, f, style)?;
+        if let Some(fall) = fall.filter(|fall| f < fall.join) {
+            // `oyp` is 0 until frame 900.
+            pose.offset[1] = entry::offset_y(fall.ypos(f));
+        }
+        Some(geometry::project(&POINTS, &pose))
     }
 
     /// The main loop at fractional frame `f` (≥ 1).
-    fn main(&self, f: f64, style: Style, mut state: GlenzState) -> GlenzState {
+    fn main(&self, f: f64, style: Style, fall: Option<&Fall>, mut state: GlenzState) -> GlenzState {
         let k = (f.floor() as usize).min(self.frames.len() - 1);
         let frame = &self.frames[k];
         state.phase = Phase::Main;
@@ -190,20 +235,12 @@ impl Timeline {
                 state.group_fade = palette::smooth_fade(f).0 as f32;
             }
         }
-        let first = geometry::pose1(&self.frames, f, style).map(|p| geometry::project(&POINTS, &p));
+        let first = self.first_solid(f, style, fall);
         let second =
             geometry::pose2(&self.frames, f, style).map(|p| geometry::project(&POINTSB, &p));
         match (style, &first) {
             (_, None) => {}
-            (Style::Smooth, Some(p)) => {
-                for (face, &tri) in TRIANGLES.iter().enumerate() {
-                    let c = geometry::cross(p, tri);
-                    if c >= 0.0 {
-                        let shade = geometry::shade(c, frame.lightshift, style);
-                        state.base[face] = palette::base(WORDS1[face], shade, frame.lightshift);
-                    }
-                }
-            }
+            (Style::Smooth, Some(p)) => state.base = smooth_bases(p, frame.lightshift),
             (Style::Classic, Some(_)) => {
                 // Classic's facing and shade are the source's integers at
                 // frame k (`fixed`); the drawn geometry stays float.
@@ -240,6 +277,20 @@ impl Timeline {
         state.solids = [first, second];
         state
     }
+}
+
+/// Smooth's group bases for the first solid's projection `p`: each front
+/// face's base at its shade, hidden faces black.
+fn smooth_bases(p: &[[f64; 3]; 14], lightshift: i16) -> [[f32; 3]; 24] {
+    let mut base = [[0.0; 3]; 24];
+    for (face, &tri) in TRIANGLES.iter().enumerate() {
+        let c = geometry::cross(p, tri);
+        if c >= 0.0 {
+            let shade = geometry::shade(c, lightshift, Style::Smooth);
+            base[face] = palette::base(WORDS1[face], shade, lightshift);
+        }
+    }
+    base
 }
 
 /// The wipe at body `n = ticks − 708` (`ZOOMER.C:38-69`). Classic: whole

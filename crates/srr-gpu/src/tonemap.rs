@@ -61,6 +61,14 @@ pub struct Tonemap {
     dither_layout: wgpu::BindGroupLayout,
     plain: wgpu::RenderPipeline,
     dithered: wgpu::RenderPipeline,
+    /// What [`Tonemap::run_at`] rebuilds the two pipelines from for another origin.
+    module: wgpu::ShaderModule,
+    plain_layout: wgpu::PipelineLayout,
+    dithered_layout: wgpu::PipelineLayout,
+    out_format: wgpu::TextureFormat,
+    /// The pipelines [`Tonemap::run_at`] last built, for this origin (never `(0, 0)`, which
+    /// `plain` and `dithered` serve).
+    placed: Option<((u32, u32), wgpu::RenderPipeline, wgpu::RenderPipeline)>,
     /// The dither's size, in 0–1.
     step: f32,
     /// The dither's amplitude at exact black and white, in units of `step`.
@@ -141,47 +149,87 @@ impl Tonemap {
             bind_group_layouts: &[Some(&layout), Some(&dither_layout)],
             immediate_size: 0,
         });
-        let out_srgb = if out_format.is_srgb() { 1.0 } else { 0.0 };
-        let pipeline = |pipeline_layout: &wgpu::PipelineLayout, fragment: &str| {
-            let constants = [("OUT_SRGB", out_srgb)];
-            let options = wgpu::PipelineCompilationOptions {
-                constants: &constants,
-                ..Default::default()
-            };
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("tonemap"),
-                layout: Some(pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &module,
-                    entry_point: Some("vs"),
-                    compilation_options: options.clone(),
-                    buffers: &[],
-                },
-                primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: None,
-                multisample: wgpu::MultisampleState::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &module,
-                    entry_point: Some(fragment),
-                    compilation_options: options,
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: out_format,
-                        blend: None,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                multiview_mask: None,
-                cache: None,
-            })
-        };
         Tonemap {
-            plain: pipeline(&plain_layout, "fs"),
-            dithered: pipeline(&dithered_layout, "fs_dither"),
+            plain: pipeline(gpu, &module, &plain_layout, out_format, "fs", (0, 0)),
+            dithered: pipeline(
+                gpu,
+                &module,
+                &dithered_layout,
+                out_format,
+                "fs_dither",
+                (0, 0),
+            ),
             step,
             end: end_amplitude(output_step(out_format), step),
             layout,
             dither_layout,
+            module,
+            plain_layout,
+            dithered_layout,
+            out_format,
+            placed: None,
         }
+    }
+
+    /// [`Tonemap::run`] into the `src`-sized rectangle of `dst` whose top-left pixel is
+    /// `origin`: the live player's letterbox (`--fullscreen --aspect`). The whole of `dst` is
+    /// cleared to black first, so everything outside the rectangle is exactly black, and the
+    /// rectangle gets `src`'s pixels one to one (no scaling), dithered as `run` dithers them.
+    /// `dst_size` is `dst`'s size; the rectangle must lie inside it.
+    ///
+    /// The pipelines for a new origin are built on the first call with it (a resize, a monitor
+    /// change), and kept while the origin stays.
+    #[allow(clippy::too_many_arguments)]
+    pub fn run_at(
+        &mut self,
+        gpu: &Gpu,
+        enc: &mut wgpu::CommandEncoder,
+        src: &Target,
+        dst: &wgpu::TextureView,
+        dst_size: (u32, u32),
+        origin: (u32, u32),
+        dither: Dither,
+    ) {
+        let (w, h) = (src.width(), src.height());
+        assert!(
+            u64::from(origin.0) + u64::from(w) <= u64::from(dst_size.0)
+                && u64::from(origin.1) + u64::from(h) <= u64::from(dst_size.1),
+            "tonemap: a {w}x{h} picture at {origin:?} does not fit a {dst_size:?} destination"
+        );
+        if origin != (0, 0) && self.placed.as_ref().is_none_or(|(o, ..)| *o != origin) {
+            self.placed = Some((
+                origin,
+                pipeline(
+                    gpu,
+                    &self.module,
+                    &self.plain_layout,
+                    self.out_format,
+                    "fs",
+                    origin,
+                ),
+                pipeline(
+                    gpu,
+                    &self.module,
+                    &self.dithered_layout,
+                    self.out_format,
+                    "fs_dither",
+                    origin,
+                ),
+            ));
+        }
+        let (plain, dithered) = match &self.placed {
+            Some((o, plain, dithered)) if *o == origin => (plain, dithered),
+            _ => (&self.plain, &self.dithered),
+        };
+        self.record(
+            gpu,
+            enc,
+            src,
+            dst,
+            dither,
+            (plain, dithered),
+            Some((origin, (w, h))),
+        );
     }
 
     /// Records the tonemap of `src` onto `dst`, which should have `src`'s size. With
@@ -193,6 +241,30 @@ impl Tonemap {
         src: &Target,
         dst: &wgpu::TextureView,
         dither: Dither,
+    ) {
+        self.record(
+            gpu,
+            enc,
+            src,
+            dst,
+            dither,
+            (&self.plain, &self.dithered),
+            None,
+        );
+    }
+
+    /// The tonemap pass with these pipelines, drawn into `rect` (origin, size) when given, else
+    /// over the whole destination.
+    #[allow(clippy::too_many_arguments)]
+    fn record(
+        &self,
+        gpu: &Gpu,
+        enc: &mut wgpu::CommandEncoder,
+        src: &Target,
+        dst: &wgpu::TextureView,
+        dither: Dither,
+        (plain, dithered): (&wgpu::RenderPipeline, &wgpu::RenderPipeline),
+        rect: Option<((u32, u32), (u32, u32))>,
     ) {
         let bind = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("tonemap"),
@@ -240,16 +312,69 @@ impl Tonemap {
             occlusion_query_set: None,
             multiview_mask: None,
         });
+        if let Some(((x, y), (w, h))) = rect {
+            pass.set_viewport(x as f32, y as f32, w as f32, h as f32, 0.0, 1.0);
+            pass.set_scissor_rect(x, y, w, h);
+        }
         pass.set_bind_group(0, &bind, &[]);
         match &noise {
             Some(noise) => {
-                pass.set_pipeline(&self.dithered);
+                pass.set_pipeline(dithered);
                 pass.set_bind_group(1, noise, &[]);
             }
-            None => pass.set_pipeline(&self.plain),
+            None => pass.set_pipeline(plain),
         }
         pass.draw(0..3, 0..1);
     }
+}
+
+/// One tonemap pipeline (`fs` or `fs_dither`) onto `out_format`, for a picture whose top-left
+/// pixel sits at `origin` of the destination (the shader's `ORIGIN_X`/`ORIGIN_Y`; `(0, 0)` is
+/// the shader's default, so that pipeline is the one there has always been).
+fn pipeline(
+    gpu: &Gpu,
+    module: &wgpu::ShaderModule,
+    pipeline_layout: &wgpu::PipelineLayout,
+    out_format: wgpu::TextureFormat,
+    fragment: &str,
+    origin: (u32, u32),
+) -> wgpu::RenderPipeline {
+    let out_srgb = if out_format.is_srgb() { 1.0 } else { 0.0 };
+    let mut constants = vec![("OUT_SRGB", out_srgb)];
+    if origin != (0, 0) {
+        constants.push(("ORIGIN_X", f64::from(origin.0)));
+        constants.push(("ORIGIN_Y", f64::from(origin.1)));
+    }
+    let options = wgpu::PipelineCompilationOptions {
+        constants: &constants,
+        ..Default::default()
+    };
+    gpu.device
+        .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("tonemap"),
+            layout: Some(pipeline_layout),
+            vertex: wgpu::VertexState {
+                module,
+                entry_point: Some("vs"),
+                compilation_options: options.clone(),
+                buffers: &[],
+            },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module,
+                entry_point: Some(fragment),
+                compilation_options: options,
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: out_format,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        })
 }
 
 /// The size of the shader's `DitherParams`: three `f32`.

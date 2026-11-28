@@ -16,7 +16,7 @@ use cred_stills::{Image, RECURSION_PASSES, RENDER, SLOTS, Slot, table::RECURSIVE
 use credscrl::pass::ArtBytes;
 use remastered::export::tick_seconds;
 use remastered::registry;
-use srr_core::{Effect, Experiments, Framing, Style, Time};
+use srr_core::{Effect, Framing, Style, Time};
 use srr_gpu::{Gpu, SAMPLES, Target, read_f16};
 
 const USAGE: &str = "usage: cred-stills [--out DIR] [--only N,N,...] [--frames DIR]";
@@ -96,7 +96,7 @@ fn run() -> Result<()> {
             recursive(&gpu, slot, &args)
         } else {
             let entry = registry::find(slot.part).map_err(anyhow::Error::msg)?;
-            let mut effect = (entry.make)(Style::Smooth, Experiments::NONE);
+            let mut effect = (entry.make)(Style::Smooth);
             let frame = render(&gpu, effect.as_mut(), slot.tick);
             finish(slot, &frame, &credits, &args).map(|_| ())
         };

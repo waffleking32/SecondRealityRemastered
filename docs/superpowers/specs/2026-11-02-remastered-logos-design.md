@@ -20,7 +20,9 @@ The three picture parts of Second Reality. They are short and artwork-heavy, so 
   (`JPLOGO/ICEKNGDM.UP`, cropped to 184 columns) drops in from the top, hits the floor and wobbles
   like jelly: it squashes and bulges, springs up, stretches thin, and settles. 785 ticks.
 - **ENDLOGO** is the end picture. The Future Crew logo (`END/PIC.UH`) fades in out of white,
-  holds until a music cue, then fades to black. 608 ticks.
+  holds until a music cue, then fades to black. 608 ticks. Since ruling R7-E1 (review round 7)
+  the smooth style draws the logo's two hex nuts as ray-marched 3D geometry under the picture's
+  fades (§4.4.1); classic draws the picture.
 
 The foundation's binding decisions apply unchanged: 4K at ≥ 120 fps; 16:9 and 9:16 recomposed
 natively, with no bars and no crop; continuous time; the music unchanged (48 kHz enhanced); the
@@ -342,48 +344,120 @@ All three originals are 320×400 screens at 4:3, so a row is 0.6 units and the s
   fade-out `c = 63 − (T − 543)` for 543 ≤ T ≤ 606 (entries `p·c/64`, truncated); black after.
 - **Smooth:** fade-in `c = clamp(t − 47, 0, 128)`. Fade-out `c = clamp(64 − (t − 542), 0, 64)`,
   `pal = p·c/64`: it starts from the held picture at 542 (classic's first step already drops 63 to
-  62) and reaches black at 606 (ruling EL3).
+  62) and reaches black at 606 (ruling EL3). Since ruling R7-E1 this fade is applied to the nuts
+  (§4.4.1), not to the picture: smooth ENDLOGO no longer draws the picture.
 
-#### 4.4.1 The `endlogo-3d` experiment (review round 4)
+#### 4.4.1 The 3D nuts: smooth's ENDLOGO (review round 4; the default since ruling R7-E1)
 
-Behind `--experiment endlogo-3d`, smooth only, ENDLOGO draws its two hex nuts as geometry
-instead of the picture (`nuts.rs`, `nuts_pass.rs`, `nuts.wgsl`; ruling R4-E1). With the switch
-off, or in classic, the part is the picture byte for byte.
+Smooth ENDLOGO draws its two hex nuts as geometry instead of the picture (`nuts.rs`,
+`nuts_pass.rs`, `nuts.wgsl`). Review round 4 built them behind `--experiment endlogo-3d`
+(ruling R4-E1); rounds 5 and 6 refined them (R5-E1, R6-E1); the owner approved them on
+2026-11-28 ("Looks good! Let's use the new 3d nut scene."), and ruling R7-E1 made them smooth's
+ENDLOGO and retired the switch. `Logo::endlogo(Style::Smooth)` builds only the nuts' pass (no
+picture, no timeline, no enhancer); classic builds only the picture pass and is the picture
+byte for byte, as before. ENDLOGO has no replacement-art slot.
 
-- **Scene.** Two identical chamfered hex nuts (apothem 1, height 0.738, end-face radius 0.900,
-  30° chamfer both ends) at the pose fitted to the painting (focal 684.9 screen units); the
-  FUTURE nut is scaled about the camera by 0.8935 (same projection) so it rests on the CREW
-  nut. A 60° internal thread of pitch 0.12, root radius 0.58, under a 45° countersink from the
-  fitted rim 0.598. Letters engraved 0.035 deep: hand-authored geometric outlines (cap height
+- **Scene.** Two identical chamfered hex nuts (apothem 1, height 0.718, end-face radius 0.953,
+  30° chamfer both ends) at the pose fitted to the painting (focal 683.7 screen units; refitted
+  in review round 5 to the chamfer arcs painted on the E W face, ruling R5-E1); the FUTURE nut
+  is scaled about the camera by 0.8928 (same projection) so it rests on the CREW nut. Edges
+  rounded as sharply as painted: every blend's band at most one picture pixel on the CREW nut
+  (0.005–0.0097 apothems). A 60° internal thread of pitch 0.12, root radius 0.58, under a 45°
+  countersink from the fitted rim 0.601. Letters engraved 0.035 deep: hand-authored geometric outlines (cap height
   0.47, stroke 0.2 cap), centred where the painting has them on its five lettered faces. Each
   letter is a union of convex pieces, its outline, plus *bridges*: convex pieces inside the
   outline that straddle its joints (the U's stems on its bowl, the R's bars and leg on its
   bowl, the W's crossing strokes), so the union's distance bound `min(dᵢ)` stays near the true
   depth inside the letter (at least half of it past two fillets) and the floor's fillet and the
   soft shadow see no joints (review round 4's fixes).
-- **Camera and framing.** A pinhole through screen units: the ray through `(x, y)` (units of
-  §4.1's ENDLOGO transform) is `((x − 160)/f, (120 − y)/f, −1)`, so every shape frames the
-  scene by the picture's fit-inside rule.
-- **Light.** A key light from the right, a little in front and low (unit `(0.9, 0.18, 0.4)`
-  at rest), turned about the vertical by −15° → +15° over the hold (ticks 175–542, smoothstep),
-  resting at its ends before and after; a blue fill from the upper left; a studio reflection.
+- **Camera and framing.** A pinhole through screen units: for the fitted camera, the ray
+  through `(x, y)` (units of §4.1's ENDLOGO transform) is `((x − 160)/f, (120 − y)/f, −1)`,
+  so every shape frames the scene by the picture's fit-inside rule. Review round 6 (ruling
+  R6-E1): the camera moves, a pure function of the tick (`nuts::Camera::at`).
+  - It orbits the point between the nuts' centres. Azimuth is −7°·`sin(π (t − 358) / 900)`;
+    elevation is 1.2°·`sin(π (t − 358) / 1400)`.
+  - The push-in and the aim follow the two angles, solved so that the outline's left and right
+    extremes stay put to first order. The FUTURE nut slides in behind the CREW nut, 2.1 % of
+    the 16:9 width, and the camera closes in by 11 % over the part.
+  - It passes through the fitted pose at tick 358.
+  - Both nuts stay in every frame shape, never overhanging the cropped 9:16 and 1:1 frames
+    more than the fit does.
+- **Light.** A key light from the right, a little in front and low (`nuts::KEY`), fixed in
+  the world. Its ±15° sweep over the hold went in review round 6, when the camera started to
+  move. A blue fill from the upper left; a studio reflection.
   Soft shadows (closest-approach penumbra, a plain bore in the shadow scene; inside the bore an
-  analytic tube visibility) and five-tap ambient occlusion. The letters' chrome is filtered:
-  its streak veins give way to their mean where the lookup moves about a vein's width across a
-  pixel (a wall seen edge on, a fillet's turning normal), and its highlights take Toksvig's
-  exponent from the spread of the pixel's and its four neighbours' normals.
-- **Passes.** Per output size: a geometry buffer (`Rgba32Float`: octahedral normal, occlusion,
-  nut·64 + material·16 + distance) and an edge pass (compute) that stores four rotated-grid
-  samples for each pixel whose 3×3 neighbourhood shows a silhouette, material, depth or normal
-  step (room for every pixel up to 2^19 pixels, else 8 %; 1.4 % are edges at 4K). Per frame:
-  shading, the edge pixels averaged over five samples.
+  analytic tube visibility) and five-tap ambient occlusion. The letters' floors are dark
+  violet-grey metal with faint brushed lines along the strokes (round 5). They reflect the
+  studio's lamps (`nuts::LAMPS`, round 5), each placed where one face's
+  floor reflects it at a glow the painting has (the E's top bar, the W's right inner stroke,
+  the T bar's left end, the U's right stem, the R's leg on C R, a sheen on F U), its lobe
+  widened by the reflection's sweep across the pixel. Since round 6 the lamps stand still in
+  the world, 0.2 apothems off their streaks, each lighting only its own face's letters. The
+  lobe is measured as the eye sees the lamp's mirror image in the floor, so the streaks glide
+  0.05–0.10 apothems over their letters as the camera moves. The letters' walls are the
+  body's satin: a light rim where lit, a dark line where not.
+- **Surface** (review round 6, ruling R6-E1, task "texture"). The bodies are rough cast steel,
+  as the painting's speckle reads. A micro-relief fixed in each nut's own frame (`relief` in
+  `nuts.wgsl`):
+  - Four octaves of value noise, wavelengths 0.0035–0.028 apothems, each turned against the
+    last. They tilt the shading normal and shade the tone a little.
+  - A broad unevenness (0.35 apothems) that tilts the big faces slightly and varies their tone
+    and roughness.
+  - Faint turning marks, rings 0.006 apart about the axis, on the end faces and chamfers.
+  - The bore's polished steel takes 4 % of the slopes and 30 % of the tone; the letters none.
+
+  The noise is a 64³ `Rgba8Snorm` texture of value and gradient (`nuts::grain_texels`,
+  periodic), one filtered fetch an octave. Band-limited: an octave fades out between four and
+  two pixel footprints a wavelength, its slopes going into the highlight's roughness (Toksvig);
+  the satin's base lobe is sharpened by the grain's whole slope variance, so a face keeps its
+  tone at every size. The letters' floors carry round 4's marbling again, fixed to the letters,
+  soft-edged, a quarter of its strength, its mean taken out (`marble`), faded out where a vein
+  nears a pixel's footprint.
+- **Passes.** All every frame since round 6; only the buffers are made once per output size.
+  1. The geometry buffer (`Rgba32Float`: octahedral normal, occlusion, nut·64 + material·16 +
+     distance). Each ray is marched only within the nuts' prisms, found exactly.
+  2. `cs_edges` lists the pixels whose 3×3 neighbourhood shows a silhouette, material, depth
+     or normal step. There is room for every pixel up to 2^19 pixels, else 8 %; 1.7 % are
+     edges at 4K.
+  3. `cs_edge_rays` marches four rotated-grid samples in each, one invocation per sample.
+  4. `cs_edge_shade` lights them and eases the pixel from its centre's colour to the five
+     samples' mean, by a soft edge weight, so pixels do not flicker as edges move. Where the
+     countersink's lip (its `R_BORE` rounding) is narrower than a pixel, its polished
+     reflection fades out (`lip_keep`, between a quarter and half the rounding's radius a
+     footprint), as the crests' does where their normal turns within the pixel: five samples
+     caught the lip's thin reflection in one frame and missed it in the next (review round 6,
+     task "fix").
+  5. `fs_shade` lights the rest.
+
+  The frame takes 7.85–7.98 ms at 3840×2160 and 5.8–6.0 ms at 2160×3840 (RTX 3090 through
+  Dozen; the surface texture adds 0.05–0.2 ms).
 - **Fades.** The shaded colour's display value goes through `fade::art_fade`: white before 47,
   in over 47–175, out over 542–606, black after, as the picture.
-- **Tests.** `nuts.rs` (pose, silhouette IoU ≥ 0.95, contact, letter placement, sweep, the
-  floor flat across the U's joints, the letters' bound against their depth, the bridges inside
-  the outlines) and `tests/nuts_3d.rs` (goldens `endlogo-3d-{96,300,576}-smooth-{320x180,
-  180x320}`, rendered silhouette IoU ≥ 0.95, whites and blacks, the switch, the caching, the
-  edge buffer's room, no sparkling chrome, an ignored 4K timing).
+- **Tests.**
+  - `nuts.rs`:
+    - the pose, the silhouette IoU ≥ 0.95, the contact and the letter placement;
+    - the floor flat across the U's joints, the letters' bound against their depth, the
+      bridges inside the outlines;
+    - the chamfer arc and the fillets against the painting;
+    - each lamp on its own face, each streak on its letter;
+    - the camera through the fit, smooth, in frame, with parallax;
+    - the grain texture is the shader's noise, periodic, with the slope variance the shader
+      assumes.
+  - `tests/nuts_3d.rs`:
+    - goldens `endlogo-{96,300,358,576}-smooth-{320x180, 180x320}` (named
+      `endlogo-3d-*` until ruling R7-E1);
+    - rendered silhouette IoU ≥ 0.95 at tick 358;
+    - the faces' tones and the letters' highlights against the painting's, per face;
+    - whites and blacks; which style draws what (`only_endlogo_smooth_draws_the_nuts`; smooth
+      byte-identical to `NutsPass`'s draw, classic to `LogoPass`'s draw of the classic state);
+    - each frame has its own geometry, and the edge buffer has room;
+    - no sparkling chrome;
+    - at 4K: the bodies' grain within bounds and their tone unchanged by size, the grain fixed
+      to the nut as the camera moves, and the letters' faint marbling within bounds;
+    - the CREW bore's lip does not twinkle as the camera moves: bounces of 10 levels both ways
+      over 24 frames at 120 fps, in a window about the bore's right tip at 4K (at most 20) and
+      about the whole bore at 1920×1080 (at most 40);
+    - an ignored 4K timing, every frame at its own tick.
 
 ### 4.5 JPLOGO
 
@@ -459,6 +533,9 @@ single-sample into the target's `view`, with a mode branch (picture or jelly). R
 - a uniform block written per draw (`queue.write_buffer`): mode, style, transform, fade c and its
   kind (in/out), background index, k, s, y1, y2, the output size;
 - an `R8Uint` texture: the 320×400 picture (BEGLOGO, ENDLOGO) or the 185×400 strip (JPLOGO);
+- BEGLOGO's and JPLOGO's smooth picture (`SmoothPicture`: the enhancer's decode or art).
+  ENDLOGO's pass draws in classic only (smooth ENDLOGO is the nuts, §4.4.1) and binds a 1×1
+  stand-in there;
 - a storage buffer: the 256-entry 6-bit palette (JPLOGO: after its upload rules). Classic
   BEGLOGO/ENDLOGO write the tick's DAC per draw; smooth and JPLOGO use the picture's own palette,
   written once at creation (and again only if a classic draw replaced it);
@@ -468,7 +545,8 @@ single-sample into the target's `view`, with a mode branch (picture or jelly). R
   −160..399 (b, a; b = −1 for black), written per draw. Entry ticks send s·k in the uniform
   instead and the shader maps rows analytically (§4.5).
 
-Each `Logo` effect uploads only its own picture.
+Each `Logo` effect uploads only its own picture; smooth ENDLOGO uploads none (its nuts' pass
+has its own resources, §4.4.1).
 
 ### 4.7 The styles, side by side
 
@@ -480,6 +558,7 @@ Each `Logo` effect uploads only its own picture.
 | JPLOGO entry | the 83 integer scrolls | the closed-form fall |
 | JPLOGO jelly | `doit` with the guard, integer rows and even widths | the spring at f/4, real rows and widths, AA silhouette |
 | recomposed rows above JPLOGO's screen | marched by the replay | analytic |
+| ENDLOGO | the picture | the two nuts, ray-marched (§4.4.1, ruling R7-E1) |
 
 ### 4.8 Out of scope
 
@@ -515,7 +594,9 @@ Each `Logo` effect uploads only its own picture.
 - **Music** (`srr-music`): the anchor tables of §3.1–§3.3, the ENDLOGO `musplus` facts, the
   JPLOGO gate facts, and JPLOGO's ring overflow.
 - **Golden images** at 320×180 and 180×320, both styles: BEGLOGO 20, 100, 171; JPLOGO 40, 100,
-  235, 300, 635; ENDLOGO 96, 300, 576: 44 PNGs. Golden-free:
+  235, 300, 635; ENDLOGO 96, 300, 576: 44 PNGs. Since ruling R7-E1 the smooth ENDLOGO ones are
+  the nuts' (`tests/nuts_3d.rs`, with 358 too); the pass draws ENDLOGO's in classic only.
+  Golden-free:
   - classic at 1600×1200 (5 × 3 output pixels per original pixel): every cell centre equals the
     CPU classic colour within 1/255, at BEGLOGO 100, ENDLOGO 576, JPLOGO 235 and 435;
   - white everywhere at BEGLOGO 10 and ENDLOGO 20; black everywhere at ENDLOGO 607 and JPLOGO 0;

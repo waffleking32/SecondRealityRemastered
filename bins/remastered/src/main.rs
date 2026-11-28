@@ -27,7 +27,6 @@ fn main() -> ExitCode {
         aspect: cli.aspect,
         fullscreen: cli.fullscreen,
         style: cli.style,
-        experiments: cli.experiments(),
         dither: cli.dither_mode(),
         bit_depth: cli.bit_depth,
         no_audio: cli.no_audio,
