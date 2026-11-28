@@ -146,6 +146,18 @@ fn smooth_reruns_the_enhancer_only_when_the_fade_changes() {
     assert_eq!(rig.part(Kind::Beg).pass.runs(), 2, "same fade, no run");
 }
 
+/// Ruling R7-E1: ENDLOGO's pass is classic only (smooth ENDLOGO is the nuts), so it decodes no
+/// smooth picture; BEGLOGO's and JPLOGO's decode theirs once at construction.
+#[test]
+fn endlogos_pass_decodes_no_smooth_picture() {
+    let Some(mut rig) = Rig::new() else { return };
+    assert_eq!(rig.part(Kind::Beg).pass.runs(), 1);
+    assert_eq!(rig.part(Kind::Jp).pass.runs(), 1);
+    assert_eq!(rig.part(Kind::End).pass.runs(), 0);
+    rig.render(Kind::End, 300.0, Style::Classic, 160, 90);
+    assert_eq!(rig.part(Kind::End).pass.runs(), 0);
+}
+
 /// On whole ticks the smooth fade's palette is the classic DAC, to rounding.
 #[test]
 fn the_smooth_fade_is_the_classic_dac_on_whole_ticks() {
@@ -175,7 +187,7 @@ fn whites_and_blacks() {
         (Kind::Jp, 0.0, 0),
     ];
     for (kind, t, want) in cases {
-        for (style, style_name) in STYLES {
+        for &(style, style_name) in pass_styles(kind) {
             for (w, h) in SHAPES {
                 let rgba = rig.render(kind, t, style, w, h);
                 let bad = rgba
@@ -550,20 +562,17 @@ fn outside_the_picture_is_its_background() {
                 );
             }
         }
-        // ENDLOGO at 300: the side columns are black.
-        let rgba = rig.render(Kind::End, 300.0, style, w, h);
-        let (l, _, _, _) = edges(Kind::End, w, h, style);
-        let k = transform(Kind::End, &framing(w, h), style);
-        // Output columns left of unit 12 and right of 306.
-        let left = ((12.0 - l) / f64::from(k[0])).floor() as usize;
-        for y in 0..h as usize {
-            for x in (0..left).chain(w as usize - left..w as usize) {
-                assert_eq!(
-                    pixel(&rgba, w, x, y),
-                    [0; 3],
-                    "endlogo {style_name} ({x}, {y})"
-                );
-            }
+    }
+    // ENDLOGO (classic; smooth is the nuts) at 300: the side columns are black.
+    let style = Style::Classic;
+    let rgba = rig.render(Kind::End, 300.0, style, w, h);
+    let (l, _, _, _) = edges(Kind::End, w, h, style);
+    let k = transform(Kind::End, &framing(w, h), style);
+    // Output columns left of unit 12 and right of 306.
+    let left = ((12.0 - l) / f64::from(k[0])).floor() as usize;
+    for y in 0..h as usize {
+        for x in (0..left).chain(w as usize - left..w as usize) {
+            assert_eq!(pixel(&rgba, w, x, y), [0; 3], "endlogo classic ({x}, {y})");
         }
     }
 }
@@ -577,48 +586,48 @@ fn interior(position: f64, w: f64) -> bool {
 
 /// Sharp pixels (sharp-pixels spec §4.1): at 1500×1125 (4.6875 px a column,
 /// 2.8125 a row) every output pixel whose footprint lies inside one picture
-/// pixel is that pixel's palette colour, in BEGLOGO and ENDLOGO held.
+/// pixel is that pixel's palette colour, in BEGLOGO held. (Smooth ENDLOGO is
+/// the nuts, ruling R7-E1.)
 #[test]
 fn smooth_pixels_are_the_picture() {
     let Some(mut rig) = Rig::new() else { return };
     let (w, h) = (1500u32, 1125u32);
-    for (kind, part) in [(Kind::Beg, Part::Beg), (Kind::End, Part::End)] {
-        assert_eq!(fade::smooth_c(part, 300.0).kind, fade::Kind::Held);
-        let rgba = rig.render(kind, 300.0, Style::Smooth, w, h);
-        let pic = &rig.part(kind).picture;
-        let k = transform(kind, &framing(w, h), Style::Smooth).map(f64::from);
-        let (fx, fy) = (k[0], k[1] / 0.6);
-        let (mut area, mut checked) = (0usize, 0usize);
-        for y in 0..h as usize {
-            for x in 0..w as usize {
-                let sx = (x as f64 + 0.5) * k[0] + k[2];
-                let sy = ((y as f64 + 0.5) * k[1] + k[3]) / 0.6;
-                if !(0.0..320.0).contains(&sx) || !(0.0..400.0).contains(&sy) {
-                    continue;
-                }
-                area += 1;
-                if !interior(sx, fx) || !interior(sy, fy) {
-                    continue;
-                }
-                checked += 1;
-                let index = usize::from(pic.pixels[sy as usize * 320 + sx as usize]);
-                let got = pixel(&rgba, w, x, y);
-                for c in 0..3 {
-                    let want = byte(pic.palette[index][c]);
-                    assert!(
-                        (f32::from(got[c]) - want).abs() <= 2.0,
-                        "{} ({x}, {y}) source ({sx:.3}, {sy:.3}): {got:?}, want {want} in {c}",
-                        name(kind)
-                    );
-                }
+    let (kind, part) = (Kind::Beg, Part::Beg);
+    assert_eq!(fade::smooth_c(part, 300.0).kind, fade::Kind::Held);
+    let rgba = rig.render(kind, 300.0, Style::Smooth, w, h);
+    let pic = &rig.part(kind).picture;
+    let k = transform(kind, &framing(w, h), Style::Smooth).map(f64::from);
+    let (fx, fy) = (k[0], k[1] / 0.6);
+    let (mut area, mut checked) = (0usize, 0usize);
+    for y in 0..h as usize {
+        for x in 0..w as usize {
+            let sx = (x as f64 + 0.5) * k[0] + k[2];
+            let sy = ((y as f64 + 0.5) * k[1] + k[3]) / 0.6;
+            if !(0.0..320.0).contains(&sx) || !(0.0..400.0).contains(&sy) {
+                continue;
+            }
+            area += 1;
+            if !interior(sx, fx) || !interior(sy, fy) {
+                continue;
+            }
+            checked += 1;
+            let index = usize::from(pic.pixels[sy as usize * 320 + sx as usize]);
+            let got = pixel(&rgba, w, x, y);
+            for c in 0..3 {
+                let want = byte(pic.palette[index][c]);
+                assert!(
+                    (f32::from(got[c]) - want).abs() <= 2.0,
+                    "{} ({x}, {y}) source ({sx:.3}, {sy:.3}): {got:?}, want {want} in {c}",
+                    name(kind)
+                );
             }
         }
-        assert!(
-            checked * 10 >= area,
-            "{}: {checked} interior of {area}",
-            name(kind)
-        );
     }
+    assert!(
+        checked * 10 >= area,
+        "{}: {checked} interior of {area}",
+        name(kind)
+    );
 }
 
 /// `logos.wgsl`'s `jelly_coord` in `f64`: the strip position (column, row)
@@ -719,7 +728,8 @@ fn the_jelly_shows_the_strip_pixels() {
     assert!(checked * 10 >= area, "{checked} interior of {area}");
 }
 
-/// Not a check: renders every logo in smooth at 3840×2160 and 2160×3840 into
+/// Not a check: renders every logo the pass draws (ENDLOGO in classic only) at
+/// 3840×2160 and 2160×3840 into
 /// `$SRR_LOGOS_4K_DIR` for inspection by eye. Run with
 /// `SRR_LOGOS_4K_DIR=<dir> cargo test -p logos --release --test logos_golden -- --ignored`.
 #[test]
@@ -738,7 +748,7 @@ fn dump_4k() {
     ];
     for (kind, ticks) in ticks {
         for &t in ticks {
-            for (style, style_name) in STYLES {
+            for &(style, style_name) in pass_styles(kind) {
                 for (w, h) in [(3840, 2160), (2160, 3840)] {
                     let rgba = rig.render(kind, t, style, w, h);
                     golden::check_in(

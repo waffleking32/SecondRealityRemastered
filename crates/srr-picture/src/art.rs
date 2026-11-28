@@ -2,14 +2,14 @@
 //! by sharp-pixels spec §5). Art, when present, is drawn filtered. Review round 4 added MNTSCRL's
 //! two layers, the first art shipped; MNTSCRL filters them at the view's level in the art's own
 //! texels (`picture_art_scale`). Review round 5 took the RAYSCRL sword's slot out again: the
-//! sword is the strip's own pixels, drawn sharp.
+//! sword is the strip's own pixels, drawn sharp. Ruling R7-E1 took ENDLOGO's slot out: smooth
+//! ENDLOGO draws its nuts as geometry, and classic draws the picture's own pixels.
 
 include!(concat!(env!("OUT_DIR"), "/art_table.rs"));
 
 /// Every name the art folder may contain.
-pub const NAMES: [&str; 29] = [
+pub const NAMES: [&str; 28] = [
     "beglogo",
-    "endlogo",
     "jplogo",
     "troll",
     "lens",
@@ -54,7 +54,7 @@ pub fn names() -> &'static [&'static str] {
 /// The size of the picture `name` replaces (a file is a 2..=8x multiple of it).
 pub fn expected_size(name: &str) -> Option<(u32, u32)> {
     match name {
-        "beglogo" | "endlogo" | "jplogo" | "troll" => Some((320, 400)),
+        "beglogo" | "jplogo" | "troll" => Some((320, 400)),
         "lens" => Some((320, 200)),
         "hoi" => Some((640, 150)),
         "hillback-leaves" | "hillback-sky" => Some((320, 200)),

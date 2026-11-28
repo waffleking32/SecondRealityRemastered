@@ -44,7 +44,7 @@ impl Source {
     }
 }
 
-/// All 29 pictures, in `art::NAMES` order then `hillback` and `pam-20`.
+/// All 28 pictures, in `art::NAMES` order then `hillback` and `pam-20`.
 pub fn all() -> Result<Vec<Source>> {
     let mut out = Vec::new();
     let flat = |n: &str, p: logos::picture::Picture| {
@@ -56,7 +56,6 @@ pub fn all() -> Result<Vec<Source>> {
         )
     };
     out.push(flat("beglogo", logos::picture::beglogo()?));
-    out.push(flat("endlogo", logos::picture::endlogo()?));
     out.push(flat("jplogo", logos::picture::jplogo()?));
 
     let troll = techno::troll::decode()?;

@@ -16,7 +16,9 @@ Two are made by `scripts/art/make.sh`:
 
 Round 4 also shipped a `sword.png` for RAYSCRL's strip; review round 5 removed it and its slot
 (`docs/superpowers/rulings/2026-11-26-review-round5.md`, R5-R1): the sword is drawn as its own
-sharp pixels.
+sharp pixels. ENDLOGO has no slot either since ruling R7-E1
+(`docs/superpowers/rulings/2026-11-27-review-round6.md`): smooth ENDLOGO draws its two nuts as
+geometry, and classic never reads art.
 
 The two `hillback-*` files go together (one without the other is refused). MNTSCRL fades each
 layer in the shader as the palette fades its group, so the art needs no palette.
@@ -32,7 +34,7 @@ size below. 8-bit RGB or RGBA, sRGB. Alpha is read for `cred-*` and `hillback-le
 
 | name                      | picture size | allowed k            | alpha read |
 |---------------------------|--------------|----------------------|------------|
-| beglogo, endlogo, jplogo  | 320x400      | 2 to 8               | no         |
+| beglogo, jplogo           | 320x400      | 2 to 8               | no         |
 | troll                     | 320x400      | 2 to 8               | no         |
 | lens                      | 320x200      | 2 to 8               | no         |
 | hoi                       | 640x150      | 2, 4 or 8 only       | no         |
@@ -70,7 +72,7 @@ into this program, and none may be.
 `cargo run -p cred-stills --release` writes all 21 `cred-NN.png` here in about 15 s
 (`--only 4,5` for some, `--out DIR` elsewhere, `--frames DIR` to also keep each full render).
 For each slot in `tools/cred-stills/src/table.rs` it renders the slot's part at its tick in the
-default smooth look (no `--experiment`), 4:3 at 2560x1920, clamps it to the display range,
+default smooth look, 4:3 at 2560x1920, clamps it to the display range,
 reduces it by area in linear light to 1280x800 (a picture row is 1.2 units, so the 4:3 frame's
 2560x1920 maps onto 1280x800 and circles stay round on screen), applies the slot's mask, and
 writes the PNG: RGB when opaque, else RGBA with straight alpha (premultiplied on load).

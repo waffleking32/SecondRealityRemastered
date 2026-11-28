@@ -115,7 +115,7 @@ fn lookup_matches_the_folder() {
         assert!(art::lookup(s).is_some());
     }
     assert!(art::lookup("no-such-art").is_none());
-    assert_eq!(art::NAMES.len(), 29);
+    assert_eq!(art::NAMES.len(), 28);
     assert_eq!(art::expected_size("troll"), Some((320, 400)));
     assert_eq!(art::expected_size("lens"), Some((320, 200)));
     assert_eq!(art::expected_size("hoi"), Some((640, 150)));
@@ -148,6 +148,17 @@ fn the_sword_has_no_art_slot() {
     assert_eq!(art::expected_size("sword"), None);
     assert!(!art::has_alpha("sword"));
     assert!(art::lookup("sword").is_none());
+}
+
+/// Ruling R7-E1 ("Let's use the new 3d nut scene."): smooth ENDLOGO draws its nuts as geometry
+/// and classic draws the picture's own pixels, so ENDLOGO has no art slot: no `endlogo.png` is
+/// shipped or accepted.
+#[test]
+fn endlogo_has_no_art_slot() {
+    assert!(!art::NAMES.contains(&"endlogo"));
+    assert_eq!(art::expected_size("endlogo"), None);
+    assert!(!art::has_alpha("endlogo"));
+    assert!(art::lookup("endlogo").is_none());
 }
 
 /// The two files are shipped (review round 4) at 4x, as `scripts/art/make.sh` writes them.
