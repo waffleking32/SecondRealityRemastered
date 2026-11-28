@@ -519,3 +519,169 @@ The evidence is in `~/.cache/srr-scratch/round6/fix/`:
 
 The question for the owner: the lip's thin bright line is gone where the lip is narrower than a
 pixel. Is the bore's rim too plain without it?
+
+### The FUTURE bore and the letters' outlines (task "stability")
+
+Two places still twinkled as the camera moved: the FUTURE nut's bore seen from below, by the
+E W face's right edge, and the letters' outlines. A full-frame scan found the outlines worse than
+the bore: at 3840 × 2160, one second at 120 fps from tick 330, the E W letters held 8,225
+bounces in one 500 × 250 window, the bore 2,647.
+
+#### Found
+
+Each shading term switched off in turn in a scratch build (an environment switch in the uniform
+block, reverted), counting bounces in fixed windows:
+
+- **The FUTURE bore: the polished sky reflection on the thread's corners.** With the bore's
+  reflection off the window fell from 909 to 22 bounces in 48 frames; the key's highlight and
+  the diffuse changed nothing. The thread's profile has sharp corners, and the normal's finite
+  differences (`normal_at`, a pixel wide) round each one by about a pixel at any size. Where that
+  rounding turns the normal through the bore's narrow way out to the sky (`bore_light`), it drew
+  a glint along the crest, never wider than a pixel: thin bright lines that a sample caught in
+  one frame and missed in the next. The thread itself is resolved there (a pitch spans many
+  pixels; several turns fall in one pixel only at the far tip), so its geometric aliasing was not
+  the cause.
+- **E W's outlines: the top fillet changed its shading where its material changes.** The fillet
+  from a face down into a letter's wall is the body's material down to 0.002 apothems and the
+  letter's below. The body's part was shaded as satin, the letter's as the wall (`tone + WALL ·
+  satin + RIM`). On the walls turned from the key, the body's part lies past the key's terminator:
+  a dark line two pixels wide between the lit face and the wall's lighter rim, moving a third of a
+  pixel a frame. With the rim off, 2,735 bounces fell to 266; with the body's part shaded as the
+  wall, the window fell to 88 (48 frames).
+- **C R's outlines: the lamps widened by another surface's normals.** Pixel (1477, 1632) went
+  36, 36, 46, 35 as the R's outline passed. Only the five-sample edge pass did it (the centre alone
+  dips, 35, 28, 25). The streaks' lobes were widened by the pixel's normal spread, with their
+  energy kept, and in an edge pixel that spread is the whole pixel's, its wall samples' included.
+  Its flat floor samples took the widened lobe, brighter in its tail, for the one frame the wall
+  was inside the pixel. The lamps are faded out over the fillets anyway (from 0.008 apothems to
+  the wall), so the widening served nothing. Not the edge weight (forced to 0 or 1: the same),
+  not the rim, not the streaks' fade at the walls.
+
+#### Changed (`nuts.wgsl`)
+
+- **The top fillet** (`shade`, `let body = mat < 0.5`): on a lettered face, a body point within
+  0.01 of the face's plane, within `R_LETTER` of a letter and with its normal turned toward a wall
+  takes the wall's shading by the same `wall` weight as the letter's side of the fillet. The
+  fillet's tone is one smooth function across the switch. `letters` and `floor_tone` keep one call
+  site: with two, the 4K frame cost 0.3 ms more (register pressure), with one, nothing measurable.
+- **The lamps** (`lamps`): widened by the pixel's own angle only, no longer by `spread`.
+- **The thread's reflection** (`thread_normal`, `on_thread`, `bore_light_soft`,
+  `THREAD_ROUND`, `THREAD_ROUND_MAX`):
+  - On the thread (not the countersink, which keeps `pow(nl, 32)` and `lip_keep`), the
+    reflection takes the profile's analytic normal with the grain's tilt.
+  - Its corners are rounded 5 pixel footprints wide along the axis (`fa`, stretched as the wall
+    turns edge on), at most 0.012 apothems.
+  - About each rounding the reflection keeps the energy the one-pixel rounding gave it
+    (`w_old / w`), out to 0.8 of a rounding's width so that the glint at the rounding's ends is
+    damped too.
+  - Its way out to the sky is softened (`bore_light_soft`, penumbra steepness `w / 8 fa`, at
+    least 1 against 6) so that the glint spreads over the rounding instead of a line within it.
+  - So a crest's glint is a soft band a few pixels wide at about its old mean, and the bore keeps
+    its tone at the painting's size.
+  - Tried and dropped:
+    - The sharp profile alone (no glint at all) was the calmest. But at 640 × 480 the bores lost
+      13–14 levels (CREW 108 against the painting's 121, below R E), because there the old
+      one-pixel rounding was a wide band.
+    - The thread's mean normal where several turns fall in a pixel made more bounces, not fewer.
+    - A softer floor (0.3) put the FUTURE bore 18 levels over the painting at 640 × 480.
+
+#### Numbers
+
+Bounces in one second at 120 fps from tick 330 (`round6/stability/tools/scan.c`, the rule of
+`round6/camera/tools/flicker.py`, checked against it: 2,647 both). Windows are 500 × 250 at 4K
+and 9:16 and the same scene's 250 × 125 at 1920 × 1080, scanned at steps of a tenth of a window
+(top five, not overlapping). Before is ab95656 (`prev-remastered`), after this commit.
+
+| 3840 × 2160 | before | after |
+|---|---|---|
+| whole frame | 21,185 | 731 |
+| FUTURE bore, (2400, 1100) | 2,647 | 267 |
+| E W letters, (2000, 1350) | 7,526 | 141 |
+| C R's R, (1400, 1625) | 2,050 | 3 |
+| CREW tip, 300 × 250 at (2000, 1000) | 21 | 1 |
+| top five | 8,225 (2000, 1525); 6,071 (2050, 1275); 2,050 (1400, 1625); 1,242 (1550, 1275); 1,227 (2300, 1025) | 348 (2300, 1050); 164 (1950, 1375); 112 (950, 925); 42 (2750, 800); 20 (1600, 850) |
+
+| | before: whole, top five | after: whole, top five |
+|---|---|---|
+| 2160 × 3840 | 11,959: 6,165, 2,562, 1,646, 561, 265 | 887: 559 (1200, 2050), 94, 89, 22, 18 |
+| 1920 × 1080 | 7,936: 3,712, 1,358, 915, 753, 233 | 359: 125 (1150, 528), 94, 68, 42, 7 |
+
+Against supersampled references, rendered larger and box-reduced. Twice the size works at
+1920 × 1080. At 4K and 9:16 the edge buffer's binding limit (128 MiB) stops at 26 M pixels, so
+those are rendered at 1.75 times the size (6720 × 3780, 3780 × 6720):
+
+| | old shading, reference | new shading, reference | new, at size |
+|---|---|---|---|
+| 4K whole frame | 1,165 | 141 | 731 |
+| 4K FUTURE bore window | 190 | 2 | 267 |
+| 4K E W letters window | 487 | 74 | 141 |
+| 9:16 whole frame (top window) | 603 (324) | 73 (43) | 887 (559) |
+| 1080p whole frame (top window) | 113 (94) | 28 (27) | 359 (125) |
+
+- The new shading is calm in its own reference. What is left at size is sampling:
+  - At 4K, short streaks where the thread's bands meet the CREW nut's moving silhouette, and the
+    lower lip's tip.
+  - In 9:16, one band edge in the FUTURE bore swinging between 25 and 35 levels.
+  - At E W, a few horizontal fillets at the W's notches.
+- The target of about 150 a window is met at 1920 × 1080 and on the letters. It is not met in
+  the FUTURE bore's upper window at 4K (348) or in 9:16 (559).
+
+`tests/nuts_3d.rs` (24 frames from tick 330, frames shared by `frames_from_330`, Dozen;
+lavapipe in brackets where it differs):
+
+| test | before | after | limit |
+|---|---|---|---|
+| `the_future_bore_does_not_twinkle`, 4K, 1080p | 306, 131 | 24, 11 | 60, 30 |
+| `the_letters_outlines_do_not_crawl`, three windows | 961, 703, 500 | 38 (39), 11 (10), 0 | 60 |
+| `no_part_of_the_frame_twinkles`, worst 4K window | 974 | 46 | 60 |
+| `the_bore_lip_does_not_twinkle` (now on rounded lumas) | | 0, 11 | 20, 40 |
+
+**Look at tick 358 against before** (`tools/diff.py`):
+
+| size | pixels differing by more than 3/255 | of the nuts' pixels | worst tile |
+|---|---|---|---|
+| 3840 × 2160 | 0.84 % | 2.6 % | FUTURE bore, (2500, 1000) |
+| 2160 × 3840 | 0.61 % | 2.8 % | (750, 1750) |
+| 1920 × 1080 | 1.07 % | 3.3 % | CREW bore, (750, 500) |
+
+- In the bores, the crests' thin broken lines are now continuous soft bands.
+- The letters' outlines on the faces turned from the key are lighter, with no dark seam.
+- At 640 × 480 the bores move toward the painting: CREW 114 → 127 (painting 121) and FUTURE
+  47 → 63 (57).
+- The painting tests pass unchanged: silhouette IoU 0.9796, faces, streaks, letters, grain and
+  marbling. Sparks are 4 and 6 (were 14 and 8).
+- **Goldens re-blessed:** all eight `endlogo-3d-{96,300,358,576}-smooth-{320x180,180x320}`.
+  At these sizes 1.7–3.9 % differed (the lamps no longer widened by the walls' normals, the
+  bores' glints, the fillets). No other golden changed. With the experiment off or in classic the
+  part is the picture byte for byte (`off_it_draws_the_picture`).
+
+**Frame time** (`frame_time_at_4k`, release, Dozen, three interleaved pairs in one session):
+
+| | before | after |
+|---|---|---|
+| 3840 × 2160 mean | 7.97, 8.02, 7.98 ms | 7.98, 8.03, 8.02 ms |
+| 2160 × 3840 mean | 5.99, 6.03, 6.00 ms | 5.99, 5.93, 6.03 ms |
+
+No difference within the noise. The 4K mean stays at the 8 ms edge.
+
+**Gate:** `cargo test --workspace` 1,118 passed, 0 failed, 11 ignored, 0 warnings on Dozen and
+on lavapipe (`SRR_REQUIRE_GPU=1`). Clippy is clean in debug and release, and rustfmt is clean.
+
+#### Left to the owner's eye
+
+The evidence is in `~/.cache/srr-scratch/round6/stability/`:
+
+- `worst_358_3840x2160.png` and `worst_358_1920x1080.png`: before | after | difference × 10,
+  tick 358.
+- `ov_before_E.png`, `ov_a4k.png`, `ov_b_ew.png`, `ov_916.png`: where pixels bounce over the
+  second, in red.
+- `before4k`, `after4k`, `refnew4k` and the others: the frames.
+
+To see it: `remastered --part endlogo --experiment endlogo-3d`.
+
+- **The bores' crests** are now soft bands where they were thin broken lines. Is the thread still
+  crisp enough?
+- **The letters' edges** turned from the key now read as a lighter rim all the way to the face,
+  as the painting's "thin light rims along the strokes' upper edges", where a dark seam was.
+- **The remaining shimmer:** where the CREW nut's silhouette slides across the FUTURE bore's
+  bands, and in 9:16 on one band edge.
