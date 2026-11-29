@@ -15,6 +15,11 @@ fn main() -> ExitCode {
     if cli.wants_export() {
         return export(&cli);
     }
+    if cli.start.is_some() {
+        // The live player's sequence is the next step; until then --start is for exports.
+        eprintln!("remastered: --start works with --export and --frames for now");
+        return ExitCode::from(2);
+    }
     let part = match cli.part.as_deref().map(registry::find).transpose() {
         Ok(part) => part,
         Err(e) => {
@@ -40,14 +45,11 @@ fn main() -> ExitCode {
     }
 }
 
-/// `--export` / `--frames`: headless, no window.
+/// `--export` / `--frames`: headless, no window. `--part` exports that part; without it, the
+/// demo from `--start` (spec `2026-11-29-demo-sequence-design.md` §5).
 fn export(cli: &cli::Cli) -> ExitCode {
-    let Some(name) = cli.part.as_deref() else {
-        eprintln!("remastered: --export and --frames need --part <name>");
-        return ExitCode::from(2);
-    };
-    let entry = match registry::find(name) {
-        Ok(entry) => entry,
+    let source = match cli.export_source() {
+        Ok(source) => source,
         Err(e) => {
             eprintln!("remastered: {e}");
             return ExitCode::from(2);
@@ -61,7 +63,11 @@ fn export(cli: &cli::Cli) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    match export::run(&job, entry) {
+    let result = match &source {
+        cli::Export::Part(entry) => export::run(&job, entry),
+        cli::Export::Demo(seq) => export::run_sequence(&job, seq),
+    };
+    match result {
         Ok(frames) => {
             let to = match &job.out {
                 export::Output::Video(p) | export::Output::Frames(p) => p.display(),

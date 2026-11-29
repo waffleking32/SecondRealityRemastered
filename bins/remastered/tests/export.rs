@@ -5,6 +5,7 @@ use std::process::Command;
 
 use remastered::export::{self, Job, Output};
 use remastered::registry;
+use remastered::sequence::Sequence;
 use srr_core::{Effect, Framing, Style, Time};
 use srr_gpu::{SAMPLES, render_to_rgba_samples, require_adapter};
 
@@ -321,4 +322,165 @@ fn a_video_export_produces_a_playable_file() {
         .collect();
     assert_eq!(left, vec![std::ffi::OsString::from("out.mp4")]);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// The WAV a `--part` export writes is the one the player before the whole-demo export wrote,
+/// byte for byte (pinned from `round11/bin/remastered --part P --frames D --size 16x10 --fps 10
+/// --limit 1.5`): the part path is unchanged. Its frames are the direct render's (above).
+#[test]
+fn a_part_exports_audio_is_unchanged() {
+    let Some(_gpu) = require_adapter() else {
+        return;
+    };
+    for (name, want) in [
+        (
+            "techno",
+            "b16e22c5721da75e5297d1d8fccef94eb170e56a6521694d3da289cf76cbc791",
+        ),
+        (
+            "ddstars",
+            "719aed51e1999fdfd2989d5e201e2d368b25f24990769e9a16ad26103416c388",
+        ),
+    ] {
+        let dir = scratch(&format!("pin-{name}"));
+        let entry = registry::find(name).unwrap();
+        let written =
+            export::run(&job((16, 10), 10, 1.5, Output::Frames(dir.clone())), entry).unwrap();
+        assert_eq!(written, 15);
+        let wav = std::fs::read(dir.join("audio.wav")).unwrap();
+        assert_eq!(sha256_hex(&wav), want, "{name}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// The song's samples from `start` for `polls` polls after its tick 0's (what a WAV of it holds
+/// before that song position), in stereo frames.
+fn frames_before(start: &srr_music::Start, polls: u32) -> usize {
+    let module = remastered::assets::module(start.song).unwrap();
+    let mut m = srr_music::Music::new(module, start).unwrap();
+    let mut out = Vec::new();
+    m.drain(&mut out);
+    for _ in 0..polls {
+        m.poll();
+        m.drain(&mut out);
+    }
+    out.len() / 2
+}
+
+fn render_at(gpu: &srr_gpu::Gpu, name: &str, t: Time, (w, h): (u32, u32)) -> Vec<u8> {
+    let entry = registry::find(name).unwrap();
+    let mut effect = (entry.make)(Style::Smooth);
+    let frame = Framing {
+        width: w,
+        height: h,
+    };
+    effect.prepare(gpu, &frame);
+    render_to_rgba_samples(gpu, w, h, SAMPLES, |_, target| {
+        effect.render(gpu, target, &t, &frame)
+    })
+}
+
+/// A demo export from PAM across PAM -> BEGLOGO (one song): the frames switch at the sequence's
+/// time, the frame before and after the boundary are each part's own frames at those local
+/// times, and the audio is the song straight through, with BEGLOGO's own export audio at its
+/// song position, sample for sample.
+#[test]
+fn a_demo_export_crosses_a_part_boundary_inside_a_song() {
+    let Some(gpu) = require_adapter() else { return };
+    let seq = Sequence::from_start("pam").unwrap();
+    let dir = scratch("demo-pam");
+    let size = (32, 18);
+    assert_eq!(
+        export::run_sequence(&job(size, 10, 6.0, Output::Frames(dir.clone())), &seq).unwrap(),
+        60
+    );
+    // PAM is 377 ticks (5.379 s): frame 53 is PAM's last, frame 54 BEGLOGO's first.
+    let at = |i: u64| seq.at(i as f64 / 10.0).unwrap();
+    assert_eq!((at(53).name, at(54).name), ("pam", "beglogo"));
+    assert!((at(53).local.seconds - 5.3).abs() < 1e-9);
+    assert!((at(54).local.seconds - (5.4 - 377.0 / srr_core::TICK_HZ)).abs() < 1e-6);
+    for i in [0u64, 53, 54, 59] {
+        let m = at(i);
+        let want = render_at(&gpu, m.name, m.local, size);
+        let (_, _, got) = read_png(&dir.join(format!("{i:06}.png")));
+        assert!(got == want, "frame {i} ({}) is not its own frame", m.name);
+    }
+
+    let wav = std::fs::read(dir.join("audio.wav")).unwrap();
+    assert_eq!(wav.len(), 44 + 6 * 48_000 * 4);
+    let straight = dir.join("straight.wav");
+    let pam = registry::find("pam").unwrap().music;
+    srr_music::render_wav(remastered::assets::MUSIC0, &pam, 6.0, &straight).unwrap();
+    let straight = std::fs::read(&straight).unwrap();
+    assert!(
+        wav == straight,
+        "the demo's audio is not the song straight through"
+    );
+
+    let beg = registry::find("beglogo").unwrap().music;
+    let own = dir.join("beglogo.wav");
+    srr_music::render_wav(remastered::assets::MUSIC0, &beg, 0.5, &own).unwrap();
+    let own = std::fs::read(&own).unwrap();
+    let s = frames_before(&pam, 377);
+    // The song position is within a sample of the frame time.
+    let t = (export::tick_seconds(377) * 48_000.0).round() as i64;
+    assert!((s as i64 - t).abs() <= 1, "{s} against {t}");
+    assert_eq!(&wav[44 + s * 4..][..24_000 * 4], &own[44..]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A demo export from BEGLOGO across BEGLOGO -> GLENZ (the song changes): BEGLOGO's own audio up
+/// to the boundary's sample, then GLENZ's own export audio from its sample 0; the frames on either
+/// side are the parts' own.
+#[test]
+fn a_demo_export_starts_the_next_song_at_a_stretch_boundary() {
+    let Some(gpu) = require_adapter() else { return };
+    let seq = Sequence::from_start("beglogo").unwrap();
+    let dir = scratch("demo-beg");
+    let size = (32, 18);
+    assert_eq!(
+        export::run_sequence(&job(size, 10, 3.0, Output::Frames(dir.clone())), &seq).unwrap(),
+        30
+    );
+    // BEGLOGO is 172 ticks (2.454 s).
+    let at = |i: u64| seq.at(i as f64 / 10.0).unwrap();
+    assert_eq!((at(24).name, at(25).name), ("beglogo", "glenz"));
+    for i in [24u64, 25] {
+        let m = at(i);
+        let want = render_at(&gpu, m.name, m.local, size);
+        let (_, _, got) = read_png(&dir.join(format!("{i:06}.png")));
+        assert!(got == want, "frame {i} ({}) is not its own frame", m.name);
+    }
+    let wav = std::fs::read(dir.join("audio.wav")).unwrap();
+    assert_eq!(wav.len(), 44 + 3 * 48_000 * 4);
+    let b = (export::tick_seconds(172) * 48_000.0).round() as usize;
+    let own = |name: &str, seconds: f64| {
+        let entry = registry::find(name).unwrap();
+        let path = dir.join(format!("{name}.wav"));
+        let module = remastered::assets::module(entry.music.song).unwrap();
+        srr_music::render_wav(module, &entry.music, seconds, &path).unwrap();
+        std::fs::read(&path).unwrap()
+    };
+    let beg = own("beglogo", 3.0);
+    let glenz = own("glenz", 1.0);
+    assert_eq!(&wav[44..44 + b * 4], &beg[44..44 + b * 4]);
+    assert_eq!(&wav[44 + b * 4..], &glenz[44..][..(3 * 48_000 - b) * 4]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_demo_export_refuses_at() {
+    let seq = Sequence::from_start(remastered::sequence::FIRST).unwrap();
+    let mut j = job((16, 10), 10, 1.0, Output::Frames(scratch("demo-at")));
+    j.at_tick = Some(5);
+    let e = export::run_sequence(&j, &seq).unwrap_err().to_string();
+    assert!(e.contains("--at needs --part"), "{e}");
 }

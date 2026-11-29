@@ -33,7 +33,7 @@ adapter.
 
     cargo run --release -p remastered -- --part plzpart
 
-- `--part NAME`: the effect to play (`alku`, `plzpart`, `glenz`, `tunneli`, `techno`, `panicend`, `minvball`, `3dsinfld`, `ddstars`, `lnszoom`, `u2e`, `u2a`, `pam`, `mntscrl`, `rayscrl`, `beglogo`, `jplogo`, `endlogo`, `cred`, `endscrl`; `ddstars` is the hidden part, to MUSIC0, and `alku`, `u2e`, `u2a`, `pam`, `beglogo`, `endlogo`, `cred` and `endscrl` also play to MUSIC0). With none, a menu of the effects, sized to show every entry in any window shape (arrows to move, Left and Right between columns, Enter to play).
+- `--part NAME`: play (or export) this part only. The parts, in the demo's order: `alku`, `u2a`, `pam`, `beglogo`, `glenz`, `tunneli`, `techno`, `panicend`, `mntscrl`, `lnszoom`, `plzpart`, `minvball`, `rayscrl`, `3dsinfld`, `jplogo`, `u2e`, `endlogo`, `cred`, `endscrl`, then `ddstars`, the hidden part, which the demo's run leaves out (`alku` to `beglogo` and `u2e` to `endscrl` play to MUSIC0, `glenz` to `jplogo` to MUSIC1, `ddstars` to MUSIC0 from order 70). With none, a menu of the effects in that order, sized to show every entry in any window shape (arrows to move, Left and Right between columns, Enter to play).
 - `--aspect W:H`: picture shape: `16:9`, `9:16`, `4:3` or any W:H. In a window it is the window's shape (`16:9` without it). With `--fullscreen` the picture is the largest W:H rectangle that fits the display, centred, with black bars around it, and every part lays itself out for that shape: `--fullscreen --aspect 9:16` on a landscape monitor is the portrait demo, pixel for pixel, not a squeezed landscape one.
 - `--style smooth|classic`: smooth (default) or the original look.
 - `--fullscreen`: borderless fullscreen on the current monitor. Without `--aspect` the picture fills the display in the display's own shape.
@@ -47,9 +47,21 @@ the menu itself, it quits.
 
 ## Exporting
 
-    remastered --part plzpart --export plz.mp4 --size 3840x2160 --fps 120
+    remastered --export demo.mp4 --size 3840x2160 --fps 120
+    remastered --export demo-portrait.mp4 --size 2160x3840 --fps 120
+    remastered --part plzpart --export plz.mp4
 
 Exports run without a window and need `ffmpeg` (and `ffprobe` for the tests) on `PATH`.
+
+Without `--part` an export is the whole demo, 16:25 (69,068 ticks), the parts in the order the
+original runs them and the music as it runs it: three songs (MUSIC0 from ALKU to BEGLOGO, MUSIC1
+from GLENZ to JPLOGO, MUSIC0 again from U2E to ENDSCRL), each played on without a break while the
+parts change at the song positions they start at on their own. Where a part is shorter than the
+time to the next one its last frame holds, as in the original; where it is longer it is cut
+(`docs/superpowers/specs/2026-11-29-demo-sequence-design.md` has the table).
+
+- `--start NAME`: export the demo from this part to the end, the music starting at that part's
+  place in its song (`ddstars` exports the hidden part alone). Not with `--part`.
 
 - `--export FILE`: write a video with the music.
 - `--frames DIR`: write PNG frames instead of a video (with the audio).
@@ -58,8 +70,8 @@ Exports run without a window and need `ffmpeg` (and `ffprobe` for the tests) on 
   else `libx264`. Pass `--codec libx264` if the GPU encoder still fails.
 - `--crf N`: constant rate factor.
 - `SRR_EXPORT_LIMIT=SECONDS`: export only the first seconds, for quick tests.
-- `--at TICK`: start at this tick of the part (70.086 a second) instead of its start; the
-  music starts there too.
+- `--at TICK`: with `--part`, start at this tick of the part (70.086 a second) instead of its
+  start; the music starts there too.
 
 ## Notes
 

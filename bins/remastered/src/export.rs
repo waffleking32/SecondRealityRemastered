@@ -22,11 +22,12 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, anyhow, bail, ensure};
-use srr_core::{Framing, Style, TICK_HZ, Time};
+use srr_core::{Effect, Framing, Style, TICK_HZ, Time};
 use srr_gpu::{Gpu, Readback, RgbaOut, SAMPLES, Target};
 
 use crate::assets;
-use crate::registry::EffectEntry;
+use crate::registry::{self, EffectEntry};
+use crate::sequence::{self, Sequence};
 
 /// The message for an ffmpeg that cannot be started.
 pub const FFMPEG_NOT_FOUND: &str =
@@ -252,15 +253,112 @@ pub fn run(job: &Job, entry: &EffectEntry) -> anyhow::Result<u64> {
     run_with_path(job, entry, std::env::var_os("PATH").as_deref())
 }
 
-/// [`run`], with ffmpeg looked up on `path` (the child's `PATH`) instead of this process's.
-pub fn run_with_path(job: &Job, entry: &EffectEntry, path: Option<&OsStr>) -> anyhow::Result<u64> {
+/// The whole demo, or the stretch of it from `--start`, as `job` asks (spec
+/// `2026-11-29-demo-sequence-design.md` §5): the parts switch at `seq`'s times, each made and
+/// prepared when the sequence reaches it and dropped when it leaves, over one audio track of the
+/// sequence's music runs back to back. `--at` is refused (ruling DS5).
+pub fn run_sequence(job: &Job, seq: &Sequence) -> anyhow::Result<u64> {
+    run_sequence_with_path(job, seq, std::env::var_os("PATH").as_deref())
+}
+
+/// [`run_sequence`], with ffmpeg looked up on `path`.
+pub fn run_sequence_with_path(
+    job: &Job,
+    seq: &Sequence,
+    path: Option<&OsStr>,
+) -> anyhow::Result<u64> {
+    ensure!(
+        job.at_tick.is_none(),
+        "--at needs --part (it is a tick of one part)"
+    );
+    let codec = check_job(job, path)?;
+    let mut duration = seq.seconds();
+    if let Some(limit) = job.limit_seconds {
+        duration = duration.min(limit);
+    }
+    ensure!(
+        duration > 0.0,
+        "nothing to export: the duration is {duration} s"
+    );
+    let frames = frame_count(duration, job.fps);
+    let audio_seconds = frames as f64 / f64::from(job.fps);
+    let (w, h) = job.size;
+    let gpu = Gpu::headless()?;
+    let i = &gpu.adapter_info;
+    let first = seq.segments.first().map_or("?", |s| s.name);
+    eprintln!(
+        "export: {} ({:?}); the demo from {first} ({} parts), {w}x{h} at {} fps, {frames} frames \
+         ({audio_seconds:.3} s)",
+        i.name,
+        i.backend,
+        seq.segments.len(),
+        job.fps
+    );
+    let framing = Framing {
+        width: w,
+        height: h,
+    };
+    let mut current: Option<(usize, Box<dyn Effect<Gpu>>)> = None;
+    let mut render = |i: u64, target: &Target| {
+        let seconds = i as f64 / f64::from(job.fps);
+        let m = seq
+            .at(seconds)
+            .expect("every frame is before the sequence's end");
+        if current.as_ref().is_none_or(|(at, _)| *at != m.segment) {
+            // Drop the part that is leaving before the next one is made.
+            current = None;
+            let entry = registry::find(m.name).expect("a registered part");
+            let mut effect = (entry.make)(job.style);
+            effect.prepare(&gpu, &framing);
+            eprintln!("export: frame {i}: {}", m.name);
+            current = Some((m.segment, effect));
+        }
+        let (_, effect) = current.as_mut().expect("made above");
+        effect.render(&gpu, target, &m.local, &framing);
+    };
+    let wav = |to: &Path| sequence_wav(seq, audio_seconds, to);
+    write_output(job, path, codec, &gpu, frames, &mut render, &wav)
+}
+
+/// The sequence's music runs back to back for `seconds`: run `k` from its own sample 0 for
+/// `round(tick_seconds(end) * 48000) - round(tick_seconds(begin) * 48000)` frames, the last cut
+/// at the total.
+fn sequence_wav(seq: &Sequence, seconds: f64, to: &Path) -> anyhow::Result<()> {
+    let rate = f64::from(srr_music::SAMPLE_RATE);
+    let total = (seconds * rate).round() as u64;
+    let at = |tick: i64| ((sequence::tick_seconds(tick) * rate).round() as u64).min(total);
+    let mut runs = Vec::new();
+    for m in &seq.music {
+        let frames = at(m.end) - at(m.begin);
+        if frames == 0 {
+            continue;
+        }
+        let module = assets::module(m.start.song)
+            .with_context(|| format!("no embedded module {}", m.start.song))?;
+        runs.push(srr_music::wav::Run {
+            module,
+            start: m.start,
+            frames,
+        });
+    }
+    // A sequence longer than its last run's end cannot happen; the sum is the total.
+    let written = srr_music::wav::render_runs(&runs, to)
+        .with_context(|| format!("write {}", to.display()))?;
+    ensure!(
+        written == total,
+        "the audio is {written} frames, not {total}"
+    );
+    Ok(())
+}
+
+/// Refuses what can be refused before any rendering; the codec for a video.
+fn check_job(job: &Job, path: Option<&OsStr>) -> anyhow::Result<Option<Codec>> {
     let (w, h) = job.size;
     ensure!(
         w > 0 && h > 0 && job.fps > 0,
         "export needs a size and an fps"
     );
-    // Everything that can be refused is refused before any rendering.
-    let codec = match &job.out {
+    match &job.out {
         Output::Video(_) => {
             check_even(job.size)?;
             let encoders = ffmpeg_encoders(path)?;
@@ -268,13 +366,61 @@ pub fn run_with_path(job: &Job, entry: &EffectEntry, path: Option<&OsStr>) -> an
             if codec.auto {
                 eprintln!("export: codec {}", codec.name);
             }
-            Some(codec)
+            Ok(Some(codec))
         }
         Output::Frames(dir) => {
             check_empty(dir)?;
-            None
+            Ok(None)
         }
-    };
+    }
+}
+
+/// Writes the WAV and the frames where `job` says: a `--frames` directory with `audio.wav`, or a
+/// video through ffmpeg with a temporary WAV.
+fn write_output(
+    job: &Job,
+    path: Option<&OsStr>,
+    codec: Option<Codec>,
+    gpu: &Gpu,
+    frames: u64,
+    render: &mut dyn FnMut(u64, &Target),
+    wav: &dyn Fn(&Path) -> anyhow::Result<()>,
+) -> anyhow::Result<u64> {
+    let (w, h) = job.size;
+    match &job.out {
+        Output::Frames(dir) => {
+            std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
+            wav(&dir.join("audio.wav"))?;
+            render_frames(gpu, job.size, frames, render, |i, px| {
+                write_png(&dir.join(format!("{i:06}.png")), w, h, px)
+            })
+        }
+        Output::Video(out) => {
+            if let Some(parent) = out.parent().filter(|p| !p.as_os_str().is_empty()) {
+                std::fs::create_dir_all(parent)
+                    .with_context(|| format!("create {}", parent.display()))?;
+            }
+            let temp = TempFile(temp_wav_path(out));
+            wav(&temp.0)?;
+            let codec = codec.expect("chosen for a video");
+            let args = ffmpeg_args(job, &temp.0, &codec)?;
+            eprintln!("export: ffmpeg {}", args.join(" "));
+            let mut ffmpeg = Ffmpeg::spawn(&args, path)?;
+            let mut stdin = ffmpeg.child.stdin.take().expect("piped stdin");
+            let written = render_frames(gpu, job.size, frames, render, move |_, px| {
+                // Moved in, so ffmpeg sees EOF as soon as the writer ends.
+                stdin.write_all(px).context("write a frame to ffmpeg")
+            });
+            ffmpeg.finish(written, codec.hint())
+        }
+    }
+}
+
+/// [`run`], with ffmpeg looked up on `path` (the child's `PATH`) instead of this process's.
+pub fn run_with_path(job: &Job, entry: &EffectEntry, path: Option<&OsStr>) -> anyhow::Result<u64> {
+    // Everything that can be refused is refused before any rendering.
+    let codec = check_job(job, path)?;
+    let (w, h) = job.size;
     let mut effect = (entry.make)(job.style);
     let start = frame_seconds(job, 0);
     let mut duration = effect.duration().seconds - start;
@@ -315,38 +461,12 @@ pub fn run_with_path(job: &Job, entry: &EffectEntry, path: Option<&OsStr>) -> an
         };
         effect.render(&gpu, target, &t, &framing);
     };
-
-    match &job.out {
-        Output::Frames(dir) => {
-            std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
-            let wav = dir.join("audio.wav");
-            srr_music::render_wav_from(module, &entry.music, start, audio_seconds, &wav)
-                .with_context(|| format!("write {}", wav.display()))?;
-            let written = render_frames(&gpu, job.size, frames, &mut render, |i, px| {
-                write_png(&dir.join(format!("{i:06}.png")), w, h, px)
-            })?;
-            Ok(written)
-        }
-        Output::Video(out) => {
-            if let Some(parent) = out.parent().filter(|p| !p.as_os_str().is_empty()) {
-                std::fs::create_dir_all(parent)
-                    .with_context(|| format!("create {}", parent.display()))?;
-            }
-            let wav = TempFile(temp_wav_path(out));
-            srr_music::render_wav_from(module, &entry.music, start, audio_seconds, &wav.0)
-                .with_context(|| format!("write {}", wav.0.display()))?;
-            let codec = codec.expect("chosen for a video");
-            let args = ffmpeg_args(job, &wav.0, &codec)?;
-            eprintln!("export: ffmpeg {}", args.join(" "));
-            let mut ffmpeg = Ffmpeg::spawn(&args, path)?;
-            let mut stdin = ffmpeg.child.stdin.take().expect("piped stdin");
-            let written = render_frames(&gpu, job.size, frames, &mut render, move |_, px| {
-                // Moved in, so ffmpeg sees EOF as soon as the writer ends.
-                stdin.write_all(px).context("write a frame to ffmpeg")
-            });
-            ffmpeg.finish(written, codec.hint())
-        }
-    }
+    let wav = |to: &Path| {
+        srr_music::render_wav_from(module, &entry.music, start, audio_seconds, to)
+            .map(|_| ())
+            .with_context(|| format!("write {}", to.display()))
+    };
+    write_output(job, path, codec, &gpu, frames, &mut render, &wav)
 }
 
 /// Renders frames `0..frames` through `render`, reads them back and hands them, in order, to

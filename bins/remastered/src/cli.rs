@@ -4,6 +4,8 @@ use std::path::PathBuf;
 
 use clap::Parser;
 use remastered::export::{Job, Output};
+use remastered::registry::{self, EffectEntry};
+use remastered::sequence::{self, Sequence};
 use srr_core::Style;
 use srr_gpu::Dither;
 
@@ -60,9 +62,16 @@ pub enum BitDepth {
 #[derive(Debug, Parser)]
 #[command(name = "remastered", version)]
 pub struct Cli {
-    /// The effect to play; with none, a menu of the effects.
+    /// Play or export this part only. Without it, --export and --frames render the whole demo
+    /// (from --start), and the window opens on a menu of the parts.
     #[arg(long)]
     pub part: Option<String>,
+
+    /// Start the demo at this part and play on to the end, the music running on from that
+    /// part's place in its song (for --export and --frames; default: the first part, alku).
+    /// `ddstars`, the hidden part, plays alone.
+    #[arg(long, value_name = "NAME", conflicts_with = "part")]
+    pub start: Option<String>,
 
     /// Picture shape: 16:9, 9:16, 4:3 or any W:H. In a window, the window's shape (default
     /// 16:9). With --fullscreen, the largest W:H rectangle that fits the display, centred, with
@@ -125,12 +134,42 @@ pub struct Cli {
     pub limit: Option<f64>,
 
     /// Export from this tick of the part (70.086 a second) instead of its start: the first
-    /// frame shows that tick, and the music starts there too.
+    /// frame shows that tick, and the music starts there too. Needs --part.
     #[arg(long, value_name = "TICK")]
     pub at: Option<u64>,
 }
 
+/// What an export renders.
+pub enum Export {
+    /// `--part`: that part only, as before.
+    Part(&'static EffectEntry),
+    /// No `--part`: the demo from `--start` (or its first part) to the end.
+    Demo(Sequence),
+}
+
+impl std::fmt::Debug for Export {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Export::Part(e) => write!(f, "Part({})", e.name),
+            Export::Demo(seq) => write!(f, "Demo({:?})", seq.segments.first().map(|s| s.name)),
+        }
+    }
+}
+
 impl Cli {
+    /// What `--export` / `--frames` render: `--part` alone, else the demo from `--start`.
+    /// `--at` needs `--part`.
+    pub fn export_source(&self) -> Result<Export, String> {
+        if let Some(name) = self.part.as_deref() {
+            return registry::find(name).map(Export::Part);
+        }
+        if self.at.is_some() {
+            return Err("--at needs --part (it is a tick of one part)".into());
+        }
+        let start = self.start.as_deref().unwrap_or(sequence::FIRST);
+        Sequence::from_start(start).map(Export::Demo)
+    }
+
     /// Whether any export option asks for headless output.
     pub fn wants_export(&self) -> bool {
         self.export.is_some() || self.frames.is_some()
@@ -301,6 +340,66 @@ mod tests {
         let job = cli.export_job(Some("5")).unwrap();
         assert_eq!(job.out, Output::Frames("f".into()));
         assert_eq!(job.limit_seconds, Some(2.5));
+    }
+
+    /// `--part` exports one part; without it the demo from `--start` (default alku); `--start`
+    /// and `--part` conflict; `--at` needs `--part`; unknown names list the valid ones.
+    #[test]
+    fn an_export_without_a_part_is_the_demo_from_start() {
+        let source = |args: &[&str]| {
+            let mut all = vec!["remastered", "--frames", "f"];
+            all.extend_from_slice(args);
+            Cli::try_parse_from(all).unwrap().export_source()
+        };
+        match source(&["--part", "techno"]).unwrap() {
+            Export::Part(e) => assert_eq!(e.name, "techno"),
+            other => panic!("{other:?}"),
+        }
+        match source(&[]).unwrap() {
+            Export::Demo(seq) => {
+                assert_eq!(seq.segments[0].name, "alku");
+                assert_eq!(seq.segments.len(), 19);
+            }
+            other => panic!("{other:?}"),
+        }
+        match source(&["--start", "lnszoom"]).unwrap() {
+            Export::Demo(seq) => {
+                let names: Vec<_> = seq.segments.iter().map(|s| s.name).collect();
+                assert_eq!(names[..2], ["lnszoom", "plzpart"]);
+                assert_eq!(names.last(), Some(&"endscrl"));
+            }
+            other => panic!("{other:?}"),
+        }
+        match source(&["--start", "ddstars"]).unwrap() {
+            Export::Demo(seq) => assert_eq!(seq.segments.len(), 1),
+            other => panic!("{other:?}"),
+        }
+        assert!(
+            source(&["--start", "nosuch"])
+                .unwrap_err()
+                .contains("valid:")
+        );
+        assert!(
+            source(&["--part", "nosuch"])
+                .unwrap_err()
+                .contains("valid:")
+        );
+        assert!(
+            source(&["--at", "5"])
+                .unwrap_err()
+                .contains("--at needs --part")
+        );
+        assert!(source(&["--part", "glenz", "--at", "5"]).is_ok());
+        let both = Cli::try_parse_from(["remastered", "--part", "glenz", "--start", "glenz"]);
+        assert_eq!(
+            both.unwrap_err().kind(),
+            clap::error::ErrorKind::ArgumentConflict
+        );
+        let help = <Cli as clap::CommandFactory>::command()
+            .render_long_help()
+            .to_string();
+        assert!(help.contains("--start <NAME>"), "{help}");
+        assert!(help.contains("render the whole demo"), "{help}");
     }
 
     #[test]
