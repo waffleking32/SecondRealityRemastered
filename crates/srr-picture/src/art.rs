@@ -3,17 +3,20 @@
 //! two layers, the first art shipped; MNTSCRL filters them at the view's level in the art's own
 //! texels (`picture_art_scale`). Review round 5 took the RAYSCRL sword's slot out again: the
 //! sword is the strip's own pixels, drawn sharp. Ruling R7-E1 took ENDLOGO's slot out: smooth
-//! ENDLOGO draws its nuts as geometry, and classic draws the picture's own pixels.
+//! ENDLOGO draws its nuts as geometry, and classic draws the picture's own pixels. The learned-art
+//! round added `hoi-pam`: the landscape band in PAM's grade, which PAM's graded landscape reads
+//! (the grade recolours by palette index, so one RGB band cannot serve both).
 
 include!(concat!(env!("OUT_DIR"), "/art_table.rs"));
 
 /// Every name the art folder may contain.
-pub const NAMES: [&str; 28] = [
+pub const NAMES: [&str; 29] = [
     "beglogo",
     "jplogo",
     "troll",
     "lens",
     "hoi",
+    "hoi-pam",
     "hillback-leaves",
     "hillback-sky",
     "cred-00",
@@ -56,7 +59,7 @@ pub fn expected_size(name: &str) -> Option<(u32, u32)> {
     match name {
         "beglogo" | "jplogo" | "troll" => Some((320, 400)),
         "lens" => Some((320, 200)),
-        "hoi" => Some((640, 150)),
+        "hoi" | "hoi-pam" => Some((640, 150)),
         "hillback-leaves" | "hillback-sky" => Some((320, 200)),
         n if NAMES.contains(&n) && n.starts_with("cred-") => Some((160, 100)),
         _ => None,
@@ -64,9 +67,10 @@ pub fn expected_size(name: &str) -> Option<(u32, u32)> {
 }
 
 /// The scales `name`'s replacement may have. The landscape canvas reads the `hoi` band's 2x mip
-/// level, which exists only for 2x, 4x and 8x art.
+/// level, which exists only for 2x, 4x and 8x art; `hoi-pam`, the same band in PAM's grade
+/// (`pam::grade`), is read the same way.
 pub fn allowed_scales(name: &str) -> &'static [u32] {
-    if name == "hoi" {
+    if name == "hoi" || name == "hoi-pam" {
         &[2, 4, 8]
     } else {
         &[2, 3, 4, 5, 6, 7, 8]

@@ -47,7 +47,9 @@ struct U {
     // brightness; z: the smooth troll's base level (log2, unclamped);
     // w: 1 = the troll is replacement art.
     phase: vec4<f32>,
-    // rgb: the troll's mean 6-bit colour (the band's glow colour, unfaded).
+    // rgb: the troll's mean 6-bit colour (the band's glow colour, unfaded);
+    // w: the prefix sums' texels per picture pixel (1, or the art's
+    // multiple: with replacement art the sums are the art's own texels).
     mean: vec4<f32>,
     // xy: the output's width and height in pixels; zw: its left and right
     // edges in units.
@@ -110,16 +112,18 @@ fn catmull_rom(t: f32) -> vec4<f32> {
 // its own pixels, sharp (sharp-pixels spec §4.4). The position stays half a
 // footprint inside the painting's columns; its rows clamp (the sampler).
 // The caller draws the painting's edge. Replacement art has no palette to
-// fade, so it is mixed toward white in linear light.
+// fade, so the palette's fade goes on the art's own 6-bit display value
+// (`faded_palette`'s form; the painting has no index 0, so no flash).
 fn troll_at(s: vec2<f32>, fw: vec2<f32>, lod: f32) -> vec3<f32> {
     let size = vec2<f32>(320.0, 400.0);
     let inset = 0.5 * min(fw.x, 1.0);
     let e = vec2<f32>(clamp(s.x, PAINTED_LO.x + inset, PAINTED_HI.x - inset), s.y) / size;
-    var c = picture_pixels(troll_tex, troll_sampler, e, fw, lod, size).rgb;
+    var c = clamp(picture_pixels(troll_tex, troll_sampler, e, fw, lod, size).rgb, vec3<f32>(0.0), vec3<f32>(1.0));
     if (u.phase.w > 0.5) {
-        c = mix(vec3<f32>(1.0), c, (64.0 - u.curves.x) / 64.0);
+        let f = u.curves.x;
+        c = decode6((f * 63.0 + 63.0 * srgb_encode(c) * (64.0 - f)) / 64.0);
     }
-    return clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
+    return c;
 }
 
 // TECHNO's stage at source (x, row) of the rest frame, under the fade and
@@ -146,18 +150,20 @@ fn stage_at(s: vec2<f32>) -> vec3<f32> {
     return decode6((f * 63.0 + 63.0 * d * (64.0 - f)) / 64.0 + u.curves.y * 63.0);
 }
 
-// The running sums (S.rgb, N) of painted column `col` (0–232) at row
-// boundary z, continuous: linear between boundaries. (Beyond 0–400 the edge
+// The running sums (S.rgb, N) of the sums' column `col` (a painted column,
+// 0–232, or an art texel column of them) at boundary z (in the sums' rows),
+// continuous: linear between boundaries. (Beyond the last boundary the edge
 // rows extend; `band` keeps a box inside the painting's rows, give or take
 // the half row its least height adds.)
 fn prefix(col: i32, z: f32) -> vec4<f32> {
+    let last = i32(textureDimensions(sums).y) - 1;
     if (z <= 0.0) {
         return z * textureLoad(sums, vec2<i32>(col, 1), 0);
     }
-    if (z >= 400.0) {
-        let s400 = textureLoad(sums, vec2<i32>(col, 400), 0);
-        let s399 = textureLoad(sums, vec2<i32>(col, 399), 0);
-        return s400 + (z - 400.0) * (s400 - s399);
+    if (z >= f32(last)) {
+        let s_last = textureLoad(sums, vec2<i32>(col, last), 0);
+        let s_before = textureLoad(sums, vec2<i32>(col, last - 1), 0);
+        return s_last + (z - f32(last)) * (s_last - s_before);
     }
     let j = floor(z);
     let a = textureLoad(sums, vec2<i32>(col, i32(j)), 0);
@@ -165,10 +171,12 @@ fn prefix(col: i32, z: f32) -> vec4<f32> {
     return mix(a, b, z - j);
 }
 
-// The box average of source rows [a, b] (b − a ≥ 1) at column x, faded,
-// flashed and decoded.
+// The box average of the sums' rows [a, b] (b − a ≥ 1) at the sums'
+// picture column x (a picture column, or an art texel column: `mean.w` a
+// picture column), faded, flashed and decoded.
 fn box_column(x: i32, a: f32, b: f32) -> vec3<f32> {
-    let col = clamp(x, 44, 276) - 44;
+    let k = i32(u.mean.w);
+    let col = clamp(x, 44 * k, 277 * k - 1) - 44 * k;
     let avg = (prefix(col, b) - prefix(col, a)) / (b - a);
     let f = u.curves.x;
     let six = (avg.w * f * 63.0 + avg.rgb * (64.0 - f)) / 64.0
@@ -176,26 +184,76 @@ fn box_column(x: i32, a: f32, b: f32) -> vec3<f32> {
     return decode6(six);
 }
 
+// The most art columns one output pixel's column box reads.
+const ART_BOX_TAPS: i32 = 64;
+
+// The box average of the art's columns [lo, hi] (art texel columns, a span
+// of at least one) over the sums' rows [a, b]: each column weighted by its
+// overlap with the span. A span wider than ART_BOX_TAPS columns is read at
+// ART_BOX_TAPS evenly spaced columns, each standing for its share.
+fn art_columns(lo: f32, hi: f32, a: f32, b: f32) -> vec3<f32> {
+    let first = i32(floor(lo));
+    let count = i32(ceil(hi)) - first;
+    var sum = vec3<f32>(0.0);
+    var weight = 0.0;
+    if (count <= ART_BOX_TAPS) {
+        for (var i = 0; i < count; i++) {
+            let column = first + i;
+            let wt = min(hi, f32(column + 1)) - max(lo, f32(column));
+            if (wt > 0.0) {
+                sum += wt * box_column(column, a, b);
+                weight += wt;
+            }
+        }
+    } else {
+        let step = (hi - lo) / f32(ART_BOX_TAPS);
+        for (var i = 0; i < ART_BOX_TAPS; i++) {
+            sum += box_column(i32(floor(lo + (f32(i) + 0.5) * step)), a, b);
+        }
+        weight = f32(ART_BOX_TAPS);
+    }
+    return sum / max(weight, 1e-6);
+}
+
 // Box averages over source rows [a, b] at source column position x, for an
 // output pixel `dx` columns wide. Columns: sharp while a column is at least
 // an output pixel wide (and the troll is not replacement art), the sampler's
 // rule on the one axis (ruling SP7); four Catmull-Rom columns when columns
-// are minified.
+// are minified. Replacement art's sums are its own texels (`mean.w` a
+// picture pixel): its columns are filtered as the art is, Catmull-Rom while
+// an art column is at least an output pixel wide, handing over to the
+// box of the art columns under the pixel as they are minified.
 fn boxed(x: f32, a: f32, b: f32, dx: f32) -> vec3<f32> {
-    let k = max(clamp(log2(dx), 0.0, 1.0), u.phase.w);
+    let n = u.mean.w;
+    let xs = x * n;
+    let ys_a = a * n;
+    let ys_b = b * n;
+    let ds = dx * n;
+    let k = max(clamp(log2(ds), 0.0, 1.0), u.phase.w);
     var c = vec3<f32>(0.0);
     if (k < 1.0) {
-        let e = picture_edge(x, dx);
-        c = mix(box_column(i32(e.x), a, b), box_column(i32(e.x) + 1, a, b), e.y);
+        let e = picture_edge(xs, ds);
+        c = mix(box_column(i32(e.x), ys_a, ys_b), box_column(i32(e.x) + 1, ys_a, ys_b), e.y);
     }
     if (k > 0.0) {
-        let q = x - 0.5;
+        let q = xs - 0.5;
         let base = floor(q);
         let wx = catmull_rom(q - base);
         let bx = i32(base);
         var soft = vec3<f32>(0.0);
+        var taps: array<vec3<f32>, 4>;
         for (var i = 0; i < 4; i++) {
-            soft += wx[i] * box_column(bx + i - 1, a, b);
+            taps[i] = box_column(bx + i - 1, ys_a, ys_b);
+            soft += wx[i] * taps[i];
+        }
+        if (u.phase.w > 0.5) {
+            // De-ringed as the art's own filter (`picture_catmull9`): within
+            // the two columns it interpolates between.
+            soft = clamp(soft, min(taps[1], taps[2]), max(taps[1], taps[2]));
+        }
+        let m = clamp(log2(ds), 0.0, 1.0);
+        if (u.phase.w > 0.5 && m > 0.0) {
+            soft = mix(soft, art_columns(xs - 0.5 * ds, xs + 0.5 * ds, ys_a, ys_b), m);
         }
         c = mix(c, soft, k);
     }
@@ -264,7 +322,9 @@ fn band(p: vec2<f32>) -> vec3<f32> {
             }
             if (m > 0.0) {
                 let mid = 0.5 * (a + b);
-                let half_rows = max(0.5 * (b - a), 0.5);
+                // At least one row of the sums' picture: a picture row, or
+                // an art texel row.
+                let half_rows = max(0.5 * (b - a), 0.5 / u.mean.w);
                 a = mid - half_rows;
                 b = mid + half_rows;
                 bx = boxed(r.x, a, b, dx);

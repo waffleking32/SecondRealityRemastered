@@ -134,13 +134,42 @@ mod tests {
             .collect()
     }
 
+    /// The learned-art round (`scripts/art/sky_top.py`): the shipped sky's
+    /// flat top is palette entry 1 exactly, as the night sky smooth continues
+    /// above the picture in portrait (ruling MS-P1) is, so the join shows no
+    /// seam. The source's rows 0-9 are all entry 1; the art's rows 0-35
+    /// (texel rows 0-8, more than 1.25 texels from row 10's first cloud) are
+    /// (8, 8, 28) in every column. The model alone left about (8, 8, 26).
+    #[test]
+    fn the_bundled_sky_top_rows_are_entry_1() {
+        let data = data();
+        let entry = data.pal[1].map(|c| to8(f32::from(c)));
+        assert_eq!(entry, [8, 8, 28]);
+        let sky = sky(data);
+        assert!(sky[..10 * WIDTH].iter().all(|&p| p == entry));
+        let png = srr_picture::art::lookup("hillback-sky").expect("hillback-sky.png");
+        let img = srr_picture::validate_art(png, (WIDTH as u32, HEIGHT as u32), false, &[4])
+            .expect("4x sky");
+        for y in 0..36 {
+            for x in 0..WIDTH * 4 {
+                let t = img.texels[y * WIDTH * 4 + x];
+                let px: [u8; 3] =
+                    std::array::from_fn(|c| (srr_gpu::srgb::encode(t[c]) * 255.0).round() as u8);
+                assert_eq!(px, entry, "art pixel ({x}, {y})");
+            }
+        }
+    }
+
     /// The bundled layers (review round 4) are the picture once reduced to
     /// 1x: the leaves' coverage is the leaf mask but the fringe (all but 3 %
     /// of pixels within 0.25, measured 1.4 %; xBRZ rounds corners and lone
     /// pixels), and the
     /// sky, de-dithered, keeps the sky's colour on average (mean within 0.02
-    /// of full scale over the sky pixels, measured 0.008; it is smoothed, so single pixels
-    /// move more).
+    /// of full scale over the sky pixels; it is smoothed, so single pixels
+    /// move more). Measured 0.0123 for the learned sky of 2026-11-28
+    /// (Real-ESRGAN animevideov3, which flattens the dither more than round
+    /// 4's file did: 0.008 with 35 % of the dither's detail added back); the
+    /// bound is unchanged.
     #[test]
     fn the_bundled_layers_reduced_to_one_x_are_the_picture() {
         let data = data();

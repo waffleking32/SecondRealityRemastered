@@ -79,10 +79,11 @@ fn landscape_palette(v: u32) -> vec3<u32> {
     return landscape_pal[min(v, 63u)].rgb;
 }
 
-// log2 of the canvas's scale over the panorama's 640 columns: 0 (the original pixels) or 1
-// (replacement art, 2×).
-fn landscape_canvas_bias() -> f32 {
-    return log2(f32(textureDimensions(landscape_canvas, 0).x) / f32(LANDSCAPE_WIDTH));
+// log2 of `canvas`'s scale over the panorama's 640 columns: 0 (the original pixels) or 1
+// (replacement art, 2×). The bound canvas, or a part's own (PAM binds its graded canvas without
+// art too, for under the explosion).
+fn landscape_canvas_bias_of(canvas: texture_2d<f32>) -> f32 {
+    return log2(f32(textureDimensions(canvas, 0).x) / f32(LANDSCAPE_WIDTH));
 }
 
 // The canvas at canvas position `pos` (1× pixels: the band is rows 400-549) at `lod` (the
@@ -91,9 +92,9 @@ fn landscape_canvas_bias() -> f32 {
 // reversed sharp pixels for the landscape (review round 3, 2026-11-18: "Landscape background is
 // too blocky."). The sampler mirrors past the panorama's ends and clamps above the sky and below
 // the ground.
-fn landscape_canvas_at(pos: vec2<f32>, lod: f32) -> vec3<f32> {
+fn landscape_canvas_at(canvas: texture_2d<f32>, pos: vec2<f32>, lod: f32) -> vec3<f32> {
     let size = vec2<f32>(f32(LANDSCAPE_WIDTH), LANDSCAPE_CANVAS_ROWS);
-    return picture_sample(landscape_canvas, landscape_canvas_sampler, pos / size, lod).rgb;
+    return picture_sample(canvas, landscape_canvas_sampler, pos / size, lod).rgb;
 }
 
 // The ground below the band (ruling AK-M2). The canvas holds the painted ice rows below
@@ -254,12 +255,24 @@ fn landscape_smooth(X: f32, Y: f32, lod: f32, centre: f32) -> vec3<f32> {
 
 // `landscape_smooth` without the stars: the filtered canvas (and the ground) alone.
 fn landscape_smooth_canvas(X: f32, Y: f32, lod: f32, centre: f32) -> vec3<f32> {
+    return landscape_smooth_canvas_of(landscape_canvas, X, Y, lod, centre);
+}
+
+// `landscape_smooth_canvas` on a given canvas (the bound one, or a part's own of the same
+// layout, 1x or 2x, sampled with the bound canvas sampler).
+fn landscape_smooth_canvas_of(
+    canvas: texture_2d<f32>,
+    X: f32,
+    Y: f32,
+    lod: f32,
+    centre: f32,
+) -> vec3<f32> {
     let edge = f32(LANDSCAPE_ROWS);
     // The level in the canvas's own levels.
-    let own = max(lod + landscape_canvas_bias(), 0.0);
+    let own = max(lod + landscape_canvas_bias_of(canvas), 0.0);
     var c: vec3<f32>;
     if (Y <= edge) {
-        c = landscape_canvas_at(vec2<f32>(X, Y + LANDSCAPE_EXTEND), own);
+        c = landscape_canvas_at(canvas, vec2<f32>(X, Y + LANDSCAPE_EXTEND), own);
     } else {
         let s = Y - edge;
         let rho = 1.0 / (1.0 + s / LANDSCAPE_GROUND_DEPTH);
@@ -267,7 +280,7 @@ fn landscape_smooth_canvas(X: f32, Y: f32, lod: f32, centre: f32) -> vec3<f32> {
         let xs = centre + (X - centre) * rho;
         let magnified = -log2(rho);
         let l = max(own - magnified, LANDSCAPE_GROUND_BLUR * magnified);
-        c = landscape_canvas_at(vec2<f32>(xs, edge + g + LANDSCAPE_EXTEND), l);
+        c = landscape_canvas_at(canvas, vec2<f32>(xs, edge + g + LANDSCAPE_EXTEND), l);
     }
     // De-ringed per level, so already within the texels' range; kept as a guard.
     return clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));

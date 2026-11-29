@@ -202,8 +202,20 @@ pub struct TechnoPass {
 impl TechnoPass {
     /// Builds the pipeline and uploads the lookup, the troll's indices (the
     /// picture for classic, the painting with its border filled for smooth's
-    /// decode), its stage, and `SIN1024` with the troll's palette.
+    /// decode), its stage, and `SIN1024` with the troll's palette. Smooth's
+    /// troll is the bundled replacement art (`assets/art/troll.png`) when
+    /// there is one.
     pub fn new(gpu: &Gpu, picture: &Picture) -> TechnoPass {
+        TechnoPass::with_art(gpu, picture, art::lookup("troll"))
+    }
+
+    /// The same with smooth's troll from the replacement-art PNG `art`, or
+    /// decoded from the picture's indices when `None`.
+    ///
+    /// # Panics
+    ///
+    /// If `art` is not a valid troll replacement (`Enhanced::from_art`).
+    pub fn with_art(gpu: &Gpu, picture: &Picture, art: Option<&[u8]>) -> TechnoPass {
         let device = &gpu.device;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("techno"),
@@ -249,11 +261,10 @@ impl TechnoPass {
 
         let enhancer = Enhancer::new(gpu);
         let mut runs = 0;
-        let (troll, is_art) = match art::lookup("troll") {
+        let (troll, is_art) = match art {
             Some(png) => (
-                Enhanced::from_art(gpu, png, PICTURE, false).unwrap_or_else(|e| {
-                    panic!("assets/art/troll.png (bundled replacement art) is unusable: {e:#}")
-                }),
+                Enhanced::from_art(gpu, png, PICTURE, false)
+                    .unwrap_or_else(|e| panic!("the troll's replacement art is unusable: {e:#}")),
                 true,
             ),
             None => {

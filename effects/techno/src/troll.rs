@@ -156,6 +156,23 @@ pub fn painted_indices(p: &Picture) -> Vec<u8> {
     out
 }
 
+/// The smooth picture as 8-bit RGBA, row-major: [`painted_indices`] through
+/// the palette, each 6-bit value rounded to 8 bits. It is the form the
+/// troll's replacement art takes (its border holds each row's edge texels,
+/// as `assets/art/troll.png`'s does); enlarged by nearest neighbour
+/// (`srr_picture::art::nearest_png`) it is art that is the picture itself,
+/// for tests that compare the art path with the index path.
+pub fn painted_rgba(p: &Picture) -> Vec<[u8; 4]> {
+    let to8 = |v: u8| (f32::from(v) / 63.0 * 255.0).round() as u8;
+    painted_indices(p)
+        .iter()
+        .map(|&i| {
+            let [r, g, b] = p.palette[usize::from(i)].map(to8);
+            [r, g, b, 255]
+        })
+        .collect()
+}
+
 /// The troll's stage (review round 3; `srr_picture::stage`, the JPLOGO
 /// method): the painting, columns 44–276, in its own palette, blurred. It is
 /// what smooth shows around the painting where the original shows the

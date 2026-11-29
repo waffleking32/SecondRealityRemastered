@@ -38,6 +38,9 @@ const PAM_VIS_MAX: f32 = 8.0;
 @group(0) @binding(4) var pam_slot0: texture_2d<f32>;
 @group(0) @binding(5) var pam_slot1: texture_2d<f32>;
 @group(0) @binding(6) var pam_bg: texture_2d<f32>;
+// Smooth: the graded canvas without replacement art (the grade's own canvas when PAM has none),
+// the landscape under the explosion's cloud (`pam_cover`).
+@group(0) @binding(7) var pam_plain: texture_2d<f32>;
 
 // U2A's page starts at panorama column 320.
 const PAM_COLUMN: i32 = 320;
@@ -104,6 +107,40 @@ fn pam_delta(slot: i32, p: vec2<f32>) -> vec4<f32> {
     return vec4<f32>(s.a * (s.rgb - b.rgb), s.a);
 }
 
+// How much the explosion covers the landscape (fix round of the learned-art round, review
+// finding "the background art leaks into the explosion"). D is the frame's difference from the
+// filtered page, added to the canvas; over the art canvas, the art's detail beyond the filtered
+// page then came through the densest cloud at full strength. The owner asked that the filter
+// stay on the explosion and the background be the art ("Keep the filter we use today. This
+// filter only applies to the explosion right? Not the background."), so under the cloud the
+// landscape is the filtered picture the frames were drawn on (`pam_plain`), and the art shows
+// where the cloud is thin. The cover is the mask's coverage `mask` (0 outside the explosion, so
+// there the canvas is the art exactly) times a smoothstep of how far the frame is from the page
+// over a few frame pixels round: the largest channel of their difference (linear) at frame mip
+// level `PAM_COVER_LEVEL`, blended as D is, from `PAM_COVER_FROM` to `PAM_COVER_TO`.
+const PAM_COVER_LEVEL: f32 = 2.0;
+const PAM_COVER_FROM: f32 = 0.005;
+const PAM_COVER_TO: f32 = 0.04;
+
+// The frame in `slot` minus the background page at continuous frame position `p`, at frame
+// level `PAM_COVER_LEVEL` (bilinear: an estimate of the cloud's local density, not drawn).
+fn pam_apart(slot: i32, p: vec2<f32>) -> vec3<f32> {
+    let uv = p / vec2<f32>(f32(PAM_WIDTH), f32(PAM_HEIGHT));
+    var s: vec4<f32>;
+    if (slot == 0) {
+        s = textureSampleLevel(pam_slot0, landscape_linear_clamp, uv, PAM_COVER_LEVEL);
+    } else {
+        s = textureSampleLevel(pam_slot1, landscape_linear_clamp, uv, PAM_COVER_LEVEL);
+    }
+    let b = textureSampleLevel(pam_bg, landscape_linear_clamp, uv, PAM_COVER_LEVEL);
+    return s.rgb - b.rgb;
+}
+
+fn pam_cover(mask: f32, apart: vec3<f32>) -> f32 {
+    let m = max(abs(apart.r), max(abs(apart.g), abs(apart.b)));
+    return mask * smoothstep(PAM_COVER_FROM, PAM_COVER_TO, m);
+}
+
 // Smooth (spec §4.5). The hold: U2A's smooth Done call, `landscape_view(u, v, 320, lod)`
 // with HOI bound. From the gate: the same call with the grade bound, plus the
 // motion-compensated delta D(t) at frame position (x, y) (ruling PM5), clamped to
@@ -113,15 +150,29 @@ fn pam_delta(slot: i32, p: vec2<f32>) -> vec4<f32> {
 // mask covers a star it is shown at the share of its light the frames leave it
 // (`star_visibility`), sharp and in its place, and the rest is taken out by the coverage.
 fn pam_smooth(r: vec2<f32>) -> vec3<f32> {
-    let base = landscape_view(r.x, r.y, f32(PAM_COLUMN), u.misc.z);
+    var base = landscape_view(r.x, r.y, f32(PAM_COLUMN), u.misc.z);
     if (u.state.x == 0) {
         return base;
     }
     let p = vec2<f32>(r.x, f32(PAM_BAND_TOP) + r.y / 1.2);
     let a = u.weights.x;
-    var d = (1.0 - a) * pam_delta(u.slots.x, PAM_CENTRE + (p - PAM_CENTRE) / u.scales.xy);
+    let p0 = PAM_CENTRE + (p - PAM_CENTRE) / u.scales.xy;
+    let p1 = PAM_CENTRE + (p - PAM_CENTRE) / u.scales.zw;
+    var d = (1.0 - a) * pam_delta(u.slots.x, p0);
+    var apart = (1.0 - a) * pam_apart(u.slots.x, p0);
     if (a > 0.0) {
-        d += a * pam_delta(u.slots.y, PAM_CENTRE + (p - PAM_CENTRE) / u.scales.zw);
+        d += a * pam_delta(u.slots.y, p1);
+        apart += a * pam_apart(u.slots.y, p1);
+    }
+    // Under the cloud, the filtered picture for the art (`pam_cover`); the same canvas twice
+    // without art, so nothing changes there.
+    let cover = pam_cover(d.a, apart);
+    if (cover > 0.0) {
+        let x = r.x + f32(PAM_COLUMN);
+        let y = r.y / 1.2;
+        let centre = 160.0 + f32(PAM_COLUMN);
+        let plain = landscape_smooth_canvas_of(pam_plain, x, y, u.misc.z, centre);
+        base += cover * (plain - landscape_smooth_canvas(x, y, u.misc.z, centre));
     }
     // The stars stay at their place in the sky (the frames are scaled, the sky is not): the
     // visibility is read at the unscaled position, blended as the frames are.

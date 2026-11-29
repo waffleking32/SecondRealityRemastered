@@ -5,19 +5,21 @@
 //! the uniform block and the 256-entry palette (written per draw); smooth's
 //! `Rgba16Float` picture and `rotpic` with full mip chains and their
 //! samplers; classic's `R8Uint` index grid, recreated only when the grid's
-//! size changes.
+//! size changes. With the face's replacement art (`assets/art/lens.png`) the
+//! picture is the art and `rotpic` is built from it at the art's scale
+//! ([`crate::textures::rotpic_from_art`]); classic never reads either.
 
 use bytemuck::{Pod, Zeroable};
 use srr_core::Framing;
 use srr_gpu::{COLOR_FORMAT, Gpu, Target, f16::f32_to_f16, srgb};
-use srr_picture::{Enhanced, Enhancer, Input, MaskRule, Palette, art, mips};
+use srr_picture::{Enhanced, Enhancer, Input, MaskRule, Palette, art, mips, validate_art};
 
 use crate::classic::Grid;
 use crate::data::{HEIGHT, WIDTH, data};
 use crate::lens::smooth_centre;
 use crate::palette::{flash_add, lens_fade, whiten};
 use crate::rotozoom::smooth_params;
-use crate::textures::{ROT_SIDE, face_indices, rotpic_linear};
+use crate::textures::{ROT_SIDE, face_indices, rotpic_from_art, rotpic_linear};
 use crate::tilt::tilt_at;
 use crate::timeline::{LENS_START, ROT_START};
 
@@ -92,7 +94,9 @@ pub struct SmoothUniforms {
 }
 
 /// Smooth's uniforms at continuous tick `s` (spec §4.2–§4.6): what the effect draws, the
-/// rotozoomer's plane tilted as [`crate::tilt`] says (review round 5: the default).
+/// rotozoomer's plane tilted as [`crate::tilt`] says (review round 5: the default). `face_scale`
+/// is [`LnszoomPass::face_scale`]: 1, or the art's multiple, which `rotpic` built from the art
+/// shares, so both levels of detail are in the textures' own levels.
 pub fn smooth_uniforms(s: f64, frame: &Framing, face_scale: u32) -> SmoothUniforms {
     smooth_uniforms_with(s, frame, face_scale, true)
 }
@@ -134,7 +138,9 @@ pub fn smooth_uniforms_with(
             u.rot = p.map(|v| v as f32);
             u.flash = flash_add(k) as f32;
             u.whiten = whiten(k) as f32;
-            u.lod_rot = (p[2].hypot(p[3]) / 2048.0 * upp).log2().max(0.0) as f32;
+            u.lod_rot = (p[2].hypot(p[3]) / 2048.0 * upp * f64::from(face_scale))
+                .log2()
+                .max(0.0) as f32;
             if let Some(t) = tilt.then(|| tilt_at(k, frame, upp)).flatten() {
                 u.tilt = [t.tan, t.sec, t.hinge, t.depth].map(|v| v as f32);
                 u.fog = t.fog as f32;
@@ -192,8 +198,20 @@ pub struct LnszoomPass {
 
 impl LnszoomPass {
     /// Builds the pipeline, the buffers, smooth's two textures with their
-    /// samplers and a 1×1 grid.
+    /// samplers and a 1×1 grid. Smooth's face is the bundled replacement art
+    /// (`assets/art/lens.png`) when there is one.
     pub fn new(gpu: &Gpu) -> LnszoomPass {
+        LnszoomPass::with_art(gpu, art::lookup("lens"))
+    }
+
+    /// The same with smooth's face from the replacement-art PNG `art` (and
+    /// `rotpic` built from it), or decoded from the picture's indices when
+    /// `None`.
+    ///
+    /// # Panics
+    ///
+    /// If `art` is not a valid `lens` replacement (`srr_picture::validate_art`).
+    pub fn with_art(gpu: &Gpu, art: Option<&[u8]>) -> LnszoomPass {
         let device = &gpu.device;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("lnszoom"),
@@ -211,9 +229,30 @@ impl LnszoomPass {
         };
         let params = uniform("lnszoom params", std::mem::size_of::<Params>());
         let palette = uniform("lnszoom palette", 256 * 16);
-        let face = decode_face(gpu);
-        let side = ROT_SIDE as usize;
-        let rotpic = upload_mips(gpu, "lnszoom rotpic", &rotpic_linear(), side, side);
+        let (face, rotpic) = match art {
+            Some(png) => {
+                let img = validate_art(
+                    png,
+                    (WIDTH as u32, HEIGHT as u32),
+                    false,
+                    art::allowed_scales("lens"),
+                )
+                .unwrap_or_else(|e| panic!("the face's replacement art is unusable: {e:#}"));
+                let side = (ROT_SIDE * img.scale) as usize;
+                let tile = rotpic_from_art(&img.texels, img.scale);
+                (
+                    Enhanced::from_levels(gpu, &img.levels()),
+                    upload_mips(gpu, "lnszoom rotpic", &tile, side, side),
+                )
+            }
+            None => {
+                let side = ROT_SIDE as usize;
+                (
+                    decode_face(gpu),
+                    upload_mips(gpu, "lnszoom rotpic", &rotpic_linear(), side, side),
+                )
+            }
+        };
         let sampler = |label, mode| {
             device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some(label),
@@ -307,13 +346,14 @@ impl LnszoomPass {
         pass
     }
 
-    /// How many times classic's grid texture has been (re)built since
-    /// `new`: once per change of the grid's size.
-    /// The face texture's scale: 1 without art, else the art's.
+    /// The face texture's scale: 1 without art, else the art's; `rotpic`'s
+    /// is the same.
     pub fn face_scale(&self) -> u32 {
         self.face.scale()
     }
 
+    /// How many times classic's grid texture has been (re)built since
+    /// `new`: once per change of the grid's size.
     pub fn grid_builds(&self) -> u32 {
         self.grid_builds
     }
@@ -542,15 +582,10 @@ fn half_bytes(level: &[[f32; 4]]) -> Vec<u8> {
         .collect()
 }
 
-/// The face, made once: bundled art if any, else the picture's indices
-/// decoded through the palette at their own size, with mips.
+/// The face without art, made once: the picture's indices decoded through
+/// the palette at their own size, with mips.
 fn decode_face(gpu: &Gpu) -> Enhanced {
     let size = (WIDTH as u32, HEIGHT as u32);
-    if let Some(png) = art::lookup("lens") {
-        return Enhanced::from_art(gpu, png, size, false).unwrap_or_else(|e| {
-            panic!("assets/art/lens.png (bundled replacement art) is unusable: {e:#}")
-        });
-    }
     let index = gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("lnszoom face indices"),
         size: extent(size.0, size.1),

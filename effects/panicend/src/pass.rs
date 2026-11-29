@@ -5,18 +5,19 @@
 //! classic's DAC for the current tick; the troll as `srr-picture`'s
 //! `Enhanced` (smooth: TECHNO's painting with its border filled, re-run when
 //! the fade or flash changes, as TECHNO's hand-off frame needs), TECHNO's
-//! stage of it, and the 233×401 `Rgba32Float` prefix sums (the squeeze);
+//! stage of it, and the 233×401 `Rgba32Float` prefix sums (the squeeze;
+//! with replacement art, the art's own, `sums::ArtSums`, 932×1601 at 4x);
 //! classic's current frame, `R8Uint` 320×400, rewritten only when the whole
 //! tick changes.
 
 use srr_core::{Framing, Style};
 use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
-use srr_picture::{Enhanced, Enhancer, Input, MaskRule, Palette, art, stage};
+use srr_picture::{Enhanced, Enhancer, Input, MaskRule, Palette, art, stage, validate_art};
 use techno::pass::troll_transform;
 use techno::troll::{self, HEIGHT, Picture, WIDTH};
 
 use crate::replay::{Frame, LAST_TICK, Replay};
-use crate::sums::{self, BOUNDARIES, COLUMNS};
+use crate::sums::{self, ArtSums, BOUNDARIES, COLUMNS};
 use crate::timeline;
 
 /// The uniform block's `vec4<f32>` slots (see `panicend.wgsl`'s `U`).
@@ -82,7 +83,8 @@ pub fn faded_palette(palette: &[[u8; 3]; 256], f: f32, w: f32) -> [[f32; 3]; 256
 }
 
 /// The uniform block at time `t` (ticks). `is_art`: the troll is replacement
-/// art, faded toward white in the shader instead of through a palette.
+/// art, faded toward white in the shader instead of through a palette, and
+/// squeezed through sums of its own texels, `scale` a picture pixel.
 fn uniforms(
     t: f64,
     frame: &Framing,
@@ -133,7 +135,9 @@ fn uniforms(
         (scale as f32 * view[1] / 0.6).log2()
     };
     u[PHASE] = [phase, b as f32, base_lod, if is_art { 1.0 } else { 0.0 }];
-    u[MEAN] = [mean[0], mean[1], mean[2], 0.0];
+    // w: the sums' texels per picture pixel (the art's multiple, or 1).
+    let sums_scale = if is_art { scale as f32 } else { 1.0 };
+    u[MEAN] = [mean[0], mean[1], mean[2], sums_scale];
     let (w, hgt) = (frame.width as f32, frame.height as f32);
     u[SIZE] = [w, hgt, view[2], w * view[0] + view[2]];
     u
@@ -189,8 +193,27 @@ pub struct PanicendPass {
 
 impl PanicendPass {
     /// Builds the pipeline and uploads the troll's indices and palette, its
-    /// stage, the prefix sums, and an empty classic frame and DAC.
+    /// stage, the prefix sums, and an empty classic frame and DAC. Smooth's
+    /// troll is the bundled replacement art (`assets/art/troll.png`) when
+    /// there is one, as TECHNO's.
     pub fn new(gpu: &Gpu, picture: &Picture, replay: &Replay) -> PanicendPass {
+        PanicendPass::with_art(gpu, picture, replay, art::lookup("troll"))
+    }
+
+    /// The same with smooth's troll from the replacement-art PNG `art`, or
+    /// decoded from the picture's indices when `None`. With art the squeeze's
+    /// prefix sums and the glow's colour are the art's own ([`ArtSums`]), so
+    /// the squeezed troll is the art from the first frame to the last.
+    ///
+    /// # Panics
+    ///
+    /// If `art` is not a valid troll replacement.
+    pub fn with_art(
+        gpu: &Gpu,
+        picture: &Picture,
+        replay: &Replay,
+        art: Option<&[u8]>,
+    ) -> PanicendPass {
         let device = &gpu.device;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("panicend"),
@@ -218,13 +241,13 @@ impl PanicendPass {
         let stage_sampler = stage::sampler(gpu, "panicend troll stage");
         let enhancer = Enhancer::new(gpu);
         let mut runs = 0;
-        let (troll, is_art) = match art::lookup("troll") {
-            Some(png) => (
-                Enhanced::from_art(gpu, png, PICTURE, false).unwrap_or_else(|e| {
-                    panic!("assets/art/troll.png (bundled replacement art) is unusable: {e:#}")
-                }),
-                true,
-            ),
+        let art = art.map(|png| {
+            validate_art(png, PICTURE, false, art::allowed_scales("troll"))
+                .unwrap_or_else(|e| panic!("the troll's replacement art is unusable: {e:#}"))
+        });
+        let art_sums = art.as_ref().map(ArtSums::new);
+        let (troll, is_art) = match &art {
+            Some(image) => (Enhanced::from_levels(gpu, &image.levels()), true),
             None => {
                 let enhanced = Enhanced::new(gpu, PICTURE);
                 let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -256,14 +279,24 @@ impl PanicendPass {
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
+        let (sums, size, mean) = match art_sums {
+            Some(a) => {
+                let size = (a.columns() as u32, a.boundaries() as u32);
+                (a.sums, size, a.mean)
+            }
+            None => (
+                sums::prefix_sums(picture),
+                (COLUMNS as u32, BOUNDARIES as u32),
+                sums::mean_colour(picture),
+            ),
+        };
         let sums_texture = texture(
             gpu,
             "panicend prefix sums",
             wgpu::TextureFormat::Rgba32Float,
-            COLUMNS as u32,
-            BOUNDARIES as u32,
+            size.0,
+            size.1,
         );
-        let sums = sums::prefix_sums(picture);
         write(gpu, &sums_texture, 16, bytemuck::cast_slice(&sums));
         let frame = texture(
             gpu,
@@ -389,7 +422,7 @@ impl PanicendPass {
                     (full_rows(f), dac_entries(&f.dac))
                 })
                 .collect(),
-            mean: sums::mean_colour(picture),
+            mean,
             uploaded: None,
             enhancer,
             troll,

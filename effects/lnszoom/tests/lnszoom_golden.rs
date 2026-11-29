@@ -6,7 +6,10 @@
 //! landscape and portrait, rendered through `LnszoomPass` into a 4-sample
 //! target as the player and export create it (the pass draws single-sample
 //! into the resolved `view`); and the golden-free checks against the CPU
-//! model.
+//! model. The goldens draw the bundled face art (`assets/art/lens.png`) when
+//! there is one; the checks of the original's pixels build the pass without
+//! art (`LnszoomPass::with_art(.., None)`). The art's own checks are in
+//! `art.rs`.
 
 use lnszoom::classic::{classic_frame, classic_grid, grid_for};
 use lnszoom::palette::{classic_palette, to_rgb8};
@@ -147,7 +150,7 @@ fn interior(s: f64, f: f64) -> bool {
 #[test]
 fn smooth_face_is_the_picture() {
     let Some(gpu) = require_adapter() else { return };
-    let mut pass = LnszoomPass::new(&gpu);
+    let mut pass = LnszoomPass::with_art(&gpu, None);
     let (w, h) = (1600u32, 1200u32);
     let d = lnszoom::data::data();
     assert_eq!(
@@ -198,7 +201,7 @@ fn smooth_face_is_the_picture() {
 #[test]
 fn the_rotozoomer_shows_rotpic_pixels() {
     let Some(gpu) = require_adapter() else { return };
-    let mut pass = LnszoomPass::new(&gpu);
+    let mut pass = LnszoomPass::with_art(&gpu, None);
     let (w, h) = (1600u32, 1200u32);
     let frame = framing(w, h);
     let zoom = |tick: i64| {
@@ -287,7 +290,7 @@ const PAINTED: ([f64; 2], [f64; 2]) = ([47.0, 6.0], [283.0, 190.0]);
 #[test]
 fn the_smooth_face_keeps_its_black_border() {
     let Some(gpu) = require_adapter() else { return };
-    let mut pass = LnszoomPass::new(&gpu);
+    let mut pass = LnszoomPass::with_art(&gpu, None);
     let d = lnszoom::data::data();
     assert_eq!(d.palette[0], [0, 0, 0], "index 0 is black");
     for (y, row) in d.picture.chunks(320).take(200).enumerate() {

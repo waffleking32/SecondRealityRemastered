@@ -6,13 +6,18 @@ from its original pixels. Classic never reads them.
 
 ## What ships
 
-Twenty-three files (review round 4, `docs/superpowers/rulings/2026-11-20-review-round4.md`).
-Two are made by `scripts/art/make.sh`:
+Twenty-seven files (review round 4, `docs/superpowers/rulings/2026-11-20-review-round4.md`;
+the troll, the lens face, the landscape band and MNTSCRL's sky from the learned-art round,
+`docs/superpowers/rulings/2026-11-28-learned-art.md`). Six are made by `scripts/art/make.sh`:
 
 | file                  | size        | what                                                       |
 |-----------------------|-------------|------------------------------------------------------------|
 | `hillback-leaves.png` | 1280x800 RGBA | MNTSCRL's leaves (alpha = leaf, the blue fringe clear), xBRZ 4x |
-| `hillback-sky.png`    | 1280x800 RGB  | MNTSCRL's sky, filled under the leaves, de-dithered and upscaled 4x |
+| `hillback-sky.png`    | 1280x800 RGB  | MNTSCRL's sky, filled under the leaves: pixels made square, then Real-ESRGAN `realesr-animevideov3` 4x, flat top restored (learned; the owner's choice) |
+| `troll.png`           | 1280x1600 RGB | TECHNO's and PANICEND's troll: light de-dither, then Real-CUGAN 4x (learned; the owner's choice) |
+| `lens.png`            | 1280x800 RGB  | LNS&ZOOM's face: pixels made square, then Real-ESRGAN `realesr-animevideov3` 4x (learned; the owner's choice) |
+| `hoi.png`             | 1280x300 RGB  | the landscape band (ALKU, U2A, PAM's hold), without its stars: pixels made square, Real-ESRGAN `realesrgan-x4plus` 4x, lanczos to 2x, sky restored (learned; the owner's choice) |
+| `hoi-pam.png`         | 1280x300 RGB  | the same band in PAM's grade, the same recipe: PAM's landscape from the gate |
 
 Round 4 also shipped a `sword.png` for RAYSCRL's strip; review round 5 removed it and its slot
 (`docs/superpowers/rulings/2026-11-26-review-round5.md`, R5-R1): the sword is drawn as its own
@@ -22,6 +27,38 @@ geometry, and classic never reads art.
 
 The two `hillback-*` files go together (one without the other is refused). MNTSCRL fades each
 layer in the shader as the palette fades its group, so the art needs no palette.
+
+TECHNO draws `troll.png` and its flash, and PANICEND squeezes it: the flash and PANICEND's fade
+toward white go on the art's own 6-bit display value exactly as the palette puts them on an
+entry's, and PANICEND's squeeze sums the art's own texels, so the troll is the same picture from
+TECHNO's slide-in to PANICEND's line. Its columns left of 176 and right of 1107 (the picture's
+black border, x 4) are never shown: they hold each row's edge texel, as the smooth pixel picture's
+border does, so the filter reads the painting alone at its edge.
+
+LNS&ZOOM draws `lens.png` as the face in the wipe and under and through the glass ball (the
+ball's tint is the original's arithmetic on the art's display value), and builds the
+rotozoomer's 256x256 tile from it at the art's scale (1024x1024 for 4x;
+`lnszoom::textures::rotpic_from_art`): the original's crop (picture columns 32-287) and row
+mapping (`y·10/11 − 18`, in the art's own rows), so the rotozoomer and its tilted floor show the
+same face. Everything outside the painted area (picture x 47-282, y 6-189, x 4) is pure black, as
+the picture's border is, so the face keeps its black border with black beyond, and the tile's
+edges are black and it repeats without a seam.
+
+`hoi.png` is the landscape band ALKU, U2A and PAM's hold draw (`landscape::LandscapeGpu`): the
+canvas reads it at its 2x level (`canvas::ART_SCALE`), so it is shipped at 2x, 1280x300, the
+level the owner chose ("ESRGAN asp > x4plus > 2x"). It is the band without its stars: the smooth
+style draws them itself (`landscape::stars`). Its flat sky is exactly the canvas's sky colour,
+(0, 0, 12), and its horizon glow is the original's, so the band meets the star-field sky above it
+without a seam; three star-coloured texels on the ridges that are not stars ((282, 98),
+(376, 93), (628, 65) in the 640x150 band) keep their colours. The ground below the band
+continues the band's own last rows (art rows 299 down to 244, mirrored). PAM re-grades the
+landscape by palette index from its gate (`pam::grade`), which no colour mapping of an RGB file
+can do exactly, so `hoi-pam.png` is the same band made by the same recipe from the graded
+picture (`pam::pass::GRADE_ART`); the two go together. PAM's explosion frames are not art: they
+stay the filtered original frames, added as their difference from the filtered original
+background page, which cancels outside the explosion. Under the explosion's cloud the landscape
+is the filtered picture without art, mixed in by the cloud's local density, so the art does not
+show through dense cloud (`pam.wgsl` `pam_cover`).
 
 The other 21, `cred-00.png` ... `cred-20.png` (1280x800, 8x), are the credit pictures as stills
 of the remaster itself, made by `tools/cred-stills` (see "The credit stills" below).
@@ -37,35 +74,120 @@ size below. 8-bit RGB or RGBA, sRGB. Alpha is read for `cred-*` and `hillback-le
 | beglogo, jplogo           | 320x400      | 2 to 8               | no         |
 | troll                     | 320x400      | 2 to 8               | no         |
 | lens                      | 320x200      | 2 to 8               | no         |
-| hoi                       | 640x150      | 2, 4 or 8 only       | no         |
+| hoi, hoi-pam              | 640x150      | 2, 4 or 8 only       | no         |
 | hillback-leaves           | 320x200      | 2 to 8               | yes        |
 | hillback-sky              | 320x200      | 2 to 8               | no         |
 | cred-00 ... cred-20       | 160x100      | 2 to 8               | yes        |
 
-hoi: 2, 4 or 8x only (the canvas reads the band's 2x mip level). Smooth draws the band's stars
+hoi, hoi-pam: 2, 4 or 8x only (the canvas reads the band's 2x mip level). Smooth draws the band's stars
 itself, at the positions found in `HOI.U` (`landscape::stars`), so a `hoi` must be painted without
 its stars (sky where they were), or they show twice. The folder must hold only
 `README.md` and lowercase `<name>.png` files; anything else fails `cargo test -p srr-picture`.
 
 ## Making the shipped files
 
-`XBRZ=/path/to/xbrz-cli scripts/art/make.sh [REVIEW_DIR]` regenerates both:
+`XBRZ=/path/to/xbrz-cli scripts/art/make.sh [REVIEW_DIR]` regenerates `hillback-leaves.png`;
+with `SRR_UPSCALERS=/path/to/upscalers` set it also regenerates `troll.png` (step 4),
+`lens.png` (step 5), `hoi.png` and `hoi-pam.png` (step 6), and `hillback-sky.png` (step 3):
 
 1. `cargo run -p picture-review --release -- DIR` writes the 1x sources to `DIR/art-src/`
-   (`hillback-leaves.png`, `hillback-sky.png`; the code is `mntscrl::art`). The script runs it into a temporary folder unless given `REVIEW_DIR`.
+   (`hillback-leaves.png`, `hillback-sky.png`, the code is `mntscrl::art`; `hoi.png` and
+   `hoi-pam.png`, the landscape band without its stars in HOI's colours and in PAM's grade, 640x150,
+   from `landscape::canvas` and `pam::grade`). The script runs it into a temporary folder unless given `REVIEW_DIR`.
 2. `hillback-leaves`: `xbrz-cli -f 4`. It keeps the alpha channel and blends colour
    weighted by alpha, so the cut-out's edge has no dark or bright rim.
-3. `hillback-sky`: plain xBRZ turns the dithered clouds into contour "worms", so the sky is first
-   de-dithered: ffmpeg `nlmeans` (s=3, p=3, r=7) at 1x, `xbrz-cli -f 6`, a bilateral filter, an
-   area downscale to 4x, then 35 % of the dither's own detail (lanczos 4x of the sky minus
-   lanczos 4x of its de-dithered self) added back.
+3. `hillback-sky` (the learned stage, see step 4 for how it runs; also python3, standard library
+   only). The source is `DIR/art-src/hillback-sky.png` (320x200; the same bytes as the trial's).
+   1. Aspect correction (a picture pixel is 5:6 on screen, 9 x 10.8 at 4K): ffmpeg
+      `scale=iw*5:ih*6:flags=neighbor,format=gbrp,scale=320:240:flags=area+accurate_rnd,format=rgb24`.
+   2. Real-ESRGAN `realesrgan-ncnn-vulkan.exe -n realesr-animevideov3 -s 4` (1280x960).
+   3. ffmpeg `format=gbrp,scale=1280:800:flags=lanczos+accurate_rnd:param0=3,format=rgb24`.
+   4. `scripts/art/sky_top.py`: the flat night sky at the top restored to palette entry 1,
+      (8, 8, 28). The flat sky is the source's texels equal to entry 1 that are 4-connected to
+      row 0 (9,103 texels: rows 0-9 and the flat sky below them). Each 4x pixel there takes entry
+      1 in linear light with weight `clamp((d - 1)/4, 0, 1)`, d its distance in 4x pixels to the
+      nearest texel outside the flat sky; the clouds are the model's.
+   Steps 1-3 reproduce the owner's trial cell "ESRGAN BEST = asp > animevideov3 x4"
+   (`round10/chosen/hillback-sky-trial.png`) byte for byte (the model's output too). Step 4 is the
+   deviation: the model darkened the flat sky to about (8, 8, 26) with a 1-level grain, and in
+   portrait the smooth style continues entry 1 above the picture (ruling MS-P1), so the join
+   would step. 139,566 of 1,024,000 pixels changed, by at most 5 levels, all on flat-sky texels
+   (the weight ramps up over their first texel); the clouds are the trial's, byte for byte.
+   Until the learned-art round this file was round 4's rule-based sky (nlmeans s=3 at 1x,
+   `xbrz-cli -f 6`, bilateral, area to 4x, 35 % of the dither's detail added back); its stair-steps
+   on bright cloud edges are gone in the learned file.
 
 The shipped files were made with ffmpeg 8.0.1 and xbrz-cli 0.3.0; another ffmpeg may round a
 filter differently.
 
+4. `troll` (an optional stage: it needs Windows programs, so it runs only when
+   `SRR_UPSCALERS` names their folder, and otherwise leaves the committed `troll.png` alone).
+   The source is `DIR/src/troll.png` (320x400, the picture with its black border).
+   1. Each row's border, columns 0-43 and 277-319, takes the row's edge texel (column 44 or
+      276): the smooth style's own picture (`techno::troll::painted_indices`). With the black
+      border the model darkens the painting's edge columns (a dark seam on the stage) and
+      brightens a halo inside the right edge.
+   2. Light de-dither: ffmpeg `format=gbrp,nlmeans=s=2:p=3:r=7,format=rgb24` at 1x.
+   3. Real-CUGAN `realcugan-ncnn-vulkan.exe -s 4 -n -1 -m models-se` (4x, no denoise; no aspect
+      correction), straight to 1280x1600.
+   4. The border columns of the result (0-175, 1108-1279) take each row's edge texel again
+      (columns 176 and 1107), so nothing of the model's output there is read.
+   The model's output was the same bytes on every run (RTX 3090). Without step 1 and step 4 the
+   recipe is exactly the owner's trial cell "LIGHT DE-DITHER > CUGAN se 4x no-den"; with them
+   the painting away from its edges differs from that trial by 0.8/255 on average (the `se`
+   models' squeeze-excitation layers see the whole picture), 0.08 % of pixels by more than 8.
+5. `lens` (the same optional stage). The source is `DIR/src/lens.png` (320x200, the whole
+   picture with its black border).
+   1. Aspect correction (a picture pixel is 5:6 on screen): ffmpeg
+      `scale=iw*5:ih*6:flags=neighbor,format=gbrp,scale=320:240:flags=area+accurate_rnd,format=rgb24`
+      (nearest neighbour to 1600x1200, then an area reduction to square pixels, 320x240).
+   2. Real-ESRGAN `realesrgan-ncnn-vulkan.exe -n realesr-animevideov3 -s 4` (1280x960).
+   3. ffmpeg `format=gbrp,scale=1280:800:flags=lanczos+accurate_rnd:param0=3,format=rgb24`
+      (lanczos3 back to the picture's shape at 4x).
+   4. Everything outside the painted area (picture x 47-282, y 6-189; art x 188-1131,
+      y 24-759) is set to black: ffmpeg `crop=944:736:188:24,pad=1280:800:188:24:black`.
+   Steps 1-3 reproduce the owner's trial cell "ESRGAN alt: asp > animevideov3 x4"
+   (`round10/chosen/lens-trial.png`) byte for byte (the model's output was the same bytes on
+   every run, RTX 3090). Step 4 is the one deviation: the model and the lanczos step left a faint
+   rim of up to 6 art texels (1.5 picture pixels) around the stones at the painted area's edge,
+   up to 57/255; 3,431 of the 1,024,000 pixels changed, all outside the painted area.
+6. `hoi` and `hoi-pam` (the same optional stage; also python3, standard library only). The
+   sources are `DIR/art-src/hoi.png` and `DIR/art-src/hoi-pam.png` (640x150, the band without its
+   stars; `hoi.png` is the same bytes as the trial's star-free input).
+   1. Aspect correction (a band texel is 1:2.4 on screen, 6 x 14.4 at 4K): ffmpeg
+      `scale=iw:ih*12:flags=neighbor,format=gbrp,scale=640:360:flags=area+accurate_rnd,format=rgb24`
+      (nearest neighbour to 640x1800, then an area reduction to square pixels, 640x360).
+   2. Real-ESRGAN `realesrgan-ncnn-vulkan.exe -n realesrgan-x4plus -s 4` (2560x1440).
+   3. ffmpeg `format=gbrp,scale=1280:300:flags=lanczos+accurate_rnd:param0=3,format=rgb24`
+      (lanczos3 to the 2x level the canvas reads).
+   4. `scripts/art/hoi_sky.py`: the sky restored. The sky texels are the band's texels with green
+      0 (the flat sky and the horizon glow) and the star-coloured texels touching them (the three
+      ridge texels). Each 2x pixel takes the source there (upscaled by the canvas's own filter, a
+      de-ringed Catmull-Rom in linear light) with weight `clamp((d - 0.5)/2, 0, 1)`, d its
+      distance in 2x pixels to the nearest texel that is not sky, so the sky more than 1.25 texels
+      from the mountains is the source's exactly and the mountains are the model's; the ridge
+      texels' 2x2 blocks are their source colour. The mask is HOI's band for both files.
+   Steps 1-3 reproduce the owner's trial cell "ESRGAN asp > x4plus > 2x"
+   (`round10/chosen/hoi-trial.png`) byte for byte (the model's output too). Step 4 is the
+   deviation: the model lifted the flat sky from (0, 0, 12) to about (0, 3, 17), a seam under the
+   canvas's sky, shifted the glow, and erased or tinted the ridge texels. Against the trial file,
+   250,377 of 384,000 pixels changed, all of them on sky texels but for the three ridge texels'
+   12 pixels; the mountains are the trial's, byte for byte.
+
 **Licence.** xbrz-cli and the xbrz-rs library it uses are GPL-3.0-only. They are only run, offline,
 as a tool; only the images they write are shipped, as data. No xBRZ code is linked into or copied
 into this program, and none may be.
+
+**Learned upscalers.** `troll.png` was made with Real-CUGAN: realcugan-ncnn-vulkan release
+20220728 (Windows build, by nihui; MIT licence) with its bundled `models-se` weights (Real-CUGAN,
+by bilibili; MIT licence), run on an RTX 3090. `lens.png` was made with Real-ESRGAN:
+realesrgan-ncnn-vulkan release 20220424 (Windows build, by xinntao and nihui; BSD-3-Clause
+licence) with its bundled `realesr-animevideov3` weights (Real-ESRGAN, by xinntao; BSD-3-Clause
+licence), on the same card; `hoi.png` and `hoi-pam.png` with the same program and its bundled
+`realesrgan-x4plus` weights (BSD-3-Clause), and `hillback-sky.png` with its `realesr-animevideov3`
+weights again. Like xBRZ, the programs are only run, offline, as tools, and only the
+images they write ship, as data: none of their code or weights is in this repository or the
+executable.
 
 ## The credit stills
 
@@ -79,18 +201,18 @@ writes the PNG: RGB when opaque, else RGBA with straight alpha (premultiplied on
 
 | slot | part | tick | mask | notes |
 |---|---|---|---|---|
-| 00 | alku | 4656 | opaque | Code/Psi/Trug/Wildfire; the original's text was edited |
-| 01 | u2a | 1330 | opaque | the original is staged; the closest pose, three ships in frame |
-| 02 | pam | 324 | opaque | |
+| 00 | alku | 4656 | opaque | Code/Psi/Trug/Wildfire; the original's text was edited; the learned `hoi` band (2026-11-28) |
+| 01 | u2a | 1330 | opaque | the original is staged; the closest pose, three ships in frame; the learned `hoi` band |
+| 02 | pam | 324 | opaque | the explosion (today's filter) over the learned `hoi-pam` landscape |
 | 03 | beglogo | 161 | opaque | |
 | 04 | glenz | 1541 | edge black | |
 | 05 | tunneli | 745 | edge black, soft closing 16 px | the black between dense dots kept |
 | 06 | techno | 647 | opaque | smooth's circles, without the original's aliasing |
 | 07 | techno | 1506 | opaque | |
-| 08 | techno | 3748 | rectangle x 44-277 of 320 | the troll painting without its stage |
-| 09 | mntscrl | 409 | opaque | |
-| 10 | lnszoom | 597 | edge black | no pentagram (edited into the original) |
-| 11 | lnszoom | 2667 | edge black | the tilted floor (R5-L1): faces upright in rows to the horizon |
+| 08 | techno | 3748 | rectangle x 44-277 of 320 | the troll painting without its stage; the learned `troll` (2026-11-28) |
+| 09 | mntscrl | 409 | opaque | the learned `hillback-sky` (2026-11-28) behind the leaves |
+| 10 | lnszoom | 597 | edge black | no pentagram (edited into the original); the learned `lens` face (2026-11-28) |
+| 11 | lnszoom | 2667 | edge black | the tilted floor (R5-L1): faces upright in rows to the horizon, tiled from the learned `lens` |
 | 12 | plzpart | 719 | opaque | the full 4:3 frame (the original is letterboxed) |
 | 13 | plzpart | 3084 | edge black | |
 | 14 | minvball | 1487 | edge black | the ring out on the floor |
@@ -111,6 +233,9 @@ down each column alpha eases from 0 to 1 as a pixel's colour leaves its row's sk
 channel difference 3/255 to 24/255) and never falls again, so the whole sky goes, its bright
 band at the horizon too, the sky's share is taken out of the edge pixels' colour, and nothing
 below the ridge is cut.
+
+Last taken at the learned-art round (2026-11-28): a full re-run there writes all 21 files
+byte for byte as committed.
 
 **These are snapshots.** When a part's smooth look changes, run the tool again, look at the
 pictures, re-bless the CRED smooth goldens (`SRR_BLESS=1 cargo test -p credscrl`) and commit the
