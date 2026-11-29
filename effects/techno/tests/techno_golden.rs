@@ -9,7 +9,7 @@ use srr_core::{Framing, Style};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
 use techno::pass::{TechnoPass, troll_transform};
 use techno::rings;
-use techno::timeline::Timeline;
+use techno::timeline::{Scene, Timeline};
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 const STYLES: [(Style, &str); 2] = [(Style::Smooth, "smooth"), (Style::Classic, "classic")];
@@ -39,6 +39,32 @@ impl Rig {
             gpu,
             timeline,
             pass,
+        })
+    }
+
+    /// The pass with smooth's troll decoded from its indices (the path
+    /// without art).
+    fn index() -> Option<Rig> {
+        let mut rig = Rig::new()?;
+        rig.use_art(None);
+        Some(rig)
+    }
+
+    /// Swaps in a pass whose smooth troll is `art`, or decoded when `None`,
+    /// on the same device.
+    fn use_art(&mut self, art: Option<&[u8]>) {
+        self.pass = TechnoPass::with_art(&self.gpu, self.timeline.picture(), art);
+    }
+
+    /// `scene` drawn in smooth.
+    fn render_scene(&mut self, scene: &Scene, w: u32, h: u32) -> Vec<u8> {
+        let frame = Framing {
+            width: w,
+            height: h,
+        };
+        let (gpu, pass) = (&self.gpu, &mut self.pass);
+        render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
+            pass.draw(gpu, enc, target, scene, &frame, Style::Smooth)
         })
     }
 
@@ -530,7 +556,7 @@ fn assert_troll_on_its_stage(
 /// shape, and what the original shows black is the stage.
 #[test]
 fn the_smooth_troll_keeps_its_border() {
-    let Some(mut rig) = Rig::new() else { return };
+    let Some(mut rig) = Rig::index() else { return };
     let picture = rig.timeline.picture().clone();
     for (w, h) in [(1600, 900), (1200, 900), (900, 900), (900, 1600)] {
         let rgba = rig.render(3600.0, Style::Smooth, w, h);
@@ -544,7 +570,7 @@ fn the_smooth_troll_keeps_its_border() {
 /// 45 six-bit units up.
 #[test]
 fn the_smooth_trolls_border_flashes_with_it() {
-    let Some(mut rig) = Rig::new() else { return };
+    let Some(mut rig) = Rig::index() else { return };
     let picture = rig.timeline.picture().clone();
     let (w, h) = (1600, 900);
     let rgba = rig.render(3498.0, Style::Smooth, w, h);
@@ -556,7 +582,7 @@ fn the_smooth_trolls_border_flashes_with_it() {
 /// that is inside the frame (JPLOGO's entry rule). At 3480 `xpos` is 144.
 #[test]
 fn the_smooth_troll_slides_in_on_its_stage() {
-    let Some(mut rig) = Rig::new() else { return };
+    let Some(mut rig) = Rig::index() else { return };
     let picture = rig.timeline.picture().clone();
     let (w, h) = (1600, 900);
     let k = troll_transform(&Framing {
@@ -584,7 +610,7 @@ fn the_smooth_troll_slides_in_on_its_stage() {
 /// painting's edge columns are `the_smooth_troll_keeps_its_border`'s.
 #[test]
 fn the_smooth_troll_is_its_pixels() {
-    let Some(mut rig) = Rig::new() else { return };
+    let Some(mut rig) = Rig::index() else { return };
     let picture = rig.timeline.picture().clone();
     let (w, h) = (1500u32, 1125u32);
     let rgba = rig.render(3600.0, Style::Smooth, w, h);
@@ -630,7 +656,7 @@ fn the_smooth_troll_is_its_pixels() {
 /// changes: 3000 and 3000 (0, no run), 3500 (39), 3500.5 (37.5), 3600 (0).
 #[test]
 fn the_flash_reruns_the_enhancer_only_while_it_changes() {
-    let Some(mut rig) = Rig::new() else { return };
+    let Some(mut rig) = Rig::index() else { return };
     assert_eq!(rig.pass.runs(), 1, "new runs once");
     for tick in [3000.0, 3000.0, 3500.0, 3500.5, 3600.0] {
         rig.render(tick, Style::Smooth, 320, 180);
@@ -641,8 +667,250 @@ fn the_flash_reruns_the_enhancer_only_while_it_changes() {
 /// A classic draw between two smooth draws of one tick changes nothing.
 #[test]
 fn a_classic_draw_between_smooth_draws_is_harmless() {
-    let Some(mut rig) = Rig::new() else { return };
+    let Some(mut rig) = Rig::index() else { return };
     let first = rig.render(3500.0, Style::Smooth, 320, 180);
     rig.render(3500.0, Style::Classic, 320, 180);
     assert!(rig.render(3500.0, Style::Smooth, 320, 180) == first);
+}
+
+/// A square frame where a troll column is 10 output pixels and a row 6:
+/// `troll_transform` maps output pixel (px, py) to unit 40 + px/10, row
+/// py/6. Replacement art at 4x is magnified there (level 0), so a pixel well
+/// inside a picture pixel reads that pixel's art texels alone.
+const SQUARE: (u32, u32) = (2400, 2400);
+
+/// The troll's fade levels the art tests use: none, the first steps, the
+/// middle of the fade and its start (45, the flash).
+const FADES: [f64; 6] = [0.0, 1.5, 9.0, 24.0, 37.5, 45.0];
+
+fn at_rest(fade: f64) -> Scene {
+    Scene::Troll { slide: 0.0, fade }
+}
+
+/// The troll's own picture as 4x replacement art (`troll::painted_rgba`).
+fn nearest_art(picture: &techno::troll::Picture) -> Vec<u8> {
+    srr_picture::art::nearest_png(320, 400, &techno::troll::painted_rgba(picture), 4)
+}
+
+/// The source position (column, row) of output pixel (px, py)'s centre in
+/// the `SQUARE` frame at rest.
+fn square_source(px: usize, py: usize) -> (f64, f64) {
+    let k = troll_transform(&Framing {
+        width: SQUARE.0,
+        height: SQUARE.1,
+    })
+    .map(f64::from);
+    (
+        (px as f64 + 0.5) * k[0] + k[2],
+        ((py as f64 + 0.5) * k[1] + k[3]) / 0.6,
+    )
+}
+
+/// The flash on replacement art is the palette's: the 6-bit offset on the
+/// art's own display value, `decode6(min(encode6(own) + fade, 63))` (it was
+/// added in linear light, an approximation). Art that is the troll itself
+/// (4x, nearest) is drawn at rest under each fade level; every output pixel
+/// whose centre is in the middle quarter of a painted pixel on both axes
+/// (there all the filter's taps read that pixel's art texels) is the
+/// palette's colour plus the fade within one 8-bit level, as the index
+/// path's own pixel is.
+#[test]
+fn the_art_takes_the_palettes_fade_exactly() {
+    let Some(mut rig) = Rig::index() else { return };
+    let picture = rig.timeline.picture().clone();
+    let (w, h) = SQUARE;
+    let index: Vec<Vec<u8>> = FADES
+        .iter()
+        .map(|&f| rig.render_scene(&at_rest(f), w, h))
+        .collect();
+    let art = nearest_art(&picture);
+    rig.use_art(Some(&art));
+    for (&fade, index) in FADES.iter().zip(&index) {
+        let rgba = rig.render_scene(&at_rest(fade), w, h);
+        let mut checked = 0;
+        for py in (0..h as usize).step_by(2) {
+            for px in 0..w as usize {
+                let (sx, sy) = square_source(px, py);
+                let middle = |s: f64| (0.375..0.625).contains(&(s - s.floor()));
+                if !(44.0..277.0).contains(&sx) || !(0.0..400.0).contains(&sy) {
+                    continue;
+                }
+                if !middle(sx) || !middle(sy) {
+                    continue;
+                }
+                let entry =
+                    picture.palette[usize::from(picture.pixels[sy as usize * 320 + sx as usize])];
+                let got = pixel(&rgba, w, px, py);
+                let theirs = pixel(index, w, px, py);
+                for c in 0..3 {
+                    let v = (f64::from(entry[c]) + fade).min(63.0) / 63.0;
+                    let want = (255.0 * srgb::encode(srgb::decode(v as f32))).round();
+                    assert!(
+                        (f32::from(got[c]) - want).abs() <= 1.0 && got[c].abs_diff(theirs[c]) <= 1,
+                        "fade {fade} ({px}, {py}) source ({sx:.3}, {sy:.3}): art {got:?}, \
+                         index {theirs:?}, want {want} in {c}"
+                    );
+                }
+                checked += 1;
+            }
+        }
+        assert!(checked > 50_000, "fade {fade}: {checked} pixels checked");
+    }
+}
+
+/// `rgba` (w × h) averaged over kx × ky blocks.
+fn reduce(rgba: &[u8], w: u32, h: u32, kx: u32, ky: u32) -> Vec<u8> {
+    let (rw, rh) = (w / kx, h / ky);
+    let mut out = Vec::with_capacity((rw * rh * 4) as usize);
+    for y in 0..rh {
+        for x in 0..rw {
+            let mut sum = [0u32; 4];
+            for dy in 0..ky {
+                for dx in 0..kx {
+                    let at = (((y * ky + dy) * w + x * kx + dx) * 4) as usize;
+                    for (c, v) in sum.iter_mut().enumerate() {
+                        *v += u32::from(rgba[at + c]);
+                    }
+                }
+            }
+            out.extend(sum.map(|v| (v as f32 / (kx * ky) as f32).round() as u8));
+        }
+    }
+    out
+}
+
+/// The art path draws the index path's troll (MNTSCRL's art test, for the
+/// troll): art that is the picture itself (4x, nearest) against the decoded
+/// picture, at rest under every fade level, in the `SQUARE` frame, both
+/// reduced to 1x (a 10 × 6 block per picture pixel). Over the painting the
+/// blocks agree: at most 3 % differ by more than 3 levels, none by more than
+/// 20, and no fade adds more than half a point to the unfaded share. (The art
+/// is filtered and the index path sharp, so where neighbouring pixels differ
+/// a block's 8-bit average mixes them a little differently: measured 2.6 %,
+/// worst 18, at every fade; the fade itself adds nothing.)
+#[test]
+fn the_art_path_is_the_index_path() {
+    let Some(mut rig) = Rig::index() else { return };
+    let picture = rig.timeline.picture().clone();
+    let (w, h) = SQUARE;
+    let index: Vec<Vec<u8>> = FADES
+        .iter()
+        .map(|&f| rig.render_scene(&at_rest(f), w, h))
+        .collect();
+    let art = nearest_art(&picture);
+    rig.use_art(Some(&art));
+    let mut first = None;
+    for (&fade, index) in FADES.iter().zip(&index) {
+        let rgba = rig.render_scene(&at_rest(fade), w, h);
+        let (a, b) = (reduce(index, w, h, 10, 6), reduce(&rgba, w, h, 10, 6));
+        let (mut n, mut off, mut worst) = (0usize, 0usize, 0u8);
+        for by in 0..(h / 6) as usize {
+            for bx in 0..(w / 10) as usize {
+                // Block bx is source column 40 + bx.
+                if !(44..=276).contains(&(bx + 40)) {
+                    continue;
+                }
+                let at = (by * (w / 10) as usize + bx) * 4;
+                let d = (0..3).map(|c| a[at + c].abs_diff(b[at + c])).max().unwrap();
+                n += 1;
+                off += usize::from(d > 3);
+                worst = worst.max(d);
+            }
+        }
+        let share = off as f64 / n as f64;
+        eprintln!(
+            "fade {fade}: at 1x {:.3} % of {n} blocks off by more than 3, worst {worst}",
+            100.0 * share
+        );
+        let unfaded = *first.get_or_insert(share);
+        assert!(
+            share <= 0.03 && worst <= 20 && share <= unfaded + 0.005,
+            "fade {fade}: {share} off (unfaded {unfaded}), worst {worst}"
+        );
+    }
+}
+
+/// The shipped troll (`assets/art/troll.png`) sits on the stage as the
+/// pixel picture does: at rest in 16:9 and 9:16, the stage beside the
+/// painting is the index path's (within one level), and the painting's edge
+/// is no darker or brighter than the pixel picture's. On every row the two
+/// output pixels just inside each edge, averaged over the rows, are within 4
+/// luma levels of the index path's (an upscale that took the picture's black
+/// border into the painting's edge columns would show a dark seam there).
+#[test]
+fn the_bundled_troll_sits_on_its_stage() {
+    if srr_picture::art::lookup("troll").is_none() {
+        return;
+    }
+    let Some(mut rig) = Rig::new() else { return };
+    let mut index = Rig::index().expect("an adapter");
+    let luma =
+        |p: [u8; 3]| 0.2126 * f64::from(p[0]) + 0.7152 * f64::from(p[1]) + 0.0722 * f64::from(p[2]);
+    for (w, h) in [(1600u32, 900u32), (900, 1600)] {
+        let ours = rig.render(3600.0, Style::Smooth, w, h);
+        let theirs = index.render(3600.0, Style::Smooth, w, h);
+        let k = troll_transform(&Framing {
+            width: w,
+            height: h,
+        })
+        .map(f64::from);
+        // Output column of unit x.
+        let col = |x: f64| ((x - k[2]) / k[0]) as i64;
+        let (left, right) = (col(44.0), col(277.0));
+        let mut sums = [[0.0f64; 2]; 2];
+        let mut rows = 0;
+        for py in 0..h as usize {
+            let sy = ((py as f64 + 0.5) * k[1] + k[3]) / 0.6;
+            if !(1.0..399.0).contains(&sy) {
+                continue;
+            }
+            rows += 1;
+            for (side, inside) in [(0, [left + 1, left + 2]), (1, [right - 2, right - 1])] {
+                for px in inside {
+                    if !(0..i64::from(w)).contains(&px) {
+                        continue;
+                    }
+                    let px = px as usize;
+                    sums[side][0] += luma(pixel(&ours, w, px, py));
+                    sums[side][1] += luma(pixel(&theirs, w, px, py));
+                }
+            }
+            for px in [left - 2, left - 1, right + 1, right + 2] {
+                if (0..i64::from(w)).contains(&px) {
+                    let (a, b) = (
+                        pixel(&ours, w, px as usize, py),
+                        pixel(&theirs, w, px as usize, py),
+                    );
+                    for c in 0..3 {
+                        assert!(
+                            a[c].abs_diff(b[c]) <= 1,
+                            "{w}x{h} ({px}, {py}): stage {a:?} vs the index path's {b:?}"
+                        );
+                    }
+                }
+            }
+        }
+        assert!(rows > 100, "{w}x{h}: {rows} rows");
+        for (side, [a, b]) in sums.iter().enumerate() {
+            let (a, b) = (a / (2 * rows) as f64, b / (2 * rows) as f64);
+            eprintln!("{w}x{h} edge {side}: art {a:.2}, pixels {b:.2}");
+            assert!(
+                (a - b).abs() <= 4.0,
+                "{w}x{h} edge {side}: the art's edge luma {a:.2}, the pixels' {b:.2}"
+            );
+        }
+    }
+}
+
+/// Replacement art has no palette: the enhancer never runs on it, not even
+/// through the flash.
+#[test]
+fn art_never_runs_the_enhancer() {
+    let Some(mut rig) = Rig::index() else { return };
+    let art = nearest_art(rig.timeline.picture());
+    rig.use_art(Some(&art));
+    for tick in [3000.0, 3500.0, 3500.5, 3600.0] {
+        rig.render(tick, Style::Smooth, 320, 180);
+    }
+    assert_eq!(rig.pass.runs(), 0);
 }

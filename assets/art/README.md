@@ -6,13 +6,15 @@ from its original pixels. Classic never reads them.
 
 ## What ships
 
-Twenty-three files (review round 4, `docs/superpowers/rulings/2026-11-20-review-round4.md`).
-Two are made by `scripts/art/make.sh`:
+Twenty-four files (review round 4, `docs/superpowers/rulings/2026-11-20-review-round4.md`;
+the troll from the learned-art round, `docs/superpowers/rulings/2026-11-28-learned-art.md`).
+Three are made by `scripts/art/make.sh`:
 
 | file                  | size        | what                                                       |
 |-----------------------|-------------|------------------------------------------------------------|
 | `hillback-leaves.png` | 1280x800 RGBA | MNTSCRL's leaves (alpha = leaf, the blue fringe clear), xBRZ 4x |
 | `hillback-sky.png`    | 1280x800 RGB  | MNTSCRL's sky, filled under the leaves, de-dithered and upscaled 4x |
+| `troll.png`           | 1280x1600 RGB | TECHNO's and PANICEND's troll: light de-dither, then Real-CUGAN 4x (learned; the owner's choice) |
 
 Round 4 also shipped a `sword.png` for RAYSCRL's strip; review round 5 removed it and its slot
 (`docs/superpowers/rulings/2026-11-26-review-round5.md`, R5-R1): the sword is drawn as its own
@@ -22,6 +24,13 @@ geometry, and classic never reads art.
 
 The two `hillback-*` files go together (one without the other is refused). MNTSCRL fades each
 layer in the shader as the palette fades its group, so the art needs no palette.
+
+TECHNO draws `troll.png` and its flash, and PANICEND squeezes it: the flash and PANICEND's fade
+toward white go on the art's own 6-bit display value exactly as the palette puts them on an
+entry's, and PANICEND's squeeze sums the art's own texels, so the troll is the same picture from
+TECHNO's slide-in to PANICEND's line. Its columns left of 176 and right of 1107 (the picture's
+black border, x 4) are never shown: they hold each row's edge texel, as the smooth pixel picture's
+border does, so the filter reads the painting alone at its edge.
 
 The other 21, `cred-00.png` ... `cred-20.png` (1280x800, 8x), are the credit pictures as stills
 of the remaster itself, made by `tools/cred-stills` (see "The credit stills" below).
@@ -49,7 +58,8 @@ its stars (sky where they were), or they show twice. The folder must hold only
 
 ## Making the shipped files
 
-`XBRZ=/path/to/xbrz-cli scripts/art/make.sh [REVIEW_DIR]` regenerates both:
+`XBRZ=/path/to/xbrz-cli scripts/art/make.sh [REVIEW_DIR]` regenerates the two `hillback-*`
+files; with `SRR_UPSCALERS=/path/to/upscalers` set it also regenerates `troll.png` (step 4):
 
 1. `cargo run -p picture-review --release -- DIR` writes the 1x sources to `DIR/art-src/`
    (`hillback-leaves.png`, `hillback-sky.png`; the code is `mntscrl::art`). The script runs it into a temporary folder unless given `REVIEW_DIR`.
@@ -63,9 +73,32 @@ its stars (sky where they were), or they show twice. The folder must hold only
 The shipped files were made with ffmpeg 8.0.1 and xbrz-cli 0.3.0; another ffmpeg may round a
 filter differently.
 
+4. `troll` (an optional stage: it needs Windows programs, so it runs only when
+   `SRR_UPSCALERS` names their folder, and otherwise leaves the committed `troll.png` alone).
+   The source is `DIR/src/troll.png` (320x400, the picture with its black border).
+   1. Each row's border, columns 0-43 and 277-319, takes the row's edge texel (column 44 or
+      276): the smooth style's own picture (`techno::troll::painted_indices`). With the black
+      border the model darkens the painting's edge columns (a dark seam on the stage) and
+      brightens a halo inside the right edge.
+   2. Light de-dither: ffmpeg `format=gbrp,nlmeans=s=2:p=3:r=7,format=rgb24` at 1x.
+   3. Real-CUGAN `realcugan-ncnn-vulkan.exe -s 4 -n -1 -m models-se` (4x, no denoise; no aspect
+      correction), straight to 1280x1600.
+   4. The border columns of the result (0-175, 1108-1279) take each row's edge texel again
+      (columns 176 and 1107), so nothing of the model's output there is read.
+   The model's output was the same bytes on every run (RTX 3090). Without step 1 and step 4 the
+   recipe is exactly the owner's trial cell "LIGHT DE-DITHER > CUGAN se 4x no-den"; with them
+   the painting away from its edges differs from that trial by 0.8/255 on average (the `se`
+   models' squeeze-excitation layers see the whole picture), 0.08 % of pixels by more than 8.
+
 **Licence.** xbrz-cli and the xbrz-rs library it uses are GPL-3.0-only. They are only run, offline,
 as a tool; only the images they write are shipped, as data. No xBRZ code is linked into or copied
 into this program, and none may be.
+
+**Learned upscalers.** `troll.png` was made with Real-CUGAN: realcugan-ncnn-vulkan release
+20220728 (Windows build, by nihui; MIT licence) with its bundled `models-se` weights (Real-CUGAN,
+by bilibili; MIT licence), run on an RTX 3090. Like xBRZ, the program is only run, offline, as a
+tool, and only the image it writes ships, as data: none of its code or weights is in this
+repository or the executable.
 
 ## The credit stills
 

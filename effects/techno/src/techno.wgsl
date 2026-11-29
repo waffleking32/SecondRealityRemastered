@@ -361,10 +361,11 @@ fn troll_smooth(p: vec2<f32>) -> vec3<f32> {
         let at = vec2<f32>(clamp(t.x, PAINTED_LO.x + inset, PAINTED_HI.x - inset), t.y);
         let uv = at / TROLL_SIZE;
         var own = picture_pixels(troll_tex, troll_sampler, uv, fw, u.troll.w, TROLL_SIZE).rgb;
-        // Replacement art has no palette to flash: the 6-bit offset is added
-        // in linear light instead.
+        // Replacement art has no palette to flash: the 6-bit offset goes on
+        // the art's own display value, as the palette puts it on an entry's
+        // (`decode6` clamps at 63).
         if (u.misc.w > 0.5) {
-            own += srgb_decode(vec3<f32>(u.troll.y / 63.0));
+            own = decode6(63.0 * srgb_encode(clamp(own, vec3<f32>(0.0), vec3<f32>(1.0))) + u.troll.y);
         }
         c = mix(c, clamp(own, vec3<f32>(0.0), vec3<f32>(1.0)), cover);
     }
