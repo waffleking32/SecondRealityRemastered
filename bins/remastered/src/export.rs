@@ -10,7 +10,7 @@
 //!   blocks on the device, the channel blocks on the writer. Written frames' buffers go back to
 //!   the ring to be refilled, and the pipe to ffmpeg is widened to 1 MiB on Linux (spec
 //!   `2026-11-29-demo-sequence-design.md` §7: 32 to about 80 fps at 4K).
-//! - `--dither` applies only when given (ruling DS7), temporal keyed on the frame index.
+//! - `--dither` applies only when given (ruling DS11), temporal keyed on the frame index.
 //! - At the end a line says where the time went (render, GPU wait, unpack, hand-off, writer).
 //! - ffmpeg's stderr is read on its own thread into a ring of its last 20 lines, quoted in any
 //!   error.
@@ -77,6 +77,41 @@ impl DitherMode {
     }
 }
 
+/// `--pix-fmt`: the video's pixel format.
+///
+/// The frames are 8-bit RGB either way; 10 bits keep what the encoder does to a dithered
+/// gradient's noise from turning it back into bands (spec `2026-11-29-demo-sequence-design.md`
+/// §7: the grey plasma's bands, dithered, were 29-53 px wide after 8-bit encodes and 5-9 px
+/// after 10-bit ones, the source's 5.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, clap::ValueEnum)]
+pub enum PixFmt {
+    /// 8-bit 4:2:0, which every player shows.
+    #[default]
+    #[value(name = "yuv420p")]
+    Yuv420p,
+    /// 10-bit 4:2:0 (HEVC Main 10; `p010le` for NVENC, which has no H.264 10-bit).
+    #[value(name = "yuv420p10le")]
+    Yuv420p10le,
+}
+
+impl PixFmt {
+    /// The format the scale filter converts to.
+    fn filter(self) -> &'static str {
+        match self {
+            PixFmt::Yuv420p => "yuv420p",
+            PixFmt::Yuv420p10le => "yuv420p10le",
+        }
+    }
+
+    /// The format the encoder is given: NVENC takes 10 bits as `p010le`.
+    fn encoder(self, codec: &str) -> &'static str {
+        match self {
+            PixFmt::Yuv420p10le if codec.contains("nvenc") => "p010le",
+            other => other.filter(),
+        }
+    }
+}
+
 /// Where the frames go.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Output {
@@ -106,6 +141,8 @@ pub struct Job {
     /// `--dither` for an export: [`DitherMode::Off`] (the plain frames, as goldens have them)
     /// unless asked; temporal is keyed on the export's frame index, so runs are reproducible.
     pub dither: DitherMode,
+    /// `--pix-fmt`: 8-bit unless asked.
+    pub pix_fmt: PixFmt,
 }
 
 /// The effect time, in seconds, of tick `tick`: the smallest `f64` whose
@@ -191,6 +228,11 @@ pub fn ffmpeg_args(job: &Job, wav: &Path, codec: &Codec) -> anyhow::Result<Vec<S
     let codec = &codec.name;
     let quality = job.crf.unwrap_or(DEFAULT_QUALITY).to_string();
     let (w, h) = job.size;
+    let filter = format!(
+        "scale=out_color_matrix=bt709:out_range=tv,format={},\
+         setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv",
+        job.pix_fmt.filter()
+    );
     let mut args: Vec<String> = [
         "-hide_banner",
         "-nostats",
@@ -215,8 +257,7 @@ pub fn ffmpeg_args(job: &Job, wav: &Path, codec: &Codec) -> anyhow::Result<Vec<S
         // is never used; setparams tags the frames, since some encoders (NVENC) take the
         // primaries and transfer only from the frames, not from the -color_* options.
         "-vf",
-        "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,\
-         setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv",
+        &filter,
         "-c:v",
         codec,
     ]
@@ -235,7 +276,7 @@ pub fn ffmpeg_args(job: &Job, wav: &Path, codec: &Codec) -> anyhow::Result<Vec<S
         &mut args,
         &[
             "-pix_fmt",
-            "yuv420p",
+            job.pix_fmt.encoder(codec),
             "-colorspace",
             "bt709",
             "-color_primaries",
@@ -258,7 +299,10 @@ pub fn ffmpeg_args(job: &Job, wav: &Path, codec: &Codec) -> anyhow::Result<Vec<S
         }
         push(&mut args, &["-movflags", "+faststart"]);
     }
-    push(&mut args, &["-c:a", "aac", "-b:a", "320k", "-shortest"]);
+    // No `-shortest`: the WAV is exactly as long as the frames (ruling DS6), and `-shortest`
+    // makes ffmpeg hold `-shortest_buf_duration` (10 s) of frames, 15 GB at 4K 60 fps in 10 bits
+    // (ruling DS13).
+    push(&mut args, &["-c:a", "aac", "-b:a", "320k"]);
     args.push(out.to_string_lossy().into_owned());
     Ok(args)
 }
@@ -476,7 +520,7 @@ pub fn run_with_path(job: &Job, entry: &EffectEntry, path: Option<&OsStr>) -> an
         "nothing to export: the duration is {duration} s"
     );
     let frames = frame_count(duration, job.fps);
-    // The audio covers every frame, so `-shortest` never cuts the last one.
+    // The audio is exactly as long as the frames.
     let audio_seconds = frames as f64 / f64::from(job.fps);
     let module = assets::module(entry.music.song)
         .with_context(|| format!("no embedded module {}", entry.music.song))?;
@@ -870,6 +914,7 @@ mod tests {
             limit_seconds: None,
             at_tick: None,
             dither: DitherMode::Off,
+            pix_fmt: PixFmt::Yuv420p,
         }
     }
 
@@ -970,7 +1015,8 @@ mod tests {
             args.windows(2).any(|w| w == ["-pix_fmt", "yuv420p"]),
             "{args:?}"
         );
-        assert!(args.iter().any(|a| a == "-shortest"));
+        // The streams are equally long by construction; `-shortest` would buffer 10 s of frames.
+        assert!(!args.iter().any(|a| a == "-shortest"));
         assert_eq!(args.last().map(String::as_str), Some("out/plz.mp4"));
     }
 
@@ -994,6 +1040,33 @@ mod tests {
         let args = args_for(&j, WITHOUT_NVENC).unwrap();
         assert_eq!(after(&args, "-c:v"), Some("h264_nvenc"));
         assert_eq!(after(&args, "-cq"), Some("22"));
+    }
+
+    #[test]
+    fn ten_bit_converts_to_10_bits_and_nvenc_takes_p010() {
+        let mut j = job((3840, 2160));
+        // The default is 8-bit, as it always was.
+        let args = args_for(&j, WITH_NVENC).unwrap();
+        assert_eq!(after(&args, "-pix_fmt"), Some("rgba"));
+        assert!(args.windows(2).any(|w| w == ["-pix_fmt", "yuv420p"]));
+        assert!(after(&args, "-vf").unwrap().contains("format=yuv420p,"));
+        j.pix_fmt = PixFmt::Yuv420p10le;
+        let args = args_for(&j, WITH_NVENC).unwrap();
+        assert_eq!(after(&args, "-c:v"), Some("hevc_nvenc"));
+        assert!(after(&args, "-vf").unwrap().contains("format=yuv420p10le,"));
+        assert!(
+            args.windows(2).any(|w| w == ["-pix_fmt", "p010le"]),
+            "{args:?}"
+        );
+        assert!(!args.windows(2).any(|w| w == ["-pix_fmt", "yuv420p"]));
+        for codec in ["libx265", "libx264"] {
+            j.codec = Some(codec.into());
+            let args = args_for(&j, WITH_NVENC).unwrap();
+            assert!(
+                args.windows(2).any(|w| w == ["-pix_fmt", "yuv420p10le"]),
+                "{codec}: {args:?}"
+            );
+        }
     }
 
     #[test]

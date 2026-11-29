@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use clap::Parser;
-use remastered::export::{Job, Output};
+use remastered::export::{Job, Output, PixFmt};
 use remastered::registry::{self, EffectEntry};
 use remastered::sequence::{self, Sequence};
 use srr_core::Style;
@@ -65,14 +65,15 @@ pub struct Cli {
     /// Dither against 8-bit banding: off, static or temporal. In the window the default is
     /// temporal with --style smooth, off with --style classic. --export and --frames are not
     /// dithered unless this is given; their temporal pattern follows the frame number, so an
-    /// export is the same on every run (for a video upload: --dither temporal).
+    /// export is the same on every run (for a video upload: --dither static with --pix-fmt
+    /// yuv420p10le).
     #[arg(long, value_enum)]
     pub dither: Option<DitherMode>,
 
     /// Bits per channel of the window's surface: auto (10 where the surface offers them, else
     /// 8, with a dither of one 8-bit step unless the display reports 10 bits), 8, or 10 (a
     /// display known to show 10 bits: a dither of one 10-bit step; bands there mean it does
-    /// not). Exports are always 8-bit.
+    /// not). Exported frames are 8-bit (see --pix-fmt for the video).
     #[arg(long, value_enum, default_value = "auto")]
     pub bit_depth: BitDepth,
 
@@ -99,6 +100,11 @@ pub struct Cli {
     /// Export constant rate factor.
     #[arg(long)]
     pub crf: Option<u32>,
+
+    /// Export video pixel format: yuv420p (8-bit, default) or yuv420p10le (10-bit; with --dither, it
+    /// keeps the dither through the encoder, where 8 bits lets slow gradients band again).
+    #[arg(long, value_enum, default_value = "yuv420p")]
+    pub pix_fmt: PixFmt,
 
     /// Write PNG frames into this directory instead of a video.
     #[arg(long)]
@@ -193,6 +199,7 @@ impl Cli {
             at_tick: self.at,
             // Off unless asked for: unlike the window, an export only dithers on request.
             dither: self.dither.unwrap_or(DitherMode::Off),
+            pix_fmt: self.pix_fmt,
         })
     }
 }
@@ -453,6 +460,22 @@ mod tests {
             DitherMode::Temporal.at((1 << 32) + 5),
             Dither::On { phase: 5 }
         );
+    }
+
+    #[test]
+    fn the_pix_fmt_is_8_bit_unless_asked() {
+        let job = |more: &[&str]| {
+            let mut all = vec!["remastered", "--export", "a.mp4"];
+            all.extend_from_slice(more);
+            Cli::try_parse_from(all).map(|c| c.export_job(None).unwrap().pix_fmt)
+        };
+        assert_eq!(job(&[]).unwrap(), PixFmt::Yuv420p);
+        assert_eq!(job(&["--pix-fmt", "yuv420p"]).unwrap(), PixFmt::Yuv420p);
+        assert_eq!(
+            job(&["--pix-fmt", "yuv420p10le"]).unwrap(),
+            PixFmt::Yuv420p10le
+        );
+        assert!(job(&["--pix-fmt", "p010le"]).is_err());
     }
 
     #[test]

@@ -27,6 +27,7 @@ fn job(size: (u32, u32), fps: u32, seconds: f64, out: Output) -> Job {
         limit_seconds: Some(seconds),
         at_tick: None,
         dither: DitherMode::Off,
+        pix_fmt: export::PixFmt::Yuv420p,
     }
 }
 
@@ -114,7 +115,7 @@ fn alku_exports_are_deterministic() {
     assert!(runs[0].1 == runs[1].1, "the two exports' WAVs differ");
 }
 
-/// `--dither` reaches exports (ruling DS7): static adds the phase-0 pattern to every frame,
+/// `--dither` reaches exports (ruling DS11): static adds the phase-0 pattern to every frame,
 /// temporal moves it with the export's frame index (so its frame 0 is static's), off is the
 /// plain frame; the noise is at most a step or two; and a temporal export is the same on every
 /// run. The grey plasma, whose slow gradient bands without it.
@@ -521,6 +522,94 @@ fn a_demo_export_starts_the_next_song_at_a_stretch_boundary() {
     let glenz = own("glenz", 1.0);
     assert_eq!(&wav[44..44 + b * 4], &beg[44..44 + b * 4]);
     assert_eq!(&wav[44 + b * 4..], &glenz[44..][..(3 * 48_000 - b) * 4]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The muxed track of a demo video is the sequence's music in step with the frames: AAC at
+/// 48 kHz stereo, both streams starting at 0 and as long as the frames, and the decoded sound
+/// lines up with the `--frames` WAV (the sequencer's runs, tested sample for sample above) with
+/// no lag, so the encoder's priming is trimmed and nothing drifts.
+#[test]
+fn a_demo_videos_sound_is_in_step_with_its_frames() {
+    if !has("ffmpeg") || !has("ffprobe") {
+        eprintln!("skipped: no ffmpeg/ffprobe on PATH");
+        return;
+    }
+    let Some(_gpu) = require_adapter() else {
+        return;
+    };
+    let seq = Sequence::from_start("beglogo").unwrap();
+    let dir = scratch("demo-av");
+    let out = dir.join("demo.mp4");
+    let mut j = job((32, 18), 10, 3.0, Output::Video(out.clone()));
+    j.codec = Some("libx264".into());
+    assert_eq!(export::run_sequence(&j, &seq).unwrap(), 30);
+    let frames = dir.join("frames");
+    j.out = Output::Frames(frames.clone());
+    assert_eq!(export::run_sequence(&j, &seq).unwrap(), 30);
+
+    let o = Command::new("ffprobe")
+        .args([
+            "-v",
+            "error",
+            "-show_entries",
+            "stream=codec_type,codec_name,sample_rate,channels,start_time,duration",
+            "-of",
+            "csv=p=0",
+        ])
+        .arg(&out)
+        .output()
+        .unwrap();
+    let streams = String::from_utf8(o.stdout).unwrap();
+    let lines: Vec<&str> = streams.lines().collect();
+    assert_eq!(
+        lines,
+        [
+            "h264,video,0.000000,3.000000",
+            "aac,audio,48000,2,0.000000,3.000000"
+        ],
+        "{streams}"
+    );
+
+    let decoded = Command::new("ffmpeg")
+        .args(["-v", "error", "-i"])
+        .arg(&out)
+        .args(["-map", "0:a", "-f", "s16le", "-ac", "2", "-"])
+        .output()
+        .unwrap()
+        .stdout;
+    let left = |bytes: &[u8]| -> Vec<i32> {
+        bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|c| i32::from(i16::from_le_bytes([c[0], c[1]])))
+            .collect()
+    };
+    let wav = left(&std::fs::read(frames.join("audio.wav")).unwrap()[44..]);
+    let got = left(&decoded);
+    assert!(
+        got.len() >= wav.len(),
+        "{} of {} samples",
+        got.len(),
+        wav.len()
+    );
+    // The lag that best matches a tenth of a second of BEGLOGO's music, 1 s in.
+    let (from, n) = (48_000usize, 4_800usize);
+    let want = &wav[from..from + n];
+    assert!(
+        want.iter().any(|&v| v.abs() > 1_000),
+        "the window is not silent"
+    );
+    let err = |lag: i64| -> i64 {
+        let at = (from as i64 + lag) as usize;
+        want.iter()
+            .zip(&got[at..at + n])
+            .map(|(a, b)| i64::from(a - b).pow(2))
+            .sum()
+    };
+    let best = (-2048..=2048).min_by_key(|&lag| err(lag)).unwrap();
+    assert_eq!(best, 0, "the sound is {best} samples off the frames");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
