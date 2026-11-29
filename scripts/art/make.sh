@@ -1,7 +1,6 @@
 #!/bin/bash
 # Regenerates the replacement art of review round 4 in assets/art/ (see assets/art/README.md):
 #   hillback-leaves.png  MNTSCRL's leaves, xBRZ 4x with alpha           (1280x800 RGBA)
-#   hillback-sky.png     MNTSCRL's sky, de-dithered then upscaled 4x    (1280x800 RGB)
 # from picture-review's 1x sources (`art-src/`), and, in an optional learned stage, the art of
 # the learned-art round (docs/superpowers/rulings/2026-11-28-learned-art.md):
 #   troll.png            TECHNO's troll, light de-dither then Real-CUGAN 4x (1280x1600 RGB)
@@ -10,8 +9,10 @@
 #   hoi.png              the landscape band (ALKU, U2A, PAM's hold), aspect-corrected then
 #                        Real-ESRGAN x4plus, at the 2x level the canvas reads (1280x300 RGB)
 #   hoi-pam.png          the same band in PAM's grade, the same recipe (1280x300 RGB)
-# from `art-src/` (the band without its stars). The band's sky is restored from the source by
-# scripts/art/hoi_sky.py (python3, standard library).
+# from `art-src/` (the band without its stars), and
+#   hillback-sky.png     MNTSCRL's sky, aspect-corrected then Real-ESRGAN 4x (1280x800 RGB)
+# from `art-src/`. The band's sky is restored from the source by scripts/art/hoi_sky.py, and the
+# flat top of MNTSCRL's sky by scripts/art/sky_top.py (python3, standard library).
 #
 # usage: scripts/art/make.sh [REVIEW_DIR]
 #   REVIEW_DIR  a picture-review dump to start from; without it one is made in a temporary folder.
@@ -20,7 +21,8 @@
 #                  realcugan-ncnn-vulkan-20220728-windows/realcugan-ncnn-vulkan.exe,
 #                  realesrgan/realesrgan-ncnn-vulkan.exe (release 20220424, with its models/), and
 #                  a `work/` folder they read and write. Without it the learned stage is skipped
-#                  and the committed troll.png, lens.png, hoi.png and hoi-pam.png are left alone.
+#                  and the committed troll.png, lens.png, hoi.png, hoi-pam.png and
+#                  hillback-sky.png are left alone.
 #
 # This script is outside the build: nothing here is compiled or linked into the program. xbrz-cli
 # (crates.io xbrz-cli 0.3.0 on the xbrz-rs library) is GPL-3.0-only and is only run here as a
@@ -56,26 +58,11 @@ ff() { "$ffmpeg" -hide_banner -loglevel error -y "$@"; }
 "$xbrz" -f 4 -o "$work/leaves.png" "$src/hillback-leaves.png"
 ff -i "$work/leaves.png" -pix_fmt rgba "$out/hillback-leaves.png"
 
-# The sky: plain xBRZ turns the dithered clouds into contour "worms", so de-dither first.
-#   nlmeans at 1x -> xBRZ 6x -> bilateral -> area down to 4x, then 35 % of the dither's own detail
-#   (lanczos 4x of the sky minus lanczos 4x of its de-dithered self) added back.
-ff -i "$src/hillback-sky.png" -vf "format=gbrp,nlmeans=s=3:p=3:r=7,format=rgb24" "$work/nlm.png"
-"$xbrz" -f 6 -o "$work/nlm6.png" "$work/nlm.png"
-ff -i "$work/nlm6.png" -vf "format=gbrp,bilateral=sigmaS=3.5:sigmaR=0.05:planes=7,format=rgb24,format=gbrp,scale=iw*2/3:ih*2/3:flags=area,format=rgb24" "$work/base.png"
-lanczos="format=gbrp,scale=iw*4:ih*4:flags=lanczos+accurate_rnd:param0=3,format=rgb24"
-ff -i "$src/hillback-sky.png" -i "$work/nlm.png" -filter_complex \
-    "[0]$lanczos[a];[1]$lanczos[n];[a][n]blend=all_expr='clip(128+A-B,0,255)'" "$work/detail.png"
-ff -i "$work/base.png" -i "$work/detail.png" -filter_complex \
-    "[0]format=rgb24[a];[1]format=rgb24[b];[a][b]blend=all_expr='clip(A+0.35*(B-128),0,255)',format=rgb24" \
-    "$out/hillback-sky.png"
-
-for f in hillback-leaves hillback-sky; do
-    echo "$f.png: $("${ffmpeg%ffmpeg}ffprobe" -v error -show_entries stream=width,height,pix_fmt -of csv=p=0 "$out/$f.png" 2>/dev/null || true) $(stat -c %s "$out/$f.png") bytes"
-done
+echo "hillback-leaves.png: $("${ffmpeg%ffmpeg}ffprobe" -v error -show_entries stream=width,height,pix_fmt -of csv=p=0 "$out/hillback-leaves.png" 2>/dev/null || true) $(stat -c %s "$out/hillback-leaves.png") bytes"
 
 # ---- The learned stage (optional) ----
 if [ -z "${SRR_UPSCALERS:-}" ]; then
-    echo "learned stage skipped (SRR_UPSCALERS not set): troll.png, lens.png, hoi.png and hoi-pam.png left as committed"
+    echo "learned stage skipped (SRR_UPSCALERS not set): troll.png, lens.png, hoi.png, hoi-pam.png and hillback-sky.png left as committed"
     exit 0
 fi
 cugan_dir=$SRR_UPSCALERS/realcugan-ncnn-vulkan-20220728-windows
@@ -156,3 +143,25 @@ for f in hoi hoi-pam; do
         -pred mixed -compression_level 100 "$out/$f.png"
     echo "$f.png: $("${ffmpeg%ffmpeg}ffprobe" -v error -show_entries stream=width,height,pix_fmt -of csv=p=0 "$out/$f.png" 2>/dev/null || true) $(stat -c %s "$out/$f.png") bytes"
 done
+
+# MNTSCRL's sky (filled under the leaves; the leaves are their own file). 1: aspect correction, as
+# the lens face (a picture pixel is 5:6 on screen): 320x240. 2: Real-ESRGAN realesr-animevideov3
+# 4x (1280x960). 3: lanczos3 back to the picture's shape at 4x, 1280x800. 4: the flat night sky
+# at the top restored to palette entry 1 (scripts/art/sky_top.py: the model darkens it from
+# (8,8,28) to about (8,8,26), and in portrait smooth continues entry 1 above the picture, so the
+# join would step); the clouds stay the model's.
+ff -i "$src/hillback-sky.png" \
+    -vf "scale=iw*5:ih*6:flags=neighbor,format=gbrp,scale=320:240:flags=area+accurate_rnd,format=rgb24" \
+    "$xfer/sky-asp.png"
+rm -f "$xfer/sky-esr.png"
+(cd "$esrgan_dir" && ./realesrgan-ncnn-vulkan.exe -i '..\work\make-art\sky-asp.png' \
+    -o '..\work\make-art\sky-esr.png' -n realesr-animevideov3 -s 4) >/dev/null 2>&1 || true
+[ -s "$xfer/sky-esr.png" ] || { echo "Real-ESRGAN wrote no $xfer/sky-esr.png" >&2; exit 1; }
+ff -i "$xfer/sky-esr.png" \
+    -vf "format=gbrp,scale=1280:800:flags=lanczos+accurate_rnd:param0=3,format=rgb24" \
+    -f rawvideo -pix_fmt rgb24 "$work/sky-model.rgb"
+ff -i "$src/hillback-sky.png" -f rawvideo -pix_fmt rgb24 "$work/sky-src.rgb"
+python3 "$root/scripts/art/sky_top.py" "$work/sky-src.rgb" "$work/sky-model.rgb" "$work/sky-out.rgb"
+ff -f rawvideo -pix_fmt rgb24 -s 1280x800 -i "$work/sky-out.rgb" \
+    -pred mixed -compression_level 100 "$out/hillback-sky.png"
+echo "hillback-sky.png: $("${ffmpeg%ffmpeg}ffprobe" -v error -show_entries stream=width,height,pix_fmt -of csv=p=0 "$out/hillback-sky.png" 2>/dev/null || true) $(stat -c %s "$out/hillback-sky.png") bytes"

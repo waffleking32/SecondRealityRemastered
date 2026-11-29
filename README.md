@@ -72,7 +72,9 @@ Exports run without a window and need `ffmpeg` (and `ffprobe` for the tests) on 
   blends into mip-mapped filtering. `--style classic` is untouched. Replacement art can be
   dropped into `assets/art/` (see its README) and is compiled into the executable; art is drawn
   filtered, not as blocks. Four pictures ship with art (made by `scripts/art/make.sh`):
-  MNTSCRL's tree and sky (xBRZ 4x, the sky de-dithered first); TECHNO's troll, which
+  MNTSCRL's tree (xBRZ 4x) and sky (its pixels made square, then the learned upscaler
+  Real-ESRGAN `realesr-animevideov3` 4x, its flat top restored so it meets the night sky above it
+  in portrait without a seam); TECHNO's troll, which
   PANICEND squeezes (lightly de-dithered, then the learned upscaler Real-CUGAN 4x); and the
   LNS&ZOOM face (its pixels made square, then the learned upscaler Real-ESRGAN
   `realesr-animevideov3` 4x), which the lens shows, through the glass ball too, and from which

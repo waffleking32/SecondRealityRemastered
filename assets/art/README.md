@@ -7,13 +7,13 @@ from its original pixels. Classic never reads them.
 ## What ships
 
 Twenty-seven files (review round 4, `docs/superpowers/rulings/2026-11-20-review-round4.md`;
-the troll, the lens face and the landscape band from the learned-art round,
+the troll, the lens face, the landscape band and MNTSCRL's sky from the learned-art round,
 `docs/superpowers/rulings/2026-11-28-learned-art.md`). Six are made by `scripts/art/make.sh`:
 
 | file                  | size        | what                                                       |
 |-----------------------|-------------|------------------------------------------------------------|
 | `hillback-leaves.png` | 1280x800 RGBA | MNTSCRL's leaves (alpha = leaf, the blue fringe clear), xBRZ 4x |
-| `hillback-sky.png`    | 1280x800 RGB  | MNTSCRL's sky, filled under the leaves, de-dithered and upscaled 4x |
+| `hillback-sky.png`    | 1280x800 RGB  | MNTSCRL's sky, filled under the leaves: pixels made square, then Real-ESRGAN `realesr-animevideov3` 4x, flat top restored (learned; the owner's choice) |
 | `troll.png`           | 1280x1600 RGB | TECHNO's and PANICEND's troll: light de-dither, then Real-CUGAN 4x (learned; the owner's choice) |
 | `lens.png`            | 1280x800 RGB  | LNS&ZOOM's face: pixels made square, then Real-ESRGAN `realesr-animevideov3` 4x (learned; the owner's choice) |
 | `hoi.png`             | 1280x300 RGB  | the landscape band (ALKU, U2A, PAM's hold), without its stars: pixels made square, Real-ESRGAN `realesrgan-x4plus` 4x, lanczos to 2x, sky restored (learned; the owner's choice) |
@@ -84,9 +84,9 @@ its stars (sky where they were), or they show twice. The folder must hold only
 
 ## Making the shipped files
 
-`XBRZ=/path/to/xbrz-cli scripts/art/make.sh [REVIEW_DIR]` regenerates the two `hillback-*`
-files; with `SRR_UPSCALERS=/path/to/upscalers` set it also regenerates `troll.png` (step 4),
-`lens.png` (step 5), and `hoi.png` and `hoi-pam.png` (step 6):
+`XBRZ=/path/to/xbrz-cli scripts/art/make.sh [REVIEW_DIR]` regenerates `hillback-leaves.png`;
+with `SRR_UPSCALERS=/path/to/upscalers` set it also regenerates `troll.png` (step 4),
+`lens.png` (step 5), `hoi.png` and `hoi-pam.png` (step 6), and `hillback-sky.png` (step 3):
 
 1. `cargo run -p picture-review --release -- DIR` writes the 1x sources to `DIR/art-src/`
    (`hillback-leaves.png`, `hillback-sky.png`, the code is `mntscrl::art`; `hoi.png` and
@@ -94,10 +94,26 @@ files; with `SRR_UPSCALERS=/path/to/upscalers` set it also regenerates `troll.pn
    from `landscape::canvas` and `pam::grade`). The script runs it into a temporary folder unless given `REVIEW_DIR`.
 2. `hillback-leaves`: `xbrz-cli -f 4`. It keeps the alpha channel and blends colour
    weighted by alpha, so the cut-out's edge has no dark or bright rim.
-3. `hillback-sky`: plain xBRZ turns the dithered clouds into contour "worms", so the sky is first
-   de-dithered: ffmpeg `nlmeans` (s=3, p=3, r=7) at 1x, `xbrz-cli -f 6`, a bilateral filter, an
-   area downscale to 4x, then 35 % of the dither's own detail (lanczos 4x of the sky minus
-   lanczos 4x of its de-dithered self) added back.
+3. `hillback-sky` (the learned stage, see step 4 for how it runs; also python3, standard library
+   only). The source is `DIR/art-src/hillback-sky.png` (320x200; the same bytes as the trial's).
+   1. Aspect correction (a picture pixel is 5:6 on screen, 9 x 10.8 at 4K): ffmpeg
+      `scale=iw*5:ih*6:flags=neighbor,format=gbrp,scale=320:240:flags=area+accurate_rnd,format=rgb24`.
+   2. Real-ESRGAN `realesrgan-ncnn-vulkan.exe -n realesr-animevideov3 -s 4` (1280x960).
+   3. ffmpeg `format=gbrp,scale=1280:800:flags=lanczos+accurate_rnd:param0=3,format=rgb24`.
+   4. `scripts/art/sky_top.py`: the flat night sky at the top restored to palette entry 1,
+      (8, 8, 28). The flat sky is the source's texels equal to entry 1 that are 4-connected to
+      row 0 (9,103 texels: rows 0-9 and the flat sky below them). Each 4x pixel there takes entry
+      1 in linear light with weight `clamp((d - 1)/4, 0, 1)`, d its distance in 4x pixels to the
+      nearest texel outside the flat sky; the clouds are the model's.
+   Steps 1-3 reproduce the owner's trial cell "ESRGAN BEST = asp > animevideov3 x4"
+   (`round10/chosen/hillback-sky-trial.png`) byte for byte (the model's output too). Step 4 is the
+   deviation: the model darkened the flat sky to about (8, 8, 26) with a 1-level grain, and in
+   portrait the smooth style continues entry 1 above the picture (ruling MS-P1), so the join
+   would step. 139,566 of 1,024,000 pixels changed, by at most 5 levels, all on flat-sky texels
+   (the weight ramps up over their first texel); the clouds are the trial's, byte for byte.
+   Until the learned-art round this file was round 4's rule-based sky (nlmeans s=3 at 1x,
+   `xbrz-cli -f 6`, bilateral, area to 4x, 35 % of the dither's detail added back); its stair-steps
+   on bright cloud edges are gone in the learned file.
 
 The shipped files were made with ffmpeg 8.0.1 and xbrz-cli 0.3.0; another ffmpeg may round a
 filter differently.
@@ -166,7 +182,8 @@ by bilibili; MIT licence), run on an RTX 3090. `lens.png` was made with Real-ESR
 realesrgan-ncnn-vulkan release 20220424 (Windows build, by xinntao and nihui; BSD-3-Clause
 licence) with its bundled `realesr-animevideov3` weights (Real-ESRGAN, by xinntao; BSD-3-Clause
 licence), on the same card; `hoi.png` and `hoi-pam.png` with the same program and its bundled
-`realesrgan-x4plus` weights (BSD-3-Clause). Like xBRZ, the programs are only run, offline, as tools, and only the
+`realesrgan-x4plus` weights (BSD-3-Clause), and `hillback-sky.png` with its `realesr-animevideov3`
+weights again. Like xBRZ, the programs are only run, offline, as tools, and only the
 images they write ship, as data: none of their code or weights is in this repository or the
 executable.
 

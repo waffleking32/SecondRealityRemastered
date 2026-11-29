@@ -384,3 +384,99 @@ remaster, so they were taken again with `cred-stills --only 0,1,2`.
 - The restored glow, which is the source's stepped bands as today. The model had smoothed it
   but also shifted its colours.
 - Through the explosion in PAM, the crisper mountains seen through the thin cloud.
+
+## MNTSCRL sky: aspect correction, then Real-ESRGAN realesr-animevideov3 4x
+
+The owner's cell "ESRGAN BEST" for the sky is `round9/ship/hillback-sky.png` ("asp > animevideov3
+x4 > lanczos"), the same bytes as `round10/chosen/hillback-sky-trial.png`. It replaces round 4's
+rule-based sky; the leaves (`hillback-leaves.png`, xBRZ 4x) stay as they are.
+
+### The recipe
+
+`assets/art/hillback-sky.png`, 1280x800 RGB (4x), made by the optional learned stage of
+`scripts/art/make.sh` from picture-review's `art-src/hillback-sky.png` (the sky layer with the
+sky filled in under the leaves, `mntscrl::art::sky`; regenerated at the branch head, the same
+bytes as the trial's input):
+
+1. Aspect correction (a picture pixel is 5:6 on screen, 9 x 10.8 at 4K), as for the lens: ffmpeg
+   8.0.1 `scale=iw*5:ih*6:flags=neighbor,format=gbrp,scale=320:240:flags=area+accurate_rnd,format=rgb24`
+   (the same bytes as the trial's `hillback-sky-asp.png`).
+2. Real-ESRGAN: realesrgan-ncnn-vulkan 20220424 (Windows, BSD-3-Clause),
+   `-n realesr-animevideov3 -s 4` (BSD-3-Clause weights), 1280x960.
+3. ffmpeg `format=gbrp,scale=1280:800:flags=lanczos+accurate_rnd:param0=3,format=rgb24`.
+4. `scripts/art/sky_top.py`: the flat night sky at the top restored to palette entry 1 (below).
+
+Steps 1-3 reproduce the trial file byte for byte (the model's 4x output too: the same bytes as
+round 9's `asp-av3x4.png`). The isolated sky block of `make.sh` reproduces the shipped file byte
+for byte. Size: 969,005 bytes (round 4's file: 748,849).
+
+### The one deviation: the flat top of the sky
+
+The picture's rows 0-9 are a flat sky in palette entry 1, (2, 2, 7) in 6 bits, (8, 8, 28) in 8
+bits. In portrait, smooth continues that colour above the picture (review round 4, ruling MS-P1:
+`night_sky_at` in `mntscrl.wgsl` blends from the picture's top row into entry 1, then darkens it
+upward), so the art's top rows must be entry 1 or the join steps. Round 4's file had them exact.
+The model darkens the flat sky to about (8, 8, 26), with a one-level grain (1,000 to 1,270 of
+each row's 1,280 pixels off by more than 1).
+
+Step 4 takes the source's texels equal to entry 1 that are 4-connected to row 0 (9,103 texels:
+rows 0-9 and the flat sky they run into) and gives each 4x pixel there entry 1, in linear light,
+with weight `clamp((d - 1)/4, 0, 1)`, d its distance in 4x pixels to the nearest texel outside
+that flat sky. So the flat sky more than 1.25 texels from the first cloud is entry 1 exactly, and
+the model's sky fades into it over one texel. Against the trial file 139,566 of 1,024,000 pixels
+changed, by at most 5 levels, all on those flat-sky texels: the clouds are the trial's, byte for
+byte. The art's rows 0-35 are now (8, 8, 28) in every column.
+
+In the player at 2160x3840, rows 2216-2223 around the frame's top edge (y = 2220) average exactly
+(8, 8, 28) over the left 900 columns at ticks 200, 681 and 1881, before and after; a 4x-brightened
+crop shows no line (`sheets/port-join-681.png`).
+
+### In the player
+
+The before and after players were compared on 4K exports, 16:9 and 9:16, at ticks 60 (the leaves
+alone, before the sky), 150 and 175 (the sky fading in from 137), 200, 681, 1281 and 1881 (the
+lettering and the scroll), 2010 and 2040 (the fade-out). Sheets are in
+`~/.cache/srr-scratch/round10/sky/sheets/`.
+
+- The fades are unchanged: the frames' mean colour agrees within 1 level at every tick (for
+  example 681: 40.7/53.2/69.8 before, 40.7/54.0/69.8 after); tick 60 is identical.
+- The clouds keep their shapes. Round 4's stair-steps and the dither's fine checker on the bright
+  cloud edges are gone; the sky is a touch softer (`land-letters-681.png`, 1:1).
+- The mirrored, blurred extension at the sides in landscape follows the art and is smoother, with
+  no new edge at the frame (`land-edge-1881.png`, 1:1).
+- The lettering over the sky, and the leaves over both, are unchanged.
+
+### Tests
+
+- `effects/mntscrl/src/art.rs`:
+  - New: `the_bundled_sky_top_rows_are_entry_1`: the source's rows 0-9 are entry 1, and the
+    shipped file's rows 0-35 are (8, 8, 28) in every column. It fails on the trial file (the model
+    alone) and passes on the shipped one.
+  - `the_bundled_layers_reduced_to_one_x_are_the_picture`: the sky's mean difference from the
+    source over the sky pixels, boxed to 1x, is now 0.0123 of full scale (round 4's file: 0.008;
+    the trial file: 0.0131). The learned sky flattens the dither more, as round 4's file added 35 %
+    of the dither's detail back. The bound stays at 0.02.
+- The existing `smooth_portrait_sky_continues_and_darkens` (the join step at most 1.5 on average,
+  4 at the 95th percentile, on the art path and the index path) passes unchanged.
+- The size and scale checks (`crates/srr-picture/tests/art.rs`: 320x200, 4x, no alpha) pass
+  unchanged.
+
+### Goldens re-blessed (smooth only)
+
+- `mntscrl-{200,681,1281.5,1881,2010}-smooth-{320x180,180x320}`: 1.5 to 10.2 % of pixels moved.
+  `mntscrl-12-smooth-*` (before the sky fades in) did not change.
+- `cred-3417-smooth-{320x180,180x320}`: CRED shows the retaken `cred-09.png` (below); 1.4 and
+  1.6 % of pixels moved.
+
+No classic golden changed.
+
+### The credit still
+
+`cred-09.png` (mntscrl 409, "the tree and the sky") is a still of the remaster, so it was taken
+again with `cred-stills --only 9`.
+
+### Left to the owner's eye
+
+- The softer sky at 1:1: the dither's fine texture is gone along with the stair-steps, as on
+  the sheet.
+- The flat top restored to entry 1 (5 levels at most, invisible at normal brightness).
