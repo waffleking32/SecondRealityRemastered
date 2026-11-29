@@ -50,7 +50,7 @@ struct Pump {
 }
 
 impl Pump {
-    fn spawn(music: Music, shared: &Arc<Shared>) -> std::io::Result<Pump> {
+    fn spawn(music: Playlist, shared: &Arc<Shared>) -> std::io::Result<Pump> {
         let s = Arc::clone(shared);
         let thread = std::thread::Builder::new()
             .name("srr-audio".into())
@@ -95,7 +95,13 @@ impl Live {
     /// Start music on the default output device. On any failure, print
     /// `audio: <reason>; running silent` to stderr and run on wall time.
     pub fn start(music: Music, duration: f64) -> Live {
-        match Audio::new(music) {
+        Live::start_runs(Playlist::new(vec![(music, None)]), duration)
+    }
+
+    /// [`Live::start`] over a [`Playlist`]: its songs back to back in one stream, switched at
+    /// their sample inside the audio thread, so the stream never stops between them.
+    pub fn start_runs(playlist: Playlist, duration: f64) -> Live {
+        match Audio::new(playlist) {
             Ok(audio) => Live::with(Some(audio), duration),
             Err(reason) => {
                 eprintln!("audio: {reason}; running silent");
@@ -155,7 +161,7 @@ fn host() -> cpal::Host {
 }
 
 impl Audio {
-    fn new(mut music: Music) -> Result<Audio, String> {
+    fn new(mut music: Playlist) -> Result<Audio, String> {
         let device = host()
             .default_output_device()
             .ok_or_else(|| "no output device".to_string())?;
@@ -211,30 +217,86 @@ impl Audio {
     }
 }
 
+/// Songs played back to back: each for its number of stereo frames (the last may have none: it
+/// plays on), from its own sample 0, exactly as [`crate::wav::render_runs`] writes them. With one
+/// song and no limit it is that song's [`Music::opening`] and then a poll at a time.
+pub struct Playlist {
+    runs: VecDeque<PlaylistRun>,
+    buf: Vec<i16>,
+}
+
+struct PlaylistRun {
+    music: Music,
+    /// Interleaved samples still to play; `None`: no limit.
+    left: Option<usize>,
+    /// Whether what `Music::new` left pending has been taken.
+    opened: bool,
+}
+
+impl Playlist {
+    /// `(music, frames)`: each song for `frames` stereo frames, `None` for no limit (only
+    /// sensible last). A run of 0 frames is skipped.
+    pub fn new(runs: Vec<(Music, Option<u64>)>) -> Playlist {
+        Playlist {
+            runs: runs
+                .into_iter()
+                .map(|(music, frames)| PlaylistRun {
+                    music,
+                    left: frames.map(|f| f as usize * 2),
+                    opened: false,
+                })
+                .collect(),
+            buf: Vec::with_capacity(8192),
+        }
+    }
+
+    /// Appends samples to `out` until it holds `target`; stops early on `stop`, when the last
+    /// song ends, or on a silent poll.
+    pub fn fill(&mut self, out: &mut VecDeque<i16>, target: usize, stop: &AtomicBool) {
+        while out.len() < target && !stop.load(Ordering::SeqCst) {
+            let Some(run) = self.runs.front_mut() else {
+                return;
+            };
+            if run.left == Some(0) {
+                self.runs.pop_front();
+                continue;
+            }
+            self.buf.clear();
+            if run.opened {
+                run.music.poll();
+                run.music.drain(&mut self.buf);
+                if self.buf.is_empty() {
+                    return;
+                }
+            } else {
+                // `Music::opening`'s order: what `new` left pending first.
+                run.opened = true;
+                run.music.drain(&mut self.buf);
+            }
+            let take = run.left.map_or(self.buf.len(), |l| l.min(self.buf.len()));
+            out.extend(self.buf[..take].iter().copied());
+            if let Some(l) = &mut run.left {
+                *l -= take;
+            }
+        }
+    }
+}
+
 /// The ring's first contents, the samples the first callback plays: the export's opening
 /// (drain-then-poll, [`Music::opening`]), so live and `render_wav` start on the same sample.
-fn primed_ring(music: &mut Music) -> VecDeque<i16> {
-    let mut primed = Vec::new();
-    music.opening(&mut primed, MIN_TARGET_SAMPLES);
-    primed.into()
+fn primed_ring(music: &mut Playlist) -> VecDeque<i16> {
+    let mut primed = VecDeque::new();
+    music.fill(&mut primed, MIN_TARGET_SAMPLES, &AtomicBool::new(false));
+    primed
 }
 
 /// Poll until `ring` holds `target` samples; stops early on `stop` or a silent poll.
 /// Callers must not hold the callback's lock while this runs.
-fn fill(music: &mut Music, ring: &mut VecDeque<i16>, target: usize, stop: &AtomicBool) {
-    let mut buf = Vec::new();
-    while ring.len() < target && !stop.load(Ordering::SeqCst) {
-        music.poll();
-        buf.clear();
-        music.drain(&mut buf);
-        if buf.is_empty() {
-            break;
-        }
-        ring.extend(buf.iter().copied());
-    }
+fn fill(music: &mut Playlist, ring: &mut VecDeque<i16>, target: usize, stop: &AtomicBool) {
+    music.fill(ring, target, stop);
 }
 
-fn audio_thread(mut music: Music, shared: &Shared) {
+fn audio_thread(mut music: Playlist, shared: &Shared) {
     let mut local = VecDeque::new();
     let mut ring = shared.ring.lock().unwrap();
     loop {
@@ -338,7 +400,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("srr-music-live-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         for (name, start) in [("techno", TECHNO_START), ("plzpart", PLZPART_START)] {
-            let primed: Vec<i16> = primed_ring(&mut Music::new(MUSIC1, &start).unwrap()).into();
+            let one = Playlist::new(vec![(Music::new(MUSIC1, &start).unwrap(), None)]);
+            let primed: Vec<i16> = primed_ring(&mut { one }).into();
             assert!(primed.len() >= MIN_TARGET_SAMPLES);
             let path = dir.join(format!("{name}.wav"));
             let seconds = primed.len() as f64 / 2.0 / f64::from(SAMPLE_RATE) + 0.01;
@@ -359,6 +422,87 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    fn wav_samples(path: &std::path::Path) -> Vec<i16> {
+        let bytes = std::fs::read(path).unwrap();
+        bytes[44..]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&b| i16::from_le_bytes(b))
+            .collect()
+    }
+
+    /// The live stream of a playlist is `render_runs`'s WAV, sample for sample, filled in the
+    /// ring-sized pieces the audio thread asks for; a one-song playlist with no limit is the
+    /// song's own `render_wav` (what `Live::start` played before playlists).
+    #[test]
+    fn a_playlist_plays_the_runs_as_render_runs_writes_them() {
+        use crate::wav::{Run, render_runs};
+        use crate::{GLENZ_START, TUNNELI_START};
+        let dir = std::env::temp_dir().join(format!("srr-music-playlist-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Odd lengths, so the switch falls inside a poll's samples; a run of 0 frames between.
+        let runs = [
+            (TECHNO_START, 48_007u64),
+            (PLZPART_START, 0),
+            (GLENZ_START, 30_011),
+            (TUNNELI_START, 40_000),
+        ];
+        let path = dir.join("runs.wav");
+        let wav: Vec<Run> = runs
+            .iter()
+            .map(|&(start, frames)| Run {
+                module: MUSIC1,
+                start,
+                frames,
+            })
+            .collect();
+        render_runs(&wav, &path).unwrap();
+        let want = wav_samples(&path);
+        let make = |last: Option<u64>| {
+            let n = runs.len();
+            Playlist::new(
+                runs.iter()
+                    .enumerate()
+                    .map(|(i, &(start, frames))| {
+                        let frames = if i + 1 == n { last } else { Some(frames) };
+                        (Music::new(MUSIC1, &start).unwrap(), frames)
+                    })
+                    .collect(),
+            )
+        };
+        let stop = AtomicBool::new(false);
+        let mut playlist = make(Some(40_000));
+        let mut got = primed_ring(&mut playlist);
+        let mut target = got.len();
+        while target < want.len() + 10_000 {
+            target += 1_733 * 2;
+            playlist.fill(&mut got, target, &stop);
+        }
+        let got: Vec<i16> = got.into();
+        assert_eq!(
+            got.len(),
+            want.len(),
+            "a limited last run stops at its frames"
+        );
+        assert!(got == want, "the playlist differs from render_runs");
+        // With no limit on the last song it plays on past the WAV's end.
+        let mut open = make(None);
+        let mut more = VecDeque::new();
+        open.fill(&mut more, want.len() + 9_600, &stop);
+        assert!(more.len() >= want.len() + 9_600);
+        assert!(more.iter().take(want.len()).eq(want.iter()));
+
+        let single = dir.join("single.wav");
+        render_wav(MUSIC1, &TECHNO_START, 1.5, &single).unwrap();
+        let want = wav_samples(&single);
+        let mut one = Playlist::new(vec![(Music::new(MUSIC1, &TECHNO_START).unwrap(), None)]);
+        let mut got = primed_ring(&mut one);
+        one.fill(&mut got, want.len(), &stop);
+        assert!(got.iter().take(want.len()).eq(want.iter()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn dropping_the_pump_without_a_stream_returns() {
         let (tx, rx) = std::sync::mpsc::channel();
@@ -366,7 +510,7 @@ mod tests {
             for _ in 0..200 {
                 let music = Music::new(MUSIC1, &PLZPART_START).unwrap();
                 let shared = Shared::new();
-                let pump = Pump::spawn(music, &shared).unwrap();
+                let pump = Pump::spawn(Playlist::new(vec![(music, None)]), &shared).unwrap();
                 drop(pump);
             }
             tx.send(()).unwrap();

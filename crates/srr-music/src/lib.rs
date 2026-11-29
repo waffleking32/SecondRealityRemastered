@@ -7,7 +7,7 @@ mod song;
 pub mod wav;
 
 pub use clock::Clock;
-pub use live::Live;
+pub use live::{Live, Playlist};
 pub use song::{
     ALKU_START, BEGLOGO_START, CRED_START, DDSTARS_START, ENDLOGO_START, ENDSCRL_START,
     GLENZ_START, JPLOGO_START, LNSZOOM_START, MINVBALL_START, MNTSCRL_START, Music, PAM_START,
