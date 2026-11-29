@@ -125,3 +125,23 @@ time). Audio: one WAV, the music runs back to back, each from its own sample 0 f
 (`round(tick_seconds(begin) * 48000)` to the next run's), streamed to disk per poll
 (`srr_music::wav::render_runs`), so memory does not grow with the length. A `--part` export is
 the same code path as before and byte-identical (test).
+
+The video's last frame ends up to one frame after the demo's last tick (29,565 frames at 30 fps
+are 985.500 s against the demo's 985.475 s), so the last song plays on to the end of that frame,
+as a part's own export's song does (ruling DS6; `export::run_frames`, test
+`the_runs_audio_fills_the_export`).
+
+Measured (release, RTX 3090 through Dozen, 2026-11-29). The whole demo at 640x360, 30 fps,
+`hevc_nvenc`: 29,565 frames, 19 parts switched in order, 47 s; video and audio streams both
+985.500 s. Peak memory of the player process (VmHWM; ffmpeg, its child, measured apart), 3840x2160
+at 30 fps: `--start pam --limit 10` (PAM, BEGLOGO, GLENZ) 434 MiB; `--start tunneli --limit 18`
+(TUNNELI, TECHNO) 428 MiB; `--part techno --limit 30` 404 MiB, `--part tunneli` 426 MiB; the whole
+demo at 640x360 439 MiB. The player's memory does not grow with the parts it has passed. ffmpeg's
+does grow with the content at 4K, up to its encoder's buffers: `hevc_nvenc` 0.7-4.3 GB
+(`--part techno --limit 30` 4.3 GB, `--part alku --limit 20` 3.5 GB, `--limit 60` 4.4 GB, the same
+before this change), `libx264` 8.4 GB for techno; it levels off rather than growing with the length.
+
+`--part` exports are unchanged: the PNG frames and `audio.wav` of `--part P --style S --frames D
+--size 320x180 --fps 30 --limit 2` are byte-identical between the player before this round
+(`round11/bin/remastered`) and after, for alku, glenz, plzpart, u2e and ddstars in both styles
+(10 runs, 61 files each), and the test `a_part_exports_audio_is_unchanged` pins two parts' WAVs.

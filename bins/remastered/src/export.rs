@@ -320,16 +320,32 @@ pub fn run_sequence_with_path(
     write_output(job, path, codec, &gpu, frames, &mut render, &wav)
 }
 
-/// The sequence's music runs back to back for `seconds`: run `k` from its own sample 0 for
-/// `round(tick_seconds(end) * 48000) - round(tick_seconds(begin) * 48000)` frames, the last cut
-/// at the total.
-fn sequence_wav(seq: &Sequence, seconds: f64, to: &Path) -> anyhow::Result<()> {
+/// The stereo frames of each of the sequence's music runs in `seconds` of audio: run `k` from
+/// `round(tick_seconds(begin) * 48000)` to the next run's, all cut at the total, and the last
+/// one playing on to the total (the last video frame ends up to a frame after the demo's last
+/// tick, and the song goes on under it as a part's own export's does).
+fn run_frames(seq: &Sequence, seconds: f64) -> Vec<u64> {
     let rate = f64::from(srr_music::SAMPLE_RATE);
     let total = (seconds * rate).round() as u64;
     let at = |tick: i64| ((sequence::tick_seconds(tick) * rate).round() as u64).min(total);
+    let last = seq.music.len().saturating_sub(1);
+    seq.music
+        .iter()
+        .enumerate()
+        .map(|(k, m)| {
+            let end = if k == last { total } else { at(m.end) };
+            end - at(m.begin)
+        })
+        .collect()
+}
+
+/// The sequence's music runs back to back for `seconds`, each from its own sample 0 for its
+/// [`run_frames`].
+fn sequence_wav(seq: &Sequence, seconds: f64, to: &Path) -> anyhow::Result<()> {
+    let rate = f64::from(srr_music::SAMPLE_RATE);
+    let total = (seconds * rate).round() as u64;
     let mut runs = Vec::new();
-    for m in &seq.music {
-        let frames = at(m.end) - at(m.begin);
+    for (m, frames) in seq.music.iter().zip(run_frames(seq, seconds)) {
         if frames == 0 {
             continue;
         }
@@ -341,7 +357,6 @@ fn sequence_wav(seq: &Sequence, seconds: f64, to: &Path) -> anyhow::Result<()> {
             frames,
         });
     }
-    // A sequence longer than its last run's end cannot happen; the sum is the total.
     let written = srr_music::wav::render_runs(&runs, to)
         .with_context(|| format!("write {}", to.display()))?;
     ensure!(
@@ -931,5 +946,32 @@ mod tests {
         assert_eq!(frame_count(2.0, 30), 60);
         assert_eq!(frame_count(0.1, 30), 3);
         assert_eq!(frame_count(1.0 / 120.0, 120), 1);
+    }
+
+    /// The runs' audio lengths add up to the export's audio for any frame rate and limit: the
+    /// last frame ends after the demo's last tick (985.5 s at 30 fps against 985.475 s), and the
+    /// last song plays on under it; a limit cuts the runs; each boundary is its tick's sample.
+    #[test]
+    fn the_runs_audio_fills_the_export() {
+        use crate::sequence::{FIRST, Sequence};
+        for start in [FIRST, "glenz", "jplogo", "endscrl", "ddstars"] {
+            let seq = Sequence::from_start(start).unwrap();
+            for fps in [10, 24, 30, 60, 120] {
+                for limit in [None, Some(1.0), Some(200.0), Some(500.5)] {
+                    let duration = limit.map_or(seq.seconds(), |l: f64| l.min(seq.seconds()));
+                    let seconds = frame_count(duration, fps) as f64 / f64::from(fps);
+                    let total = (seconds * 48_000.0).round() as u64;
+                    let frames = run_frames(&seq, seconds);
+                    assert_eq!(frames.len(), seq.music.len());
+                    assert_eq!(frames.iter().sum::<u64>(), total, "{start} {fps} {limit:?}");
+                    let mut sum = 0;
+                    for (k, m) in seq.music.iter().enumerate() {
+                        let b = (sequence::tick_seconds(m.begin) * 48_000.0).round() as u64;
+                        assert_eq!(sum, b.min(total), "{start} run {k} starts at its sample");
+                        sum += frames[k];
+                    }
+                }
+            }
+        }
     }
 }

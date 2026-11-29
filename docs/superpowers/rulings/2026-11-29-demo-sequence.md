@@ -80,3 +80,11 @@ ticks earlier against the part than on the full run (ruling U1).
 
 `--at TICK` is a tick of one part; a whole-demo export refuses it rather than guess a numbering.
 `--limit` caps a whole-demo export as it caps a part's.
+
+## DS6: the last song plays under the last frame
+
+A whole-demo export has `ceil(seconds * fps)` frames, so its last frame ends up to one frame after
+the demo's last tick (985.500 s at 30 fps against 985.475 s), and its audio is that long. The last
+music run plays on to that end, as a part's own export's song
+plays to its last frame's end. Found by the first whole-demo export, which refused its own audio
+(47,302,799 frames written against 47,304,000).
