@@ -49,8 +49,8 @@ original runs it (see Exporting for the order); at the end the menu shows.
   MUSIC1, `ddstars` to MUSIC0 from order 70).
 - `--aspect W:H`: picture shape: `16:9`, `9:16`, `4:3` or any W:H. In fullscreen the picture is the largest W:H rectangle that fits the display, centred, with black bars around it, and every part lays itself out for that shape: `--aspect 9:16` on a landscape monitor is the portrait demo, pixel for pixel, not a squeezed landscape one. Without it the picture fills the display in the display's own shape. With `--windowed` it is the window's shape (`16:9` without it).
 - `--style smooth|classic`: smooth (default) or the original look.
-- `--dither off|static|temporal`: noise of one display step against banding in the window (default: `temporal` in smooth, `off` in classic). Exports are never dithered; the option is ignored with `--export` and `--frames`.
-- `--bit-depth auto|8|10`: the window's bits per channel. `auto` (default) takes a 10-bit surface where there is one, else 8; a surface can be 10-bit on a display that shows 8, so the dither stays one 8-bit step (1/255) unless the display reports 10 bits (Windows only). `10` is for a display you know shows 10 bits: the dither drops to 1/1023, and if bands appear the display is not showing 10 bits. `8` is for a driver that shows 10-bit wrongly. Exports stay 8-bit.
+- `--dither off|static|temporal`: noise of one display step against banding (default in the window: `temporal` in smooth, `off` in classic). Exports are not dithered unless the option is given; an export's temporal pattern follows the frame number, so the same export gives the same frames on every run.
+- `--bit-depth auto|8|10`: the window's bits per channel. `auto` (default) takes a 10-bit surface where there is one, else 8; a surface can be 10-bit on a display that shows 8, so the dither stays one 8-bit step (1/255) unless the display reports 10 bits (Windows only). `10` is for a display you know shows 10 bits: the dither drops to 1/1023, and if bands appear the display is not showing 10 bits. `8` is for a driver that shows 10-bit wrongly. Exported frames are 8-bit (`--pix-fmt yuv420p10le` makes a 10-bit video of them).
 - `--no-audio`: play without sound, timed by the system clock.
 - ENDSCRL ends the way the demo does: the music fades from tick 22,968 and is audible through tick 23,030 (0.899 s), then is silent from 23,031 to the end at 23,052 (0.300 s).
 
@@ -73,6 +73,18 @@ stderr as each part comes on, and one with the frame count and the longest frame
     remastered --export demo-portrait.mp4 --size 2160x3840 --fps 120
     remastered --part plzpart --export plz.mp4
 
+For an upload (YouTube shows at most 60 fps), the whole demo in both shapes:
+
+    remastered --export second-reality-16x9.mp4 --size 3840x2160 --fps 60 --codec hevc_nvenc --pix-fmt yuv420p10le --dither static
+    remastered --export second-reality-9x16.mp4 --size 2160x3840 --fps 60 --codec hevc_nvenc --pix-fmt yuv420p10le --dither static
+
+Each is 59,129 frames, 16:25.5 (985.483 s), HEVC Main 10 with AAC 320 kb/s stereo, about 1.7 GB
+(16:9) and 2.1 GB (9:16), and took about 15 minutes on an RTX 3090 (62-72 frames a second). The
+dither and 10 bits are what keep slow gradients such as the grey plasma free of bands after
+encoding: undithered they band in any encoder, and an 8-bit encode smooths the dither away again
+(`docs/superpowers/specs/2026-11-29-demo-sequence-design.md` §7 has the measurements). Without
+NVENC, `--codec libx265` does the same, about four times slower.
+
 Exports run without a window and need `ffmpeg` (and `ffprobe` for the tests) on `PATH`.
 
 Without `--part` an export is the whole demo, 16:25 (69,068 ticks), the parts in the order the
@@ -91,7 +103,10 @@ time to the next one its last frame holds, as in the original; where it is longe
 - `--size WxH` (default 3840x2160), `--fps N` (default 120).
 - `--codec NAME`: `hevc_nvenc` is chosen when ffmpeg lists it and a one-frame probe opens it,
   else `libx264`. Pass `--codec libx264` if the GPU encoder still fails.
-- `--crf N`: constant rate factor.
+- `--crf N`: constant rate factor (`-cq` for NVENC); default 18.
+- `--pix-fmt yuv420p|yuv420p10le`: 8-bit (default) or 10-bit video. 10-bit with `--dither` keeps
+  gradients smooth through the encoder.
+- `--dither static|temporal`: dither the exported frames (default off); see above.
 - `SRR_EXPORT_LIMIT=SECONDS`: export only the first seconds, for quick tests.
 - `--at TICK`: with `--part`, start at this tick of the part (70.086 a second) instead of its
   start; the music starts there too.

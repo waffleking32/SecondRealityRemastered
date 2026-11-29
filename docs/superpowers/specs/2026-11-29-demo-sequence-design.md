@@ -233,3 +233,126 @@ each waited for on the GPU, while the worker makes the next ready, then the swap
 
 Printed: one line when a part comes on (`remastered: glenz at 109.24 s`, with how late it was if
 it was), and at the run's end its frames, mean rate and longest frame interval; nothing per frame.
+
+## 7. Exporting the demo as video
+
+Goal: the owner uploads the whole demo as 3840x2160 and 2160x3840 videos at 60 fps (YouTube's
+highest rate). Measured on this machine (release; RTX 3090 through Dozen; 16 threads; ffmpeg
+8.0.1), 2026-11-29.
+
+### 7.1 Speed
+
+`--start u2a --limit 25 --fps 60 --export` (1,500 frames, U2A then PAM from frame 1,329),
+`hevc_nvenc` at `-cq 18`:
+
+| | 3840x2160 | 2160x3840 |
+|---|---|---|
+| before (b5f8e2f) | 25.8-31.9 fps | 31.8-32.3 fps |
+| after the pipe, 8-bit | 79.0-81.4 fps | 78.5-79.5 fps |
+| after the pipe, `--pix-fmt yuv420p10le --dither static` | 64.1 fps | 60.9 fps |
+| and without `-shortest` (§7.3), 8-bit | 80.4 fps | 82.0 fps |
+| and without `-shortest`, `--pix-fmt yuv420p10le --dither static` | 69.0 fps | 71.8 fps |
+
+Where the time went before (the export's new last line, seconds of 47.0): render (effects and
+tonemap, CPU side) 1.6, GPU wait 1.0, unpack 3.9, render thread blocked handing frames to the
+writer 39.9; the writer was in `write` to ffmpeg's stdin for 46.5. ffmpeg alone takes the same
+frames from `/dev/zero` at 98 fps (its RGBA to YUV conversion alone at 275). The cause was the
+pipe: Linux's default 64 KiB pipe hands a 33 MB frame over in about 500 wake-ups of ffmpeg's
+reader; a Python writer showed the same 32 fps with 64 KiB, and 80-86 fps with the pipe grown to
+1 MiB. The exporter now sets `F_SETPIPE_SZ` to `/proc/sys/fs/pipe-max-size` (1 MiB) on ffmpeg's
+stdin (`export::widen_pipe`; Linux only, a failure only costs speed). After: writer 17.8 of 18.4 s,
+i.e. ffmpeg's encoder is now the limit; render 1.7, unpack 4.4, GPU wait 0.2.
+
+The reported stall at 2160-wide rows (8,640 bytes, padded to 8,704 for the copy) is not real
+here: 2160x3840 was as fast as 3840x2160 before and after. The readback ring already kept four
+persistent mapped buffers, mapped without a blocking wait while the ring has room, and removes
+the padding in one pass per frame. Changed anyway: the frame buffers the writer has written go
+back to the ring and are refilled (`Readback::recycle`, a pool of 8) instead of a 33 MB
+allocation per frame, and an unpadded frame is copied in one piece. Neither changed the measured
+rate (unpack is about 3 ms a frame). The exported bytes are unchanged: `--part` PNG frames of
+plzpart and glenz, smooth and classic, at 216x384 (padded rows) and 256x144 (unpadded) are
+byte-identical to the before player's, and the export determinism tests hold.
+
+### 7.2 Banding after encoding
+
+`--dither off|static|temporal` now applies to exports when given (default off: exports and the
+tools are unchanged); temporal is keyed on the export's frame index, so a run is reproducible
+(ruling DS11).
+
+Test clip: PLZPART's grey plasma, `--part plzpart --at 2120 --limit 5`, 3840x2160, 60 fps, 300
+frames, each dither mode, encoded through the exporter's own colour conversion (BT.709 limited).
+Measured on frames 60, 150 and 240 of the decoded luma, in the grey right part of the screen
+(x >= 1600; the left is black), every 8th row: the run length of equal codes each pixel sits in
+(pixel-weighted mean, "band width"), and the share of pixels in runs of 16 px or more. The
+source row is the frames converted losslessly (FFV1).
+
+| encode (`-crf`/`-cq` 18) | off | static | temporal | Mb/s (static) | s for 300 frames |
+|---|---|---|---|---|---|
+| source, 8-bit | 76.7 px (79%) | 9.6 (11%) | 9.6 (11%) | | |
+| source, 10-bit | 64.3 (74%) | 5.4 (1%) | 5.4 (1%) | | |
+| libx264 slow, 8-bit | 74.7 (79%) | 36.3 (52%) | 40.8 (54%) | 7.7 | 10 |
+| libx264 slow, 10-bit | 47.4 (53%) | 8.4 (8%) | 6.3 (4%) | 4.8 | 14 |
+| libx265 medium, 8-bit | 62.1 (73%) | 31.4 (49%) | 29.3 (47%) | 1.7 | 16 |
+| libx265 medium, 10-bit | 25.3 (33%) | 8.6 (8%) | 8.9 (8%) | 1.2 | 19 |
+| hevc_nvenc p4 (default), 8-bit | 75.6 (79%) | 29.4 (40%) | 29.8 (39%) | 7.8 | 4 |
+| hevc_nvenc p7 hq, 8-bit | 75.4 (79%) | 29.1 (38%) | 29.4 (38%) | 7.8 | 8 |
+| hevc_nvenc p7 hq, 10-bit (p010le) | 44.3 (48%) | 5.2 (2%) | 5.4 (3%) | 5.1 | 8 |
+| h264_nvenc p7 hq, 8-bit | 75.1 (79%) | 53.3 (65%) | 52.0 (64%) | 13.1 | 9 |
+| h264_nvenc, 10-bit | fails: Ampere's NVENC has no H.264 10-bit | | | | |
+
+(Times include decoding the PNGs; the 10-bit rows count 10-bit codes.)
+
+Findings:
+- Undithered, every encode keeps the bands (45-76 px): the frames are 8-bit, so 10 bits of
+  container cannot add steps that are not there.
+- Dithered, an 8-bit encode smooths much of the noise away and the bands come back (29-53 px,
+  40-65% of pixels in 16 px runs). A 10-bit encode keeps it: HEVC 10-bit 5.2-5.4 px with 2-3% in
+  long runs, the source's own 5.4 px; x264/x265 10-bit 6-9 px.
+- Static and temporal measure the same (5.2 against 5.4 px with `hevc_nvenc` 10-bit); static
+  costs fewer bits (5.1 against 5.5 Mb/s), its pattern standing still in the picture.
+- `-preset p7 -tune hq` changes nothing measurable over NVENC's default p4 and takes twice as
+  long; no preset option was added.
+- Seen on an 8-bit pipeline that simply rounds the 10-bit picture (the worst case for a player),
+  HEVC 10-bit dithered is 24-25 px against 29 px for HEVC 8-bit dithered, and 75 px for
+  undithered: still the best of the set.
+
+So: `--dither static --pix-fmt yuv420p10le` with `hevc_nvenc` (the automatic codec here) at the
+default `-cq 18`. `--pix-fmt` is new (ruling DS12): `yuv420p` (default, as before) or
+`yuv420p10le` (`p010le` for NVENC, HEVC Main 10). How the upload service re-encodes the 10-bit
+picture is outside what can be measured here.
+
+### 7.3 Sound
+
+The muxed track is AAC-LC (ffmpeg's encoder) at `-b:a 320k`, 48 kHz stereo, from the 48 kHz
+WAV of the sequence's music runs (measured 306.6 kb/s over U2A to PAM). Its sync: the WAV's runs
+start at their ticks' samples (`the_runs_audio_fills_the_export`, every start, frame rate and
+limit) and the WAV is as long as the frames (DS6); in the muxed file both streams start at 0 and
+end with the frames, and the decoded sound lines up with the WAV at a lag of 0 samples (the
+encoder's priming is trimmed by the MP4 edit list): test `a_demo_videos_sound_is_in_step_with_its_frames`.
+Since both come from one sample clock and one frame clock with no resampling, nothing drifts
+over the run.
+
+`-shortest` is gone from the ffmpeg command (ruling DS13). The streams are equally long by
+construction (the whole-demo videos below: video and audio both 985.483 s), and `-shortest` made
+ffmpeg hold `-shortest_buf_duration` (10 s) of frames: ffmpeg's resident memory reached 16.5 GB
+in the first 20 s of a 4K 60 fps 10-bit export (600 frames of 25 MB) and stayed there. Without
+it the whole export, player and ffmpeg, peaks at 1.2 GB (the 25 s stretch, both shapes), and it
+is 8-18% faster.
+
+### 7.4 The two videos
+
+Rendered once each to check the numbers (with `-shortest` still in; then deleted), the whole demo
+with `--fps 60 --codec hevc_nvenc --pix-fmt yuv420p10le --dither static`:
+
+| | 3840x2160 | 2160x3840 |
+|---|---|---|
+| frames | 59,129 | 59,129 |
+| duration (video and audio) | 985.483 s (16:25.5) | 985.483 s |
+| render | 931.7 s, 63.5 fps | 945.3 s, 62.5 fps |
+| file | 1.72 GB (13.96 Mb/s; video 13.6, audio 0.32) | 2.06 GB (16.7 Mb/s) |
+| time spent | render 44.7 s, GPU wait 3.1, unpack 188, writer (ffmpeg) 926 | render 45.9, GPU wait 2.8, unpack 198, writer 940 |
+
+Without `-shortest` the 25 s stretches ran 8-18% faster, so expect about 14-16 minutes each; the
+encode settings are unchanged, so the sizes hold. A contact sheet of each (one frame a minute)
+showed the parts in order, in their shapes. The commands are in the README and ruling DS14.
+

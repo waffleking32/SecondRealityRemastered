@@ -123,3 +123,40 @@ menu's scale in every window shape is unchanged.
 Nothing per frame: one line as each part of a run comes on (with how long the worker took and,
 when over 20 ms, how late it came), and at the end of the run its frames, mean rate and longest
 frame interval, overall and at part changes.
+
+## DS11: `--dither` applies to exports when given
+
+The owner found the plasma's bands objectionable live, and the live window dithers; exports did
+not. `--dither static|temporal` now applies to `--export` and `--frames` too. The default stays
+off for exports (not the window's style default), so every existing export, golden comparison and
+tool is unchanged. Temporal's phase is the export's frame index (from 0 at the export's first
+frame), so the same command gives the same bytes. Spec §7.2.
+
+## DS12: `--pix-fmt yuv420p|yuv420p10le`, no preset option
+
+Measured on the grey plasma (spec §7.2): undithered, every encoder keeps 45-76 px bands; dithered
+then encoded in 8 bits, the encoders smooth the noise and bands of 29-53 px come back; dithered and
+encoded in 10 bits, 5-9 px, the source's own. So a 10-bit option matters and was added
+(`yuv420p10le`; NVENC is given `p010le`; H.264 NVENC has no 10-bit on this GPU and fails, as
+ffmpeg reports). The default stays `yuv420p`. NVENC's `-preset p7 -tune hq` measured no different
+from its default and takes twice as long, so no preset option. Static and temporal measured the
+same after encoding (5.2 and 5.4 px) and static costs 7% fewer bits, so the videos use static.
+
+## DS13: no `-shortest`
+
+The WAV is exactly as long as the frames (DS6), so `-shortest` only guarded against a mismatch that
+cannot happen, and it cost ffmpeg 10 s of buffered frames: 16.5 GB at 4K 60 fps 10-bit. Dropped;
+the A/V test checks both streams end with the frames. Cost if wrong: an export whose audio came
+out longer than its frames would end in black, not be cut.
+
+## DS14: the commands for the two videos
+
+    remastered --export second-reality-16x9.mp4 --size 3840x2160 --fps 60 --codec hevc_nvenc --pix-fmt yuv420p10le --dither static
+    remastered --export second-reality-9x16.mp4 --size 2160x3840 --fps 60 --codec hevc_nvenc --pix-fmt yuv420p10le --dither static
+
+60 fps because the upload target shows at most 60 (the remaster's own default is 120); smooth
+style (the default); HEVC Main 10 at `-cq 18` (the default quality); AAC 320 kb/s stereo at
+48 kHz. Each: 59,129 frames, 985.483 s (16:25.5), about 1.7 GB (16:9) and 2.1 GB (9:16), about
+14-16 minutes on this machine. `--codec hevc_nvenc` is spelled out so a machine without NVENC
+fails loudly rather than silently falling back to `libx264`;
+there `--codec libx265` (10-bit measured 8.6 px, about 4x slower) is the substitute.
