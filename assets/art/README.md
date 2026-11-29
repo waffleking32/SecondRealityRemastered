@@ -199,18 +199,18 @@ writes the PNG: RGB when opaque, else RGBA with straight alpha (premultiplied on
 
 | slot | part | tick | mask | notes |
 |---|---|---|---|---|
-| 00 | alku | 4656 | opaque | Code/Psi/Trug/Wildfire; the original's text was edited |
-| 01 | u2a | 1330 | opaque | the original is staged; the closest pose, three ships in frame |
-| 02 | pam | 324 | opaque | |
+| 00 | alku | 4656 | opaque | Code/Psi/Trug/Wildfire; the original's text was edited; the learned `hoi` band (2026-11-28) |
+| 01 | u2a | 1330 | opaque | the original is staged; the closest pose, three ships in frame; the learned `hoi` band |
+| 02 | pam | 324 | opaque | the explosion (today's filter) over the learned `hoi-pam` landscape |
 | 03 | beglogo | 161 | opaque | |
 | 04 | glenz | 1541 | edge black | |
 | 05 | tunneli | 745 | edge black, soft closing 16 px | the black between dense dots kept |
 | 06 | techno | 647 | opaque | smooth's circles, without the original's aliasing |
 | 07 | techno | 1506 | opaque | |
-| 08 | techno | 3748 | rectangle x 44-277 of 320 | the troll painting without its stage |
-| 09 | mntscrl | 409 | opaque | |
-| 10 | lnszoom | 597 | edge black | no pentagram (edited into the original) |
-| 11 | lnszoom | 2667 | edge black | the tilted floor (R5-L1): faces upright in rows to the horizon |
+| 08 | techno | 3748 | rectangle x 44-277 of 320 | the troll painting without its stage; the learned `troll` (2026-11-28) |
+| 09 | mntscrl | 409 | opaque | the learned `hillback-sky` (2026-11-28) behind the leaves |
+| 10 | lnszoom | 597 | edge black | no pentagram (edited into the original); the learned `lens` face (2026-11-28) |
+| 11 | lnszoom | 2667 | edge black | the tilted floor (R5-L1): faces upright in rows to the horizon, tiled from the learned `lens` |
 | 12 | plzpart | 719 | opaque | the full 4:3 frame (the original is letterboxed) |
 | 13 | plzpart | 3084 | edge black | |
 | 14 | minvball | 1487 | edge black | the ring out on the floor |
@@ -231,6 +231,9 @@ down each column alpha eases from 0 to 1 as a pixel's colour leaves its row's sk
 channel difference 3/255 to 24/255) and never falls again, so the whole sky goes, its bright
 band at the horizon too, the sky's share is taken out of the edge pixels' colour, and nothing
 below the ridge is cut.
+
+Last taken at the learned-art round (2026-11-28): a full re-run there writes all 21 files
+byte for byte as committed.
 
 **These are snapshots.** When a part's smooth look changes, run the tool again, look at the
 pictures, re-bless the CRED smooth goldens (`SRR_BLESS=1 cargo test -p credscrl`) and commit the

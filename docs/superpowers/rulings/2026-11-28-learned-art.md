@@ -480,3 +480,32 @@ again with `cred-stills --only 9`.
 - The softer sky at 1:1: the dither's fine texture is gone along with the stair-steps, as on
   the sheet.
 - The flat top restored to entry 1 (5 levels at most, invisible at normal brightness).
+
+## The credit stills, refreshed at the round's head
+
+The 21 credit stills are snapshots of the smooth parts, and the troll (TECHNO), the face and
+its tilted floor (LNS&ZOOM), the landscape (ALKU, U2A, PAM) and MNTSCRL's sky changed in this
+round. Each picture's commit retook its own stills (sections above); at the round's head the
+whole tool was run once more (`cargo run -p cred-stills --release -- --out DIR`, Dozen on the
+RTX 3090):
+
+- All 21 files came out byte for byte as committed, so no still is retaken here and no CRED
+  golden is re-blessed by this step (the stills' own re-blessings are listed per picture above).
+- Against `main`, seven stills changed: `cred-00`, `-01`, `-02` (the `hoi` band), `cred-08`
+  (the troll), `cred-09` (the sky), `cred-10` and `-11` (the face and its floor). The other 14
+  are byte-identical to `main`.
+- Every slot keeps its moment: on contact sheets (still against `main`'s, over a backdrop
+  colour so the alpha shows) and in the player (CRED at screen N's tick N·363+169, 16:9 and
+  9:16, against the build the owner reviewed) each new look makes as good a still as the old.
+  PAM's slot 2 keeps the explosion as today's filter draws it; only the landscape behind it is
+  new.
+- Masks and transparent shares pass unchanged: slot 08 27.2 % (original background 26.9 %),
+  slot 10 59.7 % (58.8 %), slot 11 55.2 % (52.0 %); the opaque slots stay at 0 %.
+- The 21 stills total 9,205,794 bytes (7,852,161 on `main`). `assets/art` totals 12,602,146
+  bytes in git at the round's head (8,900,903 on `main`), and the release `remastered` grew from
+  29,397,424 to 33,103,608 bytes against the build the owner reviewed.
+
+### Left to the owner's eye
+
+- Slot 10 at full size: the face's own black outline, sharpened by the model, now reads as a
+  thin dark rim on CRED's backdrop where the old still's edge was stair-stepped.
