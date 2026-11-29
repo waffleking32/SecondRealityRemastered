@@ -2099,6 +2099,7 @@ dependencies = [
  "ddstars",
  "font8x8",
  "glenz",
+ "libc",
  "lnszoom",
  "logos",
  "minvball",

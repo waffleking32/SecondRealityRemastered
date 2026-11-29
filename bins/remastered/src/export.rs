@@ -7,7 +7,11 @@
 //!   exported frame is the golden path's pixels exactly.
 //! - A writer thread takes frames over a bounded channel of 4 and writes them to ffmpeg's stdin
 //!   (or to PNGs), so the GPU, the readback ring and the encoder overlap. Nothing spins: the ring
-//!   blocks on the device, the channel blocks on the writer.
+//!   blocks on the device, the channel blocks on the writer. Written frames' buffers go back to
+//!   the ring to be refilled, and the pipe to ffmpeg is widened to 1 MiB on Linux (spec
+//!   `2026-11-29-demo-sequence-design.md` §7: 32 to about 80 fps at 4K).
+//! - `--dither` applies only when given (ruling DS7), temporal keyed on the frame index.
+//! - At the end a line says where the time went (render, GPU wait, unpack, hand-off, writer).
 //! - ffmpeg's stderr is read on its own thread into a ring of its last 20 lines, quoted in any
 //!   error.
 
@@ -17,13 +21,13 @@ use std::fs::File;
 use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc::sync_channel;
+use std::sync::mpsc::{channel, sync_channel};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, anyhow, bail, ensure};
 use srr_core::{Effect, Framing, Style, TICK_HZ, Time};
-use srr_gpu::{Gpu, Readback, RgbaOut, SAMPLES, Target};
+use srr_gpu::{Dither, Gpu, Readback, RgbaOut, SAMPLES, Target};
 
 use crate::assets;
 use crate::registry::{self, EffectEntry};
@@ -39,6 +43,39 @@ const DEFAULT_QUALITY: u32 = 18;
 const CHANNEL_DEPTH: usize = 4;
 /// ffmpeg stderr lines kept for error messages.
 const STDERR_LINES: usize = 20;
+
+/// `--dither`: the noise added before the 8 bits of the window or an export.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum DitherMode {
+    /// None: slow gradients show as bands.
+    Off,
+    /// A fixed noise pattern.
+    Static,
+    /// A pattern that changes every frame, so the eye averages it away.
+    Temporal,
+}
+
+impl DitherMode {
+    /// What `--style` gets in the window when `--dither` is not given: smooth hides the bands,
+    /// classic keeps its pixels as they are. (An export is off unless asked: [`Job::dither`].)
+    pub fn default_for(style: Style) -> DitherMode {
+        match style {
+            Style::Smooth => DitherMode::Temporal,
+            Style::Classic => DitherMode::Off,
+        }
+    }
+
+    /// The tonemap's dither for frame number `frame` (presented, or exported).
+    pub fn at(self, frame: u64) -> Dither {
+        match self {
+            DitherMode::Off => Dither::Off,
+            DitherMode::Static => Dither::On { phase: 0 },
+            DitherMode::Temporal => Dither::On {
+                phase: (frame % u64::from(srr_gpu::DITHER_PHASES)) as u32,
+            },
+        }
+    }
+}
 
 /// Where the frames go.
 #[derive(Debug, Clone, PartialEq)]
@@ -66,6 +103,9 @@ pub struct Job {
     /// `--at`: the effect tick the first frame shows (0 when `None`); the frames and the music
     /// start there and the length counts from there.
     pub at_tick: Option<u64>,
+    /// `--dither` for an export: [`DitherMode::Off`] (the plain frames, as goldens have them)
+    /// unless asked; temporal is keyed on the export's frame index, so runs are reproducible.
+    pub dither: DitherMode,
 }
 
 /// The effect time, in seconds, of tick `tick`: the smallest `f64` whose
@@ -387,7 +427,7 @@ fn write_output(
         Output::Frames(dir) => {
             std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
             wav(&dir.join("audio.wav"))?;
-            render_frames(gpu, job.size, frames, render, |i, px| {
+            render_frames(gpu, job.size, job.dither, frames, render, |i, px| {
                 write_png(&dir.join(format!("{i:06}.png")), w, h, px)
             })
         }
@@ -403,7 +443,8 @@ fn write_output(
             eprintln!("export: ffmpeg {}", args.join(" "));
             let mut ffmpeg = Ffmpeg::spawn(&args, path)?;
             let mut stdin = ffmpeg.child.stdin.take().expect("piped stdin");
-            let written = render_frames(gpu, job.size, frames, render, move |_, px| {
+            widen_pipe(&stdin);
+            let written = render_frames(gpu, job.size, job.dither, frames, render, move |_, px| {
                 // Moved in, so ffmpeg sees EOF as soon as the writer ends.
                 stdin.write_all(px).context("write a frame to ffmpeg")
             });
@@ -465,11 +506,13 @@ pub fn run_with_path(job: &Job, entry: &EffectEntry, path: Option<&OsStr>) -> an
     write_output(job, path, codec, &gpu, frames, &mut render, &wav)
 }
 
-/// Renders frames `0..frames` through `render`, reads them back and hands them, in order, to
+/// Renders frames `0..frames` through `render`, tonemaps them with `dither` (frame `i` with
+/// `dither.at(i)`), reads them back and hands them, in order, to
 /// `write` on a writer thread. Returns the frames written.
 fn render_frames(
     gpu: &Gpu,
     (w, h): (u32, u32),
+    dither: DitherMode,
     frames: u64,
     render: &mut dyn FnMut(u64, &Target),
     mut write: impl FnMut(u64, &[u8]) -> anyhow::Result<()> + Send,
@@ -478,49 +521,100 @@ fn render_frames(
     let out = RgbaOut::new(gpu, w, h);
     let mut ring = Readback::new(gpu, w, h);
     let mut progress = Progress::new(frames);
+    let mut spent = Spent::default();
     thread::scope(|s| {
         let (tx, rx) = sync_channel::<(u64, Vec<u8>)>(CHANNEL_DEPTH);
-        let writer = s.spawn(move || -> anyhow::Result<u64> {
+        // Written frames' buffers go back to the ring to be filled again.
+        let (back, returned) = channel::<Vec<u8>>();
+        let writer = s.spawn(move || -> anyhow::Result<(u64, Duration)> {
             let mut written = 0;
+            let mut writing = Duration::ZERO;
             for (i, px) in rx {
                 debug_assert_eq!(i, written, "frames arrive in order");
+                let t = Instant::now();
                 write(i, &px)?;
+                writing += t.elapsed();
                 written += 1;
+                // The render loop may be gone already; the buffer is then simply dropped.
+                let _ = back.send(px);
             }
-            Ok(written)
+            Ok((written, writing))
         });
         // A failed send means the writer has stopped; its error is reported by the join.
         'render: for i in 0..frames {
+            let t = Instant::now();
             render(i, &target);
             let mut enc = gpu
                 .device
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("export frame"),
                 });
-            out.tonemap(gpu, &mut enc, &target);
+            out.tonemap_dithered(gpu, &mut enc, &target, dither.at(i));
+            spent.recording += t.elapsed();
+            for px in returned.try_iter() {
+                ring.recycle(px);
+            }
             ring.submit(gpu, enc, out.texture(), i);
             // Drain whatever has arrived, so the ring's ready queue never grows.
             while let Some(f) = ring.next_ready(gpu, false) {
-                if tx.send(f).is_err() {
+                let t = Instant::now();
+                let sent = tx.send(f);
+                spent.handing += t.elapsed();
+                if sent.is_err() {
                     break 'render;
                 }
             }
             progress.tick(i + 1);
         }
         while let Some(f) = ring.next_ready(gpu, true) {
-            if tx.send(f).is_err() {
+            let t = Instant::now();
+            let sent = tx.send(f);
+            spent.handing += t.elapsed();
+            if sent.is_err() {
                 break;
             }
         }
         drop(tx);
-        let written = writer.join().expect("export writer panicked")?;
+        let (written, writing) = writer.join().expect("export writer panicked")?;
         progress.done(written);
+        spent.writing = writing;
+        spent.readback = ring.stats();
+        eprintln!("export: {}", spent.line(progress.start.elapsed()));
         ensure!(
             written == frames,
             "wrote {written} of {frames} frames (the writer stopped early)"
         );
         Ok(written)
     })
+}
+
+/// Where an export's time went, printed at its end.
+#[derive(Debug, Default)]
+struct Spent {
+    /// Rendering thread: the effects' and the tonemap's CPU side (prepare included).
+    recording: Duration,
+    /// Rendering thread: blocked handing frames to the writer (the writer is behind).
+    handing: Duration,
+    /// Rendering thread: the readback ring's waits and copies.
+    readback: srr_gpu::ReadbackStats,
+    /// Writer thread: in `write` (the pipe to ffmpeg, or PNG encoding).
+    writing: Duration,
+}
+
+impl Spent {
+    fn line(&self, total: Duration) -> String {
+        let s = |d: Duration| d.as_secs_f64();
+        format!(
+            "time {:.1} s: render {:.1}, gpu wait {:.1}, unpack {:.1}, hand-off wait {:.1}; \
+             writer {:.1}",
+            s(total),
+            s(self.recording),
+            s(self.readback.waited),
+            s(self.readback.unpacked),
+            s(self.handing),
+            s(self.writing),
+        )
+    }
 }
 
 /// Progress on stderr, at most once a second.
@@ -593,6 +687,26 @@ impl Drop for TempFile {
         let _ = std::fs::remove_file(&self.0);
     }
 }
+
+/// Grows the pipe to ffmpeg from Linux's 64 KiB to `/proc/sys/fs/pipe-max-size` (1 MiB by
+/// default). With 64 KiB, every frame of 33 MB is handed over in 500 wake-ups of ffmpeg's reader
+/// and the pipe alone held a 4K export to 32 fps (ffmpeg itself takes 98); with 1 MiB it is
+/// about 85. A failure only costs speed, so it is ignored.
+#[cfg(target_os = "linux")]
+fn widen_pipe(stdin: &std::process::ChildStdin) {
+    use std::os::fd::AsRawFd;
+    let max = std::fs::read_to_string("/proc/sys/fs/pipe-max-size")
+        .ok()
+        .and_then(|s| s.trim().parse::<libc::c_int>().ok())
+        .unwrap_or(1 << 20);
+    // SAFETY: F_SETPIPE_SZ on a pipe descriptor this process owns; no memory is passed.
+    unsafe {
+        libc::fcntl(stdin.as_raw_fd(), libc::F_SETPIPE_SZ, max);
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn widen_pipe(_: &std::process::ChildStdin) {}
 
 fn ffmpeg_command(path: Option<&OsStr>) -> Command {
     let mut cmd = Command::new("ffmpeg");
@@ -755,6 +869,7 @@ mod tests {
             out: Output::Video(PathBuf::from("out/plz.mp4")),
             limit_seconds: None,
             at_tick: None,
+            dither: DitherMode::Off,
         }
     }
 

@@ -2,11 +2,14 @@
 
 use std::collections::VecDeque;
 use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 use crate::f16::f16_to_f32;
 use crate::{Dither, Gpu, Target, Tonemap, shader_encode_format};
 
 const RING: usize = 4;
+/// Returned frame buffers kept for reuse ([`Readback::recycle`]).
+const POOL: usize = 8;
 const BYTES_PER_PIXEL: u32 = 4;
 
 struct InFlight {
@@ -28,6 +31,18 @@ pub struct Readback {
     free: VecDeque<usize>,
     in_flight: VecDeque<InFlight>,
     ready: VecDeque<(u64, Vec<u8>)>,
+    /// Frame buffers handed back, filled again before a new one is allocated.
+    pool: Vec<Vec<u8>>,
+    stats: ReadbackStats,
+}
+
+/// Where a [`Readback`]'s time went, for an export's profile.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct ReadbackStats {
+    /// Blocked on the device for a frame to land.
+    pub waited: Duration,
+    /// Copying mapped frames out (and removing the row padding).
+    pub unpacked: Duration,
 }
 
 impl Readback {
@@ -52,7 +67,23 @@ impl Readback {
             free: (0..RING).collect(),
             in_flight: VecDeque::new(),
             ready: VecDeque::new(),
+            pool: Vec::new(),
+            stats: ReadbackStats::default(),
         }
+    }
+
+    /// Takes back a frame's buffer that [`Readback::next_ready`] handed out, to be filled again:
+    /// a 4K frame is 33 MB, and a fresh one per frame costs its allocation and page faults.
+    /// Buffers beyond a small pool are dropped.
+    pub fn recycle(&mut self, buffer: Vec<u8>) {
+        if self.pool.len() < POOL {
+            self.pool.push(buffer);
+        }
+    }
+
+    /// The time spent so far waiting and unpacking.
+    pub fn stats(&self) -> ReadbackStats {
+        self.stats
     }
 
     /// Appends a copy of `src` (a 4-byte-per-pixel texture of this ring's size, with `COPY_SRC`)
@@ -137,8 +168,10 @@ impl Readback {
 
     /// Waits for `f` and queues its pixels on `ready`.
     fn complete(&mut self, gpu: &Gpu, f: InFlight) {
+        let t = Instant::now();
         wait(gpu, &f.submission);
         let r = f.mapped.recv().expect("readback map callback dropped");
+        self.stats.waited += t.elapsed();
         let px = self.unpack(f.slot, f.frame, r);
         self.ready.push_back(px);
     }
@@ -150,17 +183,26 @@ impl Readback {
         mapped: Result<(), wgpu::BufferAsyncError>,
     ) -> (u64, Vec<u8>) {
         mapped.expect("readback buffer failed to map");
+        let t = Instant::now();
         let buffer = &self.buffers[slot];
         let row = (self.width * BYTES_PER_PIXEL) as usize;
-        let mut out = Vec::with_capacity(row * self.height as usize);
+        let mut out = self.pool.pop().unwrap_or_default();
+        out.clear();
+        out.reserve_exact(row * self.height as usize);
         {
             let view = buffer.get_mapped_range(..).expect("mapped range");
-            for chunk in view.chunks(self.padded_row as usize) {
-                out.extend_from_slice(&chunk[..row]);
+            if row == self.padded_row as usize {
+                // No padding to remove: one copy.
+                out.extend_from_slice(&view);
+            } else {
+                for chunk in view.chunks(self.padded_row as usize) {
+                    out.extend_from_slice(&chunk[..row]);
+                }
             }
         }
         buffer.unmap();
         self.free.push_back(slot);
+        self.stats.unpacked += t.elapsed();
         (frame, out)
     }
 }
@@ -213,7 +255,8 @@ pub fn render_to_rgba_samples(
 }
 
 /// The 8-bit destination that readback copies from: an `Rgba8UnormSrgb` texture, tonemapped (no
-/// dither) through its `Rgba8Unorm` view so the sRGB encode happens in the shader.
+/// dither, unless an export asks with [`RgbaOut::tonemap_dithered`]) through its `Rgba8Unorm`
+/// view so the sRGB encode happens in the shader.
 ///
 /// [`render_to_rgba_samples`] (and so every golden) and the exporter both go through this, so
 /// exported frames are the golden path's pixels exactly.
@@ -254,7 +297,19 @@ impl RgbaOut {
 
     /// Records the tonemap of `src` (this output's size) into the texture.
     pub fn tonemap(&self, gpu: &Gpu, enc: &mut wgpu::CommandEncoder, src: &Target) {
-        self.tonemap.run(gpu, enc, src, &self.view, Dither::Off);
+        self.tonemap_dithered(gpu, enc, src, Dither::Off);
+    }
+
+    /// [`RgbaOut::tonemap`] with `dither` (one 8-bit step): an export's `--dither`.
+    /// [`Dither::Off`] is the plain tonemap, byte for byte.
+    pub fn tonemap_dithered(
+        &self,
+        gpu: &Gpu,
+        enc: &mut wgpu::CommandEncoder,
+        src: &Target,
+        dither: Dither,
+    ) {
+        self.tonemap.run(gpu, enc, src, &self.view, dither);
     }
 
     /// The texture to hand to [`Readback::submit`].

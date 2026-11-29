@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use remastered::export::{self, Job, Output};
+use remastered::export::{self, DitherMode, Job, Output};
 use remastered::registry;
 use remastered::sequence::Sequence;
 use srr_core::{Effect, Framing, Style, Time};
@@ -26,6 +26,7 @@ fn job(size: (u32, u32), fps: u32, seconds: f64, out: Output) -> Job {
         out,
         limit_seconds: Some(seconds),
         at_tick: None,
+        dither: DitherMode::Off,
     }
 }
 
@@ -111,6 +112,53 @@ fn alku_exports_are_deterministic() {
     }
     assert!(runs[0].0 == runs[1].0, "the two exports' frames differ");
     assert!(runs[0].1 == runs[1].1, "the two exports' WAVs differ");
+}
+
+/// `--dither` reaches exports (ruling DS7): static adds the phase-0 pattern to every frame,
+/// temporal moves it with the export's frame index (so its frame 0 is static's), off is the
+/// plain frame; the noise is at most a step or two; and a temporal export is the same on every
+/// run. The grey plasma, whose slow gradient bands without it.
+#[test]
+fn a_dithered_export_is_keyed_on_the_frame_index() {
+    let Some(_gpu) = require_adapter() else {
+        return;
+    };
+    let entry = registry::find("plzpart").unwrap();
+    let frames = |name: &str, dither: DitherMode| -> Vec<Vec<u8>> {
+        let dir = scratch(name);
+        let mut j = job((320, 180), 60, 3.0 / 60.0, Output::Frames(dir.clone()));
+        j.at_tick = Some(2150);
+        j.dither = dither;
+        assert_eq!(export::run(&j, entry).unwrap(), 3);
+        let f = (0..3)
+            .map(|i| read_png(&dir.join(format!("{i:06}.png"))).2)
+            .collect();
+        let _ = std::fs::remove_dir_all(&dir);
+        f
+    };
+    let off = frames("dither-off", DitherMode::Off);
+    let fixed = frames("dither-static", DitherMode::Static);
+    let moving = frames("dither-temporal-a", DitherMode::Temporal);
+    assert!(
+        moving == frames("dither-temporal-b", DitherMode::Temporal),
+        "two temporal exports differ"
+    );
+    assert!(moving[0] == fixed[0], "temporal frame 0 is not phase 0");
+    for i in 0..3 {
+        assert!(fixed[i] != off[i], "static frame {i} is not dithered");
+        if i > 0 {
+            assert!(moving[i] != fixed[i], "temporal frame {i} did not move");
+        }
+        for dithered in [&fixed[i], &moving[i]] {
+            let worst = dithered
+                .iter()
+                .zip(&off[i])
+                .map(|(a, b)| a.abs_diff(*b))
+                .max()
+                .unwrap();
+            assert!(worst <= 2, "frame {i}: the noise is {worst} steps");
+        }
+    }
 }
 
 /// Ruling R7-E1: an ENDLOGO export draws the nuts in smooth (the frames of

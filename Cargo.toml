@@ -12,6 +12,7 @@ bytemuck = "=1.25.2"
 clap = { version = "=4.6.7", features = ["derive"] }
 cpal = { version = "=0.18.2", default-features = true }
 font8x8 = { version = "=0.3.1", default-features = false }
+libc = "=0.2.191"
 sr-assets = { git = "https://github.com/waffleking32/SecondRealityRust", tag = "v2026-10-31.0" }
 sr-audio = { git = "https://github.com/waffleking32/SecondRealityRust", tag = "v2026-10-31.0" }
 sr-engine = { git = "https://github.com/waffleking32/SecondRealityRust", tag = "v2026-10-31.0" }

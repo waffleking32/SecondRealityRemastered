@@ -7,40 +7,8 @@ use remastered::export::{Job, Output};
 use remastered::registry::{self, EffectEntry};
 use remastered::sequence::{self, Sequence};
 use srr_core::Style;
-use srr_gpu::Dither;
 
-/// `--dither`: the noise the live player adds before the display's 8 or 10 bits.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
-pub enum DitherMode {
-    /// None: slow gradients show as bands.
-    Off,
-    /// A fixed noise pattern.
-    Static,
-    /// A pattern that changes every frame, so the eye averages it away.
-    Temporal,
-}
-
-impl DitherMode {
-    /// What `--style` gets when `--dither` is not given: smooth hides the bands, classic keeps
-    /// its pixels as they are.
-    pub fn default_for(style: Style) -> DitherMode {
-        match style {
-            Style::Smooth => DitherMode::Temporal,
-            Style::Classic => DitherMode::Off,
-        }
-    }
-
-    /// The tonemap's dither for presented frame number `frame`.
-    pub fn at(self, frame: u64) -> Dither {
-        match self {
-            DitherMode::Off => Dither::Off,
-            DitherMode::Static => Dither::On { phase: 0 },
-            DitherMode::Temporal => Dither::On {
-                phase: (frame % u64::from(srr_gpu::DITHER_PHASES)) as u32,
-            },
-        }
-    }
-}
+pub use remastered::export::DitherMode;
 
 /// `--bit-depth`: the bits per channel of the window's surface.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, clap::ValueEnum)]
@@ -94,9 +62,10 @@ pub struct Cli {
     #[arg(long, default_value = "smooth")]
     pub style: Style,
 
-    /// Dither against 8-bit banding in the window: off, static or temporal (default: temporal
-    /// with --style smooth, off with --style classic). Ignored by --export and --frames, whose
-    /// output is never dithered.
+    /// Dither against 8-bit banding: off, static or temporal. In the window the default is
+    /// temporal with --style smooth, off with --style classic. --export and --frames are not
+    /// dithered unless this is given; their temporal pattern follows the frame number, so an
+    /// export is the same on every run (for a video upload: --dither temporal).
     #[arg(long, value_enum)]
     pub dither: Option<DitherMode>,
 
@@ -222,6 +191,8 @@ impl Cli {
             out,
             limit_seconds,
             at_tick: self.at,
+            // Off unless asked for: unlike the window, an export only dithers on request.
+            dither: self.dither.unwrap_or(DitherMode::Off),
         })
     }
 }
@@ -250,6 +221,7 @@ fn parse_pair(s: &str, sep: char, form: &str) -> Result<(u32, u32), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use srr_gpu::Dither;
 
     #[test]
     fn cli_parses_sizes_and_aspects() {
@@ -484,16 +456,22 @@ mod tests {
     }
 
     #[test]
-    fn export_takes_the_dither_flag_and_ignores_it() {
-        // The job has no dither at all: exports go through the plain tonemap whatever is asked.
-        let with = Cli::try_parse_from(["remastered", "--frames", "f", "--dither", "temporal"])
-            .unwrap()
-            .export_job(None)
-            .unwrap();
-        let without = Cli::try_parse_from(["remastered", "--frames", "f"])
-            .unwrap()
-            .export_job(None)
-            .unwrap();
-        assert_eq!(with, without);
+    fn an_export_is_undithered_unless_the_flag_asks() {
+        let job = |more: &[&str]| {
+            let mut all = vec!["remastered", "--frames", "f"];
+            all.extend_from_slice(more);
+            Cli::try_parse_from(all).unwrap().export_job(None).unwrap()
+        };
+        // Not the window's style default: a smooth export stays plain.
+        assert_eq!(job(&[]).dither, DitherMode::Off);
+        assert_eq!(job(&["--style", "smooth"]).dither, DitherMode::Off);
+        for (name, want) in [
+            ("off", DitherMode::Off),
+            ("static", DitherMode::Static),
+            ("temporal", DitherMode::Temporal),
+        ] {
+            assert_eq!(job(&["--dither", name]).dither, want);
+            assert_eq!(job(&["--style", "classic", "--dither", name]).dither, want);
+        }
     }
 }

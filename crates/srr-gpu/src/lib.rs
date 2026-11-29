@@ -12,6 +12,8 @@ mod target;
 mod tonemap;
 
 pub use device::{Gpu, instance, require_adapter};
-pub use readback::{Readback, RgbaOut, read_f16, render_to_rgba, render_to_rgba_samples};
+pub use readback::{
+    Readback, ReadbackStats, RgbaOut, read_f16, render_to_rgba, render_to_rgba_samples,
+};
 pub use target::{COLOR_FORMAT, DEPTH_FORMAT, SAMPLES, Target};
 pub use tonemap::{DITHER_PHASES, Dither, Tonemap, output_step, shader_encode_format};
