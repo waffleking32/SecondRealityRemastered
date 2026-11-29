@@ -163,11 +163,12 @@ fn interior(s: f64, f: f64) -> bool {
 /// The near floor (below the hinge row: no fog) is `rotpic`'s own pixels where the CPU
 /// reference of the tilted mapping puts them: every output pixel whose footprint lies inside one
 /// texel is that texel's palette colour. The far floor and the sky: the light the reference
-/// gives, so black above the horizon, at 16:9 and 9:16.
+/// gives, so black above the horizon, at 16:9 and 9:16. The pass is built without art, so
+/// `rotpic` is the original's pixels.
 #[test]
 fn the_tilted_floor_is_the_cpu_reference() {
     let Some(gpu) = require_adapter() else { return };
-    let mut pass = LnszoomPass::new(&gpu);
+    let mut pass = LnszoomPass::with_art(&gpu, None);
     let d = lnszoom::data::data();
     // k 700: 50°, magnified, no flash and no whitening.
     let tick = 1896.0;
@@ -318,7 +319,7 @@ fn far_field_flicker() {
                 let mut last: Option<Vec<f64>> = None;
                 for i in 0..32 {
                     let tick = ROT_START as f64 + k0 + f64::from(i) * step;
-                    let mut u = smooth_uniforms_with(tick, &frame, 1, tilt_on);
+                    let mut u = smooth_uniforms_with(tick, &frame, pass.face_scale(), tilt_on);
                     if let (Some(f), true) = (fog, tilt_on) {
                         u.fog = f;
                     }

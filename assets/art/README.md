@@ -6,15 +6,16 @@ from its original pixels. Classic never reads them.
 
 ## What ships
 
-Twenty-four files (review round 4, `docs/superpowers/rulings/2026-11-20-review-round4.md`;
-the troll from the learned-art round, `docs/superpowers/rulings/2026-11-28-learned-art.md`).
-Three are made by `scripts/art/make.sh`:
+Twenty-five files (review round 4, `docs/superpowers/rulings/2026-11-20-review-round4.md`;
+the troll and the lens face from the learned-art round,
+`docs/superpowers/rulings/2026-11-28-learned-art.md`). Four are made by `scripts/art/make.sh`:
 
 | file                  | size        | what                                                       |
 |-----------------------|-------------|------------------------------------------------------------|
 | `hillback-leaves.png` | 1280x800 RGBA | MNTSCRL's leaves (alpha = leaf, the blue fringe clear), xBRZ 4x |
 | `hillback-sky.png`    | 1280x800 RGB  | MNTSCRL's sky, filled under the leaves, de-dithered and upscaled 4x |
 | `troll.png`           | 1280x1600 RGB | TECHNO's and PANICEND's troll: light de-dither, then Real-CUGAN 4x (learned; the owner's choice) |
+| `lens.png`            | 1280x800 RGB  | LNS&ZOOM's face: pixels made square, then Real-ESRGAN `realesr-animevideov3` 4x (learned; the owner's choice) |
 
 Round 4 also shipped a `sword.png` for RAYSCRL's strip; review round 5 removed it and its slot
 (`docs/superpowers/rulings/2026-11-26-review-round5.md`, R5-R1): the sword is drawn as its own
@@ -31,6 +32,15 @@ entry's, and PANICEND's squeeze sums the art's own texels, so the troll is the s
 TECHNO's slide-in to PANICEND's line. Its columns left of 176 and right of 1107 (the picture's
 black border, x 4) are never shown: they hold each row's edge texel, as the smooth pixel picture's
 border does, so the filter reads the painting alone at its edge.
+
+LNS&ZOOM draws `lens.png` as the face in the wipe and under and through the glass ball (the
+ball's tint is the original's arithmetic on the art's display value), and builds the
+rotozoomer's 256x256 tile from it at the art's scale (1024x1024 for 4x;
+`lnszoom::textures::rotpic_from_art`): the original's crop (picture columns 32-287) and row
+mapping (`y·10/11 − 18`, in the art's own rows), so the rotozoomer and its tilted floor show the
+same face. Everything outside the painted area (picture x 47-282, y 6-189, x 4) is pure black, as
+the picture's border is, so the face keeps its black border with black beyond, and the tile's
+edges are black and it repeats without a seam.
 
 The other 21, `cred-00.png` ... `cred-20.png` (1280x800, 8x), are the credit pictures as stills
 of the remaster itself, made by `tools/cred-stills` (see "The credit stills" below).
@@ -59,7 +69,8 @@ its stars (sky where they were), or they show twice. The folder must hold only
 ## Making the shipped files
 
 `XBRZ=/path/to/xbrz-cli scripts/art/make.sh [REVIEW_DIR]` regenerates the two `hillback-*`
-files; with `SRR_UPSCALERS=/path/to/upscalers` set it also regenerates `troll.png` (step 4):
+files; with `SRR_UPSCALERS=/path/to/upscalers` set it also regenerates `troll.png` (step 4) and
+`lens.png` (step 5):
 
 1. `cargo run -p picture-review --release -- DIR` writes the 1x sources to `DIR/art-src/`
    (`hillback-leaves.png`, `hillback-sky.png`; the code is `mntscrl::art`). The script runs it into a temporary folder unless given `REVIEW_DIR`.
@@ -89,6 +100,21 @@ filter differently.
    recipe is exactly the owner's trial cell "LIGHT DE-DITHER > CUGAN se 4x no-den"; with them
    the painting away from its edges differs from that trial by 0.8/255 on average (the `se`
    models' squeeze-excitation layers see the whole picture), 0.08 % of pixels by more than 8.
+5. `lens` (the same optional stage). The source is `DIR/src/lens.png` (320x200, the whole
+   picture with its black border).
+   1. Aspect correction (a picture pixel is 5:6 on screen): ffmpeg
+      `scale=iw*5:ih*6:flags=neighbor,format=gbrp,scale=320:240:flags=area+accurate_rnd,format=rgb24`
+      (nearest neighbour to 1600x1200, then an area reduction to square pixels, 320x240).
+   2. Real-ESRGAN `realesrgan-ncnn-vulkan.exe -n realesr-animevideov3 -s 4` (1280x960).
+   3. ffmpeg `format=gbrp,scale=1280:800:flags=lanczos+accurate_rnd:param0=3,format=rgb24`
+      (lanczos3 back to the picture's shape at 4x).
+   4. Everything outside the painted area (picture x 47-282, y 6-189; art x 188-1131,
+      y 24-759) is set to black: ffmpeg `crop=944:736:188:24,pad=1280:800:188:24:black`.
+   Steps 1-3 reproduce the owner's trial cell "ESRGAN alt: asp > animevideov3 x4"
+   (`round10/chosen/lens-trial.png`) byte for byte (the model's output was the same bytes on
+   every run, RTX 3090). Step 4 is the one deviation: the model and the lanczos step left a faint
+   rim of up to 6 art texels (1.5 picture pixels) around the stones at the painted area's edge,
+   up to 57/255; 3,431 of the 1,024,000 pixels changed, all outside the painted area.
 
 **Licence.** xbrz-cli and the xbrz-rs library it uses are GPL-3.0-only. They are only run, offline,
 as a tool; only the images they write are shipped, as data. No xBRZ code is linked into or copied
@@ -96,9 +122,12 @@ into this program, and none may be.
 
 **Learned upscalers.** `troll.png` was made with Real-CUGAN: realcugan-ncnn-vulkan release
 20220728 (Windows build, by nihui; MIT licence) with its bundled `models-se` weights (Real-CUGAN,
-by bilibili; MIT licence), run on an RTX 3090. Like xBRZ, the program is only run, offline, as a
-tool, and only the image it writes ships, as data: none of its code or weights is in this
-repository or the executable.
+by bilibili; MIT licence), run on an RTX 3090. `lens.png` was made with Real-ESRGAN:
+realesrgan-ncnn-vulkan release 20220424 (Windows build, by xinntao and nihui; BSD-3-Clause
+licence) with its bundled `realesr-animevideov3` weights (Real-ESRGAN, by xinntao; BSD-3-Clause
+licence), on the same card. Like xBRZ, the programs are only run, offline, as tools, and only the
+images they write ship, as data: none of their code or weights is in this repository or the
+executable.
 
 ## The credit stills
 

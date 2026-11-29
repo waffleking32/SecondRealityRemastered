@@ -5,23 +5,26 @@
 # from picture-review's 1x sources (`art-src/`), and, in an optional learned stage, the art of
 # the learned-art round (docs/superpowers/rulings/2026-11-28-learned-art.md):
 #   troll.png            TECHNO's troll, light de-dither then Real-CUGAN 4x (1280x1600 RGB)
+#   lens.png             LNS&ZOOM's face, aspect-corrected then Real-ESRGAN 4x (1280x800 RGB)
 # from `src/`.
 #
 # usage: scripts/art/make.sh [REVIEW_DIR]
 #   REVIEW_DIR  a picture-review dump to start from; without it one is made in a temporary folder.
 # env: XBRZ (default: xbrz-cli on PATH), FFMPEG (default: ffmpeg),
 #   SRR_UPSCALERS  the folder holding the learned upscalers (Windows programs, run from WSL):
-#                  realcugan-ncnn-vulkan-20220728-windows/realcugan-ncnn-vulkan.exe, and a `work/`
-#                  folder they read and write. Without it the learned stage is skipped and the
-#                  committed troll.png is left alone.
+#                  realcugan-ncnn-vulkan-20220728-windows/realcugan-ncnn-vulkan.exe,
+#                  realesrgan/realesrgan-ncnn-vulkan.exe (release 20220424, with its models/), and
+#                  a `work/` folder they read and write. Without it the learned stage is skipped
+#                  and the committed troll.png and lens.png are left alone.
 #
 # This script is outside the build: nothing here is compiled or linked into the program. xbrz-cli
 # (crates.io xbrz-cli 0.3.0 on the xbrz-rs library) is GPL-3.0-only and is only run here as a
 # tool; only the images it writes ship, as data. ffmpeg 8.0.1 made the shipped files; another
 # version may round a filter differently, so a rerun may differ by a few levels.
-# The learned upscalers (Real-CUGAN: realcugan-ncnn-vulkan 20220728, MIT, with its MIT weights)
-# are only run here as tools too; only the images they write ship. None of their code or weights
-# is in this repository.
+# The learned upscalers (Real-CUGAN: realcugan-ncnn-vulkan 20220728, MIT, with its MIT weights;
+# Real-ESRGAN: realesrgan-ncnn-vulkan 20220424, BSD-3-Clause, with its BSD-3-Clause weights) are
+# only run here as tools too; only the images they write ship. None of their code or weights is
+# in this repository.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -67,15 +70,17 @@ done
 
 # ---- The learned stage (optional) ----
 if [ -z "${SRR_UPSCALERS:-}" ]; then
-    echo "learned stage skipped (SRR_UPSCALERS not set): troll.png left as committed"
+    echo "learned stage skipped (SRR_UPSCALERS not set): troll.png and lens.png left as committed"
     exit 0
 fi
 cugan_dir=$SRR_UPSCALERS/realcugan-ncnn-vulkan-20220728-windows
-[ -x "$cugan_dir/realcugan-ncnn-vulkan.exe" ] || {
-    echo "missing $cugan_dir/realcugan-ncnn-vulkan.exe" >&2
-    exit 1
-}
-[ -f "$review/src/troll.png" ] || { echo "missing $review/src/troll.png (run picture-review)" >&2; exit 1; }
+esrgan_dir=$SRR_UPSCALERS/realesrgan
+for exe in "$cugan_dir/realcugan-ncnn-vulkan.exe" "$esrgan_dir/realesrgan-ncnn-vulkan.exe"; do
+    [ -x "$exe" ] || { echo "missing $exe" >&2; exit 1; }
+done
+for f in troll lens; do
+    [ -f "$review/src/$f.png" ] || { echo "missing $review/src/$f.png (run picture-review)" >&2; exit 1; }
+done
 # The programs read and write under their own work folder, by Windows relative paths.
 xfer=$SRR_UPSCALERS/work/make-art
 mkdir -p "$xfer"
@@ -97,3 +102,20 @@ ff -i "$xfer/troll-cugan.png" -filter_complex \
     "[0]split=3[a][b][c];[a]crop=1:1600:176:0,scale=176:1600:flags=neighbor[l];[b]crop=932:1600:176:0[m];[c]crop=1:1600:1107:0,scale=172:1600:flags=neighbor[r];[l][m][r]hstack=inputs=3,format=rgb24" \
     -pred mixed -compression_level 100 "$out/troll.png"
 echo "troll.png: $("${ffmpeg%ffmpeg}ffprobe" -v error -show_entries stream=width,height,pix_fmt -of csv=p=0 "$out/troll.png" 2>/dev/null || true) $(stat -c %s "$out/troll.png") bytes"
+
+# The lens face. 1: aspect correction (a picture pixel is 5:6 on screen): nearest neighbour to
+# 1600x1200, then an area reduction to square pixels, 320x240. 2: Real-ESRGAN
+# realesr-animevideov3 4x (1280x960). 3: lanczos3 back to the picture's shape at 4x, 1280x800.
+# 4: everything outside the painted area (picture x 47-282, y 6-189; art x 188-1131, y 24-759)
+# black, as the picture's border is (the model and the lanczos step leave a faint rim there).
+ff -i "$review/src/lens.png" \
+    -vf "scale=iw*5:ih*6:flags=neighbor,format=gbrp,scale=320:240:flags=area+accurate_rnd,format=rgb24" \
+    "$xfer/lens-asp.png"
+rm -f "$xfer/lens-esr.png"
+(cd "$esrgan_dir" && ./realesrgan-ncnn-vulkan.exe -i '..\work\make-art\lens-asp.png' \
+    -o '..\work\make-art\lens-esr.png' -n realesr-animevideov3 -s 4) >/dev/null 2>&1 || true
+[ -s "$xfer/lens-esr.png" ] || { echo "Real-ESRGAN wrote no $xfer/lens-esr.png" >&2; exit 1; }
+ff -i "$xfer/lens-esr.png" \
+    -vf "format=gbrp,scale=1280:800:flags=lanczos+accurate_rnd:param0=3,format=rgb24,crop=944:736:188:24,pad=1280:800:188:24:black,format=rgb24" \
+    -pred mixed -compression_level 100 "$out/lens.png"
+echo "lens.png: $("${ffmpeg%ffmpeg}ffprobe" -v error -show_entries stream=width,height,pix_fmt -of csv=p=0 "$out/lens.png" 2>/dev/null || true) $(stat -c %s "$out/lens.png") bytes"

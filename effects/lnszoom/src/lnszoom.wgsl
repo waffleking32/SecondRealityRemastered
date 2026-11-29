@@ -94,6 +94,21 @@ fn wipe(q: vec2<f32>) -> f32 {
 
 const FACE_SIZE: vec2<f32> = vec2<f32>(320.0, 200.0);
 
+// The level of detail to give picture_pixels where the map's footprint varies across the screen
+// (the ball's rim, the tilted floor). `fw` is the footprint in source pixels and `lod` the view's
+// level, in the texture's own levels. For a picture at its own size it is picture_pixels_lod. For
+// replacement art (the face's art, and `rotpic` built from it) the footprint is measured in the
+// art's own texels, so the level rises with it as the picture's does, and never falls below
+// `lod`.
+fn level_for(t: texture_2d<f32>, fw: vec2<f32>, lod: f32, size: vec2<f32>) -> f32 {
+    let k = picture_art_scale(t, size);
+    if (all(k == vec2<f32>(1.0))) {
+        return picture_pixels_lod(t, fw, lod, size);
+    }
+    let texels = fw * k;
+    return max(lod, log2(max(max(texels.x, texels.y), PICTURE_MIN_FOOTPRINT)));
+}
+
 // The face at picture position `q`, revealed by the wipe: the picture's own
 // pixels, sharp, for an output pixel's footprint `fw` (picture pixels) at
 // level of detail `lod` (replacement art: filtered). The picture is whole,
@@ -155,7 +170,7 @@ fn lens(r: vec2<f32>) -> vec3<f32> {
     // footprint, so the rim is the mip-mapped picture, not unfiltered texels.
     let through = lens_at(r);
     let fw_through = picture_footprint(through.q);
-    let lod_through = picture_pixels_lod(picture, fw_through, u.s.b.w, FACE_SIZE);
+    let lod_through = level_for(picture, fw_through, u.s.b.w, FACE_SIZE);
     let rho = length(r - u.s.b.xy);
     let cover = clamp((RADIUS - rho) / p + 0.5, 0.0, 1.0) * u.s.b.z;
     if (cover <= 0.0) {
@@ -179,7 +194,8 @@ fn lens(r: vec2<f32>) -> vec3<f32> {
 }
 
 // The rotozoomer (spec §4.5) at reference position (px, py): `rotpic`'s own
-// pixels, sharp while magnified.
+// pixels, sharp while magnified; `rotpic` built from replacement art is
+// filtered, at the level `pass.rs` gives in its own texels.
 fn rotozoom(px: f32, py: f32) -> vec3<f32> {
     let k = u.s.rot;
     let row = (py + 1.0) / 2.0;
@@ -228,7 +244,7 @@ fn rotozoom_tilt(r: vec2<f32>) -> vec3<f32> {
     let t = vec2<f32>(uu, vv);
     let size = vec2<f32>(256.0);
     let fw = picture_footprint(t);
-    let lod = picture_pixels_lod(rotpic, fw, 0.0, size);
+    let lod = level_for(rotpic, fw, 0.0, size);
     let wrapped = t - 256.0 * floor(t / 256.0);
     let cover = clamp(w / (tl.x * u.misc.z) + 0.5, 0.0, 1.0);
     let light = cover * exp(-u.s.c.w * max(z - 1.0, 0.0));
