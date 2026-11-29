@@ -230,3 +230,75 @@ fn the_explosion_cancels_outside_its_mask_on_the_art() {
         assert!(checked > 200_000, "{w}x{h}: {checked}");
     }
 }
+
+/// The densest cloud is today's frame (the owner: "Keep the filter we use today. This filter
+/// only applies to the explosion right? Not the background."; fix round, review finding "the
+/// background art leaks into the explosion"). The explosion is added as its difference from the
+/// filtered page, so over the art canvas the art's detail beyond the filtered page came through
+/// the most opaque cloud at full strength (crisp rock edges printed on the cloud at PAM 300).
+/// Where the explosion covers the landscape, the landscape under it is the filtered picture, as
+/// the frames were drawn on it. Through the key frames 22-30 in both shapes at 640 × 360 and
+/// 360 × 640: every output pixel whose frame pixel has the explosion's mask for 3 pixels round,
+/// over which the frame differs from the page by at least 0.12 (linear, the largest channel, on
+/// average), is the path without art's within 2 levels.
+#[test]
+fn the_dense_cloud_is_todays_frame() {
+    let Some(gpu) = require_adapter() else { return };
+    let mut art = PamPass::new(&gpu).unwrap();
+    let mut plain = PamPass::with_art(&gpu, None, None).unwrap();
+    let b = background();
+    let frames = anim::drawn();
+    let pal = anim::palette();
+    let lin = |i: u8| pal[usize::from(i)].map(|v| srgb::decode(f32::from(v) / 63.0));
+    let apart = |frame: &[u8], i: usize| {
+        let (f, g) = (lin(frame[i]), lin(b[i]));
+        (0..3).map(|c| (f[c] - g[c]).abs()).fold(0.0f32, f32::max)
+    };
+    for (w, h) in [(640u32, 360u32), (360, 640)] {
+        let mut checked = 0;
+        for (k, frame) in frames.iter().enumerate().take(31).skip(22) {
+            let t = 201.0 + 4.0 * k as f64;
+            assert_eq!(phi(t), k as f64);
+            let dense = |fx: usize, fy: usize| {
+                if !(3..317).contains(&fx) || !(3..197).contains(&fy) {
+                    return false;
+                }
+                let mut sum = 0.0;
+                for y in fy - 3..=fy + 3 {
+                    for x in fx - 3..=fx + 3 {
+                        let i = y * 320 + x;
+                        if frame[i] == b[i] {
+                            return false;
+                        }
+                        sum += apart(frame, i);
+                    }
+                }
+                sum / 49.0 >= 0.12
+            };
+            let got = draw(&gpu, &mut art, t, w, h);
+            let want = draw(&gpu, &mut plain, t, w, h);
+            for y in 0..h {
+                for x in 0..w {
+                    let (u, v) = frame_pos(x, y, w, h);
+                    if !(0.0..320.0).contains(&u) || !(0.0..200.0).contains(&v) {
+                        continue;
+                    }
+                    if !dense(u as usize, v as usize) {
+                        continue;
+                    }
+                    let i = ((y * w + x) * 4) as usize;
+                    for c in 0..3 {
+                        assert!(
+                            got[i + c].abs_diff(want[i + c]) <= 2,
+                            "{w}x{h} tick {t} ({x}, {y}) frame ({u:.1}, {v:.1}): {:?} against {:?}",
+                            &got[i..i + 3],
+                            &want[i..i + 3]
+                        );
+                    }
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked > 5_000, "{w}x{h}: {checked}");
+    }
+}

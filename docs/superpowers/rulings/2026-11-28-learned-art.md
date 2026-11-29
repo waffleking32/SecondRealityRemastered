@@ -316,9 +316,51 @@ The explosion is added as its difference from the filtered original background p
 by the frame's mask coverage. Outside the mask that difference is zero whatever the canvas is, so
 no ghost of the old landscape and no halo can appear there:
 `the_explosion_cancels_outside_its_mask_on_the_art` checks it through every key frame with no
-wash in both shapes. Inside the cloud, where it is thin, the art's mountains show through, a
-little crisper than before (`sheets/pam-330-edge-1to1.png`); nothing is doubled. The stars under
-the explosion still pass `stars_under_the_explosion_stay_sharp_points` with the art.
+wash in both shapes. The stars under the explosion still pass
+`stars_under_the_explosion_stay_sharp_points` with the art.
+
+### Fix round: the art no longer shows through the dense cloud
+
+A reviewer found the background art printed onto the explosion. The shader composed
+`lin = base + d` with `base` the art canvas and `d = coverage·(frame − page)`, frame and page both
+filtered from the original 1x pictures. Under opaque cloud that is `cloud + (art − filtered
+page)`: the art's detail beyond the filtered page came through at full strength, however dense the
+cloud. At PAM 300 crisp diagonal rock edges cut through the thick cloud over the right-hand rock
+where today's build shows soft cloud (`round10/review-hoi-sky/c/pam300-rock.png`). That broke the
+owner's ask that the filter stay on the explosion and the explosion keep today's look.
+
+The fix (`effects/pam/src/pam.wgsl`, `pam_cover` and its use in `pam_smooth`): under the
+explosion the landscape is the graded canvas without art, the filtered picture the frames were
+drawn on, mixed in by how much the explosion covers it:
+
+- `base += cover · (plain − art)`, both canvases sampled by the same call
+  (`landscape_smooth_canvas_of`, `effects/landscape/src/landscape.wgsl`, which now takes the canvas
+  texture as an argument; the bound canvas's results are unchanged).
+- `cover = mask · smoothstep(0.005, 0.04, m)`. `mask` is the frames' mask coverage, the same as D's
+  weight, so `cover` is 0 outside the explosion and there the landscape is exactly the art.
+  `m` is the largest channel of the frame's difference from the page in linear light, read at
+  frame mip level 2 (about 4x4 frame pixels round) and blended between the two frames as D is.
+  It is a local density: dense or strongly coloured cloud takes today's landscape, and where
+  the frame is barely different from the page (the thin edge of the cloud) the art shows through.
+- PAM uploads the graded landscape a second time without art (`PamPass::plain`) and binds its
+  canvas at `@binding(7)`. Without art it binds the grade's own canvas and the sum is unchanged.
+
+The thresholds were chosen in the player: 0.02-0.08 still left faint rock lines in the cloud at
+PAM 300, and 0.005-0.04 matches today's cloud there in 16:9 and 9:16. Sheets (before = no art,
+round8 head, fix) are in `~/.cache/srr-scratch/round10/fix/sheets/`: `pam300-rock.png`,
+`pam300-rock-1to1.png`, `pam300-rock-1to1-b.png`, `pam300-tall-rock-1to1.png`, `pam330-diff.png`
+and `pam330-ground-1to1.png`. On the ground outside the cloud the art is unchanged.
+
+Test: `the_dense_cloud_is_todays_frame` (`effects/pam/tests/art.rs`). Through key frames 22-30,
+at 640x360 and 360x640, it takes every output pixel whose frame pixel has the mask for 3 pixels
+round, where the frame is at least 0.12 from the page on average. Each such pixel must be within
+2 levels of the path without art. It failed before the fix (`[64, 74, 111]` against
+`[63, 75, 108]` at tick 301) and passes after it.
+
+Re-blessed (smooth only, the explosion's ticks): `pam-{214,262,300,330,352}-smooth-{320x180,180x320}`.
+The hold (100, 198), the white (370) and every classic golden are unchanged. `cred-02.png` (pam
+324) was taken again with `cred-stills --only 2` (468,338 to 467,520 bytes): the rock pattern in its
+cloud is gone (`round10/fix/sheets/cred-02.png`).
 
 ### ALKU and U2A in the player
 
@@ -383,7 +425,8 @@ remaster, so they were taken again with `cred-stills --only 0,1,2`.
   `u2a-tall-ground-1to1.png` and `u2a-ridge-628.png`.
 - The restored glow, which is the source's stepped bands as today. The model had smoothed it
   but also shifted its colours.
-- Through the explosion in PAM, the crisper mountains seen through the thin cloud.
+- Through the explosion in PAM: the dense cloud is today's, and the art's mountains show only
+  through the cloud's thin edge (fix round, above).
 
 ## MNTSCRL sky: aspect correction, then Real-ESRGAN realesr-animevideov3 4x
 

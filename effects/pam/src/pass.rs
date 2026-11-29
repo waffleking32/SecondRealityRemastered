@@ -12,7 +12,9 @@
 //! ruling A3). Smooth's delta D_k is frame k minus B, masked, both decoded
 //! at their own size and drawn filtered (`picture_sample`, review round 3)
 //! at every tick (the learned-art round keeps them so: only the landscape
-//! under them is art): two [`Slot`]s hold the two
+//! under them is art, and under their dense cloud the grade's canvas
+//! without art, a third [`LandscapeGpu`] bound in group 0: `pam.wgsl`'s
+//! `pam_cover`): two [`Slot`]s hold the two
 //! frames a draw blends, each decoded when a draw first wants it. Per draw it writes the
 //! uniforms ([`Params`]) and the classic copy with the queue, and binds
 //! exactly one landscape at [`LANDSCAPE_GROUP`]: HOI's before the gate, the
@@ -137,6 +139,11 @@ pub struct PamPass {
     bind: wgpu::BindGroup,
     hoi: LandscapeGpu,
     grade: LandscapeGpu,
+    /// The grade's landscape without art, when the grade has art: its canvas
+    /// is what the explosion's cloud covers (`pam.wgsl`'s `pam_cover`); kept
+    /// alive for the bind group.
+    #[allow(dead_code)]
+    plain: Option<LandscapeGpu>,
     enhancer: Enhancer,
     /// The 40 frames, `Rg8Uint` ([`frame_texels`]): classic's; kept alive
     /// for the bind group.
@@ -445,12 +452,18 @@ impl PamPass {
         let hoi_canvas = landscape::canvas::build(&hoi_panorama);
         let hoi = LandscapeGpu::with_art(gpu, &hoi_panorama, &hoi_canvas, hoi);
         // The grade's stars are HOI's: the same positions, sizes and twinkles.
-        let grade = LandscapeGpu::with_art(
-            gpu,
-            &grade_panorama,
-            &landscape::canvas::build_graded(&grade_panorama, &hoi_panorama),
-            graded,
-        );
+        let graded_canvas = landscape::canvas::build_graded(&grade_panorama, &hoi_panorama);
+        // Under the explosion's cloud the landscape is the filtered picture, not the art
+        // (`pam.wgsl`'s `pam_cover`): the graded canvas without art, when the grade has art.
+        let plain = graded
+            .is_some()
+            .then(|| LandscapeGpu::with_art(gpu, &grade_panorama, &graded_canvas, None));
+        let grade = LandscapeGpu::with_art(gpu, &grade_panorama, &graded_canvas, graded);
+        let plain_view = plain
+            .as_ref()
+            .unwrap_or(&grade)
+            .canvas_texture()
+            .create_view(&Default::default());
 
         let frames_index = upload(
             gpu,
@@ -562,6 +575,7 @@ impl PamPass {
                 entry(4, picture),
                 entry(5, picture),
                 entry(6, picture),
+                entry(7, picture),
             ],
         });
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -595,6 +609,10 @@ impl PamPass {
                 wgpu::BindGroupEntry {
                     binding: 6,
                     resource: wgpu::BindingResource::TextureView(background.view()),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 7,
+                    resource: wgpu::BindingResource::TextureView(&plain_view),
                 },
             ],
         });
@@ -641,6 +659,7 @@ impl PamPass {
             bind,
             hoi,
             grade,
+            plain,
             enhancer,
             frames_index,
             smooth_frames,

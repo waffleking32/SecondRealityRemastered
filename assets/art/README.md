@@ -56,7 +56,9 @@ landscape by palette index from its gate (`pam::grade`), which no colour mapping
 can do exactly, so `hoi-pam.png` is the same band made by the same recipe from the graded
 picture (`pam::pass::GRADE_ART`); the two go together. PAM's explosion frames are not art: they
 stay the filtered original frames, added as their difference from the filtered original
-background page, which cancels outside the explosion.
+background page, which cancels outside the explosion. Under the explosion's cloud the landscape
+is the filtered picture without art, mixed in by the cloud's local density, so the art does not
+show through dense cloud (`pam.wgsl` `pam_cover`).
 
 The other 21, `cred-00.png` ... `cred-20.png` (1280x800, 8x), are the credit pictures as stills
 of the remaster itself, made by `tools/cred-stills` (see "The credit stills" below).

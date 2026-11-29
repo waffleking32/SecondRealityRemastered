@@ -82,7 +82,8 @@ Exports run without a window and need `ffmpeg` (and `ffprobe` for the tests) on 
   band behind ALKU, U2A and PAM (its pixels made square, then Real-ESRGAN `realesrgan-x4plus`
   4x, kept at 2x, its flat sky and horizon glow restored from the original so it meets the
   sky above without a seam), with a second copy in PAM's colours for the landscape behind the
-  explosion; the explosion's own frames stay the filtered original frames. Only the upscalers'
+  explosion; the explosion's own frames stay the filtered original frames, and under its dense
+  cloud the landscape is the original one, as the frames were drawn on it. Only the upscalers'
   output images ship. Without those files they too are drawn as their pixels. The RAYSCRL sword is always its own sharp pixels. The 21 credit
   pictures ship as 1280x800 stills of the remaster itself, each taken from its part at the
   moment the original picture shows (`cargo run -p cred-stills --release`; they are snapshots,
