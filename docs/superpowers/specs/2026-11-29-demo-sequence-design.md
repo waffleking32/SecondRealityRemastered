@@ -1,0 +1,127 @@
+# The demo as one sequence (design, 2026-11-29)
+
+The owner's request (2026-11-28): play the whole demo by default, the menu picks a starting
+position, the menu in the demo's order, and 16:9 and 9:16 videos of the whole demo. This spec
+covers the headless half: the running order and timing, the registry order, a pure sequencer the
+player and the exporter share, and the whole-demo export. Decisions are in
+`docs/superpowers/rulings/2026-11-29-demo-sequence.md` (rulings DS-n).
+
+## 1. The original's running order
+
+`MAIN/U2.ASM:788-918` runs the parts in a fixed order, each `partexecute` guarded by a
+`whattorun` bit; a full run (`SECOND`, `SECOND 1`) has every bit but the hidden part's (0x80).
+The port transcribes it as `shell/plan.rs` `PART_ORDER`. Music (`part-sequence.md` §3, "What a
+full run hears"):
+
+| Stretch | Music | Starts | Parts | Ends |
+|---|---|---|---|---|
+| 1 | MUSIC0 from order 0 | `_zplaysong(0)` before ALKU (`:766-786`) | ALKU, U2A, PAM, BEGLOGO | `restartmus` MUSIC1 order 0 after BEGLOGO (`:813-818`) |
+| 2 | MUSIC1 from order 0 | that restart, just before GLENZ | GLENZ, TUNNELI, TECHNO, PANICEND, (cue wait), MNTSCRL, LNS&ZOOM, PLZPART, MINVBALL, RAYSCRL, 3DSINFLD, JPLOGO | `restartmus` MUSIC0 order 18 before U2E (`:880-885`) |
+| 3 | MUSIC0 from order 18 | that restart | U2E, ENDLOGO, CRED, ENDSCRL | the exit stage: 64 ticks of volume fade, 20 of blank (`:935-973`) |
+
+Inside a stretch nothing restarts the song: the `[entry]` restarts (MUSIC1 at 42, MUSIC0 at 25)
+fire only when a run *begins* at block 3 or 5 (their guards test that the earlier block did not
+run). The hidden part (DDSTARS, MUSIC0 from order 70, `:889-896`) runs only under `SECOND U`.
+Between two stretches the original stops the old song and loads the new one (`restartmus`,
+`:347-396`): a few frames of silence under the previous part's last screen; the port models the
+new clock as starting 4 frames after the boundary (D34).
+
+Between two parts the original shows whatever the last part left: the parts are separate EXEs
+and nothing clears the screen between them (port `shell/sequence.rs`). A part that waits for the
+music before drawing (PLZPART, TECHNO, ...) therefore shows the previous part's last frame until
+it draws, and the shell's post-PANICEND cue wait (`:829-853`) holds PANICEND's last screen until
+`musplus` passes a boundary.
+
+## 2. The remaster's timeline
+
+Every part's place in its song is its `srr_music::*_START` (song, order, skip, pre_roll,
+tick_offset): at effect tick `t` the song has been polled `skip + tick_offset + t` times since its
+`play_song(order)` (the skip polls silent and uncounted). A stretch's song is its first part's:
+`ALKU_START`, `GLENZ_START`, `U2E_START`. Measured with the release build against the songs
+themselves (`bins/remastered/src/sequence.rs` tests, `the_order_started_parts_land_on_their_song_positions`):
+
+- A part with its stretch head's song and order (U2A, PAM, BEGLOGO; TUNNELI, PANICEND; ENDLOGO,
+  CRED, ENDSCRL) lands at stretch tick `(skip + tick_offset) - (head.skip + head.tick_offset)`.
+  Its own `--part` music is the stretch's song continued, sample for sample (tests
+  `the_skipped_music_is_glenz_continued`, `block_ones_skips_chain`, `block_fours_skips_chain`,
+  and the export test of §5).
+- A part started at its own order (TECHNO, MNTSCRL, LNS&ZOOM, PLZPART, MINVBALL, RAYSCRL,
+  3DSINFLD, JPLOGO, all in stretch 2) lands at the stretch tick where the stretch's song publishes
+  the same `(order, row)` sequence as the part's own song: the best of all shifts, matching
+  94.5-99.1% of the part's first 3,000 ticks (TECHNO the least, 3DSINFLD the most; the test asks 90% of 600 and that one tick either side is worse) (the misses are row changes one poll apart: `play_song`
+  resets the tick-in-row phase). Its own export's audio is a fresh `play_song(order)` and is not
+  the stretch's samples (ruling DS3).
+
+| # | Part | Stretch | Stretch tick of tick 0 | `*_START` | Own length (ticks) | Next starts at | Between | How the original ends it |
+|---|---|---|---|---|---|---|---|---|
+| 1 | ALKU | 1 | 0 | MUSIC0@0 skip 4 | 5,552 | 5,552 | cut on the tick | its own frame count (pan end 5,549, held) |
+| 2 | U2A | 1 | 5,552 | skip 5,556 | 1,552 | 7,104 | cut on the tick | its own animation (1,552 ticks) |
+| 3 | PAM | 1 | 7,104 | skip 7,108 | 377 | 7,481 | cut on the tick | its own animation (white from 361) |
+| 4 | BEGLOGO | 1 | 7,481 | skip 7,485 | 172 | stretch ends 7,653 | MUSIC1 starts | its own fade and hold |
+| 5 | GLENZ | 2 | 0 | MUSIC1@0 | 3,313 | 3,313 | cut on the tick | music cue (`-16 < musplus < 0`, tick 3,312) |
+| 6 | TUNNELI | 2 | 3,313 | skip 3,313 | 1,061 | 4,394 | 20 ticks held | its own frame count (`veke` 1,060) |
+| 7 | TECHNO | 2 | 4,394 | MUSIC1@18 pre 255 | 3,968 | 8,362 | cut on the tick | music waits (`KOE.C`), last at 3,967 |
+| 8 | PANICEND | 2 | 8,362 | skip 8,362 | 452 | 8,807 | cut 7 ticks early | 121 frames, then the shell's cue wait (in its 452) |
+| 9 | MNTSCRL | 2 | 8,807 | MUSIC1@42 pre 11 | 2,044 | 10,838 | cut 13 ticks early | music cue (`READ2.PAS:200`, -11) |
+| 10 | LNS&ZOOM | 2 | 10,838 | MUSIC1@45 pre 490 | 3,196 | 14,107 | 73 ticks held | music break (`MAIN.C:213`) |
+| 11 | PLZPART | 2 | 14,107 | MUSIC1@62 pre 8 | 4,643 | 18,753 | 3 ticks held | music (`musplus` -4) |
+| 12 | MINVBALL | 2 | 18,753 | MUSIC1@75 pre 256 | 2,580 | 21,352 | 19 ticks held | its frame cap (the cue never fires first) |
+| 13 | RAYSCRL | 2 | 21,352 | MUSIC1@86 pre 268 | 2,053 | 23,422 | 17 ticks held | music cue (-11 for 7 ticks) |
+| 14 | 3DSINFLD | 2 | 23,422 | MUSIC1@91 pre 527 | 2,015 | 25,448 | 11 ticks held | music break (-7 at 2,013) |
+| 15 | JPLOGO | 2 | 25,448 | MUSIC1@96 pre 483 | 785 | stretch ends 26,233 | MUSIC0@18 starts | its own phases |
+| 16 | U2E | 3 | 0 | MUSIC0@18 pre 10 | 3,899 | 3,899 | cut on the tick | its own animation, white fade at 3,882 |
+| 17 | ENDLOGO | 3 | 3,899 | skip 3,909 | 608 | 4,507 | cut on the tick | music cue (-15 at 540), then its fade |
+| 18 | CRED | 3 | 4,507 | skip 4,517 | 7,623 | 12,130 | cut on the tick | its own 21 screens |
+| 19 | ENDSCRL | 3 | 12,130 | skip 12,140 | 23,052 | demo ends 35,182 | menu | its text's end (`%`), then the exit stage's 64-tick fade and 20 blank, in its 23,052 |
+| — | DDSTARS | alone | — | MUSIC0@70 | 5,170 | — | — | not in the run (`SECOND U` only) |
+
+Every part also ends early on a key in the original; the remaster's parts are pure functions of
+time and do not.
+
+**Where the parts' own lengths disagree with the song, the song wins** (ruling DS2). The next
+part starts at its song position; a part longer than its gap is cut there (PANICEND by 7 ticks,
+MNTSCRL by 13: the original's own seams agree, PANICEND→MNTSCRL 444 ticks first frame to first
+frame against the remaster's 445, and the port's LNS&ZOOM is the one 12-14 ticks late, per
+`LNSZOOM_START`); a part shorter than its gap is held on its last frame, as the original leaves its
+last screen up (TUNNELI's 20 ticks are the "block 2 is this music shifted by 20 ticks" of
+`TECHNO_START`; LNS&ZOOM's 73 are PLZPART's wait before its first draw, the port's 75 between
+PLZPART's start and first frame in `FULLRUN_SEAMS`).
+
+Between stretches there is no gap: the new stretch's first part starts on the tick after the last
+part of the old one, with its song (ruling DS4).
+
+Lengths: stretch 1 is 7,653 ticks, stretch 2 26,233, stretch 3 35,182; the demo is 69,068 ticks,
+985.5 s (16:25.5).
+
+## 3. Registry order
+
+`registry::EFFECTS` lists the run in the table's order, then DDSTARS, marked `in_run: false`. The
+menu shows the list in this order. `registry::find` keeps every name working for `--part` and the
+tools.
+
+## 4. The sequencer (`bins/remastered/src/sequence.rs`)
+
+Pure (no GPU, no audio): built from the run table above (`RUN`: name, stretch, stretch tick, own
+length; a test pins each length to the effect's `duration()`).
+
+- `Sequence::from_start(name)`: the run from that part to the demo's end; DDSTARS alone for
+  `ddstars`; an unknown name is an error listing the names.
+- Global ticks count from the start part's tick 0. A segment is one part on screen: global ticks
+  `[begin, end)`, its tick 0 at `origin` (= `begin`), its local time held at its last tick past its
+  own length.
+- Music runs: the start part's own `Start` from global tick 0 (so starting mid-stretch starts the
+  song at that part's position and runs on), then each later stretch's head `Start` from its
+  first global tick.
+- `at(seconds)` returns the segment index, the part, the local `Time` and the music (run index,
+  its `Start`, the music's effect tick), or `None` past the end. Local time keeps
+  `whole_tick(local) == whole_tick(global) - origin` exactly, so classic sees the same tick.
+
+## 5. Whole-demo export
+
+`--export FILE` / `--frames DIR` without `--part` renders `Sequence::from_start(--start or
+alku)`; `--limit` caps it; `--at` needs `--part`. Frames: frame `i` at `i / fps`, each part made
+and prepared when the sequence first reaches it and dropped when it leaves (one effect alive at a
+time). Audio: one WAV, the music runs back to back, each from its own sample 0 for the run's span
+(`round(tick_seconds(begin) * 48000)` to the next run's), streamed to disk per poll
+(`srr_music::wav::render_runs`), so memory does not grow with the length. A `--part` export is
+the same code path as before and byte-identical (test).

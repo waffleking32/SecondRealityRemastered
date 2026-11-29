@@ -3,3 +3,4 @@
 pub mod assets;
 pub mod export;
 pub mod registry;
+pub mod sequence;
