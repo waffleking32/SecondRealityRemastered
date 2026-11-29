@@ -3,7 +3,8 @@
 //! `cargo run -p picture-review --release -- OUT_DIR` writes, per picture, under `OUT_DIR`:
 //! `src/` (the 1× picture in its palette, which `assets/art/README.md`'s recipe starts from),
 //! `art-src/` (the 1× sources of the art slots whose source is not one `src/` picture: MNTSCRL's
-//! `hillback-leaves`, RGBA, and `hillback-sky`, RGB; review round 4, `scripts/art/make.sh`),
+//! `hillback-leaves`, RGBA, and `hillback-sky`, RGB; review round 4, `scripts/art/make.sh`; and the
+//! landscape band without its stars, `hoi`, and the same in PAM's grade, `hoi-pam`, both RGB),
 //! `bicubic/` (the filtered picture: the CPU Catmull-Rom, what smooth drew before sharp pixels and
 //! what replacement art still gets), `sharp/` (the picture through the real `picture_pixels`), and
 //! `pairs/` and `crops/` with the two side by side. `--mag M` is output pixels per source column
@@ -162,8 +163,29 @@ fn art_sources(dir: &Path) -> Result<()> {
         data: mntscrl::art::sky(&hill).into_iter().flatten().collect(),
     };
     sky.write(&dir.join("hillback-sky.png"))?;
-    eprintln!("art-src: hillback-leaves, hillback-sky");
+    // The landscape band without the stars the smooth style draws on its own
+    // (`landscape::stars`), in HOI's colours and in PAM's grade (`pam::grade`).
+    let hoi = landscape::panorama::Panorama::decode()?;
+    let starless = landscape::canvas::build(&hoi).smooth.band().to_vec();
+    let graded = pam::grade::grade_panorama(&hoi)?;
+    for (name, palette) in [("hoi", &hoi.palette), ("hoi-pam", &graded.palette)] {
+        let band = Rgb {
+            w: landscape::panorama::WIDTH,
+            h: landscape::panorama::BAND_ROWS,
+            data: starless
+                .iter()
+                .flat_map(|&i| palette[usize::from(i)].map(to_8bit))
+                .collect(),
+        };
+        band.write(&dir.join(format!("{name}.png")))?;
+    }
+    eprintln!("art-src: hillback-leaves, hillback-sky, hoi, hoi-pam");
     Ok(())
+}
+
+/// A 6-bit palette value to 8 bits, `round(c · 255 / 63)`.
+fn to_8bit(c: u8) -> u8 {
+    ((f32::from(c) / 63.0 * 255.0).round()) as u8
 }
 
 /// The sharp view: the whole picture over the whole target, through `picture_pixels` at level 0.

@@ -71,12 +71,16 @@ Exports run without a window and need `ffmpeg` (and `ffprobe` for the tests) on 
   window size (`crates/srr-picture`, `picture_pixels`). A picture drawn smaller than its pixels
   blends into mip-mapped filtering. `--style classic` is untouched. Replacement art can be
   dropped into `assets/art/` (see its README) and is compiled into the executable; art is drawn
-  filtered, not as blocks. Three pictures ship with art (made by `scripts/art/make.sh`):
+  filtered, not as blocks. Four pictures ship with art (made by `scripts/art/make.sh`):
   MNTSCRL's tree and sky (xBRZ 4x, the sky de-dithered first); TECHNO's troll, which
   PANICEND squeezes (lightly de-dithered, then the learned upscaler Real-CUGAN 4x); and the
   LNS&ZOOM face (its pixels made square, then the learned upscaler Real-ESRGAN
   `realesr-animevideov3` 4x), which the lens shows, through the glass ball too, and from which
-  the rotozoomer's tile is built, so the tilted floor shows the same face. Only the upscalers'
+  the rotozoomer's tile is built, so the tilted floor shows the same face; and the landscape
+  band behind ALKU, U2A and PAM (its pixels made square, then Real-ESRGAN `realesrgan-x4plus`
+  4x, kept at 2x, its flat sky and horizon glow restored from the original so it meets the
+  sky above without a seam), with a second copy in PAM's colours for the landscape behind the
+  explosion; the explosion's own frames stay the filtered original frames. Only the upscalers'
   output images ship. Without those files they too are drawn as their pixels. The RAYSCRL sword is always its own sharp pixels. The 21 credit
   pictures ship as 1280x800 stills of the remaster itself, each taken from its part at the
   moment the original picture shows (`cargo run -p cred-stills --release`; they are snapshots,

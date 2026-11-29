@@ -395,7 +395,8 @@ fn the_canvas_is_sky_band_and_ground() {
     let Some(gpu) = require_adapter() else { return };
     let panorama = Panorama::decode().unwrap();
     let c = canvas::build(&panorama);
-    let land = LandscapeGpu::new(&gpu, &panorama, &c);
+    // The 1x canvas: the band decoded from the panorama (no art).
+    let land = LandscapeGpu::with_art(&gpu, &panorama, &c, None);
     let tex = land.canvas_texture();
     assert_eq!(tex.mip_level_count(), 10);
     let (w, h, texels) = read_f16(&gpu, tex, 0);
@@ -588,7 +589,9 @@ fn the_smooth_landscape_is_the_filtered_canvas() {
     let Some(gpu) = require_adapter() else { return };
     let panorama = Panorama::decode().unwrap();
     let c = canvas::build(&panorama);
-    let land = LandscapeGpu::new(&gpu, &panorama, &c);
+    // The 1x canvas (no art), read at the view's own level; the art's 2x canvas is
+    // `the_art_canvas_is_two_times_and_filtered`.
+    let land = LandscapeGpu::with_art(&gpu, &panorama, &c, None);
     // The band's window starts on the skyline at the panorama's left end (rock
     // at rows 63-67 in columns 0-13); at lod 1.3, 40 rows are 82 band rows, so
     // the probe stays above the ground.

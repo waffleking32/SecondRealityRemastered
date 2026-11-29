@@ -7,7 +7,9 @@
 //! - the index panorama, `R8Uint` 640 × 150 (classic, `textureLoad`);
 //! - the 64-entry palette, a uniform `array<vec4<u32>, 64>` of 6-bit values;
 //! - the band: the panorama decoded through its palette at its own size
-//!   (640 × 150), or the replacement art `hoi` when it is bundled;
+//!   (640 × 150), or replacement art: the bundled `hoi` (the learned-art
+//!   round's 2× band), or PAM's `hoi-pam` for its graded landscape
+//!   ([`LandscapeGpu::with_art`]);
 //! - the canvas (smooth), `Rgba16Float` with its full mip chain, 640 × 950
 //!   (1280 × 1900 with art): `canvas.wgsl`'s `fs_canvas` composes level 0
 //!   from the 1× star indices, the band and the ground gains, and
@@ -106,16 +108,33 @@ fn extent(w: u32, h: u32) -> wgpu::Extent3d {
 
 impl LandscapeGpu {
     /// Uploads `panorama`'s indices and palette, decodes the band (or loads
-    /// the `hoi` art) and composes the canvas from it and `canvas`, in one
-    /// submitted encoder.
+    /// the bundled `hoi` art) and composes the canvas from it and `canvas`,
+    /// in one submitted encoder.
     pub fn new(gpu: &Gpu, panorama: &Panorama, canvas: &Canvas) -> LandscapeGpu {
+        LandscapeGpu::with_art(gpu, panorama, canvas, art::lookup("hoi"))
+    }
+
+    /// [`LandscapeGpu::new`] with the band from the replacement-art PNG `art`
+    /// (2, 4 or 8 times 640 × 150; PAM's graded landscape passes the bundled
+    /// `hoi-pam`, the band in its grade), or decoded from `panorama` when
+    /// `None`.
+    ///
+    /// # Panics
+    ///
+    /// If `art` is not a valid landscape band (`srr_picture::validate_art`).
+    pub fn with_art(
+        gpu: &Gpu,
+        panorama: &Panorama,
+        canvas: &Canvas,
+        art: Option<&[u8]>,
+    ) -> LandscapeGpu {
         let (pw, ph) = (WIDTH as u32, BAND_ROWS as u32);
-        let art = art::lookup("hoi").map(|png| {
+        let band = art.map(|png| {
             Enhanced::from_art(gpu, png, (pw, ph), false).unwrap_or_else(|e| {
-                panic!("assets/art/hoi.png (bundled replacement art) is unusable: {e:#}")
+                panic!("the landscape band's replacement art is unusable: {e:#}")
             })
         });
-        LandscapeGpu::build(gpu, panorama, canvas, art)
+        LandscapeGpu::build(gpu, panorama, canvas, band)
     }
 
     /// [`LandscapeGpu::new`] over a given `band`: a scale-1 picture is read at
@@ -245,7 +264,7 @@ impl LandscapeGpu {
         } else {
             assert!(
                 art::allowed_scales("hoi").contains(&band.scale()),
-                "assets/art/hoi.png is {}x the picture: hoi art must be {:?}x (the canvas reads the band's 2x mip level)",
+                "the landscape band's art is {}x the picture: it must be {:?}x (the canvas reads the band's 2x mip level)",
                 band.scale(),
                 art::allowed_scales("hoi")
             );
@@ -255,7 +274,7 @@ impl LandscapeGpu {
                 })
                 .unwrap_or_else(|| {
                     panic!(
-                        "assets/art/hoi.png is {}x{}: the landscape needs 2, 4 or 8 times 640x150",
+                        "the landscape band's art is {}x{}: the landscape needs 2, 4 or 8 times 640x150",
                         band.size().0,
                         band.size().1
                     )

@@ -106,7 +106,10 @@ fn only_lowercase_png_names_pass_the_name_rule() {
 
 #[test]
 fn lookup_matches_the_folder() {
-    let stems: Vec<String> = pngs().iter().map(|p| stem(p)).collect();
+    // Sorted by name, as the table is (`hoi` before `hoi-pam`; their file names sort the
+    // other way round, '-' before '.').
+    let mut stems: Vec<String> = pngs().iter().map(|p| stem(p)).collect();
+    stems.sort();
     assert_eq!(
         art::names(),
         stems.iter().map(String::as_str).collect::<Vec<_>>()
@@ -115,10 +118,11 @@ fn lookup_matches_the_folder() {
         assert!(art::lookup(s).is_some());
     }
     assert!(art::lookup("no-such-art").is_none());
-    assert_eq!(art::NAMES.len(), 28);
+    assert_eq!(art::NAMES.len(), 29);
     assert_eq!(art::expected_size("troll"), Some((320, 400)));
     assert_eq!(art::expected_size("lens"), Some((320, 200)));
     assert_eq!(art::expected_size("hoi"), Some((640, 150)));
+    assert_eq!(art::expected_size("hoi-pam"), Some((640, 150)));
     assert_eq!(art::expected_size("cred-20"), Some((160, 100)));
     assert_eq!(art::expected_size("nope"), None);
 }
@@ -136,6 +140,18 @@ fn the_round_four_slots_have_their_sizes_and_alpha() {
     assert!(art::has_alpha("hillback-leaves"));
     assert!(art::has_alpha("cred-00") && art::has_alpha("cred-20"));
     for n in ["hillback-sky", "troll", "lens", "hoi", "beglogo", "nope"] {
+        assert!(!art::has_alpha(n), "{n}");
+    }
+}
+
+/// The learned-art round: PAM's graded landscape has its own band, `hoi-pam`, read at the 2x
+/// level like `hoi`, so 2x, 4x and 8x only; no alpha.
+#[test]
+fn the_landscape_bands_have_their_sizes_and_scales() {
+    for n in ["hoi", "hoi-pam"] {
+        assert!(art::NAMES.contains(&n), "{n}");
+        assert_eq!(art::expected_size(n), Some((640, 150)), "{n}");
+        assert_eq!(art::allowed_scales(n), &[2, 4, 8], "{n}");
         assert!(!art::has_alpha(n), "{n}");
     }
 }

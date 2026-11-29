@@ -6,7 +6,12 @@
 # the learned-art round (docs/superpowers/rulings/2026-11-28-learned-art.md):
 #   troll.png            TECHNO's troll, light de-dither then Real-CUGAN 4x (1280x1600 RGB)
 #   lens.png             LNS&ZOOM's face, aspect-corrected then Real-ESRGAN 4x (1280x800 RGB)
-# from `src/`.
+# from `src/`, and
+#   hoi.png              the landscape band (ALKU, U2A, PAM's hold), aspect-corrected then
+#                        Real-ESRGAN x4plus, at the 2x level the canvas reads (1280x300 RGB)
+#   hoi-pam.png          the same band in PAM's grade, the same recipe (1280x300 RGB)
+# from `art-src/` (the band without its stars). The band's sky is restored from the source by
+# scripts/art/hoi_sky.py (python3, standard library).
 #
 # usage: scripts/art/make.sh [REVIEW_DIR]
 #   REVIEW_DIR  a picture-review dump to start from; without it one is made in a temporary folder.
@@ -15,7 +20,7 @@
 #                  realcugan-ncnn-vulkan-20220728-windows/realcugan-ncnn-vulkan.exe,
 #                  realesrgan/realesrgan-ncnn-vulkan.exe (release 20220424, with its models/), and
 #                  a `work/` folder they read and write. Without it the learned stage is skipped
-#                  and the committed troll.png and lens.png are left alone.
+#                  and the committed troll.png, lens.png, hoi.png and hoi-pam.png are left alone.
 #
 # This script is outside the build: nothing here is compiled or linked into the program. xbrz-cli
 # (crates.io xbrz-cli 0.3.0 on the xbrz-rs library) is GPL-3.0-only and is only run here as a
@@ -70,7 +75,7 @@ done
 
 # ---- The learned stage (optional) ----
 if [ -z "${SRR_UPSCALERS:-}" ]; then
-    echo "learned stage skipped (SRR_UPSCALERS not set): troll.png and lens.png left as committed"
+    echo "learned stage skipped (SRR_UPSCALERS not set): troll.png, lens.png, hoi.png and hoi-pam.png left as committed"
     exit 0
 fi
 cugan_dir=$SRR_UPSCALERS/realcugan-ncnn-vulkan-20220728-windows
@@ -80,6 +85,9 @@ for exe in "$cugan_dir/realcugan-ncnn-vulkan.exe" "$esrgan_dir/realesrgan-ncnn-v
 done
 for f in troll lens; do
     [ -f "$review/src/$f.png" ] || { echo "missing $review/src/$f.png (run picture-review)" >&2; exit 1; }
+done
+for f in hoi hoi-pam; do
+    [ -f "$src/$f.png" ] || { echo "missing $src/$f.png (run picture-review)" >&2; exit 1; }
 done
 # The programs read and write under their own work folder, by Windows relative paths.
 xfer=$SRR_UPSCALERS/work/make-art
@@ -119,3 +127,32 @@ ff -i "$xfer/lens-esr.png" \
     -vf "format=gbrp,scale=1280:800:flags=lanczos+accurate_rnd:param0=3,format=rgb24,crop=944:736:188:24,pad=1280:800:188:24:black,format=rgb24" \
     -pred mixed -compression_level 100 "$out/lens.png"
 echo "lens.png: $("${ffmpeg%ffmpeg}ffprobe" -v error -show_entries stream=width,height,pix_fmt -of csv=p=0 "$out/lens.png" 2>/dev/null || true) $(stat -c %s "$out/lens.png") bytes"
+
+# The landscape band, in HOI's colours (hoi) and in PAM's grade (hoi-pam: the grade recolours by
+# palette index, so the graded band is its own file, made the same way). The source is
+# picture-review's art-src band without its stars (the smooth style draws them itself). 1: aspect
+# correction (a band texel is 1:2.4 on screen): nearest neighbour to 640x1800, then an area
+# reduction to square pixels, 640x360. 2: Real-ESRGAN realesrgan-x4plus 4x (2560x1440). 3: lanczos3
+# to the 2x level the canvas reads, 1280x300. 4: the sky restored from the source
+# (scripts/art/hoi_sky.py: the model lifts the flat sky from (0,0,12) toward (0,3,17), which would
+# show as a seam under the canvas's sky, and erases or tints three ridge texels; the mountains
+# stay the model's). The mask of sky texels is HOI's band for both (the pixels are the same).
+ff -i "$src/hoi.png" -f rawvideo -pix_fmt rgb24 "$work/hoi-mask.rgb"
+for f in hoi hoi-pam; do
+    ff -i "$src/$f.png" \
+        -vf "scale=iw:ih*12:flags=neighbor,format=gbrp,scale=640:360:flags=area+accurate_rnd,format=rgb24" \
+        "$xfer/$f-asp.png"
+    rm -f "$xfer/$f-esr.png"
+    (cd "$esrgan_dir" && ./realesrgan-ncnn-vulkan.exe -i "..\\work\\make-art\\$f-asp.png" \
+        -o "..\\work\\make-art\\$f-esr.png" -n realesrgan-x4plus -s 4) >/dev/null 2>&1 || true
+    [ -s "$xfer/$f-esr.png" ] || { echo "Real-ESRGAN wrote no $xfer/$f-esr.png" >&2; exit 1; }
+    ff -i "$xfer/$f-esr.png" \
+        -vf "format=gbrp,scale=1280:300:flags=lanczos+accurate_rnd:param0=3,format=rgb24" \
+        -f rawvideo -pix_fmt rgb24 "$work/$f-model.rgb"
+    ff -i "$src/$f.png" -f rawvideo -pix_fmt rgb24 "$work/$f-src.rgb"
+    python3 "$root/scripts/art/hoi_sky.py" "$work/hoi-mask.rgb" "$work/$f-src.rgb" \
+        "$work/$f-model.rgb" "$work/$f-out.rgb"
+    ff -f rawvideo -pix_fmt rgb24 -s 1280x300 -i "$work/$f-out.rgb" \
+        -pred mixed -compression_level 100 "$out/$f.png"
+    echo "$f.png: $("${ffmpeg%ffmpeg}ffprobe" -v error -show_entries stream=width,height,pix_fmt -of csv=p=0 "$out/$f.png" 2>/dev/null || true) $(stat -c %s "$out/$f.png") bytes"
+done

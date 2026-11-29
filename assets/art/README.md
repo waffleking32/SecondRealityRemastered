@@ -6,9 +6,9 @@ from its original pixels. Classic never reads them.
 
 ## What ships
 
-Twenty-five files (review round 4, `docs/superpowers/rulings/2026-11-20-review-round4.md`;
-the troll and the lens face from the learned-art round,
-`docs/superpowers/rulings/2026-11-28-learned-art.md`). Four are made by `scripts/art/make.sh`:
+Twenty-seven files (review round 4, `docs/superpowers/rulings/2026-11-20-review-round4.md`;
+the troll, the lens face and the landscape band from the learned-art round,
+`docs/superpowers/rulings/2026-11-28-learned-art.md`). Six are made by `scripts/art/make.sh`:
 
 | file                  | size        | what                                                       |
 |-----------------------|-------------|------------------------------------------------------------|
@@ -16,6 +16,8 @@ the troll and the lens face from the learned-art round,
 | `hillback-sky.png`    | 1280x800 RGB  | MNTSCRL's sky, filled under the leaves, de-dithered and upscaled 4x |
 | `troll.png`           | 1280x1600 RGB | TECHNO's and PANICEND's troll: light de-dither, then Real-CUGAN 4x (learned; the owner's choice) |
 | `lens.png`            | 1280x800 RGB  | LNS&ZOOM's face: pixels made square, then Real-ESRGAN `realesr-animevideov3` 4x (learned; the owner's choice) |
+| `hoi.png`             | 1280x300 RGB  | the landscape band (ALKU, U2A, PAM's hold), without its stars: pixels made square, Real-ESRGAN `realesrgan-x4plus` 4x, lanczos to 2x, sky restored (learned; the owner's choice) |
+| `hoi-pam.png`         | 1280x300 RGB  | the same band in PAM's grade, the same recipe: PAM's landscape from the gate |
 
 Round 4 also shipped a `sword.png` for RAYSCRL's strip; review round 5 removed it and its slot
 (`docs/superpowers/rulings/2026-11-26-review-round5.md`, R5-R1): the sword is drawn as its own
@@ -42,6 +44,20 @@ same face. Everything outside the painted area (picture x 47-282, y 6-189, x 4) 
 the picture's border is, so the face keeps its black border with black beyond, and the tile's
 edges are black and it repeats without a seam.
 
+`hoi.png` is the landscape band ALKU, U2A and PAM's hold draw (`landscape::LandscapeGpu`): the
+canvas reads it at its 2x level (`canvas::ART_SCALE`), so it is shipped at 2x, 1280x300, the
+level the owner chose ("ESRGAN asp > x4plus > 2x"). It is the band without its stars: the smooth
+style draws them itself (`landscape::stars`). Its flat sky is exactly the canvas's sky colour,
+(0, 0, 12), and its horizon glow is the original's, so the band meets the star-field sky above it
+without a seam; three star-coloured texels on the ridges that are not stars ((282, 98),
+(376, 93), (628, 65) in the 640x150 band) keep their colours. The ground below the band
+continues the band's own last rows (art rows 299 down to 244, mirrored). PAM re-grades the
+landscape by palette index from its gate (`pam::grade`), which no colour mapping of an RGB file
+can do exactly, so `hoi-pam.png` is the same band made by the same recipe from the graded
+picture (`pam::pass::GRADE_ART`); the two go together. PAM's explosion frames are not art: they
+stay the filtered original frames, added as their difference from the filtered original
+background page, which cancels outside the explosion.
+
 The other 21, `cred-00.png` ... `cred-20.png` (1280x800, 8x), are the credit pictures as stills
 of the remaster itself, made by `tools/cred-stills` (see "The credit stills" below).
 
@@ -56,12 +72,12 @@ size below. 8-bit RGB or RGBA, sRGB. Alpha is read for `cred-*` and `hillback-le
 | beglogo, jplogo           | 320x400      | 2 to 8               | no         |
 | troll                     | 320x400      | 2 to 8               | no         |
 | lens                      | 320x200      | 2 to 8               | no         |
-| hoi                       | 640x150      | 2, 4 or 8 only       | no         |
+| hoi, hoi-pam              | 640x150      | 2, 4 or 8 only       | no         |
 | hillback-leaves           | 320x200      | 2 to 8               | yes        |
 | hillback-sky              | 320x200      | 2 to 8               | no         |
 | cred-00 ... cred-20       | 160x100      | 2 to 8               | yes        |
 
-hoi: 2, 4 or 8x only (the canvas reads the band's 2x mip level). Smooth draws the band's stars
+hoi, hoi-pam: 2, 4 or 8x only (the canvas reads the band's 2x mip level). Smooth draws the band's stars
 itself, at the positions found in `HOI.U` (`landscape::stars`), so a `hoi` must be painted without
 its stars (sky where they were), or they show twice. The folder must hold only
 `README.md` and lowercase `<name>.png` files; anything else fails `cargo test -p srr-picture`.
@@ -69,11 +85,13 @@ its stars (sky where they were), or they show twice. The folder must hold only
 ## Making the shipped files
 
 `XBRZ=/path/to/xbrz-cli scripts/art/make.sh [REVIEW_DIR]` regenerates the two `hillback-*`
-files; with `SRR_UPSCALERS=/path/to/upscalers` set it also regenerates `troll.png` (step 4) and
-`lens.png` (step 5):
+files; with `SRR_UPSCALERS=/path/to/upscalers` set it also regenerates `troll.png` (step 4),
+`lens.png` (step 5), and `hoi.png` and `hoi-pam.png` (step 6):
 
 1. `cargo run -p picture-review --release -- DIR` writes the 1x sources to `DIR/art-src/`
-   (`hillback-leaves.png`, `hillback-sky.png`; the code is `mntscrl::art`). The script runs it into a temporary folder unless given `REVIEW_DIR`.
+   (`hillback-leaves.png`, `hillback-sky.png`, the code is `mntscrl::art`; `hoi.png` and
+   `hoi-pam.png`, the landscape band without its stars in HOI's colours and in PAM's grade, 640x150,
+   from `landscape::canvas` and `pam::grade`). The script runs it into a temporary folder unless given `REVIEW_DIR`.
 2. `hillback-leaves`: `xbrz-cli -f 4`. It keeps the alpha channel and blends colour
    weighted by alpha, so the cut-out's edge has no dark or bright rim.
 3. `hillback-sky`: plain xBRZ turns the dithered clouds into contour "worms", so the sky is first
@@ -115,6 +133,28 @@ filter differently.
    every run, RTX 3090). Step 4 is the one deviation: the model and the lanczos step left a faint
    rim of up to 6 art texels (1.5 picture pixels) around the stones at the painted area's edge,
    up to 57/255; 3,431 of the 1,024,000 pixels changed, all outside the painted area.
+6. `hoi` and `hoi-pam` (the same optional stage; also python3, standard library only). The
+   sources are `DIR/art-src/hoi.png` and `DIR/art-src/hoi-pam.png` (640x150, the band without its
+   stars; `hoi.png` is the same bytes as the trial's star-free input).
+   1. Aspect correction (a band texel is 1:2.4 on screen, 6 x 14.4 at 4K): ffmpeg
+      `scale=iw:ih*12:flags=neighbor,format=gbrp,scale=640:360:flags=area+accurate_rnd,format=rgb24`
+      (nearest neighbour to 640x1800, then an area reduction to square pixels, 640x360).
+   2. Real-ESRGAN `realesrgan-ncnn-vulkan.exe -n realesrgan-x4plus -s 4` (2560x1440).
+   3. ffmpeg `format=gbrp,scale=1280:300:flags=lanczos+accurate_rnd:param0=3,format=rgb24`
+      (lanczos3 to the 2x level the canvas reads).
+   4. `scripts/art/hoi_sky.py`: the sky restored. The sky texels are the band's texels with green
+      0 (the flat sky and the horizon glow) and the star-coloured texels touching them (the three
+      ridge texels). Each 2x pixel takes the source there (upscaled by the canvas's own filter, a
+      de-ringed Catmull-Rom in linear light) with weight `clamp((d - 0.5)/2, 0, 1)`, d its
+      distance in 2x pixels to the nearest texel that is not sky, so the sky more than 1.25 texels
+      from the mountains is the source's exactly and the mountains are the model's; the ridge
+      texels' 2x2 blocks are their source colour. The mask is HOI's band for both files.
+   Steps 1-3 reproduce the owner's trial cell "ESRGAN asp > x4plus > 2x"
+   (`round10/chosen/hoi-trial.png`) byte for byte (the model's output too). Step 4 is the
+   deviation: the model lifted the flat sky from (0, 0, 12) to about (0, 3, 17), a seam under the
+   canvas's sky, shifted the glow, and erased or tinted the ridge texels. Against the trial file,
+   250,377 of 384,000 pixels changed, all of them on sky texels but for the three ridge texels'
+   12 pixels; the mountains are the trial's, byte for byte.
 
 **Licence.** xbrz-cli and the xbrz-rs library it uses are GPL-3.0-only. They are only run, offline,
 as a tool; only the images they write are shipped, as data. No xBRZ code is linked into or copied
@@ -125,7 +165,8 @@ into this program, and none may be.
 by bilibili; MIT licence), run on an RTX 3090. `lens.png` was made with Real-ESRGAN:
 realesrgan-ncnn-vulkan release 20220424 (Windows build, by xinntao and nihui; BSD-3-Clause
 licence) with its bundled `realesr-animevideov3` weights (Real-ESRGAN, by xinntao; BSD-3-Clause
-licence), on the same card. Like xBRZ, the programs are only run, offline, as tools, and only the
+licence), on the same card; `hoi.png` and `hoi-pam.png` with the same program and its bundled
+`realesrgan-x4plus` weights (BSD-3-Clause). Like xBRZ, the programs are only run, offline, as tools, and only the
 images they write ship, as data: none of their code or weights is in this repository or the
 executable.
 

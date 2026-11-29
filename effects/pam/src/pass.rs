@@ -2,14 +2,17 @@
 //! target's resolved `view`, single-sample, in either style.
 //!
 //! [`PamPass::new`] uploads, once: two [`LandscapeGpu`]s, HOI's (the hold,
-//! exactly U2A's) and the PAM grade's ([`grade_panorama`], smooth's base from
-//! the gate); the 40 drawn frames as an `Rg8Uint` 320 × 200 × 40 array
+//! exactly U2A's: the bundled `hoi` art) and the PAM grade's
+//! ([`grade_panorama`], smooth's base from the gate: the bundled
+//! [`GRADE_ART`], the same art in PAM's grade); the 40 drawn frames as an
+//! `Rg8Uint` 320 × 200 × 40 array
 //! ([`frame_texels`]: r the index, classic's; g the mask F_k ≠ B, smooth's),
 //! and again with the stars out for smooth ([`smooth_frame_texels`]);
 //! and the background page B through `srr-picture` (spec §4.7 as amended,
 //! ruling A3). Smooth's delta D_k is frame k minus B, masked, both decoded
 //! at their own size and drawn filtered (`picture_sample`, review round 3)
-//! at every tick: two [`Slot`]s hold the two
+//! at every tick (the learned-art round keeps them so: only the landscape
+//! under them is art): two [`Slot`]s hold the two
 //! frames a draw blends, each decoded when a draw first wants it. Per draw it writes the
 //! uniforms ([`Params`]) and the classic copy with the queue, and binds
 //! exactly one landscape at [`LANDSCAPE_GROUP`]: HOI's before the gate, the
@@ -25,13 +28,17 @@ use landscape::gpu::LANDSCAPE_GROUP;
 use landscape::{LandscapeGpu, Panorama};
 use srr_core::Style;
 use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
-use srr_picture::{Enhanced, Enhancer, Input, MaskRule, Palette};
+use srr_picture::{Enhanced, Enhancer, Input, MaskRule, Palette, art};
 
 use crate::anim::{self, HEIGHT, WIDTH};
 use crate::grade::{LUT, background, grade_panorama};
 use crate::timeline::{FRAMES, GATE, classic_frame, phi};
 use crate::warp::SCALES;
 use crate::wash::{WHITE, classic_copy, copy, smooth_wash};
+
+/// The replacement-art slot of the graded landscape's band: HOI's band in
+/// PAM's grade (`landscape`'s `hoi` art is in HOI's colours).
+pub const GRADE_ART: &str = "hoi-pam";
 
 /// The phase codes in [`Params::state`].
 const HOLD: i32 = 0;
@@ -414,16 +421,35 @@ impl PamPass {
     /// them and the frames, and runs the background page through the
     /// enhancer. The CPU data is dropped afterwards.
     pub fn new(gpu: &Gpu) -> anyhow::Result<PamPass> {
+        PamPass::with_art(gpu, art::lookup("hoi"), art::lookup(GRADE_ART))
+    }
+
+    /// [`PamPass::new`] with the landscapes' bands from the replacement-art
+    /// PNGs `hoi` (HOI's colours, the hold) and `graded` (the same band in
+    /// PAM's grade, [`GRADE_ART`]), each decoded from the panorama when
+    /// `None`. The grade recolours by palette index, so the art in HOI's
+    /// colours cannot be graded here: the graded band is its own file, made
+    /// by the same recipe from the graded picture.
+    ///
+    /// # Panics
+    ///
+    /// If an art PNG is not a valid landscape band (`srr_picture::validate_art`).
+    pub fn with_art(
+        gpu: &Gpu,
+        hoi: Option<&[u8]>,
+        graded: Option<&[u8]>,
+    ) -> anyhow::Result<PamPass> {
         let device = &gpu.device;
         let hoi_panorama = Panorama::decode()?;
         let grade_panorama = grade_panorama(&hoi_panorama)?;
         let hoi_canvas = landscape::canvas::build(&hoi_panorama);
-        let hoi = LandscapeGpu::new(gpu, &hoi_panorama, &hoi_canvas);
+        let hoi = LandscapeGpu::with_art(gpu, &hoi_panorama, &hoi_canvas, hoi);
         // The grade's stars are HOI's: the same positions, sizes and twinkles.
-        let grade = LandscapeGpu::new(
+        let grade = LandscapeGpu::with_art(
             gpu,
             &grade_panorama,
             &landscape::canvas::build_graded(&grade_panorama, &hoi_panorama),
+            graded,
         );
 
         let frames_index = upload(
@@ -629,6 +655,11 @@ impl PamPass {
     /// included.
     pub fn runs(&self) -> u32 {
         self.runs
+    }
+
+    /// HOI's landscape (the hold) and the grade's (from the gate).
+    pub fn landscapes(&self) -> (&LandscapeGpu, &LandscapeGpu) {
+        (&self.hoi, &self.grade)
     }
 
     /// Runs the frames `want` = [k, k + 1] that no slot holds through the

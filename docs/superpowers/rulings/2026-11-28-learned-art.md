@@ -228,3 +228,159 @@ stills of the remaster, so they were taken again with `cred-stills --only 10,11`
 - The face in the player at 1:1 (sheets in `~/.cache/srr-scratch/round10/lens/sheets/`): the
   airbrushed skin and soft cracks of the trial cell, now also on the rotozoomer and the floor.
 - The ball over the art (`wide-1000-rim-1to1.png`) and the far floor in motion.
+
+## HOI (the landscape band behind ALKU, U2A and PAM): aspect correction, Real-ESRGAN x4plus, kept at 2x
+
+The owner's cell "ESRGAN asp > x4plus > 2x (photo model)" is `round9/cand/hoi/esr-asp-x4plus.png`,
+the same bytes as `round10/chosen/hoi-trial.png`. This path had never carried real art (only
+test art): it is now checked end to end.
+
+### The recipe
+
+`assets/art/hoi.png`, 1280x300 RGB (2x, the level the canvas reads: `canvas::ART_SCALE`), made by
+the optional learned stage of `scripts/art/make.sh` from picture-review's new `art-src/hoi.png`:
+the band without its stars, written from `landscape::canvas::build(..).smooth.band()` (the same
+bytes as the trial's star-free input, which `round8/tools/destar.py` made by the same rule).
+
+1. Aspect correction (a band texel is 1:2.4 on screen): ffmpeg 8.0.1
+   `scale=iw:ih*12:flags=neighbor,format=gbrp,scale=640:360:flags=area+accurate_rnd,format=rgb24`
+   (the trial's exact area reduction; `iw*5` in x, as the lens's chain has it, rounds a few
+   texels differently by up to 3 levels, so it is left out).
+2. Real-ESRGAN: realesrgan-ncnn-vulkan 20220424 (Windows, BSD-3-Clause),
+   `-n realesrgan-x4plus -s 4` (BSD-3-Clause weights), 2560x1440.
+3. ffmpeg `format=gbrp,scale=1280:300:flags=lanczos+accurate_rnd:param0=3,format=rgb24`.
+4. `scripts/art/hoi_sky.py`: the sky restored from the source (below).
+
+Steps 1-3 reproduce the trial file byte for byte (the model's 4x output too: the same bytes as
+round 9's `asp-x4plus.png`). The isolated stage of `make.sh` reproduces both shipped files byte
+for byte. Sizes: `hoi.png` 175,603 bytes, `hoi-pam.png` 152,339 bytes. The release executable
+went from 32,145,744 to 32,761,592 bytes (the two bands and the three retaken credit stills).
+
+### The two defects the judges found, fixed without touching the mountains
+
+- **The sky.** The model lifts the flat sky from (0, 0, 12) to about (0, 3, 17) and shifts the
+  horizon glow (its dark end gains green and blue: (0, 0, 16) became 1.3/2.5/20.4 on average). The
+  canvas's sky above the band is the palette's (0, 0, 3), 8-bit (0, 0, 12), so the trial file
+  would draw a lighter band of sky with a seam along its top edge (plain in a contrast-stretched
+  crop). Step 4 treats as sky every band texel with green 0 (the flat sky and the glow, 63,045 of
+  96,000 texels) and puts the source back there: each 2x pixel takes the source upscaled by the
+  canvas's own filter (de-ringed Catmull-Rom in linear light) with weight
+  `clamp((d - 0.5)/2, 0, 1)`, d its distance in 2x pixels to the nearest texel that is not sky. So
+  the sky more than 1.25 texels from the mountains is the source's exactly (248,684 pixels), the
+  silhouette fades from the model's mountain into the source's sky over two 2x pixels (1,966
+  pixels), and the glow is the source's. On screen, a contrast-stretched 1:1 crop of ALKU at 4K
+  (`sheets/alku-3000-seam-stretch.png`) shows no line where the band meets the sky.
+- **The ridge texels.** `landscape::stars` keeps three star-coloured texels because they touch
+  the mountains: (628, 65) is a bright grey point (121, 121, 121) at the top of the right-hand
+  mountain's peak, (282, 98) and (376, 93) are dim mauve points (24, 12, 24) on ridges in the
+  glow. Today each shows as a soft point of its colour. The model kept the grey one tinted cyan
+  (117/131/135 .. 137/146/154) and erased the two mauve ones (to 10, 0, 27 and 2, 3, 22). Step 4
+  counts them as sky (star-coloured and touching green 0: exactly these three) and sets each
+  one's 2x2 block to its source colour, so each is again a point of its own colour, crisper than
+  before (`sheets/u2a-ridge-628.png`).
+
+Against the trial file 250,377 of 384,000 pixels changed (mean 1.66/255 over the file, worst 39
+at the glow), all of them on sky texels except the ridge texels' 12 pixels: the mountains, rock
+and ice are the trial's, byte for byte.
+
+### PAM: one RGB file cannot serve both landscapes, so a second file, `hoi-pam`
+
+PAM draws HOI's landscape in its hold (U2A's last frame continues into it) and, from the gate,
+the landscape in PAM's grade (`pam::grade::grade_panorama`: palette entries 0-52 become
+`PAL.PAL[LUT[p]]`). The grade is a function of the palette index. On the 28 colours the band uses
+it is also a function of colour, but not a separable or affine one: the glow's colours stay as
+they are (24, 0, 32 stays), while the mountains' ramp darkens unevenly (24, 24, 45 becomes
+16, 16, 32; 73, 89, 117 becomes 53, 61, 81) and the bright ridge texel (121, 121, 121) becomes
+dark (20, 20, 28). The model's output has continuous colours between those 28, so any colour
+mapping would be an invented interpolation. Instead `assets/art/hoi-pam.png` is made by the same
+recipe from picture-review's `art-src/hoi-pam.png` (the same star-free pixels through the graded
+palette), its sky restored the same way with HOI's sky mask (the pixels are the same). The
+model draws the same mountains in PAM's colours (`round10/hoi/look/pam-vs-hoi.png`).
+
+- New slot `hoi-pam` (`crates/srr-picture/src/art.rs`: 640x150, 2x/4x/8x, no alpha).
+- `LandscapeGpu::with_art` (`effects/landscape/src/gpu.rs`) takes the band's PNG or `None`;
+  `new` passes the bundled `hoi`. `PamPass::with_art` (`effects/pam/src/pass.rs`) takes both;
+  `new` passes `hoi` for the hold and `pam::pass::GRADE_ART` (`hoi-pam`) for the grade.
+
+### The owner's question about PAM
+
+"PAM explosion: Keep the filter we use today. This filter only applies to the explosion right?
+Not the background." Before this round the soft filter (`picture_sample`, de-ringed Catmull-Rom)
+was used for the explosion frames and also for the landscape behind them. Now the landscape behind
+them is the upscaled art (`pam.wgsl:116`, `landscape_view` over the canvas composed from
+`hoi-pam`), and the explosion frames stay filtered as today (`pam.wgsl:95-104`, `pam_delta`:
+the frame and the original background page, both through `picture_sample`). Nothing about the
+explosion changed.
+
+The explosion is added as its difference from the filtered original background page, weighted
+by the frame's mask coverage. Outside the mask that difference is zero whatever the canvas is, so
+no ghost of the old landscape and no halo can appear there:
+`the_explosion_cancels_outside_its_mask_on_the_art` checks it through every key frame with no
+wash in both shapes. Inside the cloud, where it is thin, the art's mountains show through, a
+little crisper than before (`sheets/pam-330-edge-1to1.png`); nothing is doubled. The stars under
+the explosion still pass `stars_under_the_explosion_stay_sharp_points` with the art.
+
+### ALKU and U2A in the player
+
+The before and after players were compared on 4K exports, 16:9 and 9:16: ALKU at 2700 (fading in),
+2800, 3000, 3500 (text), 4200, 5000 (the pan) and 5540; U2A at 0, 400, 800, 1200 and 1551 (ships);
+PAM at 100, 198, 214, 262, 300, 330 and 352. Sheets are in `~/.cache/srr-scratch/round10/hoi/sheets/`.
+The fade from black, the text and ships in front, and the stars on top are unchanged. The ground
+below the band continues the band's own art rows with no line in 9:16, where most of it shows
+(`u2a-tall-ground-*.png`). The hand-overs hold: the mean luma of ALKU 5540 is the same as U2A 0
+(28.61 against 28.60), and U2A 1551 matches PAM 100 (28.60). After the change the frames' mean
+luma is about one level lower than before (for example 29.80 to 28.60 at the hand-overs): the
+model's ice has more contrast and is less bright on average.
+
+### Tests
+
+- `effects/landscape/tests/art.rs`:
+  - `the_bundled_band_is_two_times`.
+  - `the_art_agrees_with_the_band`: at 2x, boxed to 1x in linear light, a channel is off from
+    the star-free band by at most 2.5 levels on average, never by more than 32, and by more than
+    16 on at most 0.5 %. Shipped: 1.49, 24.4 and 0.08 %. The trial file is 3.14 on average and
+    fails.
+  - `the_art_sky_is_the_canvas_sky`: every 2x texel whose sky surrounds it by 2 texels, and the
+    first 120 rows, is exactly (0, 0, 12). That is 199,572 pixels.
+  - `the_ridge_texels_are_kept`.
+  - `the_canvas_reads_the_bundled_art_without_a_seam`: canvas rows 798-801 are within 1/1024 of
+    the sky in every column (linear light), and the ground's first row continues the band's last.
+  - `without_art_the_band_is_the_picture`.
+  - The 1x-canvas checks in `landscape_gpu.rs` (`the_canvas_is_sky_band_and_ground`,
+    `the_smooth_landscape_is_the_filtered_canvas`) now build without art, so the index path is
+    still tested.
+- `effects/pam/tests/art.rs`:
+  - `the_graded_band_is_the_grade_at_two_times`: the same bounds against the graded band
+    (shipped: 1.11, 17.7, 0.003 %), PAM's sky exact, and the ridge texels in their graded colours.
+  - `the_pass_reads_each_band`: the hold reads `hoi` and the grade reads `hoi-pam`, texel for
+    texel. Without art both are 640x150.
+  - `the_explosion_cancels_outside_its_mask_on_the_art`: 640x360 and 360x640, the band's rows
+    away from the stars. Every pixel whose frame pixel and 3 around are the background page is
+    within 1/255 of the first key frame's. The test fails the same way, on the stars, without
+    art, so stars are excluded rather than allowed for.
+- `crates/srr-picture/tests/art.rs`: `the_landscape_bands_have_their_sizes_and_scales`. The
+  folder test sorts by name (`hoi` before `hoi-pam`).
+
+### Goldens re-blessed (smooth only)
+
+- `alku-{2730,3550,4600,5200,5420,5551}-smooth-{320x180,180x320}`
+- `u2a-{500,1100,1250,1320,1400,1545}-smooth-{320x180,180x320}`
+- `pam-{100,214,262,300,330,352}-smooth-{320x180,180x320}`
+- `cred-{50,200,330}-smooth-{320x180,180x320}`: CRED shows the stills below; about 3.5 % of
+  pixels moved.
+
+No classic golden changed.
+
+### The credit stills
+
+`cred-00.png` (alku 4656), `cred-01.png` (u2a 1330) and `cred-02.png` (pam 324) are stills of the
+remaster, so they were taken again with `cred-stills --only 0,1,2`.
+
+### Left to the owner's eye
+
+- The x4plus look over the whole band at 1:1: the striations on the ice and the carved rock.
+  The judges called these "fishbone/grass" and "carved", and the owner chose them. See
+  `u2a-tall-ground-1to1.png` and `u2a-ridge-628.png`.
+- The restored glow, which is the source's stepped bands as today. The model had smoothed it
+  but also shifted its colours.
+- Through the explosion in PAM, the crisper mountains seen through the thin cloud.
