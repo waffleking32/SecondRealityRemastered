@@ -62,26 +62,32 @@ pub enum BitDepth {
 #[derive(Debug, Parser)]
 #[command(name = "remastered", version)]
 pub struct Cli {
-    /// Play or export this part only. Without it, --export and --frames render the whole demo
-    /// (from --start), and the window opens on a menu of the parts.
+    /// Play or export this part only (its own music; in the window its last frame holds at
+    /// the end). Without it the whole demo plays (from --start), and --export and --frames
+    /// render the whole demo.
     #[arg(long)]
     pub part: Option<String>,
 
     /// Start the demo at this part and play on to the end, the music running on from that
-    /// part's place in its song (for --export and --frames; default: the first part, alku).
-    /// `ddstars`, the hidden part, plays alone.
+    /// part's place in its song (default: the first part, alku), as choosing it in the menu
+    /// does. `ddstars`, the hidden part, plays alone.
     #[arg(long, value_name = "NAME", conflicts_with = "part")]
     pub start: Option<String>,
 
-    /// Picture shape: 16:9, 9:16, 4:3 or any W:H. In a window, the window's shape (default
-    /// 16:9). With --fullscreen, the largest W:H rectangle that fits the display, centred, with
-    /// black bars around it, so the parts lay out for that shape (9:16 on a landscape monitor
-    /// is the portrait demo); without it, fullscreen fills the display in its own shape.
+    /// Picture shape: 16:9, 9:16, 4:3 or any W:H. In fullscreen (the default), the largest W:H
+    /// rectangle that fits the display, centred, with black bars around it, so the parts lay
+    /// out for that shape (9:16 on a landscape monitor is the portrait demo); without it,
+    /// fullscreen fills the display in its own shape. With --windowed, the window's shape
+    /// (default 16:9).
     #[arg(long, value_parser = parse_aspect)]
     pub aspect: Option<(u32, u32)>,
 
-    /// Borderless fullscreen on the current monitor (see --aspect for its shape).
+    /// Play in a window instead of borderless fullscreen on the current monitor.
     #[arg(long)]
+    pub windowed: bool,
+
+    /// Fullscreen, the default; accepted for old scripts and does nothing.
+    #[arg(long, hide = true)]
     pub fullscreen: bool,
 
     /// Rendering style: smooth or classic.
@@ -175,6 +181,12 @@ impl Cli {
         self.export.is_some() || self.frames.is_some()
     }
 
+    /// Whether the live player goes fullscreen: unless `--windowed` (`--fullscreen` changes
+    /// nothing).
+    pub fn wants_fullscreen(&self) -> bool {
+        !self.windowed
+    }
+
     /// The live player's dither: `--dither` when given, else the style's default.
     pub fn dither_mode(&self) -> DitherMode {
         self.dither
@@ -251,7 +263,7 @@ mod tests {
         let cli = Cli::try_parse_from(["remastered"]).unwrap();
         // No --aspect: the player's default window shape, or the display's when fullscreen.
         assert_eq!(cli.aspect, None);
-        assert!(!cli.fullscreen);
+        assert!(cli.wants_fullscreen(), "fullscreen is the default");
         assert_eq!(cli.style, Style::Smooth);
         assert_eq!(cli.size, (3840, 2160));
         assert_eq!(cli.fps, 120);
@@ -272,14 +284,21 @@ mod tests {
         assert_eq!(cli.part.as_deref(), Some("plzpart"));
         assert_eq!(cli.aspect, Some((9, 16)));
         assert_eq!(cli.style, Style::Classic);
-        assert!(cli.no_audio && cli.fullscreen);
+        assert!(cli.no_audio && cli.wants_fullscreen());
+        // `--fullscreen` is still accepted and changes nothing; `--windowed` gives a window.
         let cli = Cli::try_parse_from(["remastered", "--fullscreen"]).unwrap();
-        assert_eq!((cli.aspect, cli.fullscreen), (None, true));
+        assert_eq!((cli.aspect, cli.wants_fullscreen()), (None, true));
+        let cli = Cli::try_parse_from(["remastered", "--windowed", "--aspect", "9:16"]).unwrap();
+        assert_eq!((cli.aspect, cli.wants_fullscreen()), (Some((9, 16)), false));
+        let cli = Cli::try_parse_from(["remastered", "--windowed", "--fullscreen"]).unwrap();
+        assert!(!cli.wants_fullscreen());
         assert!(Cli::try_parse_from(["remastered", "--aspect", "0:9"]).is_err());
         let help = <Cli as clap::CommandFactory>::command()
             .render_long_help()
             .to_string();
         assert!(help.contains("black bars"), "{help}");
+        assert!(help.contains("--windowed"), "{help}");
+        assert!(!help.contains("--fullscreen"), "{help}");
 
         assert!(Cli::try_parse_from(["remastered", "--size", "0x10"]).is_err());
         assert!(Cli::try_parse_from(["remastered", "--style", "neon"]).is_err());

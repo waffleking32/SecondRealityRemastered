@@ -31,19 +31,41 @@ adapter.
 
 ## Running
 
-    cargo run --release -p remastered -- --part plzpart
+    cargo run --release -p remastered
 
-- `--part NAME`: play (or export) this part only. The parts, in the demo's order: `alku`, `u2a`, `pam`, `beglogo`, `glenz`, `tunneli`, `techno`, `panicend`, `mntscrl`, `lnszoom`, `plzpart`, `minvball`, `rayscrl`, `3dsinfld`, `jplogo`, `u2e`, `endlogo`, `cred`, `endscrl`, then `ddstars`, the hidden part, which the demo's run leaves out (`alku` to `beglogo` and `u2e` to `endscrl` play to MUSIC0, `glenz` to `jplogo` to MUSIC1, `ddstars` to MUSIC0 from order 70). With none, a menu of the effects in that order, sized to show every entry in any window shape (arrows to move, Left and Right between columns, Enter to play).
-- `--aspect W:H`: picture shape: `16:9`, `9:16`, `4:3` or any W:H. In a window it is the window's shape (`16:9` without it). With `--fullscreen` the picture is the largest W:H rectangle that fits the display, centred, with black bars around it, and every part lays itself out for that shape: `--fullscreen --aspect 9:16` on a landscape monitor is the portrait demo, pixel for pixel, not a squeezed landscape one.
+plays the whole demo, fullscreen, from its first part to its last (16:25), the music as the
+original runs it (see Exporting for the order); at the end the menu shows.
+
+- `--windowed`: play in a window instead of borderless fullscreen on the current monitor.
+  (`--fullscreen`, the default, is still accepted.)
+- `--start NAME`: start the demo at this part and play on to the end, the music starting at that
+  part's place in its song; choosing a part in the menu does the same. `ddstars` plays the hidden
+  part alone. Not with `--part`.
+- `--part NAME`: play (or export) this part only, over its own music; its last frame holds at its
+  end. The parts, in the demo's order: `alku`, `u2a`, `pam`, `beglogo`, `glenz`, `tunneli`,
+  `techno`, `panicend`, `mntscrl`, `lnszoom`, `plzpart`, `minvball`, `rayscrl`, `3dsinfld`,
+  `jplogo`, `u2e`, `endlogo`, `cred`, `endscrl`, then `ddstars`, the hidden part, which the demo's
+  run leaves out (`alku` to `beglogo` and `u2e` to `endscrl` play to MUSIC0, `glenz` to `jplogo` to
+  MUSIC1, `ddstars` to MUSIC0 from order 70).
+- `--aspect W:H`: picture shape: `16:9`, `9:16`, `4:3` or any W:H. In fullscreen the picture is the largest W:H rectangle that fits the display, centred, with black bars around it, and every part lays itself out for that shape: `--aspect 9:16` on a landscape monitor is the portrait demo, pixel for pixel, not a squeezed landscape one. Without it the picture fills the display in the display's own shape. With `--windowed` it is the window's shape (`16:9` without it).
 - `--style smooth|classic`: smooth (default) or the original look.
-- `--fullscreen`: borderless fullscreen on the current monitor. Without `--aspect` the picture fills the display in the display's own shape.
 - `--dither off|static|temporal`: noise of one display step against banding in the window (default: `temporal` in smooth, `off` in classic). Exports are never dithered; the option is ignored with `--export` and `--frames`.
 - `--bit-depth auto|8|10`: the window's bits per channel. `auto` (default) takes a 10-bit surface where there is one, else 8; a surface can be 10-bit on a display that shows 8, so the dither stays one 8-bit step (1/255) unless the display reports 10 bits (Windows only). `10` is for a display you know shows 10 bits: the dither drops to 1/1023, and if bands appear the display is not showing 10 bits. `8` is for a driver that shows 10-bit wrongly. Exports stay 8-bit.
 - `--no-audio`: play without sound, timed by the system clock.
 - ENDSCRL ends the way the demo does: the music fades from tick 22,968 and is audible through tick 23,030 (0.899 s), then is silent from 23,031 to the end at 23,052 (0.300 s).
 
-ESC leaves the effect and returns to the menu when you came from the menu; otherwise, and from
-the menu itself, it quits.
+Keys:
+
+- ESC while the demo or a part plays: stop and show the menu, with the part that was playing
+  selected. ESC in the menu quits, so ESC twice quits from anywhere.
+- In the menu (the parts in the demo's order, the hidden part last, sized to show every entry in
+  any window shape): Up and Down move, Left and Right move between columns, Enter plays the demo
+  from the selected part on through the parts after it (the hidden part plays alone).
+- Closing the window quits.
+
+While the demo plays, the next part is prepared in the background, so the picture changes parts
+without a pause and the music never stops or restarts inside a song. The player prints a line on
+stderr as each part comes on, and one with the frame count and the longest frame at the end.
 
 ## Exporting
 
@@ -62,6 +84,7 @@ time to the next one its last frame holds, as in the original; where it is longe
 
 - `--start NAME`: export the demo from this part to the end, the music starting at that part's
   place in its song (`ddstars` exports the hidden part alone). Not with `--part`.
+- `--part NAME`: export this part only, over its own music.
 
 - `--export FILE`: write a video with the music.
 - `--frames DIR`: write PNG frames instead of a video (with the audio).

@@ -2,9 +2,10 @@
 
 mod app;
 mod cli;
+mod flow;
 mod menu;
 
-use remastered::{assets, export, registry};
+use remastered::{assets, export, registry, sequence};
 
 use std::process::ExitCode;
 
@@ -15,22 +16,26 @@ fn main() -> ExitCode {
     if cli.wants_export() {
         return export(&cli);
     }
-    if cli.start.is_some() {
-        // The live player's sequence is the next step; until then --start is for exports.
-        eprintln!("remastered: --start works with --export and --frames for now");
-        return ExitCode::from(2);
-    }
-    let part = match cli.part.as_deref().map(registry::find).transpose() {
-        Ok(part) => part,
+    let begin = match (cli.part.as_deref(), cli.start.as_deref()) {
+        (Some(name), _) => registry::find(name).map(app::Begin::Part),
+        (None, start) => {
+            let name = start.unwrap_or(sequence::FIRST);
+            sequence::Sequence::from_start(name)
+                .and_then(|_| registry::find(name))
+                .map(app::Begin::Demo)
+        }
+    };
+    let begin = match begin {
+        Ok(begin) => begin,
         Err(e) => {
             eprintln!("remastered: {e}");
             return ExitCode::from(2);
         }
     };
     let options = app::Options {
-        part,
+        begin,
         aspect: cli.aspect,
-        fullscreen: cli.fullscreen,
+        fullscreen: cli.wants_fullscreen(),
         style: cli.style,
         dither: cli.dither_mode(),
         bit_depth: cli.bit_depth,

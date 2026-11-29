@@ -88,3 +88,38 @@ the demo's last tick (985.500 s at 30 fps against 985.475 s), and its audio is t
 music run plays on to that end, as a part's own export's song
 plays to its last frame's end. Found by the first whole-demo export, which refused its own audio
 (47,302,799 frames written against 47,304,000).
+
+## DS7: the live player plays the demo as the export does
+
+One audio stream per run over the run's songs back to back (`srr_music::Playlist`), each for the
+frames `Sequence::music_frames` gives it (the export's numbers, so live and export hear the same
+samples; tested), the last playing on; the song switches inside the audio thread's ring, so the
+stream never stops. The audio is the clock, as for a single part. The next part is made ready on
+a worker thread (make, prepare, one warm-up render, the GPU waited for) while the current one
+plays, and swapped in at its tick; a late part leaves the current one on its last frame while the
+music plays on, and comes in at its correct local time. A run passes two targets back and forth
+instead of making one per part (a new 4K target stalls the render thread on Dozen). Spec §6.
+
+## DS8: the flow
+
+- ESC while anything plays (the demo, a `--start` run, a `--part` part) shows the menu with the
+  part on screen selected; ESC in the menu quits. Before, ESC quit a `--part` run; the owner's
+  "ESC shows menu. 2xESC quits" is taken for every run.
+- Enter plays the demo from the selected item on (DDSTARS alone).
+- The end of a demo run shows the menu with the item the run started from selected, so Enter
+  plays the same run again (the whole demo from ALKU after a full run).
+- The end of a `--part` part holds its last frame, as before (`--part` is for checking a part,
+  its ending included).
+
+## DS9: the menu
+
+The titles stay as they were (each the part's name, then what it shows), now in demo order; they
+read in that order as a programme of the demo. DDSTARS is marked "hidden stars (plays alone)".
+The hint reads "ARROWS  ENTER PLAY FROM HERE  ESC QUIT", no wider than the longest item, so the
+menu's scale in every window shape is unchanged.
+
+## DS10: what the player prints
+
+Nothing per frame: one line as each part of a run comes on (with how long the worker took and,
+when over 20 ms, how late it came), and at the end of the run its frames, mean rate and longest
+frame interval, overall and at part changes.

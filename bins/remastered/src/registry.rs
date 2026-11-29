@@ -16,7 +16,7 @@ pub struct EffectEntry {
     /// alone (`SECOND U`).
     pub in_run: bool,
     /// Makes the effect in a style.
-    pub make: fn(Style) -> Box<dyn Effect<Gpu>>,
+    pub make: fn(Style) -> Box<dyn Effect<Gpu> + Send>,
 }
 
 /// The parts in the order the demo runs them (`MAIN/U2.ASM:788-918`, the port's
@@ -181,7 +181,7 @@ pub static EFFECTS: &[EffectEntry] = &[
     // The hidden part, MUSIC0 from order 70 (`SECOND U`): last, and not in the run.
     EffectEntry {
         name: "ddstars",
-        title: "DDSTARS - hidden starfield",
+        title: "DDSTARS - hidden stars (plays alone)",
         music: srr_music::DDSTARS_START,
         in_run: false,
         make: |style| Box::new(ddstars::Ddstars::new(style)),
@@ -321,7 +321,7 @@ mod tests {
     fn ddstars_starts_at_music0s_order_70() {
         let entry = find("ddstars").unwrap();
         assert_eq!(entry.name, "ddstars");
-        assert_eq!(entry.title, "DDSTARS - hidden starfield");
+        assert_eq!(entry.title, "DDSTARS - hidden stars (plays alone)");
         assert_eq!(entry.music.song, "MUSIC0");
         assert_eq!(entry.music.order, 70);
         assert_eq!(entry.music.skip, 0);

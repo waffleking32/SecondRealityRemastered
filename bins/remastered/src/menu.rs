@@ -50,7 +50,7 @@ const SELECTED: [u8; 4] = [255, 210, 80, 255];
 const HINT: [u8; 4] = [90, 90, 100, 255];
 
 const HEADING_TEXT: &str = "SECOND REALITY REMASTERED";
-const HINT_TEXT: &str = "ARROWS MOVE  ENTER PLAY  ESC QUIT";
+const HINT_TEXT: &str = "ARROWS  ENTER PLAY FROM HERE  ESC QUIT";
 /// Text cells around the block on every side.
 const MARGIN: u32 = 2;
 /// Text cells between columns.
@@ -407,35 +407,41 @@ mod tests {
         assert_eq!(texture_format(Bgra8UnormSrgb), Rgba8UnormSrgb);
     }
 
-    const TITLES: [&str; 20] = [
-        "ALKU - opening credits and landscape",
-        "PLZPART - plasma and cube",
-        "GLENZ - glass polyhedra",
-        "TUNNELI - dot tunnel",
-        "TECHNO - interference, bars and troll",
-        "PANICEND - the fake ending",
-        "MINVBALL - mini vector balls",
-        "3DSINFLD - sinus field flight",
-        "DDSTARS - hidden starfield",
-        "LNS&ZOOM - lens and rotozoomer",
-        "U2E - city flight",
-        "U2A - ships over the landscape",
-        "PAM - the explosion",
-        "MNTSCRL - tree and sky scroller",
-        "RAYSCRL - mirror-ball scroller",
-        "BEGLOGO - title picture",
-        "JPLOGO - jelly picture",
-        "ENDLOGO - Future Crew logo",
-        "CRED - credits",
-        "ENDSCRL - end scroller",
-    ];
+    /// The registry's titles, in the menu's order (the demo's, then DDSTARS).
+    fn titles() -> Vec<&'static str> {
+        crate::registry::EFFECTS.iter().map(|e| e.title).collect()
+    }
+
+    /// The menu reads as the demo runs: the parts in their running order, each title its part's
+    /// name first, and the hidden part last and marked as playing alone.
+    #[test]
+    fn the_titles_are_in_demo_order_and_mark_the_hidden_part() {
+        let titles = titles();
+        let names: Vec<_> = crate::registry::EFFECTS.iter().map(|e| e.name).collect();
+        let run: Vec<_> = remastered::sequence::RUN.iter().map(|s| s.name).collect();
+        assert_eq!(names[..19], run[..]);
+        assert_eq!(names[19], "ddstars");
+        for (title, name) in titles.iter().zip(&names) {
+            let head = title
+                .split(" - ")
+                .next()
+                .unwrap()
+                .to_lowercase()
+                .replace('&', "");
+            assert_eq!(head, *name, "{title}");
+            assert!(title.is_ascii(), "{title}: the font is ASCII");
+        }
+        assert_eq!(titles[19], "DDSTARS - hidden stars (plays alone)");
+        assert!(titles[..19].iter().all(|t| !t.contains("hidden")));
+    }
 
     /// Every glyph of every title lies inside the image, and none overlap.
     fn assert_all_fit(window: (u32, u32)) -> Layout {
-        let l = layout(&TITLES, window);
+        let titles = titles();
+        let l = layout(&titles, window);
         let (cols, rows) = (l.size.0 / 8, l.size.1 / 8);
         let mut seen = std::collections::HashSet::new();
-        for (i, t) in TITLES.iter().enumerate() {
+        for (i, t) in titles.iter().enumerate() {
             let (c, r) = l.cell(i as u32);
             assert!(
                 c + 2 + t.len() as u32 <= cols && r < rows,

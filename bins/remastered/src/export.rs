@@ -27,7 +27,7 @@ use srr_gpu::{Gpu, Readback, RgbaOut, SAMPLES, Target};
 
 use crate::assets;
 use crate::registry::{self, EffectEntry};
-use crate::sequence::{self, Sequence};
+use crate::sequence::Sequence;
 
 /// The message for an ffmpeg that cannot be started.
 pub const FFMPEG_NOT_FOUND: &str =
@@ -320,32 +320,13 @@ pub fn run_sequence_with_path(
     write_output(job, path, codec, &gpu, frames, &mut render, &wav)
 }
 
-/// The stereo frames of each of the sequence's music runs in `seconds` of audio: run `k` from
-/// `round(tick_seconds(begin) * 48000)` to the next run's, all cut at the total, and the last
-/// one playing on to the total (the last video frame ends up to a frame after the demo's last
-/// tick, and the song goes on under it as a part's own export's does).
-fn run_frames(seq: &Sequence, seconds: f64) -> Vec<u64> {
-    let rate = f64::from(srr_music::SAMPLE_RATE);
-    let total = (seconds * rate).round() as u64;
-    let at = |tick: i64| ((sequence::tick_seconds(tick) * rate).round() as u64).min(total);
-    let last = seq.music.len().saturating_sub(1);
-    seq.music
-        .iter()
-        .enumerate()
-        .map(|(k, m)| {
-            let end = if k == last { total } else { at(m.end) };
-            end - at(m.begin)
-        })
-        .collect()
-}
-
 /// The sequence's music runs back to back for `seconds`, each from its own sample 0 for its
-/// [`run_frames`].
+/// [`Sequence::music_frames`].
 fn sequence_wav(seq: &Sequence, seconds: f64, to: &Path) -> anyhow::Result<()> {
     let rate = f64::from(srr_music::SAMPLE_RATE);
     let total = (seconds * rate).round() as u64;
     let mut runs = Vec::new();
-    for (m, frames) in seq.music.iter().zip(run_frames(seq, seconds)) {
+    for (m, frames) in seq.music.iter().zip(seq.music_frames(seconds)) {
         if frames == 0 {
             continue;
         }
@@ -961,12 +942,12 @@ mod tests {
                     let duration = limit.map_or(seq.seconds(), |l: f64| l.min(seq.seconds()));
                     let seconds = frame_count(duration, fps) as f64 / f64::from(fps);
                     let total = (seconds * 48_000.0).round() as u64;
-                    let frames = run_frames(&seq, seconds);
+                    let frames = seq.music_frames(seconds);
                     assert_eq!(frames.len(), seq.music.len());
                     assert_eq!(frames.iter().sum::<u64>(), total, "{start} {fps} {limit:?}");
                     let mut sum = 0;
                     for (k, m) in seq.music.iter().enumerate() {
-                        let b = (sequence::tick_seconds(m.begin) * 48_000.0).round() as u64;
+                        let b = (crate::sequence::tick_seconds(m.begin) * 48_000.0).round() as u64;
                         assert_eq!(sum, b.min(total), "{start} run {k} starts at its sample");
                         sum += frames[k];
                     }

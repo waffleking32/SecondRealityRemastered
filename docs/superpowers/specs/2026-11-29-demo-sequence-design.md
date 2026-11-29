@@ -145,3 +145,91 @@ before this change), `libx264` 8.4 GB for techno; it levels off rather than grow
 --size 320x180 --fps 30 --limit 2` are byte-identical between the player before this round
 (`round11/bin/remastered`) and after, for alku, glenz, plzpart, u2e and ddstars in both styles
 (10 runs, 61 files each), and the test `a_part_exports_audio_is_unchanged` pins two parts' WAVs.
+
+## 6. The live player
+
+### 6.1 What it starts with, and the keys
+
+- Fullscreen (borderless, on the current monitor) unless `--windowed`; `--fullscreen` is still
+  accepted and does nothing. `--aspect` is the window's shape, or the letterbox in fullscreen.
+- No `--part`, no `--start`: the demo from ALKU. `--start NAME`: the demo from that part
+  (`ddstars` alone). `--part NAME`: that part alone, exactly as before (its own music, its clock
+  clamped to its length, its last frame held at the end).
+- The flow is a pure type (`bins/remastered/src/flow.rs`, `Flow`): `Playing { from, on, alone }`,
+  `Menu(MenuState)`, `Quit`. ESC while playing: the music stops and the menu shows with the part
+  on screen (`on`) selected. ESC in the menu: quit (so ESC twice quits). Enter in the menu: the
+  demo from that item on (`Sequence::from_start`; DDSTARS, the last item, alone). The end of a
+  demo run: the menu, with the item the run started from selected, so Enter plays it again. The
+  end of a `--part` part: its last frame holds, as before. Arrows move in the menu as before;
+  closing the window quits.
+
+### 6.2 One audio stream for the run
+
+The run's music is one `Live` stream over a playlist (`srr_music::Live::start_runs`): the runs of
+`Sequence::music` back to back, run `k` for exactly the stereo frames the export gives it
+(`Sequence::music_frames`, moved from `export::run_frames`), the last one playing on. The audio
+thread switches songs at that sample, inside its ring, so the stream never stops and the song
+is never restarted inside a stretch: no click, no skip. Its samples are `render_runs`'s, sample
+for sample (test), so live and export hear the same demo. Every run's `Music` is made before the
+stream starts (the stretch heads `GLENZ_START` and `U2E_START` are cheap; a mid-stretch start
+pays its skip, as its `--part` does today). The clock is the audio heard (`Live::time`), clamped
+to the run's length; `Sequence::at(t)` gives the part, its local time and the music; past the
+end the run is over.
+
+Between stretches the table's rule holds (DS4): the next stretch's song starts on the sample
+after the last one's, no silence.
+
+### 6.3 Preloading
+
+Measured (release, RTX 3090 through Dozen, 3840x2160, `tests/prepare_times.rs`): `make` is free;
+`prepare` is CPU work, 9 ms (TUNNELI) to 1,386 ms (smooth ENDLOGO; MNTSCRL 880, PAM 490, the rest
+under 310); the first `render` costs extra CPU once, up to 47 ms (smooth ENDLOGO; DDSTARS 22,
+MNTSCRL 14, MINVBALL 14, GLENZ 9), later ones 0.2-2.3 ms. A normal 120 Hz frame is 8.3 ms.
+
+So the next part is made, prepared and rendered once on a worker thread (`preload.rs`) while the
+current one plays:
+
+- The effects are `Send` (`EffectEntry::make` returns `Box<dyn Effect<Gpu> + Send>`; visu's
+  shared objects are `Arc`, not `Rc`), the device is shared (`Arc<Gpu>`; wgpu's device and queue
+  are thread-safe).
+- When part `k` comes on screen the worker is asked for part `k + 1`: make, `prepare` at the
+  picture's size, and one warm-up `render` at its tick 0 (the local time it first shows) so its
+  first-frame CPU work is done too; then it submits what `prepare` left queued and waits for the
+  GPU, so the part arrives with none of its own work still running. A test checks that a part made
+  this way renders byte for byte as a fresh one (every part, both styles, at tick 0 and later).
+- Targets are not made per part: a new 4K MSAA `Target` on the worker stalled the render
+  thread's next frame by 11-17 ms (Dozen; a probe making only targets showed it), so a run has
+  two, made before its clock starts, and passes them back and forth: the request carries the
+  target of the part that just left (`Request::spare`). The test above renders every part into
+  the previous part's used target, so no part depends on a cleared one.
+- At the boundary the main thread swaps in the ready effect and target (no allocation, no
+  prepare) and sends the finished effect to the worker to drop.
+- If the next part is not ready at its time (a slow machine), the current part stays on its held
+  last frame and the music plays on; the new part comes in at its correct local time as soon as
+  it is ready. The main thread never waits for the worker.
+- A size change after the preload: the effect gets the new framing at render, as a resize does
+  today.
+
+The run's first part is prepared on the main thread before the clock starts, as `--part` does.
+At most two effects are alive (the current one and the next).
+
+Measured (release, 3840x2160, smooth, RTX 3090 through Dozen; `tests/preload.rs`
+`print_frame_times_across_the_boundaries`: the part on screen renders a frame every 1/120 s,
+each waited for on the GPU, while the worker makes the next ready, then the swap):
+
+- The three frames from the swap on: 0.3-3.2 ms for 16 of the 18 boundaries, as the parts' own
+  frames before (median 0.6-3.9 ms). MNTSCRL's first frames are 12.6-15.3 ms and ENDLOGO's
+  26.9-32.7 ms, their own steady cost at 4K on this adapter (ENDLOGO's ray-marched nuts), not the
+  boundary's: without the warm-up ENDLOGO's first frame was 118 ms.
+- While the worker prepares (9 ms to 1.5 s): the render thread's longest frame is within
+  0.7-6.3 ms for 13 boundaries; 11.7-16.6 ms while GLENZ, PANICEND or MINVBALL are prepared,
+  26 ms during MNTSCRL's warm-up (its first frame's 24 ms of GPU work shares the queue) and 70 ms
+  during ENDLOGO's (prepare's 4K allocations block a render call for 39 ms). The longest frame of
+  half a second with nothing being prepared is 0.8-82 ms on this adapter (Dozen under WSL has its
+  own stalls). Classic: 0.4-4.7 ms for the three frames from the swap at all 18 boundaries, and
+  1.0-7.6 ms while preparing except PANICEND's 19.0 ms.
+- Before the preload: making the next part on the render thread at the boundary freezes the
+  picture for the whole make + prepare + first render, 9 ms to 1.5 s.
+
+Printed: one line when a part comes on (`remastered: glenz at 109.24 s`, with how late it was if
+it was), and at the run's end its frames, mean rate and longest frame interval; nothing per frame.

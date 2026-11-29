@@ -223,6 +223,26 @@ impl Sequence {
         tick_seconds(self.ticks())
     }
 
+    /// The stereo frames (48 kHz) of each music run in `seconds` of audio: run `k` from
+    /// `round(tick_seconds(begin) * 48000)` to the next run's, all cut at the total, and the last
+    /// one playing on to the total (an export's last video frame ends up to a frame after the
+    /// demo's last tick, and the song goes on under it as a part's own export's does). The
+    /// export writes these and the live player plays them (spec §5, §6.2).
+    pub fn music_frames(&self, seconds: f64) -> Vec<u64> {
+        let rate = f64::from(srr_music::SAMPLE_RATE);
+        let total = (seconds * rate).round() as u64;
+        let at = |tick: i64| ((tick_seconds(tick) * rate).round() as u64).min(total);
+        let last = self.music.len().saturating_sub(1);
+        self.music
+            .iter()
+            .enumerate()
+            .map(|(k, m)| {
+                let end = if k == last { total } else { at(m.end) };
+                end - at(m.begin)
+            })
+            .collect()
+    }
+
     /// What is on screen at `seconds` since the start, or `None` at or past the end.
     pub fn at(&self, seconds: f64) -> Option<Moment> {
         let tick = Time { seconds }.whole_tick();

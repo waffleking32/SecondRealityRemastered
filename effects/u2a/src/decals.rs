@@ -38,7 +38,7 @@
 //! `b`'s plane and inside `b`'s outline (seen along `b`'s normal), and none
 //! of `f`'s vertices belongs to a face that is not a decal.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use sr_assets::visu::ObjectData;
 use visu::coplanar::ord0;
@@ -217,7 +217,7 @@ pub fn flatten(object: &ObjectData) -> ObjectData {
 /// `scene` with every object [`flatten`]ed: smooth's geometry.
 pub fn flattened(mut scene: Scene) -> Scene {
     for object in &mut scene.objects {
-        *object = Rc::new(flatten(object));
+        *object = Arc::new(flatten(object));
     }
     scene
 }
