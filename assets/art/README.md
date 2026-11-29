@@ -48,8 +48,8 @@ edges are black and it repeats without a seam.
 canvas reads it at its 2x level (`canvas::ART_SCALE`), so it is shipped at 2x, 1280x300, the
 level the owner chose ("ESRGAN asp > x4plus > 2x"). It is the band without its stars: the smooth
 style draws them itself (`landscape::stars`). Its flat sky is exactly the canvas's sky colour,
-(0, 0, 12), and its horizon glow is the original's, so the band meets the star-field sky above it
-without a seam; three star-coloured texels on the ridges that are not stars ((282, 98),
+(0, 0, 12), so the band meets the star-field sky above it without a seam, and its horizon glow
+is the model's smooth gradient in the original's colours (row by row); three star-coloured texels on the ridges that are not stars ((282, 98),
 (376, 93), (628, 65) in the 640x150 band) keep their colours. The ground below the band
 continues the band's own last rows (art rows 299 down to 244, mirrored). PAM re-grades the
 landscape by palette index from its gate (`pam::grade`), which no colour mapping of an RGB file
@@ -160,19 +160,24 @@ filter differently.
    2. Real-ESRGAN `realesrgan-ncnn-vulkan.exe -n realesrgan-x4plus -s 4` (2560x1440).
    3. ffmpeg `format=gbrp,scale=1280:300:flags=lanczos+accurate_rnd:param0=3,format=rgb24`
       (lanczos3 to the 2x level the canvas reads).
-   4. `scripts/art/hoi_sky.py`: the sky restored. The sky texels are the band's texels with green
-      0 (the flat sky and the horizon glow) and the star-coloured texels touching them (the three
-      ridge texels). Each 2x pixel takes the source there (upscaled by the canvas's own filter, a
-      de-ringed Catmull-Rom in linear light) with weight `clamp((d - 0.5)/2, 0, 1)`, d its
-      distance in 2x pixels to the nearest texel that is not sky, so the sky more than 1.25 texels
-      from the mountains is the source's exactly and the mountains are the model's; the ridge
-      texels' 2x2 blocks are their source colour. The mask is HOI's band for both files.
+   4. `scripts/art/hoi_sky.py`: the sky put right. The sky texels are the band's texels with
+      green 0 (the flat sky and the horizon glow) and the star-coloured texels touching them (the
+      three ridge texels); the glow texels are the sky texels bluer than the flat sky. The flat
+      sky takes the source (upscaled by the canvas's own filter, a de-ringed Catmull-Rom in
+      linear light) with weight `clamp((d - 0.5)/2, 0, 1)`, d its distance in 2x pixels to the
+      nearest texel that is not sky, so it is the source's exactly more than 1.25 texels from the
+      mountains. The glow keeps the model's smooth shape with a gain per 2x row and channel (in
+      linear light, smoothed over 5 rows) that makes the row's mean the filtered source's, and it
+      fades into the flat sky over four 2x pixels (`clamp((e - 0.5)/4, 0, 1)`, e the distance to
+      the nearest glow texel). The mountains are the model's; the ridge texels' and one black sky
+      point's 2x2 blocks are their source colour. The mask is HOI's band for both files
+      (ruling `docs/superpowers/rulings/2026-11-29-hoi-glow.md`).
    Steps 1-3 reproduce the owner's trial cell "ESRGAN asp > x4plus > 2x"
    (`round10/chosen/hoi-trial.png`) byte for byte (the model's output too). Step 4 is the
    deviation: the model lifted the flat sky from (0, 0, 12) to about (0, 3, 17), a seam under the
-   canvas's sky, shifted the glow, and erased or tinted the ridge texels. Against the trial file,
-   250,377 of 384,000 pixels changed, all of them on sky texels but for the three ridge texels'
-   12 pixels; the mountains are the trial's, byte for byte.
+   canvas's sky, lifted the glow's colours by up to 5 levels, and erased or tinted the ridge
+   texels. All changed pixels are sky pixels but for the ridge texels' 12; the mountains are the
+   trial's, byte for byte.
 
 **Licence.** xbrz-cli and the xbrz-rs library it uses are GPL-3.0-only. They are only run, offline,
 as a tool; only the images they write are shipped, as data. No xBRZ code is linked into or copied

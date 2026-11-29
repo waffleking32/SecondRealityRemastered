@@ -16,6 +16,9 @@ use srr_core::{Framing, Style};
 use srr_gpu::{Gpu, SAMPLES, read_f16, render_to_rgba_samples, require_adapter, srgb};
 use srr_picture::{ArtImage, art, validate_art};
 
+#[path = "../../landscape/tests/glow/mod.rs"]
+mod glow;
+
 /// The ridge texels `landscape::stars` keeps (they touch the mountains).
 const RIDGE: [(usize, usize); 3] = [(282, 98), (376, 93), (628, 65)];
 
@@ -44,7 +47,7 @@ fn graded() -> (Panorama, Vec<u8>) {
 
 /// `hoi-pam` is the graded band at 2x and agrees with it at the level the canvas reads: boxed
 /// to 1x in linear light a channel is off by 2.5 levels on average, never by more than 32, and
-/// by more than 16 on fewer than 0.5% (shipped: 1.11, 17.7, 0.003%). Its sky is exactly PAM's
+/// by more than 16 on fewer than 0.5% (shipped: 1.15, 17.7, 0.003%). Its sky is exactly PAM's
 /// sky where the band's sky reaches 2 texels round, and in the first 120 rows; the ridge texels'
 /// 2x2 blocks are their graded colours.
 #[test]
@@ -96,6 +99,14 @@ fn the_graded_band_is_the_grade_at_two_times() {
             assert_eq!(texel8(&a, 2 * x + dx, 2 * y + dy), want, "({x}, {y})");
         }
     }
+}
+
+/// `hoi-pam`'s horizon glow is the model's smooth gradient in the graded source's colours, as
+/// `hoi`'s is (ruling `docs/superpowers/rulings/2026-11-29-hoi-glow.md`).
+#[test]
+fn the_graded_glow_is_smooth_in_the_source_colours() {
+    let (g, band) = graded();
+    glow::assert_smooth_glow(&band_art(GRADE_ART), &band, &g.palette);
 }
 
 /// The bundled pass reads `hoi` for the hold and `hoi-pam` for the grade, texel for texel at
