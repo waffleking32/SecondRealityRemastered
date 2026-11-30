@@ -13,7 +13,7 @@
 struct Params {
     // Reference (u, v) to NDC: ndc = (u, v) * xy + zw.
     xform: vec4<f32>,
-    // (mul_x, mul_y, add_x + dx, add_y + dy): x' = mul_x X / Z + add_x, likewise y'.
+    // (mul_x, mul_y, add_x, add_y): x' = mul_x X / Z + add_x, likewise y'.
     proj: vec4<f32>,
     // (-, fade step n, intro column, intro sides).
     misc: vec4<f32>,

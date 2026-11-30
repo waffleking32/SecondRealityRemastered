@@ -1,8 +1,8 @@
-// The VISU object pass (U2E spec §4.8, U2A spec §4.8), moved from U2E's `u2e.wgsl`.
+// The VISU object pass (U2E spec §4.8, U2A spec §4.8).
 // `srgb_decode` comes from srr-gpu's `srgb.wgsl`, prepended by `srr_gpu::srgb::with_wgsl`.
 //
 // 1. Classic: camera-space vertices projected with the original's multipliers,
-//    u = x' + dx, v = 1.2 (y' + dy - 25), clip = (xform (u, v)) Z with z = Z - 512 and w = Z
+//    u = x', v = 1.2 (y' - 25), clip = (xform (u, v)) Z with z = Z - 512 and w = Z
 //    (the near plane at Z = 512, no depth test). Flat faces read `pal[flat]`, Gouraud faces
 //    `pal[floor(colour / 256)]` with the 8.8 colour interpolated in screen space. The palette is
 //    the part's DAC as it shows (U2E's fade rotation included).
@@ -13,14 +13,10 @@
 struct ObjectParams {
     // Reference (u, v) to NDC: ndc = (u, v) * xy + zw.
     xform: vec4<f32>,
-    // (mul_x, mul_y, add_x + dx, add_y + dy): x' = mul_x X / Z + add_x, likewise y'.
+    // (mul_x, mul_y, add_x, add_y): x' = mul_x X / Z + add_x, likewise y'.
     proj: vec4<f32>,
-    // (target width, target height, smooth's 6-bit add, -).
+    // (smooth's 6-bit add, -, -, -).
     misc: vec4<f32>,
-    // The camera's world-to-camera rotation rows in xyz, its world position in the w's.
-    cam0: vec4<f32>,
-    cam1: vec4<f32>,
-    cam2: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> params: ObjectParams;
@@ -44,7 +40,7 @@ fn decode6(c: vec3<f32>) -> vec4<f32> {
 
 // Smooth's add: every colour, in display units.
 fn add6(c: vec3<f32>) -> vec3<f32> {
-    return min(vec3<f32>(63.0), c + params.misc.z);
+    return min(vec3<f32>(63.0), c + params.misc.x);
 }
 
 // ---------------------------------------------------------------------------------------------

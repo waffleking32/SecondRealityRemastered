@@ -1,6 +1,5 @@
-//! The generic object pass (U2E spec §4.8, U2A spec §4.8, §4.9): a frame's
-//! [`crate::mesh`] drawn over whatever the part's own first pass left in the
-//! target. It never clears.
+//! The generic object pass: a frame's [`crate::mesh`] drawn over whatever
+//! the part's own first pass left in the target. It never clears.
 //!
 //! Classic draws the mesh in one draw call, in painter's order (the GPU
 //! keeps primitive order), with no depth attachment and one sample, into
@@ -10,16 +9,12 @@
 //! `msaa_view` (resolving into `view`), or of `view` with one sample, and
 //! draws the mesh with depth compare `Greater`, reading the palette's
 //! material ramps plus the 6-bit add [`ObjectUniforms::add6`].
-//!
-//! Moved from U2E's `pass.rs` and `u2e.wgsl` (U2E's intro and world passes
-//! stay there).
 
 use srr_core::{Framing, Style};
 use srr_gpu::{COLOR_FORMAT, DEPTH_FORMAT, Gpu, SAMPLES, Target, srgb};
 
 use crate::fixed::math::Projection;
 use crate::mesh::Vertex;
-use crate::poses::CameraPose;
 
 /// The near plane in camera units (`visu.wgsl`'s `NEAR`, the original's
 /// `clipnear` 512): reversed-Z depth is `NEAR / Z`.
@@ -28,16 +23,10 @@ pub const NEAR: f64 = 512.0;
 /// a vertex at camera Z with layer L has depth `NEAR·(1 + L·LAYER_NUDGE)/Z`.
 pub const LAYER_NUDGE: f64 = 1.0 / 1_048_576.0;
 
-/// The original's window in square units: 320 × 150 rows of 1.2 (U2E spec
-/// §4.1).
+/// The original's window width in square units: 320 pixels.
 pub const WINDOW_W: f64 = 320.0;
+/// The original's window height in square units: 150 rows of 1.2.
 pub const WINDOW_H: f64 = 180.0;
-
-/// The sub-pixel offsets (δx, δy) from the original's projected pixels to
-/// the GPU's (U2E spec §4.1): u = x′ + δx, v = 1.2·(y′ + δy − 25). Measured
-/// against the CPU reference over U2E's nine oracle states (ruling U12,
-/// `classic_matches_the_reference_on_the_original_grid`).
-pub const DELTA: [f32; 2] = [0.0, 0.0];
 
 /// Maps the window, u ∈ [0, 320) and v ∈ [0, 180) in square units
 /// (v = 1.2·(row − 25)), onto a whole 320 × 150 target: one target pixel per
@@ -64,71 +53,36 @@ pub struct ObjectUniforms {
     pub xform: [f32; 4],
     /// The projection's `(mul_x, mul_y)`: x′ = mul_x·X/Z + add_x.
     pub mul: [f32; 2],
-    /// The projection's `(add_x, add_y)` plus (δx, δy).
+    /// The projection's `(add_x, add_y)`: u = x′, v = 1.2·(y′ − 25).
     pub add: [f32; 2],
-    /// The target's width and height in pixels.
-    pub size: [f32; 2],
-    /// The camera's world-to-camera rotation rows, with its world position's
-    /// component in w.
-    pub camera: [[f32; 4]; 3],
     /// Smooth's 6-bit add to every colour, `min(63, c + add6)` (U2E's fade,
     /// 4n); classic ignores it (its fade is in the palette).
     pub add6: f32,
 }
 
 impl ObjectUniforms {
-    /// The uniforms for `projection` shifted by `delta`, `camera` and a
-    /// `width` × `height` target.
-    pub fn new(
-        xform: [f32; 4],
-        projection: &Projection,
-        delta: [f32; 2],
-        (width, height): (u32, u32),
-        camera: &CameraPose,
-        add6: f32,
-    ) -> ObjectUniforms {
+    /// The uniforms for `projection`.
+    pub fn new(xform: [f32; 4], projection: &Projection, add6: f32) -> ObjectUniforms {
         ObjectUniforms {
             xform,
             mul: [projection.mul_x as f32, projection.mul_y as f32],
-            add: [
-                projection.add_x as f32 + delta[0],
-                projection.add_y as f32 + delta[1],
-            ],
-            size: [width as f32, height as f32],
-            camera: camera_rows(camera),
+            add: [projection.add_x as f32, projection.add_y as f32],
             add6,
         }
     }
 
     /// The `ObjectParams` block of `visu.wgsl`.
-    fn block(&self) -> [[f32; 4]; 6] {
+    fn block(&self) -> [[f32; 4]; 3] {
         [
             self.xform,
             [self.mul[0], self.mul[1], self.add[0], self.add[1]],
-            [self.size[0], self.size[1], self.add6, 0.0],
-            self.camera[0],
-            self.camera[1],
-            self.camera[2],
+            [self.add6, 0.0, 0.0, 0.0],
         ]
     }
 }
 
-/// The camera's world-to-camera rotation rows, with its world position's
-/// component `i` in row i's w.
-pub fn camera_rows(camera: &CameraPose) -> [[f32; 4]; 3] {
-    let r = &camera.r;
-    std::array::from_fn(|i| {
-        [
-            r[i * 3] as f32,
-            r[i * 3 + 1] as f32,
-            r[i * 3 + 2] as f32,
-            camera.p[i] as f32,
-        ]
-    })
-}
-
-/// The uniform block's size: six vec4s.
-const PARAMS_BYTES: u64 = 6 * 16;
+/// The uniform block's size: three vec4s.
+const PARAMS_BYTES: u64 = 3 * 16;
 /// The first vertex buffer's capacity, in vertices.
 const INITIAL_VERTICES: u64 = 16 * 1024;
 

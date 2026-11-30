@@ -19,8 +19,9 @@
 
 use srr_core::{Framing, StripLayout, Style};
 use srr_gpu::{COLOR_FORMAT, DEPTH_FORMAT, Gpu, SAMPLES, Target, srgb};
-pub use visu::objects::{DELTA, ORIGINAL_GRID, WINDOW_H, WINDOW_W, view_transform};
-use visu::objects::{ObjectPass, ObjectUniforms, camera_rows};
+pub use visu::objects::{ORIGINAL_GRID, view_transform};
+use visu::objects::{ObjectPass, ObjectUniforms};
+use visu::poses::CameraPose;
 
 use crate::fixed;
 use crate::mesh::Vertex;
@@ -60,8 +61,6 @@ pub struct U2ePass {
     /// The palette [`U2ePass::upload_palette`] last set; classic draws it
     /// through the fade's DAC, smooth's ramps read it.
     palette: [[u8; 3]; 256],
-    /// (δx, δy), [`DELTA`] unless a test measures another.
-    pub delta: [f32; 2],
 }
 
 impl U2ePass {
@@ -157,7 +156,6 @@ impl U2ePass {
             world,
             objects: ObjectPass::new(gpu),
             palette: crate::scene::palette(),
-            delta: DELTA,
         }
     }
 
@@ -185,14 +183,7 @@ impl U2ePass {
         xform: [f32; 4],
     ) {
         let projection = fixed::projection();
-        let objects = ObjectUniforms::new(
-            xform,
-            &projection,
-            self.delta,
-            (target.width(), target.height()),
-            &state.camera,
-            4.0 * state.fade,
-        );
+        let objects = ObjectUniforms::new(xform, &projection, 4.0 * state.fade);
         let [cam0, cam1, cam2] = camera_rows(&state.camera);
         let params: [[f32; 4]; 8] = [
             xform,
@@ -295,6 +286,20 @@ impl U2ePass {
         pass.set_pipeline(&self.world[usize::from(target.samples() > 1)]);
         pass.draw(0..3, 0..1);
     }
+}
+
+/// The camera's world-to-camera rotation rows, with its world position's
+/// component `i` in row i's w (`u2e.wgsl`'s `cam0`–`cam2`).
+fn camera_rows(camera: &CameraPose) -> [[f32; 4]; 3] {
+    let r = &camera.r;
+    std::array::from_fn(|i| {
+        [
+            r[i * 3] as f32,
+            r[i * 3 + 1] as f32,
+            r[i * 3 + 2] as f32,
+            camera.p[i] as f32,
+        ]
+    })
 }
 
 /// The page clear, index 255, through classic's DAC over `palette` at fade

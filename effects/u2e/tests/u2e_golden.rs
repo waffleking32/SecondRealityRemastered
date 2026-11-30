@@ -8,7 +8,7 @@ use srr_core::{Framing, Style};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
 use u2e::extended::{Set, set_for};
 use u2e::mesh;
-use u2e::pass::{DELTA, ORIGINAL_GRID, U2ePass, view_transform};
+use u2e::pass::{ORIGINAL_GRID, U2ePass, view_transform};
 use u2e::reference;
 use u2e::scene::palette;
 use u2e::timeline::{Timeline, U2eState};
@@ -92,7 +92,7 @@ struct Share {
     index: f64,
 }
 
-fn shares(gpu: &Gpu, pass: &mut U2ePass, tl: &Timeline, delta: [f32; 2]) -> Vec<Share> {
+fn shares(gpu: &Gpu, pass: &mut U2ePass, tl: &Timeline) -> Vec<Share> {
     let pal = palette();
     // 8-bit value → nearest 6-bit value, for the index palette's readback.
     let inverse: [u8; 256] = std::array::from_fn(|v| {
@@ -100,8 +100,7 @@ fn shares(gpu: &Gpu, pass: &mut U2ePass, tl: &Timeline, delta: [f32; 2]) -> Vec<
             .min_by_key(|&c| display8([c, 0, 0])[0].abs_diff(v as u8))
             .unwrap()
     });
-    pass.delta = delta;
-    let shares = ORACLE_STATES
+    ORACLE_STATES
         .iter()
         .map(|&s| {
             let state = tl.at(280.0 + 2.0 * f64::from(s), Style::Classic);
@@ -136,31 +135,15 @@ fn shares(gpu: &Gpu, pass: &mut U2ePass, tl: &Timeline, delta: [f32; 2]) -> Vec<
                 index: f64::from(index) / 48_000.0,
             }
         })
-        .collect();
-    pass.delta = DELTA;
-    shares
+        .collect()
 }
 
 /// Spec §4.1, §5: classic on the original's grid against the CPU reference
 /// at the nine oracle states (whole states, the stream set).
 ///
-/// (δx, δy) is the pair of {0, 0.5}² with the fewest colour differences
-/// summed over the nine states; the test re-measures all four and asserts
-/// that [`DELTA`] is it. Measured on Mesa Dozen (RTX 3090), 2026-11-02, colour
-/// share / index share, states 1, 151, 451, 951, 1000, 1151, 1451, 1700, 1801:
-///
-/// - (0, 0): 0.98/0.98, 1.87/1.76, 13.38/2.89, 3.47/3.23, 4.10/4.02, 5.42/3.92,
-///   4.35/2.95, 7.28/4.46, 6.74/4.01 (%; the sum of colour shares is the lowest, 47.6)
-/// - (0.5, 0): 0.98/0.98, 2.04/1.93, 12.93/2.85, 4.07/3.77, 4.34/4.24, 5.77/4.14,
-///   4.15/2.67, 7.17/4.26, 6.63/4.00 (sum 48.1)
-/// - (0, 0.5): 0.98/0.98, 2.05/1.93, 14.61/3.93, 4.06/3.81, 5.25/5.19, 6.11/4.58,
-///   5.31/4.06, 8.35/5.27, 7.45/4.62 (sum 54.2)
-/// - (0.5, 0.5): 0.98/0.98, 2.23/2.10, 14.69/3.97, 4.60/4.36, 5.37/5.29, 6.56/4.99,
-///   4.98/3.60, 8.15/5.15, 7.13/4.50 (sum 54.7)
-///
-/// The colour share exceeds the plan's 5% at the Gouraud-heavy states (451's
-/// trees, the logo's sides at 1700 and 1801, 1151), for two causes, both
-/// named in spec §4.5/§4.10 as differences the GPU does not reproduce:
+/// The colour share exceeds 5% at the Gouraud-heavy states (451's trees,
+/// the logo's sides at 1700 and 1801, 1151), for two causes, both named in
+/// spec §4.5/§4.10 as differences the GPU does not reproduce:
 ///
 /// - the block filler: the reference's Gouraud spans walk from the right edge
 ///   in 2- and 4-pixel planar blocks with a truncated `65536/n` slope, so a
@@ -170,46 +153,27 @@ fn shares(gpu: &Gpu, pass: &mut U2ePass, tl: &Timeline, delta: [f32; 2]) -> Vec<
 ///   5,035 pixels one entry off, and 93 of the larger differences, lie in
 ///   near-clipped faces.
 ///
-/// At 451 the ±1 pixels split +1 (GPU higher) 3,803 against −1 1,232.
-/// Adjacent ramp entries differ by more than 3/255, so each counts. The index
-/// share counts only pixels more than one ramp entry off: silhouettes and flat
-/// edges, because the original truncates its projected vertices to whole
-/// pixels and never draws a polygon's last row. State 1's 0.98% (469 pixels)
-/// is the window's row 174 (320 pixels, always the clear) plus a 149-pixel
-/// column.
+/// Adjacent ramp entries differ by more than 3/255, so each counts in the
+/// colour share. The index share counts only pixels more than one ramp entry
+/// off: silhouettes and flat edges, because the original truncates its
+/// projected vertices to whole pixels and never draws a polygon's last row.
+/// State 1's 0.98% (469 pixels) is the window's row 174 (320 pixels, always
+/// the clear) plus a 149-pixel column.
 ///
-/// Each state is bounded by [`CEILINGS`]: its measured shares at [`DELTA`]
-/// plus 0.5 points. A projection shift of δx = 1 and a Gouraud index + 1 each
-/// fail at least one state (checked by mutation, Task 4 fix round 1).
+/// Each state is bounded by [`CEILINGS`]. A one-pixel projection shift
+/// or a Gouraud index + 1 each fail at least one state (checked by mutation).
 #[test]
 fn classic_matches_the_reference_on_the_original_grid() {
     let Some(gpu) = require_adapter() else { return };
     let tl = Timeline::new();
     let mut pass = U2ePass::new(&gpu);
-    let mut best: Option<([f32; 2], f64, Vec<Share>)> = None;
-    for delta in [[0.0, 0.0], [0.5, 0.0], [0.0, 0.5], [0.5, 0.5]] {
-        let shares = shares(&gpu, &mut pass, &tl, delta);
-        let total: f64 = shares.iter().map(|s| s.colour).sum();
-        eprintln!(
-            "delta {delta:?}: {} (colour sum {total:.4})",
-            shares
-                .iter()
-                .map(|s| format!("{:.2}/{:.2}%", s.colour * 100.0, s.index * 100.0))
-                .collect::<Vec<_>>()
-                .join(" ")
-        );
-        if best.as_ref().is_none_or(|(_, t, _)| total < *t) {
-            best = Some((delta, total, shares));
-        }
-    }
-    let (delta, _, shares) = best.unwrap();
-    assert_eq!(delta, DELTA, "the best (δx, δy) over the nine states");
+    let shares = shares(&gpu, &mut pass, &tl);
     let over = over_ceilings(&shares);
     assert!(over.is_empty(), "over the ceilings: {over:?}");
 }
 
-/// Per oracle state, `(colour %, index %)` ceilings: the shares measured at
-/// [`DELTA`] (Dozen and lavapipe agree to 0.01 points) plus 0.5 points.
+/// Per oracle state, `(colour %, index %)` ceilings: the shares measured on
+/// Mesa Dozen (Dozen and lavapipe agree to 0.01 points) plus 0.5 points.
 /// Measured: 1: 0.98/0.98, 151: 1.87/1.76, 451: 13.38/2.89, 951: 3.47/3.23,
 /// 1000: 4.10/4.02, 1151: 5.42/3.92, 1451: 4.35/2.95, 1700: 7.28/4.46,
 /// 1801: 6.74/4.01.

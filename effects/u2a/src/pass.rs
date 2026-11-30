@@ -45,7 +45,7 @@ use srr_core::Style;
 use srr_gpu::{COLOR_FORMAT, DEPTH_FORMAT, Gpu, SAMPLES, Target};
 use visu::coplanar::Layers;
 use visu::fixed::{DrawConfig, OrderHacks};
-use visu::objects::{DELTA, ObjectPass, ObjectUniforms};
+use visu::objects::{ObjectPass, ObjectUniforms};
 use visu::poses::PoseSource;
 use visu::scene::Scene;
 
@@ -432,14 +432,7 @@ impl U2aPass {
                 mesh = flat;
             }
         }
-        let uniforms = ObjectUniforms::new(
-            xform,
-            &cfg.projection,
-            DELTA,
-            (target.width(), target.height()),
-            &poses.camera(state.s),
-            0.0,
-        );
+        let uniforms = ObjectUniforms::new(xform, &cfg.projection, 0.0);
         self.objects
             .draw(gpu, enc, target, &mesh, &uniforms, state.style);
     }
