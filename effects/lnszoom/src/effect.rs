@@ -56,7 +56,7 @@ impl Effect<Gpu> for Lnszoom {
         match style {
             Style::Classic => {
                 let tick = t.ticks().floor().min(LAST_TICK) as i64;
-                let grid = grid_for(frame);
+                let grid = grid_for(frame).within(gpu.max_texture_side());
                 let cells = classic_grid(tick, &grid);
                 let palette = classic_palette(tick);
                 let draw = Draw::Classic {

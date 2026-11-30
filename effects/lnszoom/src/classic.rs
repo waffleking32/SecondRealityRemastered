@@ -33,6 +33,21 @@ pub struct Grid {
     pub h: u32,
 }
 
+impl Grid {
+    /// The middle `max_side × max_side` cells at most: a grid texture may be
+    /// no larger, and the shader shows black outside the grid. Only frames
+    /// wider or taller than about 50:1 lose cells.
+    pub fn within(self, max_side: u32) -> Grid {
+        let cut = |start: i32, len: u32| {
+            let kept = len.min(max_side);
+            (start + ((len - kept) / 2) as i32, kept)
+        };
+        let (x0, w) = cut(self.x0, self.w);
+        let (y0, h) = cut(self.y0, self.h);
+        Grid { x0, y0, w, h }
+    }
+}
+
 /// The whole original pixels covering `fit_inside(320, 240)` centred on
 /// (160, 120): pixel (X, Y) is the cell [X, X + 1) × [1.2Y, 1.2Y + 1.2), and
 /// every cell the extent touches by more than 1e-9 units is in the grid
@@ -289,6 +304,23 @@ mod tests {
 
     fn framing(width: u32, height: u32) -> Framing {
         Framing { width, height }
+    }
+
+    #[test]
+    fn within_keeps_the_middle_cells() {
+        let wide = grid_for(&framing(320, 180));
+        assert_eq!(wide.within(428), wide);
+        assert_eq!(
+            wide.within(400),
+            Grid {
+                x0: -40,
+                y0: 0,
+                w: 400,
+                h: 200
+            }
+        );
+        assert_eq!(wide.within(100).h, 100);
+        assert_eq!(wide.within(100).y0, 50);
     }
 
     #[test]
