@@ -269,11 +269,7 @@ impl GlenzPass {
         if stale {
             let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("glenz coverage"),
-                size: wgpu::Extent3d {
-                    width: w,
-                    height: h,
-                    depth_or_array_layers: 1,
-                },
+                size: srr_gpu::extent(w, h),
                 mip_level_count: 1,
                 sample_count: samples,
                 dimension: wgpu::TextureDimension::D2,

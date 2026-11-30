@@ -1,8 +1,17 @@
-//! Sampled textures uploaded once.
+//! Texture sizes, and sampled textures uploaded once.
 
 use wgpu::util::DeviceExt;
 
 use crate::Gpu;
+
+/// The size of a single-layer `width` × `height` texture.
+pub fn extent(width: u32, height: u32) -> wgpu::Extent3d {
+    wgpu::Extent3d {
+        width,
+        height,
+        depth_or_array_layers: 1,
+    }
+}
 
 /// A `w` × `h` texture of `format` with `layers` array layers holding `bytes`
 /// (layer after layer, rows tightly packed): one mip, single-sample, for

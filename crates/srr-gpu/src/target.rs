@@ -25,11 +25,7 @@ pub struct Target {
 
 impl Target {
     pub fn new(gpu: &Gpu, width: u32, height: u32, samples: u32) -> Target {
-        let size = wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        };
+        let size = crate::extent(width, height);
         let make = |label, format, sample_count, usage| {
             gpu.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some(label),

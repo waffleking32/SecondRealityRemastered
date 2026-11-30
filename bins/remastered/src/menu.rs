@@ -292,11 +292,7 @@ impl MenuBlit {
 
     /// Uploads a new image (RGBA8 of `size`), replacing the texture when the size changes.
     pub fn upload(&mut self, gpu: &Gpu, rgba: &[u8], size: (u32, u32)) {
-        let extent = wgpu::Extent3d {
-            width: size.0,
-            height: size.1,
-            depth_or_array_layers: 1,
-        };
+        let extent = srr_gpu::extent(size.0, size.1);
         if self
             .current
             .as_ref()

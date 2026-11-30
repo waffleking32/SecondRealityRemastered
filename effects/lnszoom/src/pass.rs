@@ -11,7 +11,7 @@
 
 use bytemuck::{Pod, Zeroable};
 use srr_core::{Framing, ROW_200, SCREEN_H, SCREEN_W};
-use srr_gpu::{COLOR_FORMAT, Gpu, Target};
+use srr_gpu::{COLOR_FORMAT, Gpu, Target, extent};
 use srr_picture::{
     ArtImage, Input, MaskRule, Palette, PictureDecoder, PictureTexture, art, validate_art,
 };
@@ -412,14 +412,6 @@ impl LnszoomPass {
         let grid = self.grid.as_ref().expect("built above");
         pass.set_bind_group(0, &grid.bind_group, &[]);
         pass.draw(0..3, 0..1);
-    }
-}
-
-fn extent(w: u32, h: u32) -> wgpu::Extent3d {
-    wgpu::Extent3d {
-        width: w,
-        height: h,
-        depth_or_array_layers: 1,
     }
 }
 

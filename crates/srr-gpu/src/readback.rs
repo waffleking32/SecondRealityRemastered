@@ -258,11 +258,7 @@ impl RgbaOut {
         let encode_as = shader_encode_format(format);
         let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("srr rgba out"),
-            size: wgpu::Extent3d {
-                width: w,
-                height: h,
-                depth_or_array_layers: 1,
-            },
+            size: crate::extent(w, h),
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -329,11 +325,7 @@ fn copy_to_buffer(
                 rows_per_image: Some(h),
             },
         },
-        wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
+        crate::extent(w, h),
     );
 }
 

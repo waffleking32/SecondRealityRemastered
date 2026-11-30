@@ -416,11 +416,7 @@ fn upload(gpu: &Gpu, s: &Source) -> wgpu::Texture {
         _ => (wgpu::TextureFormat::R8Uint, s.index.clone()),
     };
     let bpp = data.len() as u32 / (s.size.0 * s.size.1);
-    let extent = wgpu::Extent3d {
-        width: s.size.0,
-        height: s.size.1,
-        depth_or_array_layers: 1,
-    };
+    let extent = srr_gpu::extent(s.size.0, s.size.1);
     let tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("picture-review index"),
         size: extent,

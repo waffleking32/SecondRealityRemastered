@@ -83,11 +83,7 @@ pub fn build(width: usize, height: usize, linear: impl Fn(usize, usize) -> [f64;
 impl Stage {
     /// The stage as an `Rgba8Unorm` texture view.
     pub fn upload(&self, gpu: &Gpu, label: &str) -> wgpu::TextureView {
-        let size = wgpu::Extent3d {
-            width: self.width as u32,
-            height: self.height as u32,
-            depth_or_array_layers: 1,
-        };
+        let size = srr_gpu::extent(self.width as u32, self.height as u32);
         let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some(label),
             size,

@@ -35,7 +35,7 @@
 //! portrait anchor.
 
 use srr_core::{Framing, SCREEN_H, SCREEN_W, Style};
-use srr_gpu::{COLOR_FORMAT, Gpu, Target};
+use srr_gpu::{COLOR_FORMAT, Gpu, Target, extent};
 use srr_picture::{Input, MaskRule, Palette, PictureDecoder, PictureTexture, art};
 
 use crate::classic;
@@ -167,14 +167,6 @@ pub fn mip_chain(level0: Vec<f32>, w: usize, h: usize) -> Vec<(usize, usize, Vec
         chain.push((nw, nh, next));
     }
     chain
-}
-
-fn extent(w: u32, h: u32) -> wgpu::Extent3d {
-    wgpu::Extent3d {
-        width: w,
-        height: h,
-        depth_or_array_layers: 1,
-    }
 }
 
 /// A static `w`×`h` texture of `format` with `levels` mips, each level's

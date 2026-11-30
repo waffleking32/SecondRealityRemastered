@@ -22,11 +22,7 @@ pub fn upload(
     let bpp = data.len() as u32 / (w * h);
     let tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("test index"),
-        size: wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
+        size: srr_gpu::extent(w, h),
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -42,11 +38,7 @@ pub fn upload(
             bytes_per_row: Some(w * bpp),
             rows_per_image: Some(h),
         },
-        wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
+        srr_gpu::extent(w, h),
     );
     tex
 }

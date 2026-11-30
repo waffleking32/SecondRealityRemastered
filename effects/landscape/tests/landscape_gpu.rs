@@ -257,11 +257,7 @@ fn probe(gpu: &Gpu, land: &LandscapeGpu, w: u32, h: u32, v: &View) -> Vec<[f32; 
     let probe = pipeline(gpu, land, "fs_probe", format, values);
     let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("landscape probe"),
-        size: wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
+        size: srr_gpu::extent(w, h),
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,

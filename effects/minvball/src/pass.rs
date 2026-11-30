@@ -16,7 +16,7 @@
 
 use bytemuck::{Pod, Zeroable};
 use srr_core::{Framing, SCREEN_H, SCREEN_W, Style};
-use srr_gpu::{COLOR_FORMAT, Gpu, Target};
+use srr_gpu::{COLOR_FORMAT, Gpu, Target, extent};
 
 use crate::palette::{self, Fx};
 use crate::raster::{self, Grid};
@@ -426,11 +426,7 @@ impl MinvballPass {
                 bytes_per_row: Some(grid.width),
                 rows_per_image: Some(grid.height),
             },
-            wgpu::Extent3d {
-                width: grid.width,
-                height: grid.height,
-                depth_or_array_layers: 1,
-            },
+            srr_gpu::extent(grid.width, grid.height),
         );
         let mut pass = begin(enc, "minvball classic", &target.view, None);
         pass.set_pipeline(&self.classic);
@@ -609,14 +605,6 @@ impl MinvballPass {
             composite,
         });
         self.raw_builds += 1;
-    }
-}
-
-fn extent(width: u32, height: u32) -> wgpu::Extent3d {
-    wgpu::Extent3d {
-        width,
-        height,
-        depth_or_array_layers: 1,
     }
 }
 

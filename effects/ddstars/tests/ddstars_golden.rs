@@ -112,11 +112,7 @@ fn read_grid(gpu: &Gpu, texture: &wgpu::Texture) -> (u32, u32, Vec<u8>) {
                 rows_per_image: Some(h),
             },
         },
-        wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
+        srr_gpu::extent(w, h),
     );
     gpu.queue.submit([enc.finish()]);
     buffer.map_async(wgpu::MapMode::Read, .., |r| r.expect("map"));

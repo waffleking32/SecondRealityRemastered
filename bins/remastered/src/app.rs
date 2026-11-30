@@ -1389,11 +1389,7 @@ mod tests {
     fn surface(gpu: &Gpu, size: (u32, u32)) -> (wgpu::Texture, wgpu::TextureView) {
         let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("test surface"),
-            size: wgpu::Extent3d {
-                width: size.0,
-                height: size.1,
-                depth_or_array_layers: 1,
-            },
+            size: srr_gpu::extent(size.0, size.1),
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,

@@ -34,5 +34,5 @@ pub use readback::{
     Readback, ReadbackStats, RgbaOut, read_f16, render_to_rgba, render_to_rgba_samples,
 };
 pub use target::{COLOR_FORMAT, DEPTH_FORMAT, SAMPLES, Target};
-pub use texture::texture_with_data;
+pub use texture::{extent, texture_with_data};
 pub use tonemap::{DITHER_PHASES, Dither, Tonemap, output_step, shader_encode_format};

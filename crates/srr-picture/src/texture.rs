@@ -183,11 +183,7 @@ fn texture_2d(
 ) -> wgpu::Texture {
     gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some(label),
-        size: wgpu::Extent3d {
-            width: size.0,
-            height: size.1,
-            depth_or_array_layers: 1,
-        },
+        size: srr_gpu::extent(size.0, size.1),
         mip_level_count: mips,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -277,11 +273,7 @@ impl PictureTexture {
                     bytes_per_row: Some(lw * 8),
                     rows_per_image: Some(lh),
                 },
-                wgpu::Extent3d {
-                    width: lw,
-                    height: lh,
-                    depth_or_array_layers: 1,
-                },
+                srr_gpu::extent(lw, lh),
             );
         }
         out

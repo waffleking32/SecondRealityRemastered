@@ -176,11 +176,7 @@ struct Coverage {
 fn coverage_texture(gpu: &Gpu, (w, h): (u32, u32)) -> wgpu::Texture {
     gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("credscrl coverage"),
-        size: wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
+        size: srr_gpu::extent(w, h),
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -377,11 +373,7 @@ impl Core {
         );
 
         // The glyph pass.
-        let size = wgpu::Extent3d {
-            width: atlas.width.max(1),
-            height: atlas.height.max(1),
-            depth_or_array_layers: 1,
-        };
+        let size = srr_gpu::extent(atlas.width.max(1), atlas.height.max(1));
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("credscrl atlas"),
             size,
@@ -952,11 +944,7 @@ impl CredPass {
                 bytes_per_row: Some(PICTURE_WIDTH as u32 * 4),
                 rows_per_image: Some(PICTURE_HEIGHT as u32),
             },
-            wgpu::Extent3d {
-                width: PICTURE_WIDTH as u32,
-                height: PICTURE_HEIGHT as u32,
-                depth_or_array_layers: 1,
-            },
+            srr_gpu::extent(PICTURE_WIDTH as u32, PICTURE_HEIGHT as u32),
         );
         self.gains[s] = p.gain;
         let picture = match &p.art {

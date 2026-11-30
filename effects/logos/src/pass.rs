@@ -498,11 +498,7 @@ impl LogoPass {
 
 /// `picture`'s indices as an `R8Uint` texture view.
 fn index_texture(gpu: &Gpu, label: &str, picture: &Picture) -> wgpu::TextureView {
-    let size = wgpu::Extent3d {
-        width: picture.width as u32,
-        height: picture.height as u32,
-        depth_or_array_layers: 1,
-    };
+    let size = srr_gpu::extent(picture.width as u32, picture.height as u32);
     let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some(label),
         size,
