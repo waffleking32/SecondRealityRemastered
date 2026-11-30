@@ -172,8 +172,9 @@ pub enum SurfaceAction {
     Reconfigure,
     /// Recreate the surface from the window, configure it, ask for another frame.
     Recreate,
-    /// `Lost` straight after a recreate, or a validation error: give up rather than loop.
-    Fail,
+    /// `Lost` straight after a recreate, or a validation error: give up rather than loop, with
+    /// the reason to report when no GPU error says more.
+    Fail(&'static str),
 }
 
 /// Decides each acquire's [`SurfaceAction`], remembering just enough not to loop:
@@ -200,10 +201,12 @@ impl SurfaceHealth {
                 SurfaceAction::DrawThenReconfigure
             }
             Acquired::Timeout => SurfaceAction::Retry,
-            Acquired::Validation => SurfaceAction::Fail,
+            Acquired::Validation => SurfaceAction::Fail("the surface reported a validation error"),
             Acquired::Occluded => SurfaceAction::Wait,
             Acquired::Outdated => SurfaceAction::Reconfigure,
-            Acquired::Lost if lost_before => SurfaceAction::Fail,
+            Acquired::Lost if lost_before => {
+                SurfaceAction::Fail("the surface was lost again right after it was recreated")
+            }
             Acquired::Lost => SurfaceAction::Recreate,
         }
     }
@@ -830,11 +833,8 @@ impl Gfx {
                 self.window.request_redraw();
                 return Ok(None);
             }
-            (SurfaceAction::Fail, _) => {
-                let why = self.fault.take().unwrap_or_else(|| {
-                    "the surface was lost again right after it was recreated".into()
-                });
-                anyhow::bail!(why)
+            (SurfaceAction::Fail(why), _) => {
+                anyhow::bail!(self.fault.take().unwrap_or_else(|| why.into()))
             }
             (SurfaceAction::Draw | SurfaceAction::DrawThenReconfigure, None) => {
                 unreachable!("only Success and Suboptimal draw, and both carry a texture")
@@ -1825,7 +1825,10 @@ mod tests {
         let mut h = SurfaceHealth::default();
         assert_eq!(h.on(Acquired::Lost), SurfaceAction::Recreate);
         h.configured();
-        assert_eq!(h.on(Acquired::Lost), SurfaceAction::Fail);
+        assert_eq!(
+            h.on(Acquired::Lost),
+            SurfaceAction::Fail("the surface was lost again right after it was recreated")
+        );
         let mut h = SurfaceHealth::default();
         assert_eq!(h.on(Acquired::Lost), SurfaceAction::Recreate);
         h.configured();
@@ -1838,7 +1841,10 @@ mod tests {
         assert_eq!(h.on(Acquired::Outdated), SurfaceAction::Reconfigure);
         assert_eq!(h.on(Acquired::Occluded), SurfaceAction::Wait);
         assert_eq!(h.on(Acquired::Timeout), SurfaceAction::Retry);
-        assert_eq!(h.on(Acquired::Validation), SurfaceAction::Fail);
+        assert_eq!(
+            h.on(Acquired::Validation),
+            SurfaceAction::Fail("the surface reported a validation error")
+        );
     }
 
     /// A GPU error on the window's device is kept for the next redraw to fail with, instead of
