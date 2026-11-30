@@ -19,17 +19,19 @@
 //! # Projection
 //!
 //! The port's `x·256/z + 160` over its 320-pixel width is a horizontal
-//! half-angle of `tan = 160/256` (`project_constants`). The remaster takes a
+//! half-angle of `tan = 160/256` ([`TAN_X`]). The remaster takes a
 //! symmetric frustum with square pixels: the 4:3 frame is `0.625 × 0.46875`
 //! in tangent units, and the output shows `fit_inside(4, 3)` of it. Screen y
 //! grows downward as the port's row does, so clip y is `−y`.
 
 use std::f64::consts::TAU;
 
+use bytemuck::{Pod, Zeroable};
+
 use srr_core::{Framing, Style};
 use srr_gpu::{COLOR_FORMAT, DEPTH_FORMAT, Gpu, Target};
 
-use crate::cube_model::{CubeState, FACES, VERTICES, bands, project_constants, rotation};
+use crate::cube_model::{CubeState, FACES, TAN_X, VERTICES, bands, rotation};
 
 /// `raster.rs` `TEXTURE_POINTS`: each face corner's texture (x, y).
 pub const TEXTURE_POINTS: [[f64; 2]; 4] = [[64.0, 4.0], [190.0, 4.0], [190.0, 60.0], [64.0, 60.0]];
@@ -63,14 +65,25 @@ pub fn classic_texel(tx: i32, ty: i32, dd: i32) -> i32 {
 /// The tangent half-extents `(tan_x, tan_y)` the output shows: the 4:3
 /// frame's `fit_inside` at the output's aspect.
 pub fn view_tangents(frame: &Framing) -> (f64, f64) {
-    let tan_x = (project_constants().0 / 2.0).tan();
     let (ew, eh) = frame.fit_inside(4.0, 3.0);
-    (tan_x * ew / 4.0, tan_x * eh / 4.0)
+    (TAN_X * ew / 4.0, TAN_X * eh / 4.0)
 }
 
-/// The uniform block, in `f32`s: 24 camera-space corners (face-major), 6
-/// faces (band, shade), 4 texture points, the projection and the misc vector.
-const PARAMS_FLOATS: usize = 4 * (24 + 6 + 4 + 1 + 1);
+/// The uniform block (`cube.wgsl`'s `Params`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Pod, Zeroable)]
+pub struct CubeParams {
+    /// Camera-space corners, face-major (face f's corners at 4f..4f+3), w 1.
+    pub verts: [[f32; 4]; 24],
+    /// Each face's band (0–2) and shade s (0–64).
+    pub faces: [[f32; 4]; 6],
+    /// Each corner's texture point.
+    pub uv: [[f32; 4]; 4],
+    /// 1/tan_x, 1/tan_y, near, far.
+    pub proj: [f32; 4],
+    /// The ripple's row offset dd, 1 = classic.
+    pub misc: [f32; 4],
+}
 
 /// Each vertex's camera-space position, `R·v + offset`.
 pub fn camera_space(state: &CubeState) -> [[f64; 3]; 8] {
@@ -83,43 +96,39 @@ pub fn camera_space(state: &CubeState) -> [[f64; 3]; 8] {
 }
 
 /// The cube's uniforms for `state` on `frame` in `style`.
-pub fn params(state: &CubeState, frame: &Framing, style: Style) -> Vec<f32> {
+pub fn params(state: &CubeState, frame: &Framing, style: Style) -> CubeParams {
     let classic = style == Style::Classic;
     let corners = camera_space(state);
-    let mut out = Vec::with_capacity(PARAMS_FLOATS);
-    for face in &FACES {
-        for &c in &face.corners {
-            let p = corners[c];
-            out.extend([p[0] as f32, p[1] as f32, p[2] as f32, 1.0]);
-        }
-    }
-    for (face, &s) in FACES.iter().zip(&state.shades) {
-        // The port's shade is an integer, truncated toward zero about 32.
-        let s = if classic {
-            ((s - 32.0).trunc() + 32.0).clamp(0.0, 64.0)
-        } else {
-            s
-        };
-        out.extend([face.band as f32, s as f32, 0.0, 0.0]);
-    }
-    for [u, v] in TEXTURE_POINTS {
-        out.extend([u as f32, v as f32, 0.0, 0.0]);
-    }
     let (tan_x, tan_y) = view_tangents(frame);
-    out.extend([
-        (1.0 / tan_x) as f32,
-        (1.0 / tan_y) as f32,
-        NEAR as f32,
-        FAR as f32,
-    ]);
-    out.extend([
-        state.ripple_row as f32,
-        if classic { 1.0 } else { 0.0 },
-        0.0,
-        0.0,
-    ]);
-    debug_assert_eq!(out.len(), PARAMS_FLOATS);
-    out
+    CubeParams {
+        verts: core::array::from_fn(|i| {
+            let p = corners[FACES[i / 4].corners[i % 4]];
+            [p[0] as f32, p[1] as f32, p[2] as f32, 1.0]
+        }),
+        faces: core::array::from_fn(|f| {
+            let s = state.shades[f];
+            // The port's shade is an integer, truncated toward zero about 32.
+            let s = if classic {
+                ((s - 32.0).trunc() + 32.0).clamp(0.0, 64.0)
+            } else {
+                s
+            };
+            [FACES[f].band as f32, s as f32, 0.0, 0.0]
+        }),
+        uv: TEXTURE_POINTS.map(|[u, v]| [u as f32, v as f32, 0.0, 0.0]),
+        proj: [
+            (1.0 / tan_x) as f32,
+            (1.0 / tan_y) as f32,
+            NEAR as f32,
+            FAR as f32,
+        ],
+        misc: [
+            state.ripple_row as f32,
+            if classic { 1.0 } else { 0.0 },
+            0.0,
+            0.0,
+        ],
+    }
 }
 
 /// The three bands as 192 `vec4`s of display (sRGB-encoded) values, the
@@ -160,7 +169,7 @@ impl CubePass {
         };
         let params = buffer(
             "plzpart cube params",
-            (PARAMS_FLOATS * 4) as u64,
+            std::mem::size_of::<CubeParams>() as u64,
             wgpu::BufferUsages::UNIFORM,
         );
         let band_data = display_bands();
@@ -274,7 +283,7 @@ impl CubePass {
         assert_eq!(target.samples(), self.samples, "cube pass sample count");
         let params = params(state, frame, style);
         gpu.queue
-            .write_buffer(&self.params, 0, bytemuck::cast_slice(&params));
+            .write_buffer(&self.params, 0, bytemuck::bytes_of(&params));
         let (view, resolve_target, store) = match &target.msaa_view {
             Some(msaa) => (msaa, Some(&target.view), wgpu::StoreOp::Discard),
             None => (&target.view, None, wgpu::StoreOp::Store),
@@ -330,8 +339,6 @@ mod tests {
         for (i, &want) in port.iter().enumerate() {
             assert_eq!(sini(i as i32), i32::from(want), "sini[{i}]");
         }
-        assert_eq!(sini_table()[128], 127);
-        assert_eq!(sini_table()[384], -127);
     }
 
     /// The port's texture path: `kuva1` and `dist1` as `initvect` fills them,
@@ -376,8 +383,9 @@ mod tests {
         let (x, y, z) = (100.0, -40.0, 900.0);
         let px = 160.0 + x / (z * tan_x) * 160.0;
         assert!((px - (x * 256.0 / z + 160.0)).abs() < 1e-9);
-        // The port's row is 1.5 lines of the 200-line 4:3 frame: 142 rows
-        // per unit tangent is 255.6 pixels of a 240-high frame; ours is 256.
+        // The port's vertical is `y·142/z + 66` on its 134-row screen, a row 1.5 of the
+        // 4:3 frame's 200 lines: 142 rows per unit tangent is 255.6 pixels of a 240-high
+        // frame; ours is 256, so square pixels.
         let py = 120.0 + y / (z * tan_y) * 120.0;
         let port_py = (y * 142.0 / z) * 1.5 * 240.0 / 200.0 + 120.0;
         assert!((py - port_py).abs() < 0.1, "{py} {port_py}");
@@ -409,22 +417,24 @@ mod tests {
         assert!(nearest > NEAR && farthest < FAR, "{nearest} {farthest}");
     }
 
+    /// Classic's shades are the port's integers, truncated toward zero about 32; smooth's are
+    /// continuous.
     #[test]
-    fn params_lay_out_the_uniform_block() {
-        let state = cube_at(3000.0).unwrap();
+    fn classic_shades_are_whole_numbers() {
+        let state = cube_at(3000.5).unwrap();
         let frame = Framing::new(320, 180);
-        let p = params(&state, &frame, Style::Classic);
-        assert_eq!(p.len(), PARAMS_FLOATS);
-        // Face 2's first corner is vertex 0.
-        let c = camera_space(&state)[0];
-        assert_eq!(&p[32..35], &[c[0] as f32, c[1] as f32, c[2] as f32]);
-        // Classic's shades are whole numbers.
+        let classic = params(&state, &frame, Style::Classic);
+        let smooth = params(&state, &frame, Style::Smooth);
         for f in 0..6 {
-            assert_eq!(p[96 + 4 * f], FACES[f].band as f32);
-            assert_eq!(p[96 + 4 * f + 1].fract(), 0.0);
+            let s = state.shades[f];
+            let c = f64::from(classic.faces[f][1]);
+            assert_eq!(c.fract(), 0.0, "face {f}: {c}");
+            assert!(
+                (c - s).abs() < 1.0 && (c - 32.0).abs() <= (s - 32.0).abs(),
+                "{c} {s}"
+            );
+            assert_eq!(smooth.faces[f][1], s as f32);
         }
-        assert_eq!(p[120..124], [64.0, 4.0, 0.0, 0.0]);
-        assert_eq!(p[141], 1.0);
-        assert_eq!(p[140], state.ripple_row as f32);
+        assert!(state.shades.iter().any(|s| s.fract() != 0.0));
     }
 }

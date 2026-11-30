@@ -3,7 +3,7 @@
 //! Adapted from the port's `bins/secondreality/src/parts/plzpart/copper.rs`:
 //! `build_pals` (`:33-95`, `PLZ.C:181-217`), and the `fadepal` accumulation
 //! of `do_drop` (`:244-273`, `COPPER.ASM:189-268`) with the colour-half clear
-//! of `clear_colour_half` (`PLZ.C:81`, `bugs.md` §1).
+//! of `clear_colour_half` (`PLZ.C:81`, the port's `docs/fidelity/bugs.md` §1).
 //!
 //! The original fades through 768 8.8 accumulators: each fade step adds the
 //! table's step value, and the DAC shows six bits of the high byte. pals[0]'s

@@ -13,7 +13,7 @@ fn render(gpu: &Gpu, pass: &PlasmaPass, ticks: f64, style: Style, w: u32, h: u32
     let state = plasma_at(ticks, style).expect("the plasma is running");
     let frame = Framing::new(w, h);
     render_to_rgba(gpu, w, h, |enc, target| {
-        pass.draw(gpu, enc, target, &state, &frame, style)
+        pass.draw(gpu, enc, target, &state, &frame)
     })
 }
 

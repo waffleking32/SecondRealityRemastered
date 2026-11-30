@@ -158,14 +158,9 @@ pub fn bands() -> [[[f32; 3]; 64]; 3] {
     out
 }
 
-/// The horizontal and vertical fields of view, in radians: `x·256/z + 160` on
-/// the 320-pixel width, `y·142/z + 66` on the 134-row screen (each row 1.5 of
-/// the 200 lines). Their tangents' ratio is 1.325, the 4:3 frame's square pixels.
-pub fn project_constants() -> (f64, f64) {
-    let horizontal = 2.0 * (160.0f64 / 256.0).atan();
-    let vertical = 2.0 * (67.0f64 / 142.0).atan();
-    (horizontal, vertical)
-}
+/// The tangent of the horizontal half-angle: the port's `x·256/z + 160` on the 320-pixel
+/// width.
+pub const TAN_X: f64 = 160.0 / 256.0;
 
 /// The cube at `ticks` (original ticks from the part's start), or `None`
 /// outside its draws, ticks `CUBE_START + 1 ..= CUBE_LAST`. Its frame is
@@ -381,14 +376,5 @@ mod tests {
         assert_eq!(vga(b[2][30]), [30, 0, 20]);
         assert_eq!(vga(b[2][32]), [31, 0, 21]);
         assert_eq!(vga(b[2][63]), [0, 62, 21]);
-    }
-
-    #[test]
-    fn the_projection_is_the_4_3_frames() {
-        let (h, v) = project_constants();
-        assert!((h - 2.0 * (0.625f64).atan()).abs() < 1e-12);
-        assert!((v - 2.0 * (67.0f64 / 142.0).atan()).abs() < 1e-12);
-        let aspect = (h / 2.0).tan() / (v / 2.0).tan();
-        assert!((aspect - 4.0 / 3.0).abs() < 0.01, "{aspect}");
     }
 }
