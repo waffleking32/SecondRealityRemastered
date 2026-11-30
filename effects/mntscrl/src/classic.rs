@@ -116,7 +116,7 @@ mod tests {
     use crate::data::testing::{data, hex};
 
     /// SHA-256 of the port's `--part mntscrl` `.idx` dumps (spec §4.3),
-    /// re-measured from a fresh dump of all 2,044 frames on 2026-11-02.
+    /// measured from a dump of all 2,044 frames.
     const BACKGROUND: &str = "7be5af378a454a4d715e88bd5db721ef38e325c7060d618febaaaeb20a0ca5da";
     const PORT_IDX: [(i64, &str); 14] = [
         (0, BACKGROUND),
