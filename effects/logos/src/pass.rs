@@ -9,7 +9,7 @@
 //! JPLOGO's 185×400 strip); for JPLOGO classic's doit ticks the 560 row
 //! entries −160..399, written per draw; JPLOGO smooth's ambient backdrop
 //! ([`crate::backdrop`]) with its linear sampler; and BEGLOGO's and JPLOGO's
-//! smooth picture ([`SmoothPicture`]). ENDLOGO's pass is classic only: smooth
+//! smooth picture (`SmoothPicture`). ENDLOGO's pass is classic only: smooth
 //! ENDLOGO draws the nuts ([`crate::nuts_pass`]).
 //!
 //! The view is [`Framing::pixel_to_units`]; ENDLOGO's narrow frames slide with
@@ -90,7 +90,7 @@ fn jp_frame(frame: &Framing, style: Style) -> (f64, f64, f64) {
 ///   centred on x 160 where the output covers them and sliding toward their
 ///   centre 159 where it does not ([`slide_centre`]), y centred;
 /// - JPLOGO: `fit_inside(240, 240)` centred on x 160; vertically
-///   [`jp_frame`]: classic's bottom edge at the floor, smooth's settled
+///   `jp_frame`: classic's bottom edge at the floor, smooth's settled
 ///   picture centred.
 ///
 /// Only JPLOGO's depends on `style`.

@@ -11,7 +11,7 @@
 //! - At the peak angle the horizon is [`horizon_fraction`] of the frame's height from its top:
 //!   just inside the top in landscape, about 28 % down a 9:16 frame, which shows a long floor.
 //!
-//! [`ground`] is the CPU reference of `lnszoom.wgsl`'s `rotozoom_tilt` mapping.
+//! `ground` is the CPU reference of `lnszoom.wgsl`'s `rotozoom_tilt` mapping.
 
 use srr_core::{Framing, ROW_200};
 
@@ -59,8 +59,8 @@ pub fn tilt_deg(k: f64) -> f64 {
     up * (1.0 - smoothstep(FALL.0, FALL.1, k))
 }
 
-/// How far down the frame the horizon sits at [`PEAK_DEG`]: [`HORIZON_WIDE`] up to 4:3,
-/// easing to [`HORIZON_TALL`] at 3:2 portrait and beyond.
+/// How far down the frame the horizon sits at [`PEAK_DEG`]: `HORIZON_WIDE` up to 4:3,
+/// easing to `HORIZON_TALL` at 3:2 portrait and beyond.
 pub fn horizon_fraction(frame: &Framing) -> f64 {
     let tall = f64::from(frame.height.max(1)) / f64::from(frame.width.max(1));
     HORIZON_WIDE + (HORIZON_TALL - HORIZON_WIDE) * smoothstep(0.75, 1.5, tall)
