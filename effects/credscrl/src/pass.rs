@@ -381,27 +381,14 @@ impl Core {
             bind_group_layouts: &[Some(&layout), Some(&coverage_layout)],
             immediate_size: 0,
         });
-        let composite = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some(label),
-            layout: Some(&composite_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_fullscreen"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some(entry),
-                compilation_options: Default::default(),
-                targets: &[Some(COLOR_FORMAT.into())],
-            }),
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        let composite = srr_gpu::fullscreen_pipeline_in(
+            device,
+            label,
+            Some(&composite_layout),
+            &shader,
+            entry,
+            COLOR_FORMAT.into(),
+        );
         let no_coverage = Self::coverage_bind(
             gpu,
             &coverage_layout,

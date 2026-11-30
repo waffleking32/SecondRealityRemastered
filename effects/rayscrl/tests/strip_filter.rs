@@ -101,27 +101,14 @@ impl Probe {
             label: Some("strip filter probe"),
             source: wgpu::ShaderSource::Wgsl(source.into()),
         });
-        let pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("strip filter probe"),
-            layout: None,
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_fullscreen"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs"),
-                compilation_options: Default::default(),
-                targets: &[Some(COLOR_FORMAT.into())],
-            }),
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        let pipe = srr_gpu::fullscreen_pipeline_in(
+            device,
+            "strip filter probe",
+            None,
+            &shader,
+            "fs",
+            COLOR_FORMAT.into(),
+        );
         Probe {
             pipe,
             strip: test_strip(gpu),

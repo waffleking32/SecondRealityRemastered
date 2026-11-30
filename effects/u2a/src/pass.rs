@@ -163,7 +163,7 @@ impl U2aPass {
                         })],
                     }),
                     primitive: Default::default(),
-                    // `vs_full` puts the triangle at z = 0: depth 0, reversed Z's far.
+                    // `vs_fullscreen` puts the triangle at z = 0: depth 0, reversed Z's far.
                     depth_stencil: depth.then_some(wgpu::DepthStencilState {
                         format: DEPTH_FORMAT,
                         depth_write_enabled: Some(true),

@@ -143,27 +143,14 @@ fn pipeline(
         bind_group_layouts: &[Some(&group0), Some(land.layout())],
         immediate_size: 0,
     });
-    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("landscape probe"),
-        layout: Some(&layout),
-        vertex: wgpu::VertexState {
-            module: &shader,
-            entry_point: Some("vs_fullscreen"),
-            compilation_options: Default::default(),
-            buffers: &[],
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: &shader,
-            entry_point: Some(entry),
-            compilation_options: Default::default(),
-            targets: &[Some(format.into())],
-        }),
-        primitive: Default::default(),
-        depth_stencil: None,
-        multisample: Default::default(),
-        multiview_mask: None,
-        cache: None,
-    });
+    let pipeline = srr_gpu::fullscreen_pipeline_in(
+        device,
+        "landscape probe",
+        Some(&layout),
+        &shader,
+        entry,
+        format.into(),
+    );
     let buffer = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("landscape probe"),
         size: 32,

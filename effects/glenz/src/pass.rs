@@ -222,27 +222,14 @@ impl GlenzPass {
                 bind_group_layouts: &[Some(layout)],
                 immediate_size: 0,
             });
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("glenz composite"),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_fullscreen"),
-                    compilation_options: Default::default(),
-                    buffers: &[],
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some(entry_point),
-                    compilation_options: Default::default(),
-                    targets: &[Some(COLOR_FORMAT.into())],
-                }),
-                primitive: Default::default(),
-                depth_stencil: None,
-                multisample: Default::default(),
-                multiview_mask: None,
-                cache: None,
-            })
+            srr_gpu::fullscreen_pipeline_in(
+                device,
+                "glenz composite",
+                Some(&pipeline_layout),
+                &shader,
+                entry_point,
+                COLOR_FORMAT.into(),
+            )
         };
         let composite_pipelines = [
             composite_pipeline(&composite_layouts[0], "fs_composite_1"),

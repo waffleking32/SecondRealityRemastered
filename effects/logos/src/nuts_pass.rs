@@ -422,27 +422,14 @@ impl NutsPass {
                       layout: &wgpu::PipelineLayout,
                       entry: &str,
                       format: wgpu::TextureFormat| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_fullscreen"),
-                    compilation_options: Default::default(),
-                    buffers: &[],
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some(entry),
-                    compilation_options: Default::default(),
-                    targets: &[Some(format.into())],
-                }),
-                primitive: Default::default(),
-                depth_stencil: None,
-                multisample: Default::default(),
-                multiview_mask: None,
-                cache: None,
-            })
+            srr_gpu::fullscreen_pipeline_in(
+                device,
+                label,
+                Some(layout),
+                &shader,
+                entry,
+                format.into(),
+            )
         };
         let geometry_pipeline = render(
             "endlogo nuts geometry",

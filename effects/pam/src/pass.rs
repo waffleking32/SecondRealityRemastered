@@ -560,27 +560,14 @@ impl PamPass {
             immediate_size: 0,
         });
         let pipeline = |fs: &str| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(fs),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_fullscreen"),
-                    compilation_options: Default::default(),
-                    buffers: &[],
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some(fs),
-                    compilation_options: Default::default(),
-                    targets: &[Some(COLOR_FORMAT.into())],
-                }),
-                primitive: Default::default(),
-                depth_stencil: None,
-                multisample: Default::default(),
-                multiview_mask: None,
-                cache: None,
-            })
+            srr_gpu::fullscreen_pipeline_in(
+                device,
+                fs,
+                Some(&pipeline_layout),
+                &shader,
+                fs,
+                COLOR_FORMAT.into(),
+            )
         };
         Ok(PamPass {
             classic: pipeline("fs_classic"),

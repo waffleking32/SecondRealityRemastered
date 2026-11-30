@@ -259,27 +259,14 @@ impl SinfldPass {
             "sinfld terrain",
             &[Some(&params_layout), Some(&heights_layout)],
         );
-        let classic = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("sinfld classic"),
-            layout: Some(&classic_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_fullscreen"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_classic"),
-                compilation_options: Default::default(),
-                targets: &[Some(COLOR_FORMAT.into())],
-            }),
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        let classic = srr_gpu::fullscreen_pipeline_in(
+            device,
+            "sinfld classic",
+            Some(&classic_layout),
+            &shader,
+            "fs_classic",
+            COLOR_FORMAT.into(),
+        );
         let mut pass = SinfldPass {
             params,
             params_group,
