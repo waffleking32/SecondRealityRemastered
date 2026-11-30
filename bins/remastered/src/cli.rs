@@ -3,42 +3,12 @@
 use std::path::PathBuf;
 
 use clap::Parser;
-use remastered::export::{Job, Output};
+use remastered::export::{Job, Output, PixFmt};
+use remastered::registry::{self, EffectEntry};
+use remastered::sequence::{self, Sequence};
 use srr_core::Style;
-use srr_gpu::Dither;
 
-/// `--dither`: the noise the live player adds before the display's 8 or 10 bits.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
-pub enum DitherMode {
-    /// None: slow gradients show as bands.
-    Off,
-    /// A fixed noise pattern.
-    Static,
-    /// A pattern that changes every frame, so the eye averages it away.
-    Temporal,
-}
-
-impl DitherMode {
-    /// What `--style` gets when `--dither` is not given: smooth hides the bands, classic keeps
-    /// its pixels as they are.
-    pub fn default_for(style: Style) -> DitherMode {
-        match style {
-            Style::Smooth => DitherMode::Temporal,
-            Style::Classic => DitherMode::Off,
-        }
-    }
-
-    /// The tonemap's dither for presented frame number `frame`.
-    pub fn at(self, frame: u64) -> Dither {
-        match self {
-            DitherMode::Off => Dither::Off,
-            DitherMode::Static => Dither::On { phase: 0 },
-            DitherMode::Temporal => Dither::On {
-                phase: (frame % u64::from(srr_gpu::DITHER_PHASES)) as u32,
-            },
-        }
-    }
-}
+pub use remastered::export::DitherMode;
 
 /// `--bit-depth`: the bits per channel of the window's surface.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, clap::ValueEnum)]
@@ -60,35 +30,50 @@ pub enum BitDepth {
 #[derive(Debug, Parser)]
 #[command(name = "remastered", version)]
 pub struct Cli {
-    /// The effect to play; with none, a menu of the effects.
+    /// Play or export this part only (its own music; in the window its last frame holds at
+    /// the end). Without it the whole demo plays (from --start), and --export and --frames
+    /// render the whole demo.
     #[arg(long)]
     pub part: Option<String>,
 
-    /// Picture shape: 16:9, 9:16, 4:3 or any W:H. In a window, the window's shape (default
-    /// 16:9). With --fullscreen, the largest W:H rectangle that fits the display, centred, with
-    /// black bars around it, so the parts lay out for that shape (9:16 on a landscape monitor
-    /// is the portrait demo); without it, fullscreen fills the display in its own shape.
+    /// Start the demo at this part and play on to the end, the music running on from that
+    /// part's place in its song (default: the first part, alku), as choosing it in the menu
+    /// does. `ddstars`, the hidden part, plays alone.
+    #[arg(long, value_name = "NAME", conflicts_with = "part")]
+    pub start: Option<String>,
+
+    /// Picture shape: 16:9, 9:16, 4:3 or any W:H. In fullscreen (the default), the largest W:H
+    /// rectangle that fits the display, centred, with black bars around it, so the parts lay
+    /// out for that shape (9:16 on a landscape monitor is the portrait demo); without it,
+    /// fullscreen fills the display in its own shape. With --windowed, the window's shape
+    /// (default 16:9).
     #[arg(long, value_parser = parse_aspect)]
     pub aspect: Option<(u32, u32)>,
 
-    /// Borderless fullscreen on the current monitor (see --aspect for its shape).
+    /// Play in a window instead of borderless fullscreen on the current monitor.
     #[arg(long)]
+    pub windowed: bool,
+
+    /// Fullscreen, the default; accepted for old scripts and does nothing.
+    #[arg(long, hide = true)]
     pub fullscreen: bool,
 
     /// Rendering style: smooth or classic.
     #[arg(long, default_value = "smooth")]
     pub style: Style,
 
-    /// Dither against 8-bit banding in the window: off, static or temporal (default: temporal
-    /// with --style smooth, off with --style classic). Ignored by --export and --frames, whose
-    /// output is never dithered.
+    /// Dither against 8-bit banding: off, static or temporal. In the window the default is
+    /// temporal with --style smooth, off with --style classic. --export and --frames are not
+    /// dithered unless this is given; their temporal pattern follows the frame number, so an
+    /// export is the same on every run (for a video upload: --dither static with --pix-fmt
+    /// yuv420p10le).
     #[arg(long, value_enum)]
     pub dither: Option<DitherMode>,
 
     /// Bits per channel of the window's surface: auto (10 where the surface offers them, else
     /// 8, with a dither of one 8-bit step unless the display reports 10 bits), 8, or 10 (a
     /// display known to show 10 bits: a dither of one 10-bit step; bands there mean it does
-    /// not). Exports are always 8-bit.
+    /// not). Exported frames are 8-bit (see --pix-fmt for the video).
     #[arg(long, value_enum, default_value = "auto")]
     pub bit_depth: BitDepth,
 
@@ -116,6 +101,11 @@ pub struct Cli {
     #[arg(long)]
     pub crf: Option<u32>,
 
+    /// Export video pixel format: yuv420p (8-bit, default) or yuv420p10le (10-bit; with --dither, it
+    /// keeps the dither through the encoder, where 8 bits lets slow gradients band again).
+    #[arg(long, value_enum, default_value = "yuv420p")]
+    pub pix_fmt: PixFmt,
+
     /// Write PNG frames into this directory instead of a video.
     #[arg(long)]
     pub frames: Option<PathBuf>,
@@ -125,15 +115,51 @@ pub struct Cli {
     pub limit: Option<f64>,
 
     /// Export from this tick of the part (70.086 a second) instead of its start: the first
-    /// frame shows that tick, and the music starts there too.
+    /// frame shows that tick, and the music starts there too. Needs --part.
     #[arg(long, value_name = "TICK")]
     pub at: Option<u64>,
 }
 
+/// What an export renders.
+pub enum Export {
+    /// `--part`: that part only, as before.
+    Part(&'static EffectEntry),
+    /// No `--part`: the demo from `--start` (or its first part) to the end.
+    Demo(Sequence),
+}
+
+impl std::fmt::Debug for Export {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Export::Part(e) => write!(f, "Part({})", e.name),
+            Export::Demo(seq) => write!(f, "Demo({:?})", seq.segments.first().map(|s| s.name)),
+        }
+    }
+}
+
 impl Cli {
+    /// What `--export` / `--frames` render: `--part` alone, else the demo from `--start`.
+    /// `--at` needs `--part`.
+    pub fn export_source(&self) -> Result<Export, String> {
+        if let Some(name) = self.part.as_deref() {
+            return registry::find(name).map(Export::Part);
+        }
+        if self.at.is_some() {
+            return Err("--at needs --part (it is a tick of one part)".into());
+        }
+        let start = self.start.as_deref().unwrap_or(sequence::FIRST);
+        Sequence::from_start(start).map(Export::Demo)
+    }
+
     /// Whether any export option asks for headless output.
     pub fn wants_export(&self) -> bool {
         self.export.is_some() || self.frames.is_some()
+    }
+
+    /// Whether the live player goes fullscreen: unless `--windowed` (`--fullscreen` changes
+    /// nothing).
+    pub fn wants_fullscreen(&self) -> bool {
+        !self.windowed
     }
 
     /// The live player's dither: `--dither` when given, else the style's default.
@@ -171,6 +197,9 @@ impl Cli {
             out,
             limit_seconds,
             at_tick: self.at,
+            // Off unless asked for: unlike the window, an export only dithers on request.
+            dither: self.dither.unwrap_or(DitherMode::Off),
+            pix_fmt: self.pix_fmt,
         })
     }
 }
@@ -199,6 +228,7 @@ fn parse_pair(s: &str, sep: char, form: &str) -> Result<(u32, u32), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use srr_gpu::Dither;
 
     #[test]
     fn cli_parses_sizes_and_aspects() {
@@ -212,7 +242,7 @@ mod tests {
         let cli = Cli::try_parse_from(["remastered"]).unwrap();
         // No --aspect: the player's default window shape, or the display's when fullscreen.
         assert_eq!(cli.aspect, None);
-        assert!(!cli.fullscreen);
+        assert!(cli.wants_fullscreen(), "fullscreen is the default");
         assert_eq!(cli.style, Style::Smooth);
         assert_eq!(cli.size, (3840, 2160));
         assert_eq!(cli.fps, 120);
@@ -233,14 +263,21 @@ mod tests {
         assert_eq!(cli.part.as_deref(), Some("plzpart"));
         assert_eq!(cli.aspect, Some((9, 16)));
         assert_eq!(cli.style, Style::Classic);
-        assert!(cli.no_audio && cli.fullscreen);
+        assert!(cli.no_audio && cli.wants_fullscreen());
+        // `--fullscreen` is still accepted and changes nothing; `--windowed` gives a window.
         let cli = Cli::try_parse_from(["remastered", "--fullscreen"]).unwrap();
-        assert_eq!((cli.aspect, cli.fullscreen), (None, true));
+        assert_eq!((cli.aspect, cli.wants_fullscreen()), (None, true));
+        let cli = Cli::try_parse_from(["remastered", "--windowed", "--aspect", "9:16"]).unwrap();
+        assert_eq!((cli.aspect, cli.wants_fullscreen()), (Some((9, 16)), false));
+        let cli = Cli::try_parse_from(["remastered", "--windowed", "--fullscreen"]).unwrap();
+        assert!(!cli.wants_fullscreen());
         assert!(Cli::try_parse_from(["remastered", "--aspect", "0:9"]).is_err());
         let help = <Cli as clap::CommandFactory>::command()
             .render_long_help()
             .to_string();
         assert!(help.contains("black bars"), "{help}");
+        assert!(help.contains("--windowed"), "{help}");
+        assert!(!help.contains("--fullscreen"), "{help}");
 
         assert!(Cli::try_parse_from(["remastered", "--size", "0x10"]).is_err());
         assert!(Cli::try_parse_from(["remastered", "--style", "neon"]).is_err());
@@ -301,6 +338,66 @@ mod tests {
         let job = cli.export_job(Some("5")).unwrap();
         assert_eq!(job.out, Output::Frames("f".into()));
         assert_eq!(job.limit_seconds, Some(2.5));
+    }
+
+    /// `--part` exports one part; without it the demo from `--start` (default alku); `--start`
+    /// and `--part` conflict; `--at` needs `--part`; unknown names list the valid ones.
+    #[test]
+    fn an_export_without_a_part_is_the_demo_from_start() {
+        let source = |args: &[&str]| {
+            let mut all = vec!["remastered", "--frames", "f"];
+            all.extend_from_slice(args);
+            Cli::try_parse_from(all).unwrap().export_source()
+        };
+        match source(&["--part", "techno"]).unwrap() {
+            Export::Part(e) => assert_eq!(e.name, "techno"),
+            other => panic!("{other:?}"),
+        }
+        match source(&[]).unwrap() {
+            Export::Demo(seq) => {
+                assert_eq!(seq.segments[0].name, "alku");
+                assert_eq!(seq.segments.len(), 19);
+            }
+            other => panic!("{other:?}"),
+        }
+        match source(&["--start", "lnszoom"]).unwrap() {
+            Export::Demo(seq) => {
+                let names: Vec<_> = seq.segments.iter().map(|s| s.name).collect();
+                assert_eq!(names[..2], ["lnszoom", "plzpart"]);
+                assert_eq!(names.last(), Some(&"endscrl"));
+            }
+            other => panic!("{other:?}"),
+        }
+        match source(&["--start", "ddstars"]).unwrap() {
+            Export::Demo(seq) => assert_eq!(seq.segments.len(), 1),
+            other => panic!("{other:?}"),
+        }
+        assert!(
+            source(&["--start", "nosuch"])
+                .unwrap_err()
+                .contains("valid:")
+        );
+        assert!(
+            source(&["--part", "nosuch"])
+                .unwrap_err()
+                .contains("valid:")
+        );
+        assert!(
+            source(&["--at", "5"])
+                .unwrap_err()
+                .contains("--at needs --part")
+        );
+        assert!(source(&["--part", "glenz", "--at", "5"]).is_ok());
+        let both = Cli::try_parse_from(["remastered", "--part", "glenz", "--start", "glenz"]);
+        assert_eq!(
+            both.unwrap_err().kind(),
+            clap::error::ErrorKind::ArgumentConflict
+        );
+        let help = <Cli as clap::CommandFactory>::command()
+            .render_long_help()
+            .to_string();
+        assert!(help.contains("--start <NAME>"), "{help}");
+        assert!(help.contains("render the whole demo"), "{help}");
     }
 
     #[test]
@@ -366,16 +463,38 @@ mod tests {
     }
 
     #[test]
-    fn export_takes_the_dither_flag_and_ignores_it() {
-        // The job has no dither at all: exports go through the plain tonemap whatever is asked.
-        let with = Cli::try_parse_from(["remastered", "--frames", "f", "--dither", "temporal"])
-            .unwrap()
-            .export_job(None)
-            .unwrap();
-        let without = Cli::try_parse_from(["remastered", "--frames", "f"])
-            .unwrap()
-            .export_job(None)
-            .unwrap();
-        assert_eq!(with, without);
+    fn the_pix_fmt_is_8_bit_unless_asked() {
+        let job = |more: &[&str]| {
+            let mut all = vec!["remastered", "--export", "a.mp4"];
+            all.extend_from_slice(more);
+            Cli::try_parse_from(all).map(|c| c.export_job(None).unwrap().pix_fmt)
+        };
+        assert_eq!(job(&[]).unwrap(), PixFmt::Yuv420p);
+        assert_eq!(job(&["--pix-fmt", "yuv420p"]).unwrap(), PixFmt::Yuv420p);
+        assert_eq!(
+            job(&["--pix-fmt", "yuv420p10le"]).unwrap(),
+            PixFmt::Yuv420p10le
+        );
+        assert!(job(&["--pix-fmt", "p010le"]).is_err());
+    }
+
+    #[test]
+    fn an_export_is_undithered_unless_the_flag_asks() {
+        let job = |more: &[&str]| {
+            let mut all = vec!["remastered", "--frames", "f"];
+            all.extend_from_slice(more);
+            Cli::try_parse_from(all).unwrap().export_job(None).unwrap()
+        };
+        // Not the window's style default: a smooth export stays plain.
+        assert_eq!(job(&[]).dither, DitherMode::Off);
+        assert_eq!(job(&["--style", "smooth"]).dither, DitherMode::Off);
+        for (name, want) in [
+            ("off", DitherMode::Off),
+            ("static", DitherMode::Static),
+            ("temporal", DitherMode::Temporal),
+        ] {
+            assert_eq!(job(&["--dither", name]).dither, want);
+            assert_eq!(job(&["--style", "classic", "--dither", name]).dither, want);
+        }
     }
 }

@@ -372,6 +372,45 @@ fn the_ring_returns_frames_in_submit_order() {
     assert!(ring.next_ready(&gpu, true).is_none());
 }
 
+/// Recycled buffers (dirty, of any length) come back holding exactly the new frame, at a width
+/// whose rows need padding (2160 wide, as a 9:16 export: 8640 bytes, padded to 8704) and one
+/// whose rows need none (64 wide: 256 bytes, copied in one piece).
+#[test]
+fn recycled_buffers_hold_exactly_the_new_frame() {
+    let Some(gpu) = require_adapter() else { return };
+    for (w, h) in [(2160, 3), (64, 3)] {
+        let target = Target::new(&gpu, w, h, 1);
+        let tonemap = Tonemap::new(&gpu, wgpu::TextureFormat::Rgba8Unorm);
+        let out = rgba8_texture(&gpu, w, h, wgpu::TextureFormat::Rgba8Unorm);
+        let out_view = out.create_view(&Default::default());
+        let mut ring = Readback::new(&gpu, w, h);
+        let mut last_red = -1i32;
+        for frame in 0..6u64 {
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            let v = frame as f64 / 5.0;
+            clear(&mut enc, &target, [v, 1.0 - v, 0.5, 1.0]);
+            tonemap.run(&gpu, &mut enc, &target, &out_view, Dither::Off);
+            match frame {
+                // Junk of the wrong length and content, as a writer could hand back.
+                1 => ring.recycle(vec![7; 13]),
+                2 => ring.recycle(vec![9; (w * h * 4 + 100) as usize]),
+                _ => {}
+            }
+            ring.submit(&gpu, enc, &out, frame);
+            let (i, px) = ring.next_ready(&gpu, true).expect("a frame");
+            assert_eq!(i, frame);
+            assert_eq!(px.len(), (w * h * 4) as usize, "{w} wide, frame {frame}");
+            assert!(
+                px.chunks(4).all(|p| p == &px[..4]),
+                "{w} wide, frame {frame}"
+            );
+            assert!(i32::from(px[0]) > last_red, "red rises with the frame");
+            last_red = i32::from(px[0]);
+            ring.recycle(px);
+        }
+    }
+}
+
 #[test]
 fn gpu_implements_the_core_context() {
     fn takes<G: srr_core::GpuContext<Target = Target>>(_: &G) {}

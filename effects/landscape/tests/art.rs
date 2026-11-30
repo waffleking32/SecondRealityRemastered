@@ -1,13 +1,17 @@
 //! The landscape band's bundled replacement art, `hoi` (the learned-art round, ruling
 //! `docs/superpowers/rulings/2026-11-28-learned-art.md`): the owner's Real-ESRGAN band at the 2x
-//! level the canvas reads, its sky restored from the source so it meets the canvas's sky above
-//! it without a seam, and the three ridge texels the star remover keeps kept. ALKU, U2A and
-//! PAM's hold draw it through `LandscapeGpu::new`.
+//! level the canvas reads, its flat sky restored from the source so it meets the canvas's sky
+//! above it without a seam, its horizon glow the model's smooth gradient in the source's colours
+//! (ruling `docs/superpowers/rulings/2026-11-29-hoi-glow.md`), and the three ridge texels the
+//! star remover keeps kept. ALKU, U2A and PAM's hold draw it through `LandscapeGpu::new`.
 
 use landscape::panorama::{BAND_ROWS, WIDTH, to_8bit};
 use landscape::{LandscapeGpu, Panorama, canvas};
 use srr_gpu::{read_f16, require_adapter, srgb};
 use srr_picture::{ArtImage, art, validate_art};
+
+#[path = "glow/mod.rs"]
+mod glow;
 
 /// The panorama's sky index (0, 0, 3).
 const SKY: u8 = canvas::SKY;
@@ -76,7 +80,7 @@ fn the_bundled_band_is_two_times() {
 
 /// The art agrees with the picture at the level the canvas reads: boxed to 1x, a channel is off
 /// the star-free band by 2.5 levels on average, never by more than 32, and by more than 16 on
-/// fewer than 0.5% (the shipped band: 1.49, 24.4, 0.08%). The model's band before its sky was
+/// fewer than 0.5% (the shipped band: 1.52, 24.4, 0.08%). The model's band before its sky was
 /// restored was 3.14 off on average (its sky lifted from (0, 0, 12) to (0, 3, 17)).
 #[test]
 fn the_art_agrees_with_the_band() {
@@ -109,6 +113,14 @@ fn the_art_sky_is_the_canvas_sky() {
         }
     }
     assert!(checked > 190_000, "{checked}");
+}
+
+/// The horizon glow is the model's smooth gradient in the source's colours (`glow`).
+#[test]
+fn the_glow_is_smooth_in_the_source_colours() {
+    let p = Panorama::decode().unwrap();
+    let c = canvas::build(&p);
+    glow::assert_smooth_glow(&band_art("hoi"), c.smooth.band(), &p.palette);
 }
 
 /// The three ridge texels stay points of their own colour: each one's 2x2 block is the texel.

@@ -2,9 +2,10 @@
 
 mod app;
 mod cli;
+mod flow;
 mod menu;
 
-use remastered::{assets, export, registry};
+use remastered::{assets, export, registry, sequence};
 
 use std::process::ExitCode;
 
@@ -15,17 +16,26 @@ fn main() -> ExitCode {
     if cli.wants_export() {
         return export(&cli);
     }
-    let part = match cli.part.as_deref().map(registry::find).transpose() {
-        Ok(part) => part,
+    let begin = match (cli.part.as_deref(), cli.start.as_deref()) {
+        (Some(name), _) => registry::find(name).map(app::Begin::Part),
+        (None, start) => {
+            let name = start.unwrap_or(sequence::FIRST);
+            sequence::Sequence::from_start(name)
+                .and_then(|_| registry::find(name))
+                .map(app::Begin::Demo)
+        }
+    };
+    let begin = match begin {
+        Ok(begin) => begin,
         Err(e) => {
             eprintln!("remastered: {e}");
             return ExitCode::from(2);
         }
     };
     let options = app::Options {
-        part,
+        begin,
         aspect: cli.aspect,
-        fullscreen: cli.fullscreen,
+        fullscreen: cli.wants_fullscreen(),
         style: cli.style,
         dither: cli.dither_mode(),
         bit_depth: cli.bit_depth,
@@ -40,14 +50,11 @@ fn main() -> ExitCode {
     }
 }
 
-/// `--export` / `--frames`: headless, no window.
+/// `--export` / `--frames`: headless, no window. `--part` exports that part; without it, the
+/// demo from `--start` (spec `2026-11-29-demo-sequence-design.md` §5).
 fn export(cli: &cli::Cli) -> ExitCode {
-    let Some(name) = cli.part.as_deref() else {
-        eprintln!("remastered: --export and --frames need --part <name>");
-        return ExitCode::from(2);
-    };
-    let entry = match registry::find(name) {
-        Ok(entry) => entry,
+    let source = match cli.export_source() {
+        Ok(source) => source,
         Err(e) => {
             eprintln!("remastered: {e}");
             return ExitCode::from(2);
@@ -61,7 +68,11 @@ fn export(cli: &cli::Cli) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    match export::run(&job, entry) {
+    let result = match &source {
+        cli::Export::Part(entry) => export::run(&job, entry),
+        cli::Export::Demo(seq) => export::run_sequence(&job, seq),
+    };
+    match result {
         Ok(frames) => {
             let to = match &job.out {
                 export::Output::Video(p) | export::Output::Frames(p) => p.display(),

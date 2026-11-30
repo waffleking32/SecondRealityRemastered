@@ -7,7 +7,7 @@
 //! `VISU/C/U2A.C:148-227` and `VISU/C/U2E.C:208-271`. The formats are
 //! `sr_assets::visu`'s.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use anyhow::{Context, Result, anyhow};
 use sr_assets::visu::{
@@ -33,7 +33,7 @@ pub struct Scene {
     /// The `.00M` master: the city flag, the palette and the object table.
     pub master: Master,
     /// One object per distinct file, in first-use order.
-    pub objects: Vec<Rc<ObjectData>>,
+    pub objects: Vec<Arc<ObjectData>>,
     /// `co[]`, the camera first.
     pub instances: Vec<InstanceInfo>,
     /// The first stream named by the `.0AA` scene list.
@@ -67,7 +67,7 @@ impl Scene {
         let master =
             read_master(file(files, &master_name)?).with_context(|| master_name.clone())?;
 
-        let mut objects: Vec<Rc<ObjectData>> = Vec::new();
+        let mut objects: Vec<Arc<ObjectData>> = Vec::new();
         let mut numbers: Vec<u16> = Vec::new();
         let mut instances = vec![InstanceInfo {
             object: NO_OBJECT,
@@ -82,7 +82,7 @@ impl Scene {
                     let object_name = format!("{name}.{number:03}");
                     let data = read_object(file(files, &object_name)?)
                         .with_context(|| object_name.clone())?;
-                    objects.push(Rc::new(data));
+                    objects.push(Arc::new(data));
                     numbers.push(number);
                     objects.len() - 1
                 }

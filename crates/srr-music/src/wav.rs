@@ -81,10 +81,66 @@ pub fn render_wav_from(
     Ok(frames)
 }
 
+/// One song of a sequence's audio: `frames` stereo frames of the song from `start`, from its own
+/// sample 0 (as [`render_wav`] starts it), or with `drop_lead` from the sample after its
+/// pre-roll's lead ([`crate::lead_frames`]), its effect tick 0's poll's.
+#[derive(Debug, Clone, Copy)]
+pub struct Run<'a> {
+    pub module: &'a [u8],
+    pub start: Start,
+    pub frames: u64,
+    pub drop_lead: bool,
+}
+
+/// The runs back to back as one WAV at `path`; returns the frames written (their sum). Each run
+/// is exactly [`render_wav`]'s samples for its length, streamed to disk as they are polled, so
+/// memory does not grow with the length.
+pub fn render_runs(runs: &[Run<'_>], path: &Path) -> Result<u64> {
+    let mut out = BufWriter::new(File::create(path)?);
+    write_header(&mut out)?;
+    let mut total = 0u64;
+    let mut buf: Vec<i16> = Vec::with_capacity(32 * 1024);
+    for run in runs {
+        let want = run.frames as usize * usize::from(CHANNELS);
+        let mut music = Music::new(run.module, &run.start)?;
+        if run.drop_lead {
+            music.discard_pending();
+        }
+        let mut written = 0usize;
+        // `Music::opening`'s order: what `new` left pending first, then a poll at a time.
+        buf.clear();
+        music.drain(&mut buf);
+        loop {
+            let take = buf.len().min(want - written);
+            for s in &buf[..take] {
+                out.write_all(&s.to_le_bytes())?;
+            }
+            written += take;
+            if written == want {
+                break;
+            }
+            buf.clear();
+            music.poll();
+            music.drain(&mut buf);
+            anyhow::ensure!(
+                !buf.is_empty(),
+                "the song {} fell silent after {} frames",
+                run.start.song,
+                written / usize::from(CHANNELS)
+            );
+        }
+        total += run.frames;
+    }
+    out.flush()?;
+    let mut file = out.into_inner().map_err(|e| e.into_error())?;
+    finish(&mut file, total * u64::from(CHANNELS) * 2)?;
+    Ok(total)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::song::PLZPART_START;
+    use crate::song::{PLZPART_START, TUNNELI_START};
     use std::path::PathBuf;
 
     const MUSIC1: &[u8] = include_bytes!("../../../assets/MAIN/MUSIC1.S3M");
@@ -93,6 +149,58 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("srr-music-wav-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         dir.join(name)
+    }
+
+    /// Runs back to back are each run's own [`render_wav`], byte for byte, and a header for the
+    /// sum.
+    #[test]
+    fn render_runs_is_the_runs_own_wavs_back_to_back() {
+        let (a, b, both) = (tmp("ra.wav"), tmp("rb.wav"), tmp("rboth.wav"));
+        render_wav(MUSIC1, &PLZPART_START, 1.0, &a).unwrap();
+        render_wav(MUSIC1, &TUNNELI_START, 0.5, &b).unwrap();
+        let runs = [
+            Run {
+                module: MUSIC1,
+                start: PLZPART_START,
+                frames: 48_000,
+                drop_lead: false,
+            },
+            Run {
+                module: MUSIC1,
+                start: TUNNELI_START,
+                frames: 24_000,
+                drop_lead: false,
+            },
+        ];
+        assert_eq!(render_runs(&runs, &both).unwrap(), 72_000);
+        let (a, b, both) = (
+            std::fs::read(a).unwrap(),
+            std::fs::read(b).unwrap(),
+            std::fs::read(both).unwrap(),
+        );
+        assert_eq!(both.len(), 44 + 72_000 * 4);
+        assert_eq!(&both[40..44], &(72_000u32 * 4).to_le_bytes());
+        assert_eq!(&both[44..44 + 48_000 * 4], &a[44..]);
+        assert_eq!(&both[44 + 48_000 * 4..], &b[44..]);
+    }
+
+    /// A run that drops its lead is its own [`render_wav`] after the lead's frames.
+    #[test]
+    fn a_run_dropping_its_lead_starts_after_it() {
+        let lead = crate::lead_frames(MUSIC1, &PLZPART_START).unwrap();
+        assert!(lead > 5_000, "{lead}");
+        let (whole, run) = (tmp("lead-whole.wav"), tmp("lead-run.wav"));
+        render_wav(MUSIC1, &PLZPART_START, 1.5, &whole).unwrap();
+        let runs = [Run {
+            module: MUSIC1,
+            start: PLZPART_START,
+            frames: 48_000,
+            drop_lead: true,
+        }];
+        assert_eq!(render_runs(&runs, &run).unwrap(), 48_000);
+        let (whole, run) = (std::fs::read(whole).unwrap(), std::fs::read(run).unwrap());
+        let at = 44 + lead as usize * 4;
+        assert_eq!(&run[44..], &whole[at..at + 48_000 * 4]);
     }
 
     #[test]

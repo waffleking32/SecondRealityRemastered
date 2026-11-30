@@ -11,7 +11,7 @@
 #   hoi-pam.png          the same band in PAM's grade, the same recipe (1280x300 RGB)
 # from `art-src/` (the band without its stars), and
 #   hillback-sky.png     MNTSCRL's sky, aspect-corrected then Real-ESRGAN 4x (1280x800 RGB)
-# from `art-src/`. The band's sky is restored from the source by scripts/art/hoi_sky.py, and the
+# from `art-src/`. The band's sky is put right by scripts/art/hoi_sky.py, and the
 # flat top of MNTSCRL's sky by scripts/art/sky_top.py (python3, standard library).
 #
 # usage: scripts/art/make.sh [REVIEW_DIR]
@@ -120,10 +120,12 @@ echo "lens.png: $("${ffmpeg%ffmpeg}ffprobe" -v error -show_entries stream=width,
 # picture-review's art-src band without its stars (the smooth style draws them itself). 1: aspect
 # correction (a band texel is 1:2.4 on screen): nearest neighbour to 640x1800, then an area
 # reduction to square pixels, 640x360. 2: Real-ESRGAN realesrgan-x4plus 4x (2560x1440). 3: lanczos3
-# to the 2x level the canvas reads, 1280x300. 4: the sky restored from the source
-# (scripts/art/hoi_sky.py: the model lifts the flat sky from (0,0,12) toward (0,3,17), which would
-# show as a seam under the canvas's sky, and erases or tints three ridge texels; the mountains
-# stay the model's). The mask of sky texels is HOI's band for both (the pixels are the same).
+# to the 2x level the canvas reads, 1280x300. 4: the sky put right (scripts/art/hoi_sky.py: the
+# model lifts the flat sky from (0,0,12) toward (0,3,17), which would show as a seam under the
+# canvas's sky, so the flat sky is the source's; it lifts the horizon glow's colours too, so the
+# glow keeps the model's smooth shape with each row's mean colour matched to the source's; and it
+# erases or tints three ridge texels, which are put back; the mountains stay the model's). The
+# mask of sky texels is HOI's band for both (the pixels are the same).
 ff -i "$src/hoi.png" -f rawvideo -pix_fmt rgb24 "$work/hoi-mask.rgb"
 for f in hoi hoi-pam; do
     ff -i "$src/$f.png" \

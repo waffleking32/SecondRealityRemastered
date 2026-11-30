@@ -2,4 +2,6 @@
 
 pub mod assets;
 pub mod export;
+pub mod preload;
 pub mod registry;
+pub mod sequence;

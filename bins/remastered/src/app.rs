@@ -1,4 +1,13 @@
-//! The windowed player: a winit `ApplicationHandler` that plays one effect, or shows the menu.
+//! The windowed player: a winit `ApplicationHandler` that plays the demo (or a stretch of it, or
+//! one part), or shows the menu ([`Flow`] decides which; spec
+//! `2026-11-29-demo-sequence-design.md` §6).
+//!
+//! - A demo run is one audio stream over the run's songs ([`Live::start_runs`]); its time picks
+//!   the part on screen and its local time ([`Sequence::at`]). The next part is made ready on
+//!   the [`Preloader`]'s worker while the current one plays and swapped in at its boundary; if it
+//!   is late, the current part's last frame holds until it arrives. The finished part is dropped
+//!   on the worker.
+//! - A `--part` run is one effect over its own music, as before.
 //!
 //! - The surface is configured `Fifo` with a maximum frame latency of 2 and, wherever the
 //!   surface allows it, drawn through a non-sRGB view ([`choose_format`]), so the tonemap shader
@@ -11,17 +20,20 @@
 //!   so this never spins. The picture is the whole surface, except with `--fullscreen --aspect`:
 //!   then it is the largest rectangle of that shape, centred ([`picture_rect`]), drawn one to one
 //!   with the rest of the surface cleared to black every frame.
-//! - At the effect's end the clock clamps to its duration, so the last frame holds; redraws then
-//!   stop until the window needs one.
-//! - ESC ends the effect: back to the menu if it was shown, else quit. Closing the window quits.
+//! - At a `--part` effect's end the clock clamps to its duration, so the last frame holds;
+//!   redraws then stop until the window needs one. At a demo run's end the menu shows.
+//! - ESC while playing shows the menu; ESC in the menu quits. Enter plays the demo from the
+//!   selected item on. Closing the window quits.
 
 use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::Context;
+use remastered::preload::{self, BoxedEffect, Preloader, Ready, Request};
+use remastered::sequence::{self, Sequence};
 use srr_core::{Effect, Framing, Style, Time};
 use srr_gpu::{Gpu, SAMPLES, Target, Tonemap};
-use srr_music::{Live, Music};
+use srr_music::{Live, Music, Playlist};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
 use winit::event::{ElementState, KeyEvent, WindowEvent};
@@ -31,13 +43,22 @@ use winit::window::{Fullscreen, Window, WindowId};
 
 use crate::assets;
 use crate::cli::{BitDepth, DitherMode};
+use crate::flow::{Command, Flow};
 use crate::menu::{self, MenuBlit, MenuState};
 use crate::registry::{EFFECTS, EffectEntry};
 
+/// What the player plays first.
+#[derive(Clone, Copy)]
+pub enum Begin {
+    /// `--part`: this part only.
+    Part(&'static EffectEntry),
+    /// The demo from this part on (`--start`, else the first part).
+    Demo(&'static EffectEntry),
+}
+
 /// What the player was asked to do.
 pub struct Options {
-    /// Play this effect; with none, show the menu.
-    pub part: Option<&'static EffectEntry>,
+    pub begin: Begin,
     /// `--aspect`, if given: the window's shape ([`DEFAULT_ASPECT`] without it), and with
     /// `fullscreen` the shape of the picture inside the display ([`picture_rect`]).
     pub aspect: Option<(u32, u32)>,
@@ -213,10 +234,16 @@ pub fn run(options: Options) -> anyhow::Result<()> {
     }
     let event_loop = builder.build().context("opening the event loop")?;
     event_loop.set_control_flow(ControlFlow::Wait);
+    let flow = match options.begin {
+        Begin::Part(entry) => Flow::part(item_of(entry.name)),
+        Begin::Demo(entry) => Flow::demo(item_of(entry.name)),
+    };
     let mut app = App {
         options,
         gfx: None,
+        flow,
         scene: None,
+        runs: 0,
         error: None,
     };
     event_loop.run_app(&mut app).context("event loop")?;
@@ -232,19 +259,31 @@ fn under_wsl() -> bool {
     std::env::var_os("WSL_DISTRO_NAME").is_some() && std::env::var_os("DISPLAY").is_some()
 }
 
+/// The menu item (index into [`EFFECTS`]) of a registered part.
+fn item_of(name: &str) -> usize {
+    EFFECTS
+        .iter()
+        .position(|e| e.name == name)
+        .expect("a registered part")
+}
+
 struct App {
     options: Options,
     gfx: Option<Gfx>,
+    flow: Flow,
     scene: Option<Scene>,
+    /// Runs started so far: the number the preloads of the current one carry.
+    runs: u64,
     error: Option<anyhow::Error>,
 }
 
-/// Window, surface and the device that presents to it. `surface` is declared (so dropped)
-/// before `window`.
+/// Window, surface and the device that presents to it. `preloader` is declared first, so its
+/// worker is joined before anything else goes; `surface` before `window`.
 struct Gfx {
+    preloader: Preloader,
     surface: wgpu::Surface<'static>,
     window: Arc<Window>,
-    gpu: Gpu,
+    gpu: Arc<Gpu>,
     config: wgpu::SurfaceConfiguration,
     /// The view format every pass writes through (from [`choose_format`]).
     view_format: wgpu::TextureFormat,
@@ -254,8 +293,8 @@ struct Gfx {
 }
 
 enum Scene {
+    /// The menu; its selection is the flow's.
     Menu {
-        state: MenuState,
         /// The selection and window size the uploaded image was drawn for.
         drawn: Option<(usize, (u32, u32))>,
     },
@@ -263,39 +302,97 @@ enum Scene {
 }
 
 struct Playing {
-    effect: Box<dyn Effect<Gpu>>,
+    effect: BoxedEffect,
     /// Owns the audio stream (not `Send`), so it lives here on the main thread.
     live: Live,
     target: Target,
-    /// Whether ESC goes back to the menu rather than quitting.
-    from_menu: bool,
-    name: &'static str,
+    /// A demo run's sequence and preloads; `None` for `--part`.
+    demo: Option<Demo>,
+    /// What the report calls the run.
+    name: String,
     /// Frames presented and when the clock started, for the line printed at the end.
     frames: u64,
     started: Instant,
     reported: bool,
+    pacing: Pacing,
 }
 
-impl Playing {
-    /// One stderr line: frames presented and their mean rate (a quick check of vsync pacing).
-    fn report(&mut self, how: &str) {
-        if !self.reported {
-            self.reported = true;
-            let secs = self.started.elapsed().as_secs_f64();
-            eprintln!(
-                "remastered: {} {how}: {} frames in {secs:.1} s ({:.1}/s), audio {}",
-                self.name,
-                self.frames,
-                self.frames as f64 / secs.max(1e-9),
-                if self.live.has_audio() { "on" } else { "off" },
-            );
+/// A demo run: which segment is on screen and the next one's preload.
+struct Demo {
+    run: u64,
+    seq: Sequence,
+    /// The segment `Playing::effect` is.
+    segment: usize,
+    /// The segment last asked of the preloader and the size it was asked at, and what came
+    /// back for it.
+    asked: Option<(usize, (u32, u32))>,
+    next: Option<Ready>,
+}
+
+impl Demo {
+    /// Keeps a finished part if it is the one asked for, at the size asked; anything else (a
+    /// run left for the menu, a part asked again at another size) goes to the worker to drop.
+    fn receive(&mut self, ready: Ready, preloader: &Preloader) {
+        let size = (ready.target.width(), ready.target.height());
+        if ready.run == self.run && self.asked == Some((ready.segment, size)) && self.next.is_none()
+        {
+            self.next = Some(ready);
+        } else {
+            preloader.discard((ready.effect, ready.target));
         }
     }
 }
 
-impl Drop for Playing {
-    fn drop(&mut self) {
-        self.report("left");
+/// The intervals between presented frames: the longest, and the longest of the few frames
+/// around each part change (the change's frame and the two after it).
+#[derive(Debug, Default)]
+struct Pacing {
+    last: Option<Instant>,
+    longest: f64,
+    at_changes: f64,
+    /// Frames still counted as "at a change".
+    watch: u32,
+}
+
+impl Pacing {
+    fn presented(&mut self, now: Instant) {
+        if let Some(last) = self.last {
+            let dt = now.duration_since(last).as_secs_f64();
+            self.longest = self.longest.max(dt);
+            if self.watch > 0 {
+                self.at_changes = self.at_changes.max(dt);
+            }
+        }
+        self.watch = self.watch.saturating_sub(1);
+        self.last = Some(now);
+    }
+
+    fn changed(&mut self) {
+        self.watch = 3;
+    }
+}
+
+impl Playing {
+    /// One stderr line: frames presented, their mean rate (a quick check of vsync pacing) and
+    /// the longest interval between two, overall and at part changes.
+    fn report(&mut self, how: &str) {
+        if !self.reported {
+            self.reported = true;
+            let secs = self.started.elapsed().as_secs_f64();
+            let changes = match &self.demo {
+                Some(_) => format!(", {:.1} ms at part changes", self.pacing.at_changes * 1e3),
+                None => String::new(),
+            };
+            eprintln!(
+                "remastered: {} {how}: {} frames in {secs:.1} s ({:.1}/s), longest frame \
+                 {:.1} ms{changes}, audio {}",
+                self.name,
+                self.frames,
+                self.frames as f64 / secs.max(1e-9),
+                self.pacing.longest * 1e3,
+                if self.live.has_audio() { "on" } else { "off" },
+            );
+        }
     }
 }
 
@@ -319,6 +416,11 @@ impl App {
             .with_inner_size(LogicalSize::new(w, h));
         if self.options.fullscreen {
             attrs = attrs.with_fullscreen(Some(Fullscreen::Borderless(None)));
+            // Made at the monitor's size: under X11 the fullscreen comes only once the window is
+            // mapped, and the first part is prepared at the surface's first size (spec §8.3).
+            if let Some(m) = &monitor {
+                attrs = attrs.with_inner_size(m.size());
+            }
         }
         let window = Arc::new(
             event_loop
@@ -357,7 +459,9 @@ impl App {
             size.height,
             1.0 / step
         );
+        let gpu = Arc::new(gpu);
         Ok(Gfx {
+            preloader: Preloader::new(gpu.clone()).context("starting the preload thread")?,
             tonemap: Tonemap::with_dither_step(&gpu, view_format, step),
             menu: MenuBlit::new(&gpu, view_format),
             surface,
@@ -369,11 +473,17 @@ impl App {
         })
     }
 
-    fn play(&mut self, entry: &'static EffectEntry, from_menu: bool) {
+    /// The picture's size in the surface as it is now configured.
+    fn picture_size(&self, gfx: &Gfx) -> (u32, u32) {
+        let display = (gfx.config.width.max(1), gfx.config.height.max(1));
+        picture_rect(display, self.options.letterbox()).size()
+    }
+
+    /// `--part`: `entry` alone, over its own music, exactly as before.
+    fn play_part(&mut self, entry: &'static EffectEntry) {
         let Some(gfx) = &self.gfx else { return };
         let mut effect = (entry.make)(self.options.style);
-        let display = (gfx.config.width.max(1), gfx.config.height.max(1));
-        let (w, h) = picture_rect(display, self.options.letterbox()).size();
+        let (w, h) = self.picture_size(gfx);
         effect.prepare(
             &gfx.gpu,
             &Framing {
@@ -402,73 +512,167 @@ impl App {
             effect,
             live,
             target,
-            from_menu,
-            name: entry.name,
+            demo: None,
+            name: entry.name.to_string(),
             frames: 0,
             started: Instant::now(),
             reported: false,
+            pacing: Pacing::default(),
         })));
         gfx.window.request_redraw();
     }
 
-    fn show_menu(&mut self, state: MenuState) {
-        self.scene = Some(Scene::Menu { state, drawn: None });
+    /// The demo from item `from` on (DDSTARS alone): one audio stream over its songs, its
+    /// first part made here, the next asked of the preloader.
+    fn play_demo(&mut self, from: usize) {
+        let Some(gfx) = &self.gfx else { return };
+        let seq = Sequence::from_start(EFFECTS[from].name).expect("every item starts a run");
+        let first = seq.segments[0].name;
+        self.runs += 1;
+        let size = self.picture_size(gfx);
+        let request = |segment: usize, spare| Request {
+            run: self.runs,
+            segment,
+            entry: crate::registry::find(seq.segments[segment].name).expect("registered"),
+            style: self.options.style,
+            size,
+            first: Time { seconds: 0.0 },
+            spare,
+        };
+        let (effect, target) = preload::make_ready(&gfx.gpu, request(0, None));
+        // The second target, made here before the clock starts; the run's parts pass the two
+        // back and forth (`Request::spare`).
+        let asked = (seq.segments.len() > 1).then(|| {
+            let spare = Target::new(&gfx.gpu, size.0, size.1, SAMPLES);
+            gfx.preloader.request(request(1, Some(spare)));
+            (1, size)
+        });
+        // Every run's song is made before the stream starts (spec §6.2); the clock starts last.
+        let duration = seq.seconds();
+        let live = if self.options.no_audio {
+            Live::silent(duration)
+        } else {
+            match demo_playlist(&seq) {
+                Ok(playlist) => Live::start_runs(playlist, duration),
+                Err(e) => {
+                    eprintln!("audio: {e:#}; running silent");
+                    Live::silent(duration)
+                }
+            }
+        };
+        let name = match seq.segments.len() {
+            1 => first.to_string(),
+            _ => format!("the demo from {first}"),
+        };
+        self.scene = Some(Scene::Playing(Box::new(Playing {
+            effect,
+            live,
+            target,
+            demo: Some(Demo {
+                run: self.runs,
+                seq,
+                segment: 0,
+                asked,
+                next: None,
+            }),
+            name,
+            frames: 0,
+            started: Instant::now(),
+            reported: false,
+            pacing: Pacing::default(),
+        })));
+        gfx.window.request_redraw();
+    }
+
+    /// Stops what plays (its effects dropped on the worker) and shows the flow's menu.
+    fn show_menu(&mut self) {
+        if !matches!(self.flow, Flow::Menu(_)) {
+            return;
+        }
+        self.leave_playing();
+        self.scene = Some(Scene::Menu { drawn: None });
         if let Some(gfx) = &self.gfx {
             gfx.window.request_redraw();
+        }
+    }
+
+    /// Ends the scene if it is a run: the report, the music stopped, the effects to the worker.
+    fn leave_playing(&mut self) {
+        if let Some(Scene::Playing(p)) = self.scene.take() {
+            let mut p = *p;
+            p.report("left");
+            let Playing {
+                effect,
+                target,
+                demo,
+                ..
+            } = p;
+            if let Some(gfx) = &self.gfx {
+                gfx.preloader.discard((effect, target));
+                if let Some(next) = demo.and_then(|d| d.next) {
+                    gfx.preloader.discard((next.effect, next.target));
+                }
+            }
+        }
+    }
+
+    /// Carries out what the flow decided.
+    fn obey(&mut self, event_loop: &ActiveEventLoop, command: Command) {
+        match command {
+            Command::Stay => {}
+            Command::Play { from } => self.play_demo(from),
+            Command::ShowMenu => self.show_menu(),
+            Command::Quit => {
+                self.leave_playing();
+                event_loop.exit();
+            }
         }
     }
 
     fn key(&mut self, event_loop: &ActiveEventLoop, key: &Key) {
-        let Some(scene) = &mut self.scene else { return };
-        match scene {
-            Scene::Playing(p) => {
-                if *key == Key::Named(NamedKey::Escape) {
-                    if p.from_menu {
-                        // Dropping the scene stops the music.
-                        let state = MenuState::new(EFFECTS.len());
-                        self.show_menu(state);
-                    } else {
-                        event_loop.exit();
-                    }
-                }
-            }
-            Scene::Menu { state, .. } => match key {
-                Key::Named(NamedKey::Escape) => event_loop.exit(),
-                Key::Named(NamedKey::ArrowDown) => state.down(),
-                Key::Named(NamedKey::ArrowUp) => state.up(),
-                Key::Named(NamedKey::ArrowLeft | NamedKey::ArrowRight) => {
-                    let Some(gfx) = &self.gfx else { return };
+        let command = match key {
+            Key::Named(NamedKey::Escape) => self.flow.escape(EFFECTS.len()),
+            Key::Named(NamedKey::Enter) => self.flow.enter(),
+            Key::Named(
+                NamedKey::ArrowDown
+                | NamedKey::ArrowUp
+                | NamedKey::ArrowLeft
+                | NamedKey::ArrowRight,
+            ) => {
+                let rows = self.gfx.as_ref().map(|gfx| {
                     let size = gfx.window.inner_size();
                     let rect = picture_rect((size.width, size.height), self.options.letterbox());
                     let titles: Vec<_> = EFFECTS.iter().map(|e| e.title).collect();
-                    let rows = menu::layout(&titles, rect.size()).rows as usize;
-                    if *key == Key::Named(NamedKey::ArrowLeft) {
-                        state.left(rows);
-                    } else {
-                        state.right(rows);
-                    }
-                }
-                Key::Named(NamedKey::Enter) => {
-                    let entry = &EFFECTS[state.selected];
-                    self.play(entry, true);
+                    menu::layout(&titles, rect.size()).rows as usize
+                });
+                let Some(state) = self.flow.menu_mut() else {
                     return;
+                };
+                match key {
+                    Key::Named(NamedKey::ArrowDown) => state.down(),
+                    Key::Named(NamedKey::ArrowUp) => state.up(),
+                    Key::Named(NamedKey::ArrowLeft) => state.left(rows.unwrap_or(1)),
+                    _ => state.right(rows.unwrap_or(1)),
                 }
-                _ => return,
-            },
-        }
-        if let Some(gfx) = &self.gfx {
-            gfx.window.request_redraw();
-        }
+                if let Some(gfx) = &self.gfx {
+                    gfx.window.request_redraw();
+                }
+                return;
+            }
+            _ => return,
+        };
+        self.obey(event_loop, command);
     }
 
-    fn redraw(&mut self) -> anyhow::Result<()> {
+    /// Draws and presents one frame; returns what the flow decided if the run ended.
+    fn redraw(&mut self) -> anyhow::Result<Command> {
         let (Some(gfx), Some(scene)) = (&mut self.gfx, &mut self.scene) else {
-            return Ok(());
+            return Ok(Command::Stay);
         };
         let size = gfx.window.inner_size();
         // A minimised or zero-sized window: skip; a Resized event brings the next redraw.
         let Some((w, h)) = surface_config_for(size.width, size.height) else {
-            return Ok(());
+            return Ok(Command::Stay);
         };
         if (w, h) != (gfx.config.width, gfx.config.height) {
             gfx.config.width = w;
@@ -491,15 +695,15 @@ impl App {
             (SurfaceAction::Draw | SurfaceAction::DrawThenReconfigure, Some(frame)) => frame,
             (SurfaceAction::Retry, _) => {
                 gfx.window.request_redraw();
-                return Ok(());
+                return Ok(Command::Stay);
             }
             // Hidden: wait for `Occluded(false)` rather than spinning.
-            (SurfaceAction::Wait, _) => return Ok(()),
+            (SurfaceAction::Wait, _) => return Ok(Command::Stay),
             (SurfaceAction::Reconfigure, _) => {
                 gfx.surface.configure(&gfx.gpu.device, &gfx.config);
                 gfx.health.configured();
                 gfx.window.request_redraw();
-                return Ok(());
+                return Ok(Command::Stay);
             }
             (SurfaceAction::Recreate, _) => {
                 gfx.surface = srr_gpu::instance()
@@ -508,7 +712,7 @@ impl App {
                 gfx.surface.configure(&gfx.gpu.device, &gfx.config);
                 gfx.health.configured();
                 gfx.window.request_redraw();
-                return Ok(());
+                return Ok(Command::Stay);
             }
             (SurfaceAction::Fail, _) => {
                 anyhow::bail!("the surface was lost again right after it was recreated")
@@ -528,15 +732,38 @@ impl App {
                 label: Some("remastered frame"),
             });
         let mut again = false;
+        let mut ended = false;
         // The picture's rectangle of the surface: all of it, or the `--aspect` shape centred in
         // a fullscreen display with black bars (every pass below clears the whole surface).
         let rect = picture_rect((w, h), self.options.letterbox());
         let display = (w, h);
         match scene {
             Scene::Playing(p) => {
-                let t = Time {
-                    seconds: p.live.time(),
+                let p = &mut **p;
+                let (t, changed) = match p.demo.is_some() {
+                    // `--part`: the clock is the part's time, as before.
+                    false => (
+                        Time {
+                            seconds: p.live.time(),
+                        },
+                        None,
+                    ),
+                    true => {
+                        let size = rect.size();
+                        let seconds = p.live.time();
+                        match step_demo(p, &gfx.preloader, self.options.style, size, seconds) {
+                            Step::Show(t, changed) => (t, changed),
+                            Step::Ended(t) => {
+                                ended = true;
+                                (t, None)
+                            }
+                        }
+                    }
                 };
+                if let Some(name) = changed {
+                    self.flow.part_changed(item_of(name));
+                    p.pacing.changed();
+                }
                 // The presented-frame count moves the noise; the menu is an 8-bit image blitted
                 // as it is, so it has nothing to dither.
                 let dither = self.options.dither.at(p.frames);
@@ -545,7 +772,6 @@ impl App {
                     display,
                     rect,
                 };
-                let p = &mut **p;
                 draw_effect(
                     gpu,
                     &mut enc,
@@ -556,7 +782,9 @@ impl App {
                     dither,
                 );
                 p.frames += 1;
-                if t.seconds >= p.effect.duration().seconds {
+                if ended {
+                    p.report("ended");
+                } else if p.demo.is_none() && t.seconds >= p.effect.duration().seconds {
                     // The clock holds at the end: this frame stays on screen, redrawn only when
                     // the window asks (resize, expose).
                     p.report("ended");
@@ -564,13 +792,17 @@ impl App {
                     again = true;
                 }
             }
-            Scene::Menu { state, drawn } => {
+            Scene::Menu { drawn } => {
                 let into = Placement {
                     view: &view,
                     display,
                     rect,
                 };
-                draw_menu(gpu, &mut enc, &mut gfx.menu, state, drawn, into);
+                let state = match &self.flow {
+                    Flow::Menu(state) => *state,
+                    _ => MenuState::new(EFFECTS.len()),
+                };
+                draw_menu(gpu, &mut enc, &mut gfx.menu, &state, drawn, into);
             }
         }
         gpu.queue.submit([enc.finish()]);
@@ -580,11 +812,164 @@ impl App {
             // Not `health.configured()`: if it stays suboptimal, it is not reconfigured again.
             gfx.surface.configure(&gpu.device, &gfx.config);
         }
+        if let Scene::Playing(p) = scene {
+            p.pacing.presented(Instant::now());
+        }
         if again {
             gfx.window.request_redraw();
         }
-        Ok(())
+        Ok(if ended {
+            self.flow.ended(EFFECTS.len())
+        } else {
+            Command::Stay
+        })
     }
+}
+
+/// The music of a demo run as one playlist: its runs back to back, each for the frames the
+/// export gives it and dropping its lead where the export does, the last playing on (spec §6.2,
+/// §8.1).
+fn demo_playlist(seq: &Sequence) -> anyhow::Result<Playlist> {
+    let runs = remastered::export::music_runs(seq, seq.seconds())?;
+    let last = runs.len().saturating_sub(1);
+    let mut playlist = Vec::with_capacity(runs.len());
+    for (k, run) in runs.into_iter().enumerate() {
+        let mut music = Music::new(run.module, &run.start)?;
+        if run.drop_lead {
+            music.discard_pending();
+        }
+        playlist.push((music, (k != last).then_some(run.frames)));
+    }
+    Ok(Playlist::new(playlist))
+}
+
+/// The keys a held press does not repeat: ESC and Enter change what plays.
+fn is_once_key(key: &Key) -> bool {
+    matches!(key, Key::Named(NamedKey::Escape | NamedKey::Enter))
+}
+
+/// What a demo run shows this frame.
+enum Step {
+    /// The effect on screen at this local time; the part's name if it just came on.
+    Show(Time, Option<&'static str>),
+    /// The run is over: its last frame, at this local time.
+    Ended(Time),
+}
+
+/// The local time of segment `segment`'s last frame in the run (where it is cut, or its own
+/// last tick when it is held).
+fn last_local(seq: &Sequence, segment: usize) -> Time {
+    let end = seq.segments[segment].end;
+    let at = sequence::tick_seconds(end).next_down();
+    seq.at(at)
+        .filter(|m| m.segment == segment)
+        .map_or(Time { seconds: 0.0 }, |m| m.local)
+}
+
+/// Advances a demo run to `seconds`, the audio's time: takes what the worker finished, swaps in
+/// the next part at its boundary (the finished one to the worker), asks for the one after, and
+/// gives the time to draw at. A part that is not ready yet leaves the current one on its last
+/// frame. A part made, or being made, at another size than the picture's `size` (a resize, or a
+/// fullscreen that came after the run started) is asked again at `size` (spec §8.3).
+fn step_demo(
+    p: &mut Playing,
+    preloader: &Preloader,
+    style: Style,
+    size: (u32, u32),
+    seconds: f64,
+) -> Step {
+    let d = p.demo.as_mut().expect("a demo run");
+    while let Some(ready) = preloader.try_take() {
+        d.receive(ready, preloader);
+    }
+    advance_demo(p, preloader, style, size, seconds)
+}
+
+/// [`step_demo`] after taking what the worker finished (the tests hand results in themselves).
+fn advance_demo(
+    p: &mut Playing,
+    preloader: &Preloader,
+    style: Style,
+    size: (u32, u32),
+    seconds: f64,
+) -> Step {
+    let d = p.demo.as_mut().expect("a demo run");
+    let ask = |d: &mut Demo, segment: usize, spare: Option<Target>| {
+        let entry = crate::registry::find(d.seq.segments[segment].name).expect("registered");
+        preloader.request(Request {
+            run: d.run,
+            segment,
+            entry,
+            style,
+            size,
+            first: Time { seconds: 0.0 },
+            spare,
+        });
+        d.asked = Some((segment, size));
+    };
+    if let Some(next) = d
+        .next
+        .take_if(|n| (n.target.width(), n.target.height()) != size)
+    {
+        preloader.discard(next.effect);
+        ask(d, next.segment, Some(next.target));
+    } else if let Some((segment, asked)) = d.asked
+        && d.next.is_none()
+        && asked != size
+    {
+        // Still being made at the old size: what comes back for it is thrown away.
+        ask(d, segment, None);
+    }
+    let Some(m) = d.seq.at(seconds) else {
+        return Step::Ended(last_local(&d.seq, d.segment));
+    };
+    let mut changed = None;
+    if m.segment != d.segment {
+        match d.next.take() {
+            Some(ready) if ready.segment == m.segment => {
+                // The part that leaves is dropped on the worker; its target is the next part's.
+                let effect = std::mem::replace(&mut p.effect, ready.effect);
+                let target = std::mem::replace(&mut p.target, ready.target);
+                preloader.discard(effect);
+                d.segment = m.segment;
+                d.asked = None;
+                let begin = sequence::tick_seconds(d.seq.segments[m.segment].begin);
+                let late = seconds - begin;
+                let late = if late * 1e3 > 20.0 {
+                    format!(", {:.0} ms late", late * 1e3)
+                } else {
+                    String::new()
+                };
+                eprintln!(
+                    "remastered: {} at {seconds:.2} s (made ready in {:.0} ms{late})",
+                    m.name,
+                    ready.took.as_secs_f64() * 1e3
+                );
+                changed = Some(m.name);
+                if m.segment + 1 < d.seq.segments.len() {
+                    ask(d, m.segment + 1, Some(target));
+                } else {
+                    preloader.discard(target);
+                }
+            }
+            Some(stale) => {
+                // The run is past the part it was made for (the window was hidden a while).
+                preloader.discard(stale.effect);
+                ask(d, m.segment, Some(stale.target));
+            }
+            None => {
+                if d.asked.is_none_or(|(a, _)| a < m.segment) {
+                    ask(d, m.segment, None);
+                }
+            }
+        }
+    }
+    let local = if d.segment == m.segment {
+        m.local
+    } else {
+        last_local(&d.seq, d.segment)
+    };
+    Step::Show(local, changed)
 }
 
 /// Where a frame goes: the swapchain view, its size, and the picture's rectangle of it
@@ -658,15 +1043,18 @@ impl ApplicationHandler for App {
             Ok(gfx) => self.gfx = Some(gfx),
             Err(e) => return self.fail(event_loop, e),
         }
-        match self.options.part {
-            Some(entry) => self.play(entry, false),
-            None => self.show_menu(MenuState::new(EFFECTS.len())),
+        match self.options.begin {
+            Begin::Part(entry) => self.play_part(entry),
+            Begin::Demo(entry) => self.play_demo(item_of(entry.name)),
         }
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         match event {
-            WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::CloseRequested => {
+                let command = self.flow.close();
+                self.obey(event_loop, command);
+            }
             WindowEvent::Resized(_)
             | WindowEvent::ScaleFactorChanged { .. }
             | WindowEvent::Occluded(false) => {
@@ -679,15 +1067,21 @@ impl ApplicationHandler for App {
                     KeyEvent {
                         logical_key,
                         state: ElementState::Pressed,
+                        repeat,
                         ..
                     },
                 ..
-            } => self.key(event_loop, &logical_key),
-            WindowEvent::RedrawRequested => {
-                if let Err(e) = self.redraw() {
-                    self.fail(event_loop, e);
+            } => {
+                // A held ESC must not go on to quit from the menu it opened (nor a held Enter
+                // restart the run); held arrows keep moving.
+                if !(repeat && is_once_key(&logical_key)) {
+                    self.key(event_loop, &logical_key);
                 }
             }
+            WindowEvent::RedrawRequested => match self.redraw() {
+                Ok(command) => self.obey(event_loop, command),
+                Err(e) => self.fail(event_loop, e),
+            },
             _ => {}
         }
     }
@@ -953,7 +1347,7 @@ mod tests {
     #[test]
     fn only_fullscreen_with_an_aspect_letterboxes() {
         let options = |aspect, fullscreen| Options {
-            part: None,
+            begin: Begin::Demo(&EFFECTS[0]),
             aspect,
             fullscreen,
             style: Style::Smooth,
@@ -1140,6 +1534,200 @@ mod tests {
                 rect,
                 &format!("menu {aspect:?} in {display:?}"),
             );
+        }
+    }
+
+    /// A demo run's live music is the export's audio, sample for sample: from BEGLOGO (MUSIC0
+    /// to MUSIC1 after 172 ticks) and from JPLOGO (its pre-roll's lead dropped; MUSIC1 to MUSIC0
+    /// order 18 after 785, U2E's lead under JPLOGO's last ticks), the
+    /// playlist's first seconds equal `render_runs` of the sequence's runs, so the song changes on the same
+    /// sample and nothing restarts inside a stretch.
+    #[test]
+    fn a_demo_runs_live_music_is_its_exports() {
+        use std::sync::atomic::AtomicBool;
+        let dir = std::env::temp_dir().join(format!("srr-app-playlist-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (start, seconds) in [("beglogo", 5.0), ("jplogo", 13.0)] {
+            let seq = Sequence::from_start(start).unwrap();
+            let path = dir.join(format!("{start}.wav"));
+            let runs = remastered::export::music_runs(&seq, seconds).unwrap();
+            assert!(runs.len() >= 2 && runs[0].frames > 0 && runs[1].frames > 0);
+            srr_music::wav::render_runs(&runs, &path).unwrap();
+            let bytes = std::fs::read(&path).unwrap();
+            let want: Vec<i16> = bytes[44..]
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|&b| i16::from_le_bytes(b))
+                .collect();
+            let mut playlist = demo_playlist(&seq).unwrap();
+            let mut got = std::collections::VecDeque::new();
+            let stop = AtomicBool::new(false);
+            while got.len() < want.len() {
+                let more = got.len() + 4096;
+                playlist.fill(&mut got, more, &stop);
+            }
+            assert!(
+                got.iter().take(want.len()).eq(want.iter()),
+                "{start}: the live music differs from the export's"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// While the next part is late, the part on screen holds the frame it would have left on:
+    /// its last tick before the cut, or its own last tick when the song holds it.
+    #[test]
+    fn a_late_part_leaves_the_last_frame_up() {
+        let seq = Sequence::from_start("alku").unwrap();
+        let at = |name| seq.segments.iter().position(|s| s.name == name).unwrap();
+        for (name, tick) in [("panicend", 444), ("mntscrl", 2030), ("tunneli", 1060)] {
+            let i = at(name);
+            assert_eq!(last_local(&seq, i).whole_tick(), tick, "{name}");
+            assert!(last_local(&seq, i).seconds < sequence::tick_seconds(tick + 1));
+        }
+        let last = seq.segments.len() - 1;
+        assert_eq!(last_local(&seq, last).whole_tick(), 23051);
+    }
+
+    /// The live part-change machine with a real worker, results handed in one at a time: the
+    /// swap at a part's begin, the hold while the next part is late, a result of an older run
+    /// thrown away, a jump past a ready part asking again, a size change asking again (both for
+    /// a ready part and one still being made), and the run's end.
+    #[test]
+    fn the_demo_steps_through_its_parts() {
+        use remastered::sequence::{MusicRun, Segment};
+        let Some(gpu) = srr_gpu::require_adapter() else {
+            return;
+        };
+        let gpu = Arc::new(gpu);
+        let preloader = Preloader::new(gpu.clone()).unwrap();
+        let names = ["tunneli", "pam", "tunneli", "pam", "tunneli"];
+        let seq = Sequence {
+            segments: (0..5)
+                .map(|i| Segment {
+                    name: names[i],
+                    begin: i as i64 * 10,
+                    end: (i as i64 + 1) * 10,
+                    ticks: 10,
+                    music: 0,
+                })
+                .collect(),
+            music: vec![MusicRun {
+                start: srr_music::TUNNELI_START,
+                begin: 0,
+                end: 50,
+            }],
+        };
+        let (small, big) = ((32, 18), (48, 27));
+        let request = |run, segment: usize, size| Request {
+            run,
+            segment,
+            entry: crate::registry::find(names[segment]).unwrap(),
+            style: Style::Classic,
+            size,
+            first: Time { seconds: 0.0 },
+            spare: None,
+        };
+        let (effect, target) = preload::make_ready(&gpu, request(1, 0, small));
+        preloader.request(request(1, 1, small));
+        let mut p = Playing {
+            effect,
+            live: Live::silent(1.0),
+            target,
+            demo: Some(Demo {
+                run: 1,
+                seq,
+                segment: 0,
+                asked: Some((1, small)),
+                next: None,
+            }),
+            name: "test".into(),
+            frames: 0,
+            started: Instant::now(),
+            reported: true,
+            pacing: Pacing::default(),
+        };
+        let take = |p: &mut Playing| {
+            let ready = preloader.wait().unwrap();
+            p.demo.as_mut().unwrap().receive(ready, &preloader);
+        };
+        let at = |p: &mut Playing, tick: i64, size| {
+            let seconds = sequence::tick_seconds(tick) + 0.002;
+            match advance_demo(p, &preloader, Style::Classic, size, seconds) {
+                Step::Show(t, changed) => (t.whole_tick(), changed),
+                Step::Ended(t) => (-1 - t.whole_tick(), None),
+            }
+        };
+        let state = |p: &Playing| {
+            let d = p.demo.as_ref().unwrap();
+            let next = d
+                .next
+                .as_ref()
+                .map(|n| (n.segment, (n.target.width(), n.target.height())));
+            (d.segment, d.asked, next)
+        };
+        let target = |p: &Playing| (p.target.width(), p.target.height());
+
+        take(&mut p);
+        assert_eq!(state(&p), (0, Some((1, small)), Some((1, small))));
+        assert_eq!(at(&mut p, 5, small), (5, None));
+        // The swap at PAM's begin, and the part after it asked.
+        assert_eq!(at(&mut p, 10, small), (0, Some("pam")));
+        assert_eq!(state(&p), (1, Some((2, small)), None));
+        // Late: PAM holds its last frame (its tick 9) past its end.
+        assert_eq!(at(&mut p, 21, small), (9, None));
+        assert_eq!(state(&p), (1, Some((2, small)), None));
+        take(&mut p);
+        assert_eq!(at(&mut p, 22, small), (2, Some("tunneli")));
+        assert_eq!(state(&p), (2, Some((3, small)), None));
+        // A ready part at the old size is asked again at the new one.
+        take(&mut p);
+        assert_eq!(state(&p).2, Some((3, small)));
+        assert_eq!(at(&mut p, 25, big), (5, None));
+        assert_eq!(state(&p), (2, Some((3, big)), None));
+        // And one still being made: what comes back at the old size is thrown away.
+        assert_eq!(at(&mut p, 26, small), (6, None));
+        assert_eq!(state(&p), (2, Some((3, small)), None));
+        take(&mut p);
+        assert_eq!(
+            state(&p).2,
+            None,
+            "the part made at the old size is dropped"
+        );
+        take(&mut p);
+        assert_eq!(state(&p), (2, Some((3, small)), Some((3, small))));
+        // A result of an older run (left for the menu) is thrown away; then a jump past the
+        // ready part (the window hidden a while) asks for the part now due.
+        preloader.request(request(0, 4, small));
+        assert_eq!(at(&mut p, 41, small), (9, None));
+        assert_eq!(state(&p), (2, Some((4, small)), None));
+        take(&mut p);
+        assert_eq!(
+            state(&p),
+            (2, Some((4, small)), None),
+            "the old run's part is dropped"
+        );
+        take(&mut p);
+        assert_eq!(at(&mut p, 42, small), (2, Some("tunneli")));
+        assert_eq!(state(&p), (4, None, None), "nothing after the last part");
+        assert_eq!(target(&p), small);
+        // The end: the last part's last frame, and the flow's end of run.
+        assert_eq!(at(&mut p, 50, small), (-1 - 9, None));
+    }
+
+    /// A held ESC or Enter acts once; held arrows repeat.
+    #[test]
+    fn only_esc_and_enter_ignore_key_repeat() {
+        assert!(is_once_key(&Key::Named(NamedKey::Escape)));
+        assert!(is_once_key(&Key::Named(NamedKey::Enter)));
+        for k in [
+            NamedKey::ArrowUp,
+            NamedKey::ArrowDown,
+            NamedKey::ArrowLeft,
+            NamedKey::ArrowRight,
+        ] {
+            assert!(!is_once_key(&Key::Named(k)));
         }
     }
 

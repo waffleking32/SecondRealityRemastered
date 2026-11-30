@@ -3,8 +3,9 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use remastered::export::{self, Job, Output};
+use remastered::export::{self, DitherMode, Job, Output};
 use remastered::registry;
+use remastered::sequence::Sequence;
 use srr_core::{Effect, Framing, Style, Time};
 use srr_gpu::{SAMPLES, render_to_rgba_samples, require_adapter};
 
@@ -25,6 +26,8 @@ fn job(size: (u32, u32), fps: u32, seconds: f64, out: Output) -> Job {
         out,
         limit_seconds: Some(seconds),
         at_tick: None,
+        dither: DitherMode::Off,
+        pix_fmt: export::PixFmt::Yuv420p,
     }
 }
 
@@ -110,6 +113,53 @@ fn alku_exports_are_deterministic() {
     }
     assert!(runs[0].0 == runs[1].0, "the two exports' frames differ");
     assert!(runs[0].1 == runs[1].1, "the two exports' WAVs differ");
+}
+
+/// `--dither` reaches exports (ruling DS11): static adds the phase-0 pattern to every frame,
+/// temporal moves it with the export's frame index (so its frame 0 is static's), off is the
+/// plain frame; the noise is at most a step or two; and a temporal export is the same on every
+/// run. The grey plasma, whose slow gradient bands without it.
+#[test]
+fn a_dithered_export_is_keyed_on_the_frame_index() {
+    let Some(_gpu) = require_adapter() else {
+        return;
+    };
+    let entry = registry::find("plzpart").unwrap();
+    let frames = |name: &str, dither: DitherMode| -> Vec<Vec<u8>> {
+        let dir = scratch(name);
+        let mut j = job((320, 180), 60, 3.0 / 60.0, Output::Frames(dir.clone()));
+        j.at_tick = Some(2150);
+        j.dither = dither;
+        assert_eq!(export::run(&j, entry).unwrap(), 3);
+        let f = (0..3)
+            .map(|i| read_png(&dir.join(format!("{i:06}.png"))).2)
+            .collect();
+        let _ = std::fs::remove_dir_all(&dir);
+        f
+    };
+    let off = frames("dither-off", DitherMode::Off);
+    let fixed = frames("dither-static", DitherMode::Static);
+    let moving = frames("dither-temporal-a", DitherMode::Temporal);
+    assert!(
+        moving == frames("dither-temporal-b", DitherMode::Temporal),
+        "two temporal exports differ"
+    );
+    assert!(moving[0] == fixed[0], "temporal frame 0 is not phase 0");
+    for i in 0..3 {
+        assert!(fixed[i] != off[i], "static frame {i} is not dithered");
+        if i > 0 {
+            assert!(moving[i] != fixed[i], "temporal frame {i} did not move");
+        }
+        for dithered in [&fixed[i], &moving[i]] {
+            let worst = dithered
+                .iter()
+                .zip(&off[i])
+                .map(|(a, b)| a.abs_diff(*b))
+                .max()
+                .unwrap();
+            assert!(worst <= 2, "frame {i}: the noise is {worst} steps");
+        }
+    }
 }
 
 /// Ruling R7-E1: an ENDLOGO export draws the nuts in smooth (the frames of
@@ -321,4 +371,253 @@ fn a_video_export_produces_a_playable_file() {
         .collect();
     assert_eq!(left, vec![std::ffi::OsString::from("out.mp4")]);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// The WAV a `--part` export writes is the one the player before the whole-demo export wrote,
+/// byte for byte (pinned from `round11/bin/remastered --part P --frames D --size 16x10 --fps 10
+/// --limit 1.5`): the part path is unchanged. Its frames are the direct render's (above).
+#[test]
+fn a_part_exports_audio_is_unchanged() {
+    let Some(_gpu) = require_adapter() else {
+        return;
+    };
+    for (name, want) in [
+        (
+            "techno",
+            "b16e22c5721da75e5297d1d8fccef94eb170e56a6521694d3da289cf76cbc791",
+        ),
+        (
+            "ddstars",
+            "719aed51e1999fdfd2989d5e201e2d368b25f24990769e9a16ad26103416c388",
+        ),
+    ] {
+        let dir = scratch(&format!("pin-{name}"));
+        let entry = registry::find(name).unwrap();
+        let written =
+            export::run(&job((16, 10), 10, 1.5, Output::Frames(dir.clone())), entry).unwrap();
+        assert_eq!(written, 15);
+        let wav = std::fs::read(dir.join("audio.wav")).unwrap();
+        assert_eq!(sha256_hex(&wav), want, "{name}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// The song's samples from `start` for `polls` polls after its tick 0's (what a WAV of it holds
+/// before that song position), in stereo frames.
+fn frames_before(start: &srr_music::Start, polls: u32) -> usize {
+    let module = remastered::assets::module(start.song).unwrap();
+    let mut m = srr_music::Music::new(module, start).unwrap();
+    let mut out = Vec::new();
+    m.drain(&mut out);
+    for _ in 0..polls {
+        m.poll();
+        m.drain(&mut out);
+    }
+    out.len() / 2
+}
+
+fn render_at(gpu: &srr_gpu::Gpu, name: &str, t: Time, (w, h): (u32, u32)) -> Vec<u8> {
+    let entry = registry::find(name).unwrap();
+    let mut effect = (entry.make)(Style::Smooth);
+    let frame = Framing {
+        width: w,
+        height: h,
+    };
+    effect.prepare(gpu, &frame);
+    render_to_rgba_samples(gpu, w, h, SAMPLES, |_, target| {
+        effect.render(gpu, target, &t, &frame)
+    })
+}
+
+/// A demo export from PAM across PAM -> BEGLOGO (one song): the frames switch at the sequence's
+/// time, the frame before and after the boundary are each part's own frames at those local
+/// times, and the audio is the song straight through, with BEGLOGO's own export audio at its
+/// song position, sample for sample.
+#[test]
+fn a_demo_export_crosses_a_part_boundary_inside_a_song() {
+    let Some(gpu) = require_adapter() else { return };
+    let seq = Sequence::from_start("pam").unwrap();
+    let dir = scratch("demo-pam");
+    let size = (32, 18);
+    assert_eq!(
+        export::run_sequence(&job(size, 10, 6.0, Output::Frames(dir.clone())), &seq).unwrap(),
+        60
+    );
+    // PAM is 377 ticks (5.379 s): frame 53 is PAM's last, frame 54 BEGLOGO's first.
+    let at = |i: u64| seq.at(i as f64 / 10.0).unwrap();
+    assert_eq!((at(53).name, at(54).name), ("pam", "beglogo"));
+    assert!((at(53).local.seconds - 5.3).abs() < 1e-9);
+    assert!((at(54).local.seconds - (5.4 - 377.0 / srr_core::TICK_HZ)).abs() < 1e-6);
+    for i in [0u64, 53, 54, 59] {
+        let m = at(i);
+        let want = render_at(&gpu, m.name, m.local, size);
+        let (_, _, got) = read_png(&dir.join(format!("{i:06}.png")));
+        assert!(got == want, "frame {i} ({}) is not its own frame", m.name);
+    }
+
+    let wav = std::fs::read(dir.join("audio.wav")).unwrap();
+    assert_eq!(wav.len(), 44 + 6 * 48_000 * 4);
+    let straight = dir.join("straight.wav");
+    let pam = registry::find("pam").unwrap().music;
+    srr_music::render_wav(remastered::assets::MUSIC0, &pam, 6.0, &straight).unwrap();
+    let straight = std::fs::read(&straight).unwrap();
+    assert!(
+        wav == straight,
+        "the demo's audio is not the song straight through"
+    );
+
+    let beg = registry::find("beglogo").unwrap().music;
+    let own = dir.join("beglogo.wav");
+    srr_music::render_wav(remastered::assets::MUSIC0, &beg, 0.5, &own).unwrap();
+    let own = std::fs::read(&own).unwrap();
+    let s = frames_before(&pam, 377);
+    // The song position is within a sample of the frame time.
+    let t = (export::tick_seconds(377) * 48_000.0).round() as i64;
+    assert!((s as i64 - t).abs() <= 1, "{s} against {t}");
+    assert_eq!(&wav[44 + s * 4..][..24_000 * 4], &own[44..]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A demo export from BEGLOGO across BEGLOGO -> GLENZ (the song changes): BEGLOGO's own audio up
+/// to the boundary's sample, then GLENZ's own export audio from its sample 0; the frames on either
+/// side are the parts' own.
+#[test]
+fn a_demo_export_starts_the_next_song_at_a_stretch_boundary() {
+    let Some(gpu) = require_adapter() else { return };
+    let seq = Sequence::from_start("beglogo").unwrap();
+    let dir = scratch("demo-beg");
+    let size = (32, 18);
+    assert_eq!(
+        export::run_sequence(&job(size, 10, 3.0, Output::Frames(dir.clone())), &seq).unwrap(),
+        30
+    );
+    // BEGLOGO is 172 ticks (2.454 s).
+    let at = |i: u64| seq.at(i as f64 / 10.0).unwrap();
+    assert_eq!((at(24).name, at(25).name), ("beglogo", "glenz"));
+    for i in [24u64, 25] {
+        let m = at(i);
+        let want = render_at(&gpu, m.name, m.local, size);
+        let (_, _, got) = read_png(&dir.join(format!("{i:06}.png")));
+        assert!(got == want, "frame {i} ({}) is not its own frame", m.name);
+    }
+    let wav = std::fs::read(dir.join("audio.wav")).unwrap();
+    assert_eq!(wav.len(), 44 + 3 * 48_000 * 4);
+    let b = (export::tick_seconds(172) * 48_000.0).round() as usize;
+    let own = |name: &str, seconds: f64| {
+        let entry = registry::find(name).unwrap();
+        let path = dir.join(format!("{name}.wav"));
+        let module = remastered::assets::module(entry.music.song).unwrap();
+        srr_music::render_wav(module, &entry.music, seconds, &path).unwrap();
+        std::fs::read(&path).unwrap()
+    };
+    let beg = own("beglogo", 3.0);
+    let glenz = own("glenz", 1.0);
+    assert_eq!(&wav[44..44 + b * 4], &beg[44..44 + b * 4]);
+    assert_eq!(&wav[44 + b * 4..], &glenz[44..][..(3 * 48_000 - b) * 4]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The muxed track of a demo video is the sequence's music in step with the frames: AAC at
+/// 48 kHz stereo, both streams starting at 0 and as long as the frames, and the decoded sound
+/// lines up with the `--frames` WAV (the sequencer's runs, tested sample for sample above) with
+/// no lag, so the encoder's priming is trimmed and nothing drifts.
+#[test]
+fn a_demo_videos_sound_is_in_step_with_its_frames() {
+    if !has("ffmpeg") || !has("ffprobe") {
+        eprintln!("skipped: no ffmpeg/ffprobe on PATH");
+        return;
+    }
+    let Some(_gpu) = require_adapter() else {
+        return;
+    };
+    let seq = Sequence::from_start("beglogo").unwrap();
+    let dir = scratch("demo-av");
+    let out = dir.join("demo.mp4");
+    let mut j = job((32, 18), 10, 3.0, Output::Video(out.clone()));
+    j.codec = Some("libx264".into());
+    assert_eq!(export::run_sequence(&j, &seq).unwrap(), 30);
+    let frames = dir.join("frames");
+    j.out = Output::Frames(frames.clone());
+    assert_eq!(export::run_sequence(&j, &seq).unwrap(), 30);
+
+    let o = Command::new("ffprobe")
+        .args([
+            "-v",
+            "error",
+            "-show_entries",
+            "stream=codec_type,codec_name,sample_rate,channels,start_time,duration",
+            "-of",
+            "csv=p=0",
+        ])
+        .arg(&out)
+        .output()
+        .unwrap();
+    let streams = String::from_utf8(o.stdout).unwrap();
+    let lines: Vec<&str> = streams.lines().collect();
+    assert_eq!(
+        lines,
+        [
+            "h264,video,0.000000,3.000000",
+            "aac,audio,48000,2,0.000000,3.000000"
+        ],
+        "{streams}"
+    );
+
+    let decoded = Command::new("ffmpeg")
+        .args(["-v", "error", "-i"])
+        .arg(&out)
+        .args(["-map", "0:a", "-f", "s16le", "-ac", "2", "-"])
+        .output()
+        .unwrap()
+        .stdout;
+    let left = |bytes: &[u8]| -> Vec<i32> {
+        bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|c| i32::from(i16::from_le_bytes([c[0], c[1]])))
+            .collect()
+    };
+    let wav = left(&std::fs::read(frames.join("audio.wav")).unwrap()[44..]);
+    let got = left(&decoded);
+    assert!(
+        got.len() >= wav.len(),
+        "{} of {} samples",
+        got.len(),
+        wav.len()
+    );
+    // The lag that best matches a tenth of a second of BEGLOGO's music, 1 s in.
+    let (from, n) = (48_000usize, 4_800usize);
+    let want = &wav[from..from + n];
+    assert!(
+        want.iter().any(|&v| v.abs() > 1_000),
+        "the window is not silent"
+    );
+    let err = |lag: i64| -> i64 {
+        let at = (from as i64 + lag) as usize;
+        want.iter()
+            .zip(&got[at..at + n])
+            .map(|(a, b)| i64::from(a - b).pow(2))
+            .sum()
+    };
+    let best = (-2048..=2048).min_by_key(|&lag| err(lag)).unwrap();
+    assert_eq!(best, 0, "the sound is {best} samples off the frames");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_demo_export_refuses_at() {
+    let seq = Sequence::from_start(remastered::sequence::FIRST).unwrap();
+    let mut j = job((16, 10), 10, 1.0, Output::Frames(scratch("demo-at")));
+    j.at_tick = Some(5);
+    let e = export::run_sequence(&j, &seq).unwrap_err().to_string();
+    assert!(e.contains("--at needs --part"), "{e}");
 }

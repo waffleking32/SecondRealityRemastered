@@ -33,6 +33,9 @@ u2e.workspace = true
 wgpu.workspace = true
 winit.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+libc.workspace = true
+
 [dev-dependencies]
 png.workspace = true
 sha2.workspace = true
