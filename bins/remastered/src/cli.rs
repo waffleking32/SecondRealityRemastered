@@ -29,6 +29,7 @@ pub enum BitDepth {
 /// Second Reality Remastered: the demo's effects on the GPU, at any size and refresh rate.
 #[derive(Debug, Parser)]
 #[command(name = "remastered", version)]
+#[command(group(clap::ArgGroup::new("output").args(["export", "frames"])))]
 pub struct Cli {
     /// Play or export this part only (its own music; in the window its last frame holds at
     /// the end). Without it the whole demo plays (from --start), and --export and --frames
@@ -86,24 +87,29 @@ pub struct Cli {
     pub export: Option<PathBuf>,
 
     /// Export size, WxH.
-    #[arg(long, default_value = "3840x2160", value_parser = parse_size)]
+    #[arg(long, default_value = "3840x2160", value_parser = parse_size, requires = "output")]
     pub size: (u32, u32),
 
     /// Export frame rate.
-    #[arg(long, default_value_t = 120, value_parser = clap::value_parser!(u32).range(1..))]
+    #[arg(
+        long,
+        default_value_t = 120,
+        value_parser = clap::value_parser!(u32).range(1..),
+        requires = "output"
+    )]
     pub fps: u32,
 
     /// Export video codec (default: hevc_nvenc when ffmpeg has it and it opens, else libx264).
-    #[arg(long)]
+    #[arg(long, requires = "output")]
     pub codec: Option<String>,
 
     /// Export constant rate factor.
-    #[arg(long)]
+    #[arg(long, requires = "output")]
     pub crf: Option<u32>,
 
     /// Export video pixel format: yuv420p (8-bit, default) or yuv420p10le (10-bit; with --dither, it
     /// keeps the dither through the encoder, where 8 bits lets slow gradients band again).
-    #[arg(long, value_enum, default_value = "yuv420p")]
+    #[arg(long, value_enum, default_value = "yuv420p", requires = "output")]
     pub pix_fmt: PixFmt,
 
     /// Write PNG frames into this directory instead of a video.
@@ -111,12 +117,12 @@ pub struct Cli {
     pub frames: Option<PathBuf>,
 
     /// Export at most this many seconds (tests; also `SRR_EXPORT_LIMIT`).
-    #[arg(long, hide = true)]
+    #[arg(long, hide = true, requires = "output")]
     pub limit: Option<f64>,
 
     /// Export from this tick of the part (70.086 a second) instead of its start: the first
     /// frame shows that tick, and the music starts there too. Needs --part.
-    #[arg(long, value_name = "TICK")]
+    #[arg(long, value_name = "TICK", requires = "output")]
     pub at: Option<u64>,
 }
 
@@ -303,6 +309,31 @@ mod tests {
             .to_string();
         assert!(!help.to_lowercase().contains("experiment"), "{help}");
         assert!(!help.contains("endlogo-3d"), "{help}");
+    }
+
+    /// The export options need --export or --frames, so the window never ignores one silently.
+    #[test]
+    fn export_options_without_an_export_are_refused() {
+        for more in [
+            &["--at", "2150"][..],
+            &["--size", "640x360"],
+            &["--fps", "60"],
+            &["--codec", "libx264"],
+            &["--crf", "20"],
+            &["--pix-fmt", "yuv420p10le"],
+            &["--limit", "1"],
+        ] {
+            let mut args = vec!["remastered", "--part", "plzpart"];
+            args.extend_from_slice(more);
+            let e = Cli::try_parse_from(&args).unwrap_err();
+            assert_eq!(
+                e.kind(),
+                clap::error::ErrorKind::MissingRequiredArgument,
+                "{more:?}"
+            );
+            args.extend_from_slice(&["--frames", "f"]);
+            assert!(Cli::try_parse_from(&args).is_ok(), "{more:?}");
+        }
     }
 
     #[test]
