@@ -64,11 +64,11 @@ pub struct Cli {
     /// out for that shape (9:16 on a landscape monitor is the portrait demo); without it,
     /// fullscreen fills the display in its own shape. With --windowed, the window's shape
     /// (default 16:9).
-    #[arg(long, value_parser = parse_aspect)]
+    #[arg(long, value_parser = parse_aspect, conflicts_with = "output")]
     pub aspect: Option<(u32, u32)>,
 
     /// Play in a window instead of borderless fullscreen on the current monitor.
-    #[arg(long)]
+    #[arg(long, conflicts_with = "output")]
     pub windowed: bool,
 
     /// Rendering style: smooth or classic.
@@ -87,7 +87,7 @@ pub struct Cli {
     /// 8, with a dither of one 8-bit step unless the display reports 10 bits), 8, or 10 (a
     /// display known to show 10 bits: a dither of one 10-bit step; bands there mean it does
     /// not). Exported frames are 8-bit (see --pix-fmt for the video).
-    #[arg(long, value_enum, default_value = "auto")]
+    #[arg(long, value_enum, default_value = "auto", conflicts_with = "output")]
     pub bit_depth: BitDepth,
 
     /// Play without sound (time from the system clock).
@@ -291,6 +291,30 @@ mod tests {
             );
             args.extend_from_slice(&["--frames", "f"]);
             assert!(Cli::try_parse_from(&args).is_ok(), "{more:?}");
+        }
+    }
+
+    /// The window's options mean nothing to an export, so it refuses them too.
+    #[test]
+    fn window_options_with_an_export_are_refused() {
+        for more in [
+            &["--aspect", "9:16"][..],
+            &["--windowed"],
+            &["--bit-depth", "10"],
+        ] {
+            let mut args = vec!["remastered", "--part", "plzpart"];
+            args.extend_from_slice(more);
+            assert!(Cli::try_parse_from(&args).is_ok(), "{more:?}");
+            for output in ["--frames", "--export"] {
+                let mut args = args.clone();
+                args.extend_from_slice(&[output, "f"]);
+                let e = Cli::try_parse_from(&args).unwrap_err();
+                assert_eq!(
+                    e.kind(),
+                    clap::error::ErrorKind::ArgumentConflict,
+                    "{args:?}"
+                );
+            }
         }
     }
 
