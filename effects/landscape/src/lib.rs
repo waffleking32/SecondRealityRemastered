@@ -21,9 +21,16 @@ pub use panorama::Panorama;
 use srr_core::Framing;
 
 /// The sampling module over [`LandscapeGpu`]'s bindings at
-/// [`gpu::LANDSCAPE_GROUP`]: classic's `landscape_classic_at` (a view position,
-/// nudged off cell ties by `LANDSCAPE_TIE_BIAS`) and `landscape_classic_index`,
-/// `landscape_palette`, and smooth's `landscape_view` and `landscape_smooth`.
+/// [`gpu::LANDSCAPE_GROUP`]. What the parts call:
+///
+/// - classic: `landscape_classic_at` (a view position, nudged off cell ties
+///   by `LANDSCAPE_TIE_BIAS`), `landscape_classic_row`,
+///   `landscape_classic_index` and `landscape_palette`;
+/// - smooth: `landscape_view`, `landscape_view_stars`, `landscape_smooth`,
+///   `landscape_smooth_canvas` and `landscape_smooth_canvas_of`;
+/// - both: `landscape_reference_at` (an output pixel's reference position)
+///   and the `landscape_linear_clamp` sampler.
+///
 /// ALKU and U2A both look up through these, so the hand-over between them
 /// matches pixel for pixel. It needs [`constants`] and `srr_picture`'s
 /// `picture_sample`: build a part's shader with [`shader`].

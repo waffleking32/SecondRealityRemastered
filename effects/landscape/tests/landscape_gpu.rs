@@ -75,7 +75,7 @@ const TIE_PAN: i32 = 615;
 struct Probe {
     // X = a.x + p.x · a.y, Y = a.z + p.y · a.w, p the output pixel's centre.
     a: vec4<f32>,
-    // lod, centre, mode, the level modes 1 and 2 sample at.
+    // lod, centre, mode, and the level mode 1 samples at (mode 4: the star's index).
     b: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> probe: Probe;
@@ -124,20 +124,12 @@ fn pipeline(
         label: Some("landscape probe"),
         source: wgpu::ShaderSource::Wgsl(landscape::shader(PROBE).into()),
     });
-    let group0 = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("landscape probe uniforms"),
-        entries: &[wgpu::BindGroupLayoutEntry {
-            binding: 0,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Uniform,
-                has_dynamic_offset: false,
-                min_binding_size: None,
-            },
-            count: None,
-        }],
-    });
-    assert_eq!(LANDSCAPE_GROUP, 1);
+    let group0 = srr_gpu::bind_group_layout(
+        device,
+        "landscape probe uniforms",
+        wgpu::ShaderStages::FRAGMENT,
+        &[srr_gpu::buffer_binding(wgpu::BufferBindingType::Uniform)],
+    );
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("landscape probe"),
         bind_group_layouts: &[Some(&group0), Some(land.layout())],
@@ -159,14 +151,12 @@ fn pipeline(
     });
     gpu.queue
         .write_buffer(&buffer, 0, bytemuck::cast_slice(&values));
-    let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("landscape probe"),
-        layout: &group0,
-        entries: &[wgpu::BindGroupEntry {
-            binding: 0,
-            resource: buffer.as_entire_binding(),
-        }],
-    });
+    let bind = srr_gpu::bind_group(
+        device,
+        "landscape probe",
+        &group0,
+        &[buffer.as_entire_binding()],
+    );
     (pipeline, bind)
 }
 
@@ -241,6 +231,7 @@ struct View {
     lod: f32,
     centre: f32,
     mode: u32,
+    /// The level mode 1 samples at (mode 4: the star's index).
     level: f32,
 }
 

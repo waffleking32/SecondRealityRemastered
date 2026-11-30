@@ -20,9 +20,10 @@
 //!    are violet or blue, at most 3/63 bright where they are grey.
 //! 2. Star texels group into 8-connected clusters.
 //! 3. A cluster is a star when it has at most [`MAX_TEXELS`] texels and every
-//!    texel around it (8-neighbourhood, inside the grid) is sky: the star
-//!    field's [`SKY`], one of the glow's entries [`GLOW`], or black (entry 0:
-//!    one texel of the glow, at (368, 88), between two stars). That keeps out
+//!    texel around it (8-neighbourhood, inside the grid) is sky or another
+//!    star texel (as in the star field's split clusters, rule 4): sky is the
+//!    star field's [`SKY`], one of the glow's entries [`GLOW`], or black
+//!    (entry 0: one texel of the glow, at (368, 88), between two stars). That keeps out
 //!    anything touching the rock: three single texels sit right on the ridge
 //!    (columns 282, 376 and 628) and stay picture detail. The band has no
 //!    other lights, and the text is never part of the picture.
@@ -173,7 +174,7 @@ pub fn lift(c: [f32; 3], l: f32) -> [f32; 3] {
 }
 
 /// Rule 1 on a 6-bit colour.
-pub fn is_star_colour(c: [u8; 3]) -> bool {
+pub(crate) fn is_star_colour(c: [u8; 3]) -> bool {
     let (lo, hi) = (c.iter().min().unwrap(), c.iter().max().unwrap());
     hi - lo <= GREY_SPREAD && *hi >= STAR_MIN
 }
@@ -190,89 +191,14 @@ pub fn find(field: &[u8], panorama: &Panorama) -> Sky {
     let star_entry: [bool; PALETTE_ENTRIES] = std::array::from_fn(|e| is_star_colour(palette[e]));
     let candidate = |i: u8| star_entry[usize::from(i) % PALETTE_ENTRIES];
     let is_sky = |i: u8| i == SKY || i == 0 || GLOW.contains(&i);
-    let white = srgb::luminance6([63, 63, 63]);
 
-    let mut seen = vec![false; grid.len()];
     let mut stars = Vec::new();
-    for start in 0..grid.len() {
-        if seen[start] || !candidate(grid[start]) {
-            continue;
-        }
-        // The cluster, by flood fill.
-        seen[start] = true;
-        let mut todo = vec![start];
-        let mut cluster = Vec::new();
-        while let Some(i) = todo.pop() {
-            cluster.push(i);
-            let (x, y) = ((i % WIDTH) as i64, (i / WIDTH) as i64);
-            for dy in -1..=1 {
-                for dx in -1..=1 {
-                    let (nx, ny) = (x + dx, y + dy);
-                    if nx < 0 || ny < 0 || nx >= WIDTH as i64 || ny >= ROWS as i64 {
-                        continue;
-                    }
-                    let n = ny as usize * WIDTH + nx as usize;
-                    if !seen[n] && candidate(grid[n]) {
-                        seen[n] = true;
-                        todo.push(n);
-                    }
-                }
-            }
-        }
-        cluster.sort_unstable();
-        let groups: Vec<Vec<usize>> = if cluster.len() <= MAX_TEXELS {
-            vec![cluster]
-        } else if cluster.iter().all(|&i| i < EXTEND * WIDTH) {
-            cluster.iter().map(|&i| vec![i]).collect()
-        } else {
-            continue;
-        };
-        for cluster in groups {
-            let surrounded = cluster.iter().all(|&i| {
-                let (x, y) = ((i % WIDTH) as i64, (i / WIDTH) as i64);
-                (-1..=1).all(|dy| {
-                    (-1..=1).all(|dx| {
-                        let (nx, ny) = (x + dx, y + dy);
-                        if nx < 0 || ny < 0 || nx >= WIDTH as i64 || ny >= ROWS as i64 {
-                            return true;
-                        }
-                        let v = grid[ny as usize * WIDTH + nx as usize];
-                        candidate(v) || is_sky(v)
-                    })
-                })
-            });
-            if !surrounded {
-                continue;
-            }
-            let n = cluster.len() as f32;
-            let x = cluster
-                .iter()
-                .map(|&i| (i % WIDTH) as f32 + 0.5)
-                .sum::<f32>()
-                / n;
-            let y = cluster
-                .iter()
-                .map(|&i| (i / WIDTH) as f32 + 0.5)
-                .sum::<f32>()
-                / n;
-            let lum = |i: usize| srgb::luminance6(palette[usize::from(grid[i]) % PALETTE_ENTRIES]);
-            let peak_at =
-                cluster.iter().copied().fold(
-                    cluster[0],
-                    |best, i| if lum(i) > lum(best) { i } else { best },
-                );
-            stars.push(Star {
-                id: stars.len() as u32,
-                x,
-                y,
-                peak: grid[peak_at],
-                texels: cluster
-                    .iter()
-                    .map(|&i| ((i % WIDTH) as u16, (i / WIDTH) as u16))
-                    .collect(),
-                energy: cluster.iter().map(|&i| lum(i)).sum::<f32>() / white,
-                peak_luminance: lum(peak_at) / white,
-            });
+    for cluster in clusters(&grid, candidate) {
+        let surrounded = cluster
+            .iter()
+            .all(|&i| around(i, WIDTH, ROWS).all(|n| candidate(grid[n]) || is_sky(grid[n])));
+        if surrounded {
+            stars.push(star(stars.len() as u32, &cluster, &grid, palette));
         }
     }
 
@@ -292,6 +218,74 @@ pub fn find(field: &[u8], panorama: &Panorama) -> Sky {
         }
     }
     Sky { stars, indices }
+}
+
+/// Rules 2 and 4: the 8-connected clusters of `grid`'s `candidate` texels,
+/// each sorted, in the order of their first texel; a cluster of more than
+/// [`MAX_TEXELS`] is split into its texels when it lies in the star field
+/// and left out otherwise.
+fn clusters(grid: &[u8], candidate: impl Fn(u8) -> bool) -> Vec<Vec<usize>> {
+    let mut seen = vec![false; grid.len()];
+    let mut out = Vec::new();
+    for start in 0..grid.len() {
+        if seen[start] || !candidate(grid[start]) {
+            continue;
+        }
+        seen[start] = true;
+        let mut todo = vec![start];
+        let mut cluster = Vec::new();
+        while let Some(i) = todo.pop() {
+            cluster.push(i);
+            for n in around(i, WIDTH, ROWS) {
+                if !seen[n] && candidate(grid[n]) {
+                    seen[n] = true;
+                    todo.push(n);
+                }
+            }
+        }
+        cluster.sort_unstable();
+        if cluster.len() <= MAX_TEXELS {
+            out.push(cluster);
+        } else if cluster.iter().all(|&i| i < EXTEND * WIDTH) {
+            out.extend(cluster.iter().map(|&i| vec![i]));
+        }
+    }
+    out
+}
+
+/// The star `id` made of `cluster`'s texels of `grid`, its light through
+/// `palette`.
+fn star(id: u32, cluster: &[usize], grid: &[u8], palette: &[[u8; 3]; PALETTE_ENTRIES]) -> Star {
+    let white = srgb::luminance6([63, 63, 63]);
+    let n = cluster.len() as f32;
+    let mean = |pos: fn(usize) -> f32| cluster.iter().map(|&i| pos(i)).sum::<f32>() / n;
+    let lum = |i: usize| srgb::luminance6(palette[usize::from(grid[i]) % PALETTE_ENTRIES]);
+    let peak_at =
+        cluster.iter().copied().fold(
+            cluster[0],
+            |best, i| if lum(i) > lum(best) { i } else { best },
+        );
+    Star {
+        id,
+        x: mean(|i| (i % WIDTH) as f32 + 0.5),
+        y: mean(|i| (i / WIDTH) as f32 + 0.5),
+        peak: grid[peak_at],
+        texels: cluster
+            .iter()
+            .map(|&i| ((i % WIDTH) as u16, (i / WIDTH) as u16))
+            .collect(),
+        energy: cluster.iter().map(|&i| lum(i)).sum::<f32>() / white,
+        peak_luminance: lum(peak_at) / white,
+    }
+}
+
+/// The texels of the 3 × 3 block around texel `i` (itself included) of a
+/// `width` × `rows` row-major grid that lie inside it.
+pub fn around(i: usize, width: usize, rows: usize) -> impl Iterator<Item = usize> {
+    let (x, y) = (i % width, i / width);
+    (y.saturating_sub(1)..=(y + 1).min(rows - 1)).flat_map(move |ny| {
+        (x.saturating_sub(1)..=(x + 1).min(width - 1)).map(move |nx| ny * width + nx)
+    })
 }
 
 /// The nearest index of `marked_row` to `x` that is not marked, the left one
@@ -426,8 +420,11 @@ mod tests {
 
     fn sky() -> (Panorama, Vec<u8>, Sky) {
         let p = Panorama::decode().unwrap();
-        let c = canvas::build(&p);
-        (p, c.sky.clone(), c.smooth)
+        let field = (0..EXTEND)
+            .flat_map(|r| (0..WIDTH).map(move |x| canvas::sky_index(x, r)))
+            .collect();
+        let sky = canvas::build(&p).smooth;
+        (p, field, sky)
     }
 
     #[test]

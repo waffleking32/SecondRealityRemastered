@@ -1,5 +1,5 @@
-//! The landscape's GPU side (spec §4.2, §4.5, §4.9), shared by ALKU, U2A and
-//! PAM: the textures, the palette and the samplers behind [`crate::WGSL`].
+//! The landscape's GPU side (ALKU spec §4.2, §4.9 on sharing it with U2A;
+//! sharp-pixels spec §4.9), shared by ALKU, U2A and PAM: the textures, the palette and the samplers behind [`crate::WGSL`].
 //!
 //! [`LandscapeGpu::new`] uploads and builds, once:
 //!
@@ -10,11 +10,12 @@
 //!   art ([`LandscapeGpu::with_art`]: PAM's `hoi-pam`, the band in its grade);
 //! - the canvas (smooth), `Rgba16Float` with its full mip chain, 640 × 950
 //!   (1280 × 1900 with art): `canvas.wgsl`'s `fs_canvas` composes level 0
-//!   from the 1× star indices, the band and the ground gains, and
-//!   `srr-picture`'s mip pass boxes it down;
+//!   from the starless star field, the band and the ground gains, and
+//!   `srr-picture`'s mip pass boxes it down ([`canvas_without_art`] makes
+//!   one without art on its own);
 //! - the stars: the near map, `R32Uint` 640 × 550 (the sky grid of
 //!   [`crate::stars`]: each texel's offset and count into the near entries,
-//!   [`stars::near`]), the near entries and the stars' records ([`GpuStar`]) in
+//!   [`stars::near`]), the near entries and the stars' records in
 //!   storage buffers, and the landscape clock, a uniform a part sets with
 //!   [`LandscapeGpu::set_clock`] before it draws;
 //!
@@ -29,7 +30,7 @@
 //! pipeline layout with [`LandscapeGpu::layout`] at that index and binds
 //! [`LandscapeGpu::bind_group`] there.
 
-use srr_gpu::{Gpu, srgb};
+use srr_gpu::{Gpu, buffer_binding, srgb, texture_2d};
 use srr_picture::{Input, MaskRule, Palette, PictureDecoder, PictureTexture, art};
 use wgpu::util::DeviceExt;
 
@@ -40,26 +41,27 @@ use crate::stars::{self, Star};
 /// `canvas.wgsl`: `fs_canvas`, which composes the canvas.
 const CANVAS_WGSL: &str = include_str!("canvas.wgsl");
 
-/// The bind group index [`crate::WGSL`] declares its bindings in.
+/// The bind group index [`crate::WGSL`] declares its bindings in:
+/// `landscape.wgsl` writes `@group(1)` itself, so the two change together.
 pub const LANDSCAPE_GROUP: u32 = 1;
 
 /// One star as `landscape.wgsl`'s `LandscapeStar` reads it.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
-pub struct GpuStar {
+struct GpuStar {
     /// The centre on the 1× canvas (column, row positions), the size
     /// ([`Star::size`]), 1 with a glint else 0.
-    pub a: [f32; 4],
+    a: [f32; 4],
     /// The peak's colour, linear, through this landscape's palette, lifted
     /// ([`stars::lift`]); the twinkle's depth.
-    pub b: [f32; 4],
+    b: [f32; 4],
     /// The twinkle's rate (cycles a tick) and phase (cycles), unused, unused.
-    pub c: [f32; 4],
+    c: [f32; 4],
 }
 
 impl GpuStar {
     /// `star` through `palette` (6-bit).
-    pub fn new(star: &Star, palette: &[[u8; 3]; PALETTE_ENTRIES]) -> GpuStar {
+    fn new(star: &Star, palette: &[[u8; 3]; PALETTE_ENTRIES]) -> GpuStar {
         let [r, g, b] = stars::lift(
             palette[usize::from(star.peak)].map(srgb::decode6),
             star.peak_luminance,
@@ -95,35 +97,6 @@ impl std::fmt::Debug for LandscapeGpu {
     }
 }
 
-/// A `w` × `h` texture of `format` holding `bytes`, for binding.
-fn upload(
-    gpu: &Gpu,
-    label: &str,
-    format: wgpu::TextureFormat,
-    (w, h): (u32, u32),
-    bytes: &[u8],
-) -> wgpu::Texture {
-    gpu.device.create_texture_with_data(
-        &gpu.queue,
-        &wgpu::TextureDescriptor {
-            label: Some(label),
-            size: wgpu::Extent3d {
-                width: w,
-                height: h,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        },
-        wgpu::util::TextureDataOrder::LayerMajor,
-        bytes,
-    )
-}
-
 /// A buffer of `usage` holding `bytes`.
 fn buffer(gpu: &Gpu, label: &str, usage: wgpu::BufferUsages, bytes: &[u8]) -> wgpu::Buffer {
     gpu.device
@@ -143,63 +116,6 @@ fn palette_buffer(gpu: &Gpu, palette: &[[u8; 3]; PALETTE_ENTRIES]) -> wgpu::Buff
         wgpu::BufferUsages::UNIFORM,
         bytemuck::cast_slice(&entries),
     )
-}
-
-/// A bind group layout of fragment bindings 0, 1, … of `types`.
-fn layout(gpu: &Gpu, label: &str, types: &[wgpu::BindingType]) -> wgpu::BindGroupLayout {
-    let entries: Vec<wgpu::BindGroupLayoutEntry> = types
-        .iter()
-        .enumerate()
-        .map(|(i, &ty)| wgpu::BindGroupLayoutEntry {
-            binding: i as u32,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty,
-            count: None,
-        })
-        .collect();
-    gpu.device
-        .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some(label),
-            entries: &entries,
-        })
-}
-
-/// A bind group over `layout` of bindings 0, 1, … of `resources`.
-fn bind(
-    gpu: &Gpu,
-    label: &str,
-    layout: &wgpu::BindGroupLayout,
-    resources: Vec<wgpu::BindingResource>,
-) -> wgpu::BindGroup {
-    let entries: Vec<wgpu::BindGroupEntry> = resources
-        .into_iter()
-        .enumerate()
-        .map(|(i, resource)| wgpu::BindGroupEntry {
-            binding: i as u32,
-            resource,
-        })
-        .collect();
-    gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some(label),
-        layout,
-        entries: &entries,
-    })
-}
-
-fn texture_type(sample_type: wgpu::TextureSampleType) -> wgpu::BindingType {
-    wgpu::BindingType::Texture {
-        sample_type,
-        view_dimension: wgpu::TextureViewDimension::D2,
-        multisampled: false,
-    }
-}
-
-fn buffer_type(ty: wgpu::BufferBindingType) -> wgpu::BindingType {
-    wgpu::BindingType::Buffer {
-        ty,
-        has_dynamic_offset: false,
-        min_binding_size: None,
-    }
 }
 
 const UNIFORM: wgpu::BufferBindingType = wgpu::BufferBindingType::Uniform;
@@ -227,30 +143,9 @@ impl LandscapeGpu {
         canvas: &Canvas,
         art: Option<&[u8]>,
     ) -> LandscapeGpu {
-        let band = art.map(|png| {
-            PictureTexture::from_art(
-                gpu,
-                png,
-                (WIDTH as u32, BAND_ROWS as u32),
-                false,
-                art::allowed_scales("hoi"),
-            )
-            .unwrap_or_else(|e| panic!("the landscape band's replacement art is unusable: {e:#}"))
-        });
-        assert_eq!(panorama.pixels.len(), WIDTH * BAND_ROWS, "panorama size");
-        assert_eq!(canvas.sky.len(), WIDTH * EXTEND, "the sky's size");
-        assert_eq!(canvas.gains.len(), EXTEND, "the ground gains");
         let enhancer = PictureDecoder::new(gpu);
         let palette = palette_buffer(gpu, &panorama.palette);
-        let mut enc = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("landscape canvas"),
-            });
-        let band = band.unwrap_or_else(|| decode_band(gpu, &mut enc, &enhancer, panorama, canvas));
-        let canvas_tex = compose_canvas(gpu, &mut enc, canvas, &palette, &band);
-        enhancer.mips(gpu, &mut enc, &canvas_tex);
-        gpu.queue.submit([enc.finish()]);
+        let (band, canvas_tex) = band_and_canvas(gpu, &enhancer, panorama, canvas, &palette, art);
 
         let sampler = |label, u| {
             gpu.device.create_sampler(&wgpu::SamplerDescriptor {
@@ -272,35 +167,36 @@ impl LandscapeGpu {
             near,
             clock,
         } = upload_stars(gpu, &canvas.smooth.stars, &panorama.palette);
-        let indices = upload(
+        let indices = srr_gpu::texture_with_data(
             gpu,
             "landscape panorama",
             wgpu::TextureFormat::R8Uint,
-            (WIDTH as u32, BAND_ROWS as u32),
+            (WIDTH as u32, BAND_ROWS as u32, 1),
             &panorama.pixels,
         );
 
         let filtering = wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering);
-        let layout = layout(
-            gpu,
+        let layout = srr_gpu::bind_group_layout(
+            &gpu.device,
             "landscape",
+            wgpu::ShaderStages::FRAGMENT,
             &[
-                texture_type(wgpu::TextureSampleType::Uint),
-                buffer_type(UNIFORM),
-                texture_type(wgpu::TextureSampleType::Float { filterable: true }),
+                texture_2d(wgpu::TextureSampleType::Uint),
+                buffer_binding(UNIFORM),
+                texture_2d(wgpu::TextureSampleType::Float { filterable: true }),
                 filtering,
                 filtering,
-                texture_type(wgpu::TextureSampleType::Uint),
-                buffer_type(STORAGE),
-                buffer_type(UNIFORM),
-                buffer_type(STORAGE),
+                texture_2d(wgpu::TextureSampleType::Uint),
+                buffer_binding(STORAGE),
+                buffer_binding(UNIFORM),
+                buffer_binding(STORAGE),
             ],
         );
-        let bind_group = bind(
-            gpu,
+        let bind_group = srr_gpu::bind_group(
+            &gpu.device,
             "landscape",
             &layout,
-            vec![
+            &[
                 wgpu::BindingResource::TextureView(&indices.create_view(&Default::default())),
                 palette.as_entire_binding(),
                 wgpu::BindingResource::TextureView(canvas_tex.view()),
@@ -369,6 +265,65 @@ impl LandscapeGpu {
     }
 }
 
+/// The canvas of `panorama` and `canvas` without replacement art: the band
+/// decoded from the panorama through `enhancer`, composed at 1× (640 × 950)
+/// with its mips, as [`LandscapeGpu::with_art`] makes it with `None`. PAM's
+/// explosion covers its art landscape with this one.
+pub fn canvas_without_art(
+    gpu: &Gpu,
+    enhancer: &PictureDecoder,
+    panorama: &Panorama,
+    canvas: &Canvas,
+) -> PictureTexture {
+    let palette = palette_buffer(gpu, &panorama.palette);
+    band_and_canvas(gpu, enhancer, panorama, canvas, &palette, None).1
+}
+
+/// The band (`art`, or decoded from `panorama` through `enhancer` when
+/// `None`) and the canvas composed from it, `canvas` and `palette`, with its
+/// mips, in one submitted encoder.
+///
+/// # Panics
+///
+/// If `art` is not a valid landscape band, or `panorama` or `canvas` has the
+/// wrong size.
+fn band_and_canvas(
+    gpu: &Gpu,
+    enhancer: &PictureDecoder,
+    panorama: &Panorama,
+    canvas: &Canvas,
+    palette: &wgpu::Buffer,
+    art: Option<&[u8]>,
+) -> (PictureTexture, PictureTexture) {
+    let band = art.map(|png| {
+        PictureTexture::from_art(
+            gpu,
+            png,
+            (WIDTH as u32, BAND_ROWS as u32),
+            false,
+            art::allowed_scales("hoi"),
+        )
+        .unwrap_or_else(|e| panic!("the landscape band's replacement art is unusable: {e:#}"))
+    });
+    assert_eq!(panorama.pixels.len(), WIDTH * BAND_ROWS, "panorama size");
+    assert_eq!(
+        canvas.smooth.indices.len(),
+        WIDTH * stars::ROWS,
+        "the sky grid's size"
+    );
+    assert_eq!(canvas.gains.len(), EXTEND, "the ground gains");
+    let mut enc = gpu
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("landscape canvas"),
+        });
+    let band = band.unwrap_or_else(|| decode_band(gpu, &mut enc, enhancer, panorama, canvas));
+    let canvas_tex = compose_canvas(gpu, &mut enc, canvas, palette, &band);
+    enhancer.mips(gpu, &mut enc, &canvas_tex);
+    gpu.queue.submit([enc.finish()]);
+    (band, canvas_tex)
+}
+
 /// The stars on the GPU ([`upload_stars`]).
 struct Stars {
     map: wgpu::Texture,
@@ -381,11 +336,11 @@ struct Stars {
 /// and the clock uniform (0).
 fn upload_stars(gpu: &Gpu, list: &[Star], palette: &[[u8; 3]; PALETTE_ENTRIES]) -> Stars {
     let stars::Near { map, mut entries } = stars::near(list);
-    let map = upload(
+    let map = srr_gpu::texture_with_data(
         gpu,
         "landscape near map",
         wgpu::TextureFormat::R32Uint,
-        (WIDTH as u32, stars::ROWS as u32),
+        (WIDTH as u32, stars::ROWS as u32, 1),
         bytemuck::cast_slice(&map),
     );
     let mut records: Vec<GpuStar> = list.iter().map(|s| GpuStar::new(s, palette)).collect();
@@ -430,11 +385,11 @@ fn decode_band(
     canvas: &Canvas,
 ) -> PictureTexture {
     let size = (WIDTH as u32, BAND_ROWS as u32);
-    let starless = upload(
+    let starless = srr_gpu::texture_with_data(
         gpu,
         "landscape band without its stars",
         wgpu::TextureFormat::R8Uint,
-        size,
+        (size.0, size.1, 1),
         canvas.smooth.band(),
     );
     let band = PictureTexture::new(gpu, size);
@@ -457,12 +412,13 @@ fn decode_band(
 fn canvas_constants() -> String {
     format!(
         "const CANVAS_WIDTH: i32 = {WIDTH};\nconst CANVAS_SKY_ROWS: i32 = {EXTEND};\n\
-         const CANVAS_BAND_ROWS: i32 = {BAND_ROWS};\nconst CANVAS_GROUND_TOP: i32 = {GROUND_TOP};\n"
+         const CANVAS_GROUND_ROWS: i32 = {EXTEND};\nconst CANVAS_BAND_ROWS: i32 = {BAND_ROWS};\n\
+         const CANVAS_GROUND_TOP: i32 = {GROUND_TOP};\n"
     )
 }
 
 /// The canvas, its level 0 composed by `fs_canvas` into `enc` from `canvas`'s
-/// sky indices and gains, `palette` and `band`. The decoded panorama makes the
+/// starless star field and gains, `palette` and `band`. The decoded panorama makes the
 /// 1× canvas from its level 0; art (2×, 4× or 8×, as `from_art` checked) makes
 /// the [`ART_SCALE`]× canvas from its 2× level.
 fn compose_canvas(
@@ -476,11 +432,11 @@ fn compose_canvas(
         1 => (1, 0),
         s => (ART_SCALE, (s / ART_SCALE).trailing_zeros()),
     };
-    let sky = upload(
+    let sky = srr_gpu::texture_with_data(
         gpu,
         "landscape sky",
         wgpu::TextureFormat::R8Uint,
-        (WIDTH as u32, EXTEND as u32),
+        (WIDTH as u32, EXTEND as u32, 1),
         canvas.smooth.field(),
     );
     let gains: Vec<[f32; 4]> = canvas
@@ -508,21 +464,22 @@ fn compose_canvas(
         label: Some("landscape canvas"),
         source: wgpu::ShaderSource::Wgsl(source.into()),
     });
-    let layout = layout(
-        gpu,
+    let layout = srr_gpu::bind_group_layout(
+        device,
         "landscape canvas",
+        wgpu::ShaderStages::FRAGMENT,
         &[
-            texture_type(wgpu::TextureSampleType::Uint),
-            buffer_type(UNIFORM),
-            texture_type(wgpu::TextureSampleType::Float { filterable: false }),
-            buffer_type(UNIFORM),
+            texture_2d(wgpu::TextureSampleType::Uint),
+            buffer_binding(UNIFORM),
+            texture_2d(wgpu::TextureSampleType::Float { filterable: false }),
+            buffer_binding(UNIFORM),
         ],
     );
-    let bind_group = bind(
-        gpu,
+    let bind_group = srr_gpu::bind_group(
+        device,
         "landscape canvas",
         &layout,
-        vec![
+        &[
             wgpu::BindingResource::TextureView(&sky.create_view(&Default::default())),
             palette.as_entire_binding(),
             wgpu::BindingResource::TextureView(band.level_view(band_level)),
