@@ -1,83 +1,99 @@
-//! Replacement art for the smooth style, embedded from `assets/art/` at build time. Each slot's
-//! name, picture size, allowed multiples and alpha rule are below; art is always drawn
-//! filtered. MNTSCRL filters its two layers at the view's level in the art's own texels
+//! Replacement art for the smooth style, embedded from `assets/art/` at build time ([`TABLE`],
+//! sorted by name). [`SLOTS`] gives each slot's name, picture size, allowed multiples and alpha
+//! rule; art is always drawn filtered. MNTSCRL filters its two layers at the view's level in the art's own texels
 //! (`picture_art_scale`). `hoi-pam` is the landscape band in PAM's grade, which PAM's graded
 //! landscape reads: the grade recolours by palette index, so one RGB band cannot serve both.
 
 include!(concat!(env!("OUT_DIR"), "/art_table.rs"));
 
-/// Every name the art folder may contain.
-pub const NAMES: [&str; 29] = [
-    "beglogo",
-    "jplogo",
-    "troll",
-    "lens",
-    "hoi",
-    "hoi-pam",
-    "hillback-leaves",
-    "hillback-sky",
-    "cred-00",
-    "cred-01",
-    "cred-02",
-    "cred-03",
-    "cred-04",
-    "cred-05",
-    "cred-06",
-    "cred-07",
-    "cred-08",
-    "cred-09",
-    "cred-10",
-    "cred-11",
-    "cred-12",
-    "cred-13",
-    "cred-14",
-    "cred-15",
-    "cred-16",
-    "cred-17",
-    "cred-18",
-    "cred-19",
-    "cred-20",
+/// One art slot: the file `<name>.png` may replace the `picture`-sized picture.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Slot {
+    pub name: &'static str,
+    /// The size of the picture it replaces.
+    pub picture: (u32, u32),
+    /// The whole multiples of `picture` the file may be.
+    pub scales: &'static [u32],
+    /// Whether its alpha is read (a cut-out); elsewhere alpha is ignored.
+    pub alpha: bool,
+}
+
+/// Any multiple from 2 to 8.
+const ANY: &[u32] = &[2, 3, 4, 5, 6, 7, 8];
+/// The landscape canvas reads the `hoi` band's 2x mip level, which exists only for 2x, 4x and
+/// 8x art; `hoi-pam`, the same band in PAM's grade (`pam::grade`), is read the same way.
+const BAND: &[u32] = &[2, 4, 8];
+
+const fn entry(
+    name: &'static str,
+    picture: (u32, u32),
+    scales: &'static [u32],
+    alpha: bool,
+) -> Slot {
+    Slot {
+        name,
+        picture,
+        scales,
+        alpha,
+    }
+}
+
+/// A credits picture: 160x100, cut out by its alpha.
+const fn cred(name: &'static str) -> Slot {
+    entry(name, (160, 100), ANY, true)
+}
+
+/// Every slot the art folder may fill. MNTSCRL's leaves are a cut-out (alpha = leaf coverage).
+pub const SLOTS: [Slot; 29] = [
+    entry("beglogo", (320, 400), ANY, false),
+    entry("jplogo", (320, 400), ANY, false),
+    entry("troll", (320, 400), ANY, false),
+    entry("lens", (320, 200), ANY, false),
+    entry("hoi", (640, 150), BAND, false),
+    entry("hoi-pam", (640, 150), BAND, false),
+    entry("hillback-leaves", (320, 200), ANY, true),
+    entry("hillback-sky", (320, 200), ANY, false),
+    cred("cred-00"),
+    cred("cred-01"),
+    cred("cred-02"),
+    cred("cred-03"),
+    cred("cred-04"),
+    cred("cred-05"),
+    cred("cred-06"),
+    cred("cred-07"),
+    cred("cred-08"),
+    cred("cred-09"),
+    cred("cred-10"),
+    cred("cred-11"),
+    cred("cred-12"),
+    cred("cred-13"),
+    cred("cred-14"),
+    cred("cred-15"),
+    cred("cred-16"),
+    cred("cred-17"),
+    cred("cred-18"),
+    cred("cred-19"),
+    cred("cred-20"),
 ];
+
+/// The slot named `name`, if there is one.
+pub fn slot(name: &str) -> Option<&'static Slot> {
+    SLOTS.iter().find(|s| s.name == name)
+}
 
 /// The embedded PNG file named `name`, if one was in the folder at build time.
 pub fn lookup(name: &str) -> Option<&'static [u8]> {
     TABLE.iter().find(|(n, _)| *n == name).map(|(_, b)| *b)
 }
 
-/// The names present, sorted.
-pub fn names() -> &'static [&'static str] {
-    static NAMES_PRESENT: std::sync::LazyLock<Vec<&'static str>> =
-        std::sync::LazyLock::new(|| TABLE.iter().map(|(n, _)| *n).collect());
-    &NAMES_PRESENT
-}
-
-/// The size of the picture `name` replaces (a file is a 2..=8x multiple of it).
-pub fn expected_size(name: &str) -> Option<(u32, u32)> {
-    match name {
-        "beglogo" | "jplogo" | "troll" => Some((320, 400)),
-        "lens" => Some((320, 200)),
-        "hoi" | "hoi-pam" => Some((640, 150)),
-        "hillback-leaves" | "hillback-sky" => Some((320, 200)),
-        n if NAMES.contains(&n) && n.starts_with("cred-") => Some((160, 100)),
-        _ => None,
-    }
-}
-
-/// The scales `name`'s replacement may have. The landscape canvas reads the `hoi` band's 2x mip
-/// level, which exists only for 2x, 4x and 8x art; `hoi-pam`, the same band in PAM's grade
-/// (`pam::grade`), is read the same way.
+/// The multiples `name`'s file may be; none for an unknown name.
 pub fn allowed_scales(name: &str) -> &'static [u32] {
-    if name == "hoi" || name == "hoi-pam" {
-        &[2, 4, 8]
-    } else {
-        &[2, 3, 4, 5, 6, 7, 8]
-    }
+    slot(name).map_or(&[], |s| s.scales)
 }
 
-/// Whether `name`'s alpha is read (a cut-out): the credits and MNTSCRL's leaves (alpha = leaf
-/// coverage). Elsewhere it is ignored.
+/// Whether `name`'s alpha is read (a cut-out).
 pub fn has_alpha(name: &str) -> bool {
-    name == "hillback-leaves" || (NAMES.contains(&name) && name.starts_with("cred-"))
+    slot(name).is_some_and(|s| s.alpha)
 }
 
 /// The 8-bit RGBA PNG of the `w`×`h` picture `rgba` (straight alpha, row-major) enlarged `k`
@@ -91,12 +107,5 @@ pub fn nearest_png(w: u32, h: u32, rgba: &[[u8; 4]], k: u32) -> Vec<u8> {
             data.extend_from_slice(&rgba[((y / k) * w + x / k) as usize]);
         }
     }
-    let mut out = Vec::new();
-    let mut enc = png::Encoder::new(&mut out, w * k, h * k);
-    enc.set_color(png::ColorType::Rgba);
-    enc.set_depth(png::BitDepth::Eight);
-    enc.write_header()
-        .and_then(|mut w| w.write_image_data(&data))
-        .expect("encoding a PNG in memory");
-    out
+    srr_gpu::image::encode_png(w * k, h * k, &data)
 }

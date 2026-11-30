@@ -40,7 +40,7 @@ impl Source {
     }
 }
 
-/// All 28 pictures, in `art::NAMES` order then `hillback` and `pam-20`.
+/// All 28 pictures, in `art::SLOTS` order then `hillback` and `pam-20`.
 pub fn all() -> Result<Vec<Source>> {
     let mut out = Vec::new();
     let flat = |n: &str, p: logos::picture::Picture| {
