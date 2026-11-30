@@ -70,7 +70,9 @@ impl U2ePass {
         let device = &gpu.device;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("u2e"),
-            source: wgpu::ShaderSource::Wgsl(srgb::with_wgsl(include_str!("u2e.wgsl")).into()),
+            source: wgpu::ShaderSource::Wgsl(
+                visu::objects::with_wgsl(include_str!("u2e.wgsl")).into(),
+            ),
         });
         let params = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("u2e params"),

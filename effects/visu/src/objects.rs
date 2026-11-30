@@ -16,12 +16,22 @@ use srr_gpu::{COLOR_FORMAT, DEPTH_FORMAT, Gpu, SAMPLES, Target, srgb};
 use crate::fixed::math::Projection;
 use crate::mesh::Vertex;
 
-/// The near plane in camera units (`visu.wgsl`'s `NEAR`, the original's
-/// `clipnear` 512): reversed-Z depth is `NEAR / Z`.
+/// The near plane in camera units (the original's `clipnear` 512):
+/// reversed-Z depth is `NEAR / Z`. The shaders get it from [`with_wgsl`].
 pub const NEAR: f64 = 512.0;
-/// One coplanar layer's relative depth nudge (`visu.wgsl`'s `LAYER_NUDGE`):
-/// a vertex at camera Z with layer L has depth `NEAR·(1 + L·LAYER_NUDGE)/Z`.
+/// One coplanar layer's relative depth nudge: a vertex at camera Z with
+/// layer L has depth `NEAR·(1 + L·LAYER_NUDGE)/Z`.
 pub const LAYER_NUDGE: f64 = 1.0 / 1_048_576.0;
+
+/// `shader` with what both VISU shaders share prepended: `srgb.wgsl`,
+/// [`NEAR`] and [`LAYER_NUDGE`] as WGSL constants, the window's `TOP_ROW`
+/// and `ROW`, and `decode6` (a 6-bit colour to linear light).
+pub fn with_wgsl(shader: &str) -> String {
+    srgb::with_wgsl(&format!(
+        "const NEAR: f32 = {NEAR:?};\nconst LAYER_NUDGE: f32 = {LAYER_NUDGE:?};\n{}\n{shader}",
+        include_str!("prelude.wgsl")
+    ))
+}
 
 /// The original's window width in square units: 320 pixels.
 pub const WINDOW_W: f64 = 320.0;
@@ -105,7 +115,7 @@ impl ObjectPass {
         let device = &gpu.device;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("visu objects"),
-            source: wgpu::ShaderSource::Wgsl(srgb::with_wgsl(include_str!("visu.wgsl")).into()),
+            source: wgpu::ShaderSource::Wgsl(with_wgsl(include_str!("visu.wgsl")).into()),
         });
         let params = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("visu params"),
@@ -349,23 +359,16 @@ fn vertex_buffer(gpu: &Gpu, vertices: u64) -> wgpu::Buffer {
 mod tests {
     use super::*;
 
-    /// `NEAR` and `LAYER_NUDGE` are the shader's own constants.
+    /// The generated constants are what WGSL reads back as `NEAR` and
+    /// `LAYER_NUDGE`: exact in f32.
     #[test]
-    fn the_constants_are_the_shaders() {
-        let wgsl = include_str!("visu.wgsl");
-        let value = |name: &str| -> f64 {
-            let line = wgsl
-                .lines()
-                .find(|l| l.starts_with(&format!("const {name}: f32 = ")))
-                .unwrap_or_else(|| panic!("visu.wgsl defines {name}"));
-            let expr = line.split(" = ").nth(1).unwrap().trim_end_matches(';');
-            match expr.split_once(" / ") {
-                Some((a, b)) => a.parse::<f64>().unwrap() / b.parse::<f64>().unwrap(),
-                None => expr.parse().unwrap(),
-            }
-        };
-        assert_eq!(value("NEAR"), NEAR);
-        assert_eq!(value("LAYER_NUDGE"), LAYER_NUDGE);
+    fn the_shader_constants_are_exact_in_f32() {
+        assert_eq!(f64::from(NEAR as f32), NEAR);
+        assert_eq!(f64::from(LAYER_NUDGE as f32), LAYER_NUDGE);
+        assert_eq!(
+            format!("{LAYER_NUDGE:?}").parse::<f32>(),
+            Ok(LAYER_NUDGE as f32)
+        );
     }
 
     fn apply(t: [f32; 4], u: f32, v: f32) -> (f32, f32) {

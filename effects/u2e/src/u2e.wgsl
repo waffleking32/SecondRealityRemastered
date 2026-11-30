@@ -1,5 +1,5 @@
-// U2E's own passes (spec §4.8); the objects are visu's `visu.wgsl`. `srgb_decode` comes from
-// srr-gpu's `srgb.wgsl`, prepended by `srr_gpu::srgb::with_wgsl`.
+// U2E's own passes (spec §4.8); the objects are visu's `visu.wgsl`. `NEAR`, `TOP_ROW`, `ROW` and
+// `decode6` are prepended by `visu::objects::with_wgsl`.
 //
 // 1. The intro (ticks < 282): full screen, the column u in [68, 253) at full height in
 //    `misc.z`, the sides in `misc.w`, 6-bit display units (spec §4.2). Classic tests the pixel
@@ -31,11 +31,6 @@ struct Params {
 
 @group(0) @binding(0) var<uniform> params: Params;
 
-// The original's window starts at row 25; a row is 1.2 square units.
-const TOP_ROW: f32 = 25.0;
-const ROW: f32 = 1.2;
-const NEAR: f32 = 512.0;
-
 // Smooth's world, 6-bit display units (spec §4.6, ruling U6).
 // The road plane's world height, just under the lowest wheel (Car02's local z -150, r0 z >= 1).
 const ROAD_Z: f32 = -152.0;
@@ -46,10 +41,6 @@ const HAZE_NEAR: f32 = 20000.0;
 const HAZE_FAR: f32 = 200000.0;
 // The sky is black from this elevation up (30 degrees).
 const SKY_TOP: f32 = 0.5235988;
-
-fn decode6(c: vec3<f32>) -> vec4<f32> {
-    return vec4<f32>(srgb_decode(clamp(c / 63.0, vec3<f32>(0.0), vec3<f32>(1.0))), 1.0);
-}
 
 // ---------------------------------------------------------------------------------------------
 // The intro
