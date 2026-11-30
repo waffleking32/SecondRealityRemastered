@@ -101,20 +101,15 @@ fn probe(gpu: &Gpu, e: &PictureTexture, entry: &str) -> Vec<u8> {
         mipmap_filter: wgpu::MipmapFilterMode::Linear,
         ..Default::default()
     });
-    let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("picture probe"),
-        layout: &pipe.get_bind_group_layout(0),
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(e.view()),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: wgpu::BindingResource::Sampler(&sampler),
-            },
+    let group = srr_gpu::bind_group(
+        device,
+        "picture probe",
+        &pipe.get_bind_group_layout(0),
+        &[
+            wgpu::BindingResource::TextureView(e.view()),
+            wgpu::BindingResource::Sampler(&sampler),
         ],
-    });
+    );
     render_to_rgba(gpu, 4, 2, |enc, target| {
         draw_fullscreen(enc, &target.view, &pipe, Some(&group));
     })

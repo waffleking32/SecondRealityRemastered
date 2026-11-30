@@ -198,24 +198,16 @@ impl CubePass {
                 entry(2, read_only),
             ],
         });
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("plzpart cube"),
-            layout: &layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: params.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: bands.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: sini.as_entire_binding(),
-                },
+        let bind_group = srr_gpu::bind_group(
+            device,
+            "plzpart cube",
+            &layout,
+            &[
+                params.as_entire_binding(),
+                bands.as_entire_binding(),
+                sini.as_entire_binding(),
             ],
-        });
+        );
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("plzpart cube"),
             bind_group_layouts: &[Some(&layout)],

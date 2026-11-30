@@ -3,6 +3,7 @@
 //! Every effect renders into a [`Target`] (linear `Rgba16Float`). [`Tonemap`] turns that into an
 //! sRGB 8-bit image, and [`Readback`] brings frames back to the CPU for export and golden tests.
 
+mod bind;
 mod device;
 mod fullscreen;
 pub mod golden;
@@ -14,6 +15,7 @@ mod tonemap;
 
 pub use srr_core::f16;
 
+pub use bind::bind_group;
 pub use device::{Gpu, instance, require_adapter};
 pub use fullscreen::{
     clear_pass, draw_fullscreen, fullscreen_pipeline, fullscreen_pipeline_in, with_wgsl,

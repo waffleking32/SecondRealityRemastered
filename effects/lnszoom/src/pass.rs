@@ -361,40 +361,20 @@ impl LnszoomPass {
     fn make_grid(&self, gpu: &Gpu, w: u32, h: u32) -> GridTexture {
         let texture = grid_texture(gpu, w, h);
         let view = texture.create_view(&Default::default());
-        let bind_group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("lnszoom"),
-            layout: &self.layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: self.params.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: self.palette.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::TextureView(&view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: wgpu::BindingResource::TextureView(self.face.view()),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: wgpu::BindingResource::Sampler(&self.clamp),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 5,
-                    resource: wgpu::BindingResource::TextureView(&self.rotpic),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 6,
-                    resource: wgpu::BindingResource::Sampler(&self.repeat),
-                },
+        let bind_group = srr_gpu::bind_group(
+            &gpu.device,
+            "lnszoom",
+            &self.layout,
+            &[
+                self.params.as_entire_binding(),
+                self.palette.as_entire_binding(),
+                wgpu::BindingResource::TextureView(&view),
+                wgpu::BindingResource::TextureView(self.face.view()),
+                wgpu::BindingResource::Sampler(&self.clamp),
+                wgpu::BindingResource::TextureView(&self.rotpic),
+                wgpu::BindingResource::Sampler(&self.repeat),
             ],
-        });
+        );
         GridTexture {
             size: (w, h),
             texture,

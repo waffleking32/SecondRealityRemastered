@@ -145,20 +145,12 @@ impl PlasmaPass {
                 entry(1, wgpu::BufferBindingType::Storage { read_only: true }),
             ],
         });
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("plzpart plasma"),
-            layout: &layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: params.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: palette.as_entire_binding(),
-                },
-            ],
-        });
+        let bind_group = srr_gpu::bind_group(
+            device,
+            "plzpart plasma",
+            &layout,
+            &[params.as_entire_binding(), palette.as_entire_binding()],
+        );
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("plzpart plasma"),
             bind_group_layouts: &[Some(&layout)],

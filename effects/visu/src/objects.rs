@@ -139,20 +139,12 @@ impl ObjectPass {
             label: Some("visu objects"),
             entries: &[uniform(0), uniform(1)],
         });
-        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("visu objects"),
-            layout: &layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: params.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: palette.as_entire_binding(),
-                },
-            ],
-        });
+        let bind = srr_gpu::bind_group(
+            device,
+            "visu objects",
+            &layout,
+            &[params.as_entire_binding(), palette.as_entire_binding()],
+        );
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("visu objects"),
             bind_group_layouts: &[Some(&layout)],

@@ -203,44 +203,21 @@ impl Shared {
         texel: &wgpu::TextureView,
         bg: &wgpu::TextureView,
     ) -> wgpu::BindGroup {
-        device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("rayscrl"),
-            layout: &self.layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: self.frame_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: self.scene_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: self.palettes.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: wgpu::BindingResource::TextureView(&self.font),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: wgpu::BindingResource::TextureView(texel),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 5,
-                    resource: wgpu::BindingResource::TextureView(bg),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 6,
-                    resource: wgpu::BindingResource::TextureView(self.strip.view()),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 7,
-                    resource: wgpu::BindingResource::Sampler(&self.strip_sampler),
-                },
+        srr_gpu::bind_group(
+            device,
+            "rayscrl",
+            &self.layout,
+            &[
+                self.frame_buf.as_entire_binding(),
+                self.scene_buf.as_entire_binding(),
+                self.palettes.as_entire_binding(),
+                wgpu::BindingResource::TextureView(&self.font),
+                wgpu::BindingResource::TextureView(texel),
+                wgpu::BindingResource::TextureView(bg),
+                wgpu::BindingResource::TextureView(self.strip.view()),
+                wgpu::BindingResource::Sampler(&self.strip_sampler),
             ],
-        })
+        )
     }
 }
 

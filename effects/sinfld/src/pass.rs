@@ -217,20 +217,12 @@ impl SinfldPass {
             label: Some("sinfld heights"),
             entries: &[storage(0), storage(1)],
         });
-        let heights_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("sinfld heights"),
-            layout: &heights_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: w1.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: w2.as_entire_binding(),
-                },
-            ],
-        });
+        let heights_group = srr_gpu::bind_group(
+            device,
+            "sinfld heights",
+            &heights_layout,
+            &[w1.as_entire_binding(), w2.as_entire_binding()],
+        );
         let grid_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("sinfld grid"),
             entries: &[wgpu::BindGroupLayoutEntry {

@@ -252,32 +252,18 @@ impl DdstarsPass {
                 texture_ty(wgpu::TextureSampleType::Float { filterable: false }),
             )],
         );
-        let data_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("ddstars data"),
-            layout: &data_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: params.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: tables.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: offsets.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: xys.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: wgpu::BindingResource::TextureView(&text_view),
-                },
+        let data_group = srr_gpu::bind_group(
+            device,
+            "ddstars data",
+            &data_layout,
+            &[
+                params.as_entire_binding(),
+                tables.as_entire_binding(),
+                offsets.as_entire_binding(),
+                xys.as_entire_binding(),
+                wgpu::BindingResource::TextureView(&text_view),
             ],
-        });
+        );
         let pipeline_layout = |label, groups: &[Option<&wgpu::BindGroupLayout>]| {
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some(label),

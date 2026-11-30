@@ -454,44 +454,21 @@ impl TechnoPass {
             ],
         });
         let [troll_tex, troll_sampler, stage_tex, stage_sampler] = troll.resources();
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("techno"),
-            layout: &layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: params.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: tables_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::TextureView(&lut),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: wgpu::BindingResource::TextureView(&troll_pic),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: troll_tex,
-                },
-                wgpu::BindGroupEntry {
-                    binding: 5,
-                    resource: troll_sampler,
-                },
-                wgpu::BindGroupEntry {
-                    binding: 6,
-                    resource: stage_tex,
-                },
-                wgpu::BindGroupEntry {
-                    binding: 7,
-                    resource: stage_sampler,
-                },
+        let bind_group = srr_gpu::bind_group(
+            device,
+            "techno",
+            &layout,
+            &[
+                params.as_entire_binding(),
+                tables_buffer.as_entire_binding(),
+                wgpu::BindingResource::TextureView(&lut),
+                wgpu::BindingResource::TextureView(&troll_pic),
+                troll_tex,
+                troll_sampler,
+                stage_tex,
+                stage_sampler,
             ],
-        });
+        );
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("techno"),
             bind_group_layouts: &[Some(&layout)],

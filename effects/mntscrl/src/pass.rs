@@ -663,40 +663,20 @@ impl MntscrlPass {
                 resource: view(&picture_view),
             }),
         });
-        let statics = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("mntscrl statics"),
-            layout: &layouts.statics,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: params.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: view(&index),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: view(&pixel_map),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: view(&classic_strip),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: view(&smooth_strip),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 5,
-                    resource: view(&sky),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 6,
-                    resource: wgpu::BindingResource::Sampler(&mirror),
-                },
+        let statics = srr_gpu::bind_group(
+            device,
+            "mntscrl statics",
+            &layouts.statics,
+            &[
+                params.as_entire_binding(),
+                view(&index),
+                view(&pixel_map),
+                view(&classic_strip),
+                view(&smooth_strip),
+                view(&sky),
+                wgpu::BindingResource::Sampler(&mirror),
             ],
-        });
+        );
         let down_binds = picture_levels[..picture_levels.len() - 1]
             .iter()
             .map(|v| {
@@ -816,28 +796,17 @@ impl MntscrlPass {
             Some((leaves, sky)) => (leaves.view(), sky.view()),
             None => (self.enhanced.view(), self.enhanced.view()),
         };
-        let bind = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("mntscrl composite"),
-            layout: &self.composite_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(self.enhanced.view()),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::TextureView(leaves),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: wgpu::BindingResource::TextureView(sky),
-                },
+        let bind = srr_gpu::bind_group(
+            &gpu.device,
+            "mntscrl composite",
+            &self.composite_layout,
+            &[
+                wgpu::BindingResource::TextureView(self.enhanced.view()),
+                wgpu::BindingResource::TextureView(&view),
+                wgpu::BindingResource::TextureView(leaves),
+                wgpu::BindingResource::TextureView(sky),
             ],
-        });
+        );
         self.target = Some(SurfaceTarget {
             size,
             texture,

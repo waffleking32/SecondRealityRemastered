@@ -509,44 +509,21 @@ impl PamPass {
                 entry(7, picture),
             ],
         });
-        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("pam"),
-            layout: &layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: params.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: copy.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::TextureView(&array_view(&frames)),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: wgpu::BindingResource::TextureView(&array_view(&visibility)),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: wgpu::BindingResource::TextureView(slots[0].enhanced.view()),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 5,
-                    resource: wgpu::BindingResource::TextureView(slots[1].enhanced.view()),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 6,
-                    resource: wgpu::BindingResource::TextureView(background.view()),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 7,
-                    resource: wgpu::BindingResource::TextureView(&plain_view),
-                },
+        let bind = srr_gpu::bind_group(
+            device,
+            "pam",
+            &layout,
+            &[
+                params.as_entire_binding(),
+                copy.as_entire_binding(),
+                wgpu::BindingResource::TextureView(&array_view(&frames)),
+                wgpu::BindingResource::TextureView(&array_view(&visibility)),
+                wgpu::BindingResource::TextureView(slots[0].enhanced.view()),
+                wgpu::BindingResource::TextureView(slots[1].enhanced.view()),
+                wgpu::BindingResource::TextureView(background.view()),
+                wgpu::BindingResource::TextureView(&plain_view),
             ],
-        });
+        );
 
         let source = landscape::shader(include_str!("pam.wgsl"));
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {

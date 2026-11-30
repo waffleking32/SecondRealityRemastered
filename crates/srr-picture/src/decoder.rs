@@ -140,24 +140,16 @@ impl PictureDecoder {
             .collect();
         gpu.queue.write_buffer(&out.palette, 0, &pal_bytes);
 
-        let g0 = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("srr-picture group 0"),
-            layout: &self.group0,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: out.params.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: out.palette.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::TextureView(input.index),
-                },
+        let g0 = srr_gpu::bind_group(
+            &gpu.device,
+            "srr-picture group 0",
+            &self.group0,
+            &[
+                out.params.as_entire_binding(),
+                out.palette.as_entire_binding(),
+                wgpu::BindingResource::TextureView(input.index),
             ],
-        });
+        );
         full_screen(
             enc,
             "srr-picture decode",

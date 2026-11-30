@@ -389,28 +389,17 @@ impl NutsPass {
                 layout_entry(1, fragment, ro),
             ],
         });
-        let scene_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("endlogo nuts scene"),
-            layout: &scene_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: params.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: letters.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::TextureView(&grain_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: wgpu::BindingResource::Sampler(&grain_sampler),
-                },
+        let scene_group = srr_gpu::bind_group(
+            device,
+            "endlogo nuts scene",
+            &scene_layout,
+            &[
+                params.as_entire_binding(),
+                letters.as_entire_binding(),
+                wgpu::BindingResource::TextureView(&grain_view),
+                wgpu::BindingResource::Sampler(&grain_sampler),
             ],
-        });
+        );
         let pipeline_layout = |label: &str, layouts: &[Option<&wgpu::BindGroupLayout>]| {
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some(label),
@@ -593,46 +582,27 @@ impl NutsPass {
                 resource: wgpu::BindingResource::TextureView(&view),
             }],
         });
-        let edge_rw_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("endlogo nuts edges (write)"),
-            layout: &self.edge_rw_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: count.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&index),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: subs.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: list.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: colours.as_entire_binding(),
-                },
+        let edge_rw_group = srr_gpu::bind_group(
+            device,
+            "endlogo nuts edges (write)",
+            &self.edge_rw_layout,
+            &[
+                count.as_entire_binding(),
+                wgpu::BindingResource::TextureView(&index),
+                subs.as_entire_binding(),
+                list.as_entire_binding(),
+                colours.as_entire_binding(),
             ],
-        });
-        let edge_ro_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("endlogo nuts edges (read)"),
-            layout: &self.edge_ro_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&index),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: colours.as_entire_binding(),
-                },
+        );
+        let edge_ro_group = srr_gpu::bind_group(
+            device,
+            "endlogo nuts edges (read)",
+            &self.edge_ro_layout,
+            &[
+                wgpu::BindingResource::TextureView(&index),
+                colours.as_entire_binding(),
             ],
-        });
+        );
         Geometry {
             size,
             slots,

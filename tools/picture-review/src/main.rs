@@ -257,24 +257,16 @@ impl Review {
                 .flat_map(|v| v.to_le_bytes())
                 .collect::<Vec<u8>>(),
         );
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("picture-review sharp"),
-            layout: &self.pipe.get_bind_group_layout(0),
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(decoded.view()),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Sampler(&self.sampler),
-                },
+        let group = srr_gpu::bind_group(
+            device,
+            "picture-review sharp",
+            &self.pipe.get_bind_group_layout(0),
+            &[
+                buffer.as_entire_binding(),
+                wgpu::BindingResource::TextureView(decoded.view()),
+                wgpu::BindingResource::Sampler(&self.sampler),
             ],
-        });
+        );
         let target = Target::new(gpu, ow as u32, oh as u32, 1);
         let mut enc = device.create_command_encoder(&Default::default());
         self.decoder.run(

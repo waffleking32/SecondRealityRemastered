@@ -150,24 +150,16 @@ impl Probe {
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("strip filter probe"),
-            layout: &self.pipe.get_bind_group_layout(0),
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(self.strip.view()),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
-                },
+        let group = srr_gpu::bind_group(
+            device,
+            "strip filter probe",
+            &self.pipe.get_bind_group_layout(0),
+            &[
+                buffer.as_entire_binding(),
+                wgpu::BindingResource::TextureView(self.strip.view()),
+                wgpu::BindingResource::Sampler(&sampler),
             ],
-        });
+        );
         let target = Target::new(gpu, w, h, 1);
         let mut enc = device.create_command_encoder(&Default::default());
         {

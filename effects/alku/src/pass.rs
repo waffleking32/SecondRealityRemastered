@@ -287,20 +287,15 @@ impl AlkuPass {
                 },
             ],
         });
-        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("alku"),
-            layout: &layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: params.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&masks_view),
-                },
+        let bind = srr_gpu::bind_group(
+            device,
+            "alku",
+            &layout,
+            &[
+                params.as_entire_binding(),
+                wgpu::BindingResource::TextureView(&masks_view),
             ],
-        });
+        );
         assert_eq!(LANDSCAPE_GROUP, 1, "alku's group 0, the landscape's 1");
         let coverage_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("alku coverage"),
@@ -558,24 +553,16 @@ fn glyph_pipeline(
             },
         ],
     });
-    let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("alku glyphs"),
-        layout: &layout,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: params.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: wgpu::BindingResource::TextureView(&view),
-            },
-            wgpu::BindGroupEntry {
-                binding: 2,
-                resource: wgpu::BindingResource::Sampler(landscape.linear_clamp()),
-            },
+    let bind = srr_gpu::bind_group(
+        device,
+        "alku glyphs",
+        &layout,
+        &[
+            params.as_entire_binding(),
+            wgpu::BindingResource::TextureView(&view),
+            wgpu::BindingResource::Sampler(landscape.linear_clamp()),
         ],
-    });
+    );
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("alku glyphs"),
         source: wgpu::ShaderSource::Wgsl(include_str!("glyphs.wgsl").into()),
