@@ -1,6 +1,6 @@
 // The landscape's sampling module (spec §4.2, §4.9), shared by ALKU, U2A and PAM:
 // `landscape::WGSL`. `landscape::shader` prepends it to a part's shader, after
-// `srr_gpu::srgb`'s transfer functions, `srr_picture::WGSL` (`picture_sample`) and the
+// `srr_gpu::with_wgsl`'s shared WGSL, `srr_picture::WGSL` (`picture_sample`) and the
 // `LANDSCAPE_*` constants of `landscape::constants`; bind `LandscapeGpu::bind_group()` at
 // group 1.
 //
@@ -286,4 +286,11 @@ fn landscape_view_stars(u: f32, v: f32, o: f32, lod: f32) -> vec3<f32> {
         return vec3<f32>(0.0);
     }
     return landscape_stars_at(u + o, v / 1.2 + LANDSCAPE_EXTEND, exp2(lod));
+}
+
+// The band's reference position (u, v) of the pixel whose centre is `frag`, in a `size`-pixel
+// target viewed through `xform` (`landscape::band_transform`).
+fn landscape_reference_at(frag: vec2<f32>, size: vec2<f32>, xform: vec4<f32>) -> vec2<f32> {
+    let ndc = vec2<f32>(frag.x / size.x * 2.0 - 1.0, 1.0 - frag.y / size.y * 2.0);
+    return (ndc - xform.zw) / xform.xy;
 }

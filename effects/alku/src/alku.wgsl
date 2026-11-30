@@ -114,9 +114,7 @@ fn smooth_frag(r: vec2<f32>, px: vec2<i32>) -> vec3<f32> {
 
 @fragment
 fn fs(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
-    let size = u.misc.xy;
-    let ndc = vec2<f32>(frag.x / size.x * 2.0 - 1.0, 1.0 - frag.y / size.y * 2.0);
-    let r = (ndc - u.xform.zw) / u.xform.xy;
+    let r = landscape_reference_at(frag.xy, u.misc.xy, u.xform);
     if (u.misc.w < 0.5) {
         return vec4<f32>(classic(r), 1.0);
     }

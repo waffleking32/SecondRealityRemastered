@@ -51,13 +51,6 @@ const PAM_HEIGHT: i32 = 200;
 // The explosion's centre in continuous frame coordinates (spec §4.1).
 const PAM_CENTRE: vec2<f32> = vec2<f32>(160.0, 100.0);
 
-// The reference position (u, v) of the pixel whose centre is `frag`.
-fn reference_at(frag: vec4<f32>) -> vec2<f32> {
-    let size = u.misc.xy;
-    let ndc = vec2<f32>(frag.x / size.x * 2.0 - 1.0, 1.0 - frag.y / size.y * 2.0);
-    return (ndc - u.xform.zw) / u.xform.xy;
-}
-
 // Classic (spec §4.4). The hold: U2A's classic Done call, `landscape_classic_at(u, v,
 // 320)` through the panorama's palette. From the gate: the cell (⌊x⌋, ⌊y⌋), nudged off
 // ties as the hold's lookup is; index 0 off rows 0–199 and on the cleared page;
@@ -179,10 +172,10 @@ fn pam_smooth(r: vec2<f32>) -> vec3<f32> {
 
 @fragment
 fn fs_classic(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
-    return vec4<f32>(pam_classic(reference_at(frag)), 1.0);
+    return vec4<f32>(pam_classic(landscape_reference_at(frag.xy, u.misc.xy, u.xform)), 1.0);
 }
 
 @fragment
 fn fs_smooth(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
-    return vec4<f32>(pam_smooth(reference_at(frag)), 1.0);
+    return vec4<f32>(pam_smooth(landscape_reference_at(frag.xy, u.misc.xy, u.xform)), 1.0);
 }
