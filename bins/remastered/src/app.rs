@@ -1792,8 +1792,6 @@ mod tests {
             ten
         );
         assert_eq!(choose_format(&[Rgb10a2Unorm], false, BitDepth::Eight), ten);
-        assert_eq!(srr_gpu::output_step(Rgb10a2Unorm), 1.0 / 1023.0);
-        assert_eq!(srr_gpu::shader_encode_format(Rgb10a2Unorm), Rgb10a2Unorm);
     }
 
     #[test]

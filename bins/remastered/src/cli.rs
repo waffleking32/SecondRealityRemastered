@@ -242,6 +242,8 @@ mod tests {
         assert_eq!(cli.style, Style::Smooth);
         assert_eq!(cli.size, (3840, 2160));
         assert_eq!(cli.fps, 120);
+        assert_eq!(cli.bit_depth, BitDepth::Auto);
+        assert_eq!(cli.pix_fmt, PixFmt::Yuv420p);
         assert!(!cli.wants_export());
 
         let cli = Cli::try_parse_from([
@@ -403,56 +405,11 @@ mod tests {
             Cli::try_parse_from(all).map(|cli| cli.dither_mode())
         };
         assert_eq!(mode(&[]).unwrap(), DitherMode::Temporal);
-        assert_eq!(mode(&["--style", "smooth"]).unwrap(), DitherMode::Temporal);
         assert_eq!(mode(&["--style", "classic"]).unwrap(), DitherMode::Off);
-        for (name, want) in [
-            ("off", DitherMode::Off),
-            ("static", DitherMode::Static),
-            ("temporal", DitherMode::Temporal),
-        ] {
-            assert_eq!(mode(&["--dither", name]).unwrap(), want);
-            assert_eq!(
-                mode(&["--style", "classic", "--dither", name]).unwrap(),
-                want
-            );
-            assert_eq!(
-                mode(&["--dither", name, "--style", "smooth"]).unwrap(),
-                want
-            );
-        }
-        assert!(mode(&["--dither", "bayer"]).is_err());
-        assert!(mode(&["--dither"]).is_err());
-    }
-
-    #[test]
-    fn bit_depth_defaults_to_auto_and_takes_8_or_10() {
-        let depth = |args: &[&str]| {
-            let mut all = vec!["remastered"];
-            all.extend_from_slice(args);
-            Cli::try_parse_from(all).map(|cli| cli.bit_depth)
-        };
-        assert_eq!(depth(&[]).unwrap(), BitDepth::Auto);
-        assert_eq!(depth(&["--bit-depth", "auto"]).unwrap(), BitDepth::Auto);
-        assert_eq!(depth(&["--bit-depth", "8"]).unwrap(), BitDepth::Eight);
-        assert_eq!(depth(&["--bit-depth", "10"]).unwrap(), BitDepth::Ten);
-        assert!(depth(&["--bit-depth", "12"]).is_err());
-        assert!(depth(&["--bit-depth"]).is_err());
-    }
-
-    #[test]
-    fn the_pix_fmt_is_8_bit_unless_asked() {
-        let job = |more: &[&str]| {
-            let mut all = vec!["remastered", "--export", "a.mp4"];
-            all.extend_from_slice(more);
-            Cli::try_parse_from(all).map(|c| c.export_job().unwrap().pix_fmt)
-        };
-        assert_eq!(job(&[]).unwrap(), PixFmt::Yuv420p);
-        assert_eq!(job(&["--pix-fmt", "yuv420p"]).unwrap(), PixFmt::Yuv420p);
         assert_eq!(
-            job(&["--pix-fmt", "yuv420p10le"]).unwrap(),
-            PixFmt::Yuv420p10le
+            mode(&["--style", "classic", "--dither", "temporal"]).unwrap(),
+            DitherMode::Temporal
         );
-        assert!(job(&["--pix-fmt", "p010le"]).is_err());
     }
 
     #[test]

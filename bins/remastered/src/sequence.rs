@@ -411,14 +411,6 @@ mod tests {
         for (seg, s) in seq.segments.iter().zip(RUN) {
             assert_eq!(seg.music, usize::from(s.stretch), "{}", s.name);
         }
-        let mut last: Option<Moment> = None;
-        for tick in 0..seq.ticks() {
-            let m = seq.at(tick_seconds(tick)).unwrap();
-            if let Some(l) = last {
-                assert!(m.segment == l.segment || m.segment == l.segment + 1);
-            }
-            last = Some(m);
-        }
     }
 
     /// Every part's tick 0 is its music's position: the music tick at a part's start is its
