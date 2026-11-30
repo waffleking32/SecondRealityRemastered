@@ -11,17 +11,17 @@ use crate::timeline::{DURATION_TICKS, Timeline};
 /// GLENZ remastered, in one style.
 pub struct Glenz {
     style: Style,
-    state: Option<(Timeline, GlenzPass)>,
+    built: Option<(Timeline, GlenzPass)>,
 }
 
 impl Glenz {
     pub fn new(style: Style) -> Glenz {
-        Glenz { style, state: None }
+        Glenz { style, built: None }
     }
 
     /// Builds the timeline (the replays) and the pass, once.
     fn ensure(&mut self, gpu: &Gpu) -> &mut (Timeline, GlenzPass) {
-        self.state
+        self.built
             .get_or_insert_with(|| (Timeline::new(), GlenzPass::new(gpu)))
     }
 }

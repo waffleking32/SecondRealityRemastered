@@ -14,18 +14,18 @@ pub const DURATION_TICKS: f64 = (crate::timeline::LAST + 1) as f64;
 /// TECHNO remastered, in one style.
 pub struct Techno {
     style: Style,
-    state: Option<(Timeline, TechnoPass)>,
+    built: Option<(Timeline, TechnoPass)>,
 }
 
 impl Techno {
     pub fn new(style: Style) -> Techno {
-        Techno { style, state: None }
+        Techno { style, built: None }
     }
 
     /// Builds the timeline and the pass, once. The troll is an embedded
     /// asset, so its decode failing is a build defect.
     fn ensure(&mut self, gpu: &Gpu) -> &mut (Timeline, TechnoPass) {
-        self.state.get_or_insert_with(|| {
+        self.built.get_or_insert_with(|| {
             let timeline = Timeline::new().expect("TECHNO's embedded assets decode");
             let pass = TechnoPass::new(gpu, timeline.picture());
             (timeline, pass)

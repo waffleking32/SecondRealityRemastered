@@ -11,17 +11,17 @@ use crate::timeline::{DURATION_TICKS, Timeline};
 /// 3DSINFLD remastered, in one style.
 pub struct Sinfld {
     style: Style,
-    state: Option<(Timeline, SinfldPass)>,
+    built: Option<(Timeline, SinfldPass)>,
 }
 
 impl Sinfld {
     pub fn new(style: Style) -> Sinfld {
-        Sinfld { style, state: None }
+        Sinfld { style, built: None }
     }
 
     /// Builds the timeline (the replay, run once) and the pass, once.
     fn ensure(&mut self, gpu: &Gpu) -> &mut (Timeline, SinfldPass) {
-        self.state.get_or_insert_with(|| {
+        self.built.get_or_insert_with(|| {
             let timeline = Timeline::new();
             let pass = SinfldPass::new(gpu, &timeline);
             (timeline, pass)

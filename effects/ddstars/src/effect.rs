@@ -11,17 +11,17 @@ use crate::timeline::{DURATION_TICKS, Timeline};
 /// DDSTARS remastered, in one style.
 pub struct Ddstars {
     style: Style,
-    state: Option<(Timeline, DdstarsPass)>,
+    built: Option<(Timeline, DdstarsPass)>,
 }
 
 impl Ddstars {
     pub fn new(style: Style) -> Ddstars {
-        Ddstars { style, state: None }
+        Ddstars { style, built: None }
     }
 
     /// Builds the timeline (the lives replay, run once) and the pass, once.
     fn ensure(&mut self, gpu: &Gpu) -> &mut (Timeline, DdstarsPass) {
-        self.state.get_or_insert_with(|| {
+        self.built.get_or_insert_with(|| {
             let timeline = Timeline::new();
             let pass = DdstarsPass::new(gpu, &timeline);
             (timeline, pass)

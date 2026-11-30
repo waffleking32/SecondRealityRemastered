@@ -11,17 +11,17 @@ use crate::timeline::{DURATION_TICKS, Timeline};
 /// MINVBALL remastered, in one style.
 pub struct Minvball {
     style: Style,
-    state: Option<(Timeline, MinvballPass)>,
+    built: Option<(Timeline, MinvballPass)>,
 }
 
 impl Minvball {
     pub fn new(style: Style) -> Minvball {
-        Minvball { style, state: None }
+        Minvball { style, built: None }
     }
 
     /// Builds the timeline (the replay, run once) and the pass, once.
     fn ensure(&mut self, gpu: &Gpu) -> &mut (Timeline, MinvballPass) {
-        self.state
+        self.built
             .get_or_insert_with(|| (Timeline::new(), MinvballPass::new(gpu)))
     }
 }
