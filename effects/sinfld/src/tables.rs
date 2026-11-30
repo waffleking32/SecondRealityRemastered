@@ -57,11 +57,6 @@ pub fn zwave(j: usize) -> i16 {
     (16.0 * (j as f64 * std::f64::consts::PI * 2.0 * 3.0 / BAIL).sin()) as i16
 }
 
-/// The continuous `zwave`: `16·sin(2π·3j/192)`.
-pub fn zwave_f(j: f64) -> f64 {
-    16.0 * (j * std::f64::consts::PI * 2.0 * 3.0 / BAIL).sin()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -73,7 +68,6 @@ mod tests {
         assert_eq!(zwave(16), 16);
         assert_eq!(zwave(32), 0);
         assert_eq!(zwave(48), -16);
-        assert!((zwave_f(8.0) - 16.0 * (std::f64::consts::PI / 4.0).sin()).abs() < 1e-12);
     }
 
     #[test]

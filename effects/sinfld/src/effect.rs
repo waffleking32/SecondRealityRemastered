@@ -46,7 +46,7 @@ impl Effect<Gpu> for Sinfld {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("3dsinfld"),
             });
-        pass.draw(gpu, &mut enc, target, timeline, &state, frame, style);
+        pass.draw(gpu, &mut enc, target, timeline, &state, frame);
         gpu.queue.submit([enc.finish()]);
     }
 

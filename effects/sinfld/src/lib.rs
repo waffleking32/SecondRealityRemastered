@@ -7,7 +7,7 @@
 //! `docs/superpowers/specs/2026-11-02-remastered-3dsinfld-design.md`; the
 //! design decisions taken on it, `docs/superpowers/rulings/2026-11-02-3dsinfld.md`.
 
-pub mod effect;
+mod effect;
 pub mod march;
 pub mod palette;
 pub mod pass;

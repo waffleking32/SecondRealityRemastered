@@ -27,7 +27,7 @@ fn render(gpu: &Gpu, pass: &mut SinfldPass, tick: f64, style: Style, w: u32, h: 
     let state = t.at(tick, style);
     let frame = Framing::new(w, h);
     render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
-        pass.draw(gpu, enc, target, t, &state, &frame, style)
+        pass.draw(gpu, enc, target, t, &state, &frame)
     })
 }
 

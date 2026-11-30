@@ -1,43 +1,53 @@
 //! Smooth's world, in continuous form (spec §4.5, §4.6): a rigid camera
-//! over a fixed Euclidean height field, the march's pinhole and drop, the
-//! colour formula and the patch list. The column basis is the port's
-//! `Coman::render` directions (`SecondRealityRust/bins/secondreality/src/parts/coman.rs`).
+//! over a fixed Euclidean height field, the averaged tables and the light's
+//! slopes, and the patch list. The march's pinhole, drop and colour formula
+//! run in `sinfld.wgsl`, whose constants are the ones here (see
+//! `SinfldPass::new`). The column basis is the port's `Coman::render`
+//! directions (`SecondRealityRust/bins/secondreality/src/parts/coman.rs`).
 
 use std::f64::consts::TAU;
 
 use srr_core::Framing;
 
-use crate::tables::{Waves, zwave_f};
+use crate::tables::Waves;
 
 /// The angle between the two tables' axes: W2 is walked at `r + 177`.
-pub const PHI: f64 = TAU * 177.0 / 1024.0;
+pub(crate) const PHI: f64 = TAU * 177.0 / 1024.0;
 /// The forward length of one march step, in bytes of table.
-pub const STEP_BYTES: f64 = 160.0;
-/// One height unit, in bytes: the scale under which the pinhole's focal
-/// length is the same both ways.
-pub const Z_PER_H: f64 = 15.36;
+pub(crate) const STEP_BYTES: f64 = 160.0;
 /// The focal length in reference units (both ways).
-pub const FOCAL: f64 = 320.0;
+pub(crate) const FOCAL: f64 = 320.0;
 /// The principal point's x in reference units.
-pub const PRINCIPAL_X: f64 = 161.0;
-/// The principal point's row (not the visible horizon: the drop bends the
-/// ground up).
-pub const HORIZON_ROW: f64 = 79.5;
-/// The far fade starts at this forward depth in steps...
-pub const J_FADE: f64 = 168.0;
-/// ...and the ground ends here.
-pub const J_MAX: f64 = 192.0;
-/// The march's ground is `W1 + W2 + zwave − 240`.
-pub const GROUND_OFFSET: f64 = 240.0;
+pub(crate) const PRINCIPAL_X: f64 = 161.0;
+/// The ground ends at this forward depth in steps.
+pub(crate) const J_MAX: f64 = 192.0;
 /// Smooth's heights: each table averaged over this many words, which smooths
 /// the raw tables' word-to-word roughness away.
-pub const AVERAGE_WORDS: usize = 256;
+pub(crate) const AVERAGE_WORDS: usize = 256;
 /// The mesh's square, in bytes.
-pub const CELL_BYTES: f64 = 48.0;
+pub(crate) const CELL_BYTES: f64 = 48.0;
 /// A patch is this many squares a side (1,536 bytes).
-pub const PATCH_QUADS: u32 = 32;
+pub(crate) const PATCH_QUADS: u32 = 32;
 /// The most patches [`patches_into`] lists.
-pub const MAX_PATCHES: usize = 2048;
+pub(crate) const MAX_PATCHES: usize = 2048;
+
+// Only `sinfld.wgsl` evaluates the ground, the pinhole and the colour; it
+// gets these, and most of the constants above, from `SinfldPass::new`.
+/// One height unit, in bytes: the scale under which the pinhole's focal
+/// length is the same both ways.
+pub(crate) const Z_PER_H: f64 = 15.36;
+/// The principal point's row (not the visible horizon: the drop bends the
+/// ground up).
+pub(crate) const HORIZON_ROW: f64 = 79.5;
+/// The far fade starts at this forward depth in steps.
+pub(crate) const J_FADE: f64 = 168.0;
+/// The march's ground is `W1 + W2 + zwave − 240`.
+pub(crate) const GROUND_OFFSET: f64 = 240.0;
+/// The colour formula: `v = h + zwave − 240 + 140 − j/8`.
+pub(crate) const COLOUR_OFFSET: f64 = 140.0;
+/// The palette's last entry smooth reaches: it clamps where classic's index
+/// wraps to the dark entries.
+pub(crate) const MAX_INDEX: f64 = 127.0;
 
 /// A patch's side in bytes.
 const PATCH_BYTES: f64 = PATCH_QUADS as f64 * CELL_BYTES;
@@ -50,13 +60,6 @@ pub(crate) const REF_H: f64 = 240.0;
 pub(crate) const ROW_UNITS: f64 = 1.2;
 pub(crate) const CENTRE_X: f64 = 160.0;
 pub(crate) const CENTRE_ROW: f64 = 100.0;
-/// The drop's slope halves past this depth (the march's double steps).
-const BAIL_HALVE: f64 = 64.0;
-/// The colour formula: `v = h + zwave − 240 + 140 − j/8`.
-const COLOUR_OFFSET: f64 = 140.0;
-/// The palette's last entry smooth reaches: it clamps where classic's index
-/// wraps to the dark entries.
-const MAX_INDEX: f64 = 127.0;
 /// The picture's top row at `sr = 0` (`docopy`'s copy destination row 70),
 /// and the rows `sr` spans to the bottom: `sr = 130` puts it at the bottom
 /// edge.
@@ -100,7 +103,7 @@ pub fn averaged(waves: &Waves) -> [Vec<f32>; 2] {
 /// words 256 apart, as rough as the raw table, jumping by up to 8/256 from
 /// one word to the next in W1 (2/256 in W2), 5% of the light, which shows as
 /// bands. The mean over the averaging window moves by at most 15/65,536 a
-/// word, and [`sample`] interpolates it between words, so the light is
+/// word, and the shader interpolates it between words, so the light is
 /// continuous. The waves lose under 2% of their slope (W1's shortest is
 /// 2,341 words long).
 pub fn slopes(tables: &[Vec<f32>; 2]) -> [Vec<f32>; 2] {
@@ -114,30 +117,6 @@ pub fn slopes(tables: &[Vec<f32>; 2]) -> [Vec<f32>; 2] {
             .collect()
     };
     [one(&tables[0]), one(&tables[1])]
-}
-
-/// A table at word `u`, linear between words, wrapping at 32,768.
-fn sample(table: &[f32], u: f64) -> f64 {
-    let u = u.rem_euclid(WORDS as f64);
-    let i = (u.floor() as usize).min(WORDS - 1);
-    let f = u - i as f64;
-    let a = f64::from(table[i]);
-    let b = f64::from(table[(i + 1) % WORDS]);
-    a + f * (b - a)
-}
-
-/// `h = W1s(P/2) + W2s(Q/2)` at table point `pq`.
-pub fn height(tables: &[Vec<f32>; 2], pq: [f64; 2]) -> f64 {
-    sample(&tables[0], pq[0] / 2.0) + sample(&tables[1], pq[1] / 2.0)
-}
-
-/// The light's `∇h` per byte in world X and Y at table point `pq`, from
-/// [`slopes`]' tables: `W1'·(1, 0) + W2'·(−sin φ, cos φ)`, the slopes per
-/// byte.
-pub fn gradient(slopes: &[Vec<f32>; 2], pq: [f64; 2]) -> [f64; 2] {
-    let d1 = sample(&slopes[0], pq[0] / 2.0) / 2.0;
-    let d2 = sample(&slopes[1], pq[1] / 2.0) / 2.0;
-    [d1 - PHI.sin() * d2, PHI.cos() * d2]
 }
 
 /// A view: the eye in world bytes (one step ahead of the cursor), the
@@ -159,39 +138,6 @@ impl Camera {
     pub fn forward(&self) -> [f64; 2] {
         [self.psi.sin(), self.psi.cos()]
     }
-}
-
-/// The march's drop `d(n)` at forward depth `n` steps (spec §4.2): one
-/// height unit a label, and past 64 a label is two steps.
-pub fn drop(n: f64) -> f64 {
-    if n <= BAIL_HALVE {
-        n
-    } else {
-        BAIL_HALVE + (n - BAIL_HALVE) / 2.0
-    }
-}
-
-/// The ground's eye-relative height in bytes for table height `h` at depth
-/// `j` steps: `15.36·(h − 240 + zwave(j) + d(j))`.
-pub fn ground_z(h: f64, j: f64) -> f64 {
-    Z_PER_H * (h - GROUND_OFFSET + zwave_f(j) + drop(j))
-}
-
-/// The pinhole: an eye-relative point at lateral `l`, forward `f` and
-/// height `z` (bytes) lands at `(x_ref, row)`: `161 + 320·l/f` and
-/// `79.5 + shift − (320/1.2)·z/f`.
-pub fn project(cam: &Camera, l: f64, f: f64, z: f64) -> (f64, f64) {
-    (
-        PRINCIPAL_X + FOCAL * l / f,
-        HORIZON_ROW + cam.shift - FOCAL / ROW_UNITS * z / f,
-    )
-}
-
-/// Smooth's palette index: `min((h + zwave(j) − 100 − j/8 + 256)/2, 127)`,
-/// clamped where classic's wraps to the dark entries.
-pub fn colour_index(h: f64, j: f64) -> f64 {
-    let v = h + zwave_f(j) - GROUND_OFFSET + COLOUR_OFFSET - j / 8.0;
-    ((v + 256.0) / 2.0).min(MAX_INDEX)
 }
 
 /// The output's bottom edge in 200-line rows under `fit_inside(320, 240)`
@@ -299,7 +245,7 @@ fn candidates_into(cam: &Camera, frame: &Framing, out: &mut Vec<[f32; 2]>) {
 mod tests {
     use super::*;
     use crate::march::dirs;
-    use crate::tables::{Waves, zwave_f};
+    use crate::tables::Waves;
     use crate::timeline::Timeline;
     use srr_core::Framing;
 
@@ -353,32 +299,6 @@ mod tests {
     }
 
     #[test]
-    fn the_projection_is_the_marchs() {
-        assert_eq!(drop(64.0), 64.0);
-        assert_eq!(drop(100.0), 82.0);
-        assert_eq!(drop(192.0), 128.0);
-        assert_eq!(drop(10.0), 10.0);
-        let cam = Camera {
-            eye: [0.0, 0.0],
-            psi: 0.0,
-            shift: 0.0,
-        };
-        // Flat bx = −200 at label 100, zwave left out.
-        let z = Z_PER_H * (-200.0 + drop(100.0));
-        let (x, row) = project(&cam, 4000.0, 16_000.0, z);
-        assert!((x - 241.0).abs() < 1e-9, "x {x}");
-        assert!((row - 109.708).abs() < 1e-9, "row {row}");
-        for f in [1.0, 160.0, 30_720.0] {
-            assert_eq!(project(&cam, 0.0, f, 0.0), (161.0, 79.5));
-        }
-        let lifted = Camera { shift: 12.5, ..cam };
-        assert_eq!(project(&lifted, 0.0, 160.0, 0.0), (161.0, 92.0));
-        // ground_z adds zwave and the drop to h − 240.
-        let want = Z_PER_H * (30.0 - 240.0 + zwave_f(100.0) + 82.0);
-        assert!((ground_z(30.0, 100.0) - want).abs() < 1e-9);
-    }
-
-    #[test]
     fn the_tables_are_averaged() {
         let s = averaged(&Waves::load());
         assert_eq!(s[0].len(), 32_768);
@@ -388,15 +308,6 @@ mod tests {
         assert_eq!(f64::from(s[1][0]), 0.664_062_5);
         assert_eq!(f64::from(s[1][1000]), 2.382_812_5);
         assert_eq!(f64::from(s[0][32_767]), 1.078_125);
-        // h = W1s(P/2) + W2s(Q/2), linear between words, wrapping.
-        let h = |p: f64, q: f64| height(&s, [p, q]);
-        let want = f64::from(s[0][1000]) + f64::from(s[1][0]);
-        assert!((h(2000.0, 0.0) - want).abs() < 1e-9);
-        let mid = 0.5 * f64::from(s[0][1000] + s[0][1001]) + f64::from(s[1][0]);
-        assert!((h(2001.0, 0.0) - mid).abs() < 1e-6);
-        assert!((h(2000.0 + 65_536.0, -65_536.0) - want).abs() < 1e-9);
-        let wrap = 0.5 * f64::from(s[0][32_767] + s[0][0]) + f64::from(s[1][0]);
-        assert!((h(65_535.0, 0.0) - wrap).abs() < 1e-6);
     }
 
     #[test]
@@ -426,21 +337,6 @@ mod tests {
         let plain = |t: usize| jump(&|i| s[t][(i + 1) % 32_768] - s[t][i]);
         assert_eq!([plain(0), plain(1)], [2048, 512]);
         assert_eq!([jump(&|i| d[0][i]), jump(&|i| d[1][i])], [15, 12]);
-        // The gradient per byte in X and Y is the height's central
-        // difference over the same window, 256 bytes each way along each
-        // table's axis: exact between words too.
-        for xy in [[1234.5, -987.25], [40_000.3, 7_777.7], [65_535.0, 3.0]] {
-            let [p, q] = to_pq(xy);
-            let g = gradient(&d, [p, q]);
-            let span = AVERAGE_WORDS as f64;
-            let d1 = (height(&s, [p + span, q]) - height(&s, [p - span, q])) / (2.0 * span);
-            let d2 = (height(&s, [p, q + span]) - height(&s, [p, q - span])) / (2.0 * span);
-            let want = [d1 - PHI.sin() * d2, PHI.cos() * d2];
-            assert!(
-                (g[0] - want[0]).abs() < 1e-9 && (g[1] - want[1]).abs() < 1e-9,
-                "{g:?} not {want:?}"
-            );
-        }
         // The waves keep their slope: the steepest is 0.84 (W1, whose
         // plain difference is mostly its roughness) and 0.96 (W2) of the
         // plain difference's steepest.
@@ -456,15 +352,6 @@ mod tests {
     }
 
     #[test]
-    fn the_colour_index_clamps_where_classic_wraps() {
-        assert_eq!(colour_index(0.0, 0.0), 78.0);
-        // Classic's `dl` here is 0: v = 0 wraps.
-        assert_eq!(colour_index(100.0, 0.0), 127.0);
-        let want = (-50.0 + zwave_f(40.0) - 100.0 - 5.0 + 256.0) / 2.0;
-        assert!((colour_index(-50.0, 40.0) - want).abs() < 1e-12);
-    }
-
-    #[test]
     fn every_shot_lists_at_most_512_patches() {
         let timeline = Timeline::new();
         for (width, height) in [(320, 180), (180, 320), (3840, 2160), (2160, 3840)] {
@@ -472,6 +359,7 @@ mod tests {
             let mut most = 0;
             for k in 0..timeline.shots().len() {
                 let state = crate::timeline::SinfldState {
+                    style: srr_core::Style::Smooth,
                     picture: Some(k as f64),
                     sr: 0.0,
                 };

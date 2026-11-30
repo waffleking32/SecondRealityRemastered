@@ -169,21 +169,21 @@ pub fn classic(waves: &Waves, shot: &Shot, grid: &Grid) -> Vec<u8> {
     out
 }
 
-/// The 320-pixel frame: each cell doubled horizontally (the port's
-/// `compose` of `docopy`'s plane pairs).
-pub fn to_320(cells: &[u8], grid: &Grid) -> Vec<u8> {
-    assert_eq!(cells.len(), grid.cols as usize * grid.rows as usize);
-    cells.iter().flat_map(|&c| [c, c]).collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::replay::{RISE_FIRST, Shot, replay, shown, tick};
     use crate::tables::Waves;
-    use sha2::{Digest, Sha256};
     use srr_core::Framing;
+    use srr_gpu::golden::sha256_hex;
     use std::sync::OnceLock;
+
+    /// The 320-pixel frame: each cell doubled horizontally (the port's
+    /// `compose` of `docopy`'s plane pairs).
+    fn to_320(cells: &[u8], grid: &Grid) -> Vec<u8> {
+        assert_eq!(cells.len(), grid.cols as usize * grid.rows as usize);
+        cells.iter().flat_map(|&c| [c, c]).collect()
+    }
 
     fn waves() -> &'static Waves {
         static W: OnceLock<Waves> = OnceLock::new();
@@ -257,11 +257,7 @@ mod tests {
             };
             let frame = to_320(&c, &g);
             assert_eq!(frame.len(), 64_000);
-            let hex: String = Sha256::digest(&frame)
-                .iter()
-                .map(|b| format!("{b:02x}"))
-                .collect();
-            assert_eq!(hex, want, "tick {t}");
+            assert_eq!(sha256_hex(&frame), want, "tick {t}");
         }
     }
 
