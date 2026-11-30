@@ -33,6 +33,25 @@ impl Kind {
     pub const fn last_tick(self) -> i64 {
         self.duration_ticks() - 1
     }
+
+    /// `ticks` clamped to [0, the last whole tick], so the last frame holds after the end; NaN
+    /// is 0.
+    pub fn clamp_ticks(self, ticks: f64) -> f64 {
+        if ticks.is_nan() {
+            0.0
+        } else {
+            ticks.clamp(0.0, self.last_tick() as f64)
+        }
+    }
+
+    /// The part's name, which is also its art slot's.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Kind::Beg => "beglogo",
+            Kind::Jp => "jplogo",
+            Kind::End => "endlogo",
+        }
+    }
 }
 
 /// BEGLOGO's or ENDLOGO's palette at a time. The classic DAC is carried

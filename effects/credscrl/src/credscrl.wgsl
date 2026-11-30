@@ -11,27 +11,18 @@
 // are 6-bit display values, formed and blended in display units, then decoded
 // (`srgb_decode(v/63)`, prepended by `srr_gpu::with_wgsl`).
 
-const ROW_UNITS: f32 = 1.2;
-// TECHNO's tie nudge for classic's cell floors: a pixel centre exactly on a cell edge goes
-// to the same cell on every GPU.
+// `pass.rs` prepends the constants it shares with this shader: ROW_UNITS; CRED's picture
+// (PICTURE_W × PICTURE_H pixels, its left edge PICTURE_LEFT and height PICTURE_UNITS_H in
+// units, its indices COLOUR_OFFSET below the palette's), caption plane (CAPTION_W ×
+// CAPTION_ROWS), HOLD_SPLIT (the row where the caption starts at the hold) and SCREEN_CENTRE;
+// ENDSCRL's ROW_WORDS (a packed row's `u32`s), width ENDSCRL_W and TEXT_GREY (the brightest
+// grey, 6-bit).
+
+// A pixel centre exactly on a cell edge goes to the same cell on every GPU (as
+// `effects/techno/src/pass.rs`'s TIE_BIAS).
 const TIE_BIAS: f32 = 1.0 / 256.0;
-
-// CRED.
-const PICTURE_W: i32 = 160;
-const PICTURE_H: i32 = 100;
-const PICTURE_LEFT: i32 = 80;
-const COLOUR_OFFSET: u32 = 16u;
-const CAPTION_W: i32 = 320;
-const CAPTION_ROWS: i32 = 100;
-const HOLD_SPLIT: i32 = 100;
-const PICTURE_UNITS_H: f32 = 120.0;
+// The caption's white, 6-bit.
 const CAPTION_WHITE: f32 = 63.0;
-const SCREEN_CENTRE: vec2<f32> = vec2<f32>(160.0, 120.0);
-
-// ENDSCRL.
-const ROW_WORDS: i32 = 40;
-const ENDSCRL_W: i32 = 640;
-const TEXT_GREY: f32 = 60.0;
 
 struct U {
     // Output pixel to units: kx, ky, cx, cy.

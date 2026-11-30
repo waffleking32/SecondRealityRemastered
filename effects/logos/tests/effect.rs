@@ -1,10 +1,10 @@
-//! The three `Logo` effects: driven through `Effect`, into a 4-sample
+//! The three `Logo` effects: driven through `Effect`, into a `SAMPLES`-sample
 //! target as the player and export create it.
 
 use logos::Logo;
 use srr_core::{Effect, Style};
 use srr_gpu::golden::render_effect;
-use srr_gpu::{SAMPLES, golden, require_adapter};
+use srr_gpu::{golden, require_adapter};
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 /// A part's constructor.
@@ -15,7 +15,6 @@ const MAKERS: [Make; 3] = [Logo::beglogo, Logo::jplogo, Logo::endlogo];
 #[test]
 fn rendering_is_a_pure_function_of_time() {
     let Some(gpu) = require_adapter() else { return };
-    assert_eq!(SAMPLES, 4);
     let cases: [(Make, f64); 2] = [(Logo::jplogo, 300.5), (Logo::endlogo, 560.5)];
     for (make, at) in cases {
         for style in Style::ALL {

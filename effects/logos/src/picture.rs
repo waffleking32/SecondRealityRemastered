@@ -19,7 +19,7 @@ pub const WIDTH: usize = 320;
 pub const HEIGHT: usize = 400;
 
 /// JPLOGO's crop (`jplogo.rs` `CROP_LEFT`, `CROP_WIDTH`): columns 70–253.
-const CROP_LEFT: usize = 70;
+pub(crate) const CROP_LEFT: usize = 70;
 const CROP_WIDTH: usize = 184;
 /// The strip's width: the crop plus the synthetic white border byte.
 pub const STRIP_WIDTH: usize = CROP_WIDTH + 1;

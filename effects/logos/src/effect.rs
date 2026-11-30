@@ -7,6 +7,7 @@
 
 use srr_core::{Effect, Framing, Style, Time};
 use srr_gpu::{Gpu, Target};
+use srr_picture::art;
 
 use crate::fade::{self, Part};
 use crate::nuts_pass::NutsPass;
@@ -78,7 +79,7 @@ impl Logo {
             .expect("the LOGOS pictures are embedded and decode");
             Draw::Pass(Box::new((
                 Timeline::new(kind, &picture),
-                LogoPass::new(gpu, kind, &picture, style),
+                LogoPass::new(gpu, kind, &picture, style, art::lookup(kind.name())),
             )))
         })
     }

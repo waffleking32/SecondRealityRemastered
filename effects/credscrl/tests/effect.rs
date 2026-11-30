@@ -1,10 +1,10 @@
-//! The `Cred` and `Endscrl` effects: driven through `Effect`, into a 4-sample target as the
-//! player and export create it.
+//! The `Cred` and `Endscrl` effects: driven through `Effect`, into a `SAMPLES`-sample target as
+//! the player and export create it.
 
 use credscrl::{Cred, Endscrl};
 use srr_core::{Effect, Style};
 use srr_gpu::golden::render_effect;
-use srr_gpu::{Gpu, SAMPLES, golden, require_adapter};
+use srr_gpu::{Gpu, golden, require_adapter};
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 
@@ -19,7 +19,6 @@ fn make(name: &str, style: Style) -> Box<dyn Effect<Gpu>> {
 #[test]
 fn rendering_is_a_pure_function_of_time() {
     let Some(gpu) = require_adapter() else { return };
-    assert_eq!(SAMPLES, 4);
     let cases = [
         ("cred", 3300.5, [0.0, 200.0, 7000.0]),
         ("endscrl", 5000.5, [0.0, 22000.0, 100.0]),

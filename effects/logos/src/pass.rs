@@ -23,8 +23,8 @@ use srr_picture::{
 
 use crate::backdrop;
 use crate::fade::{self, FadeC, Kind as FadeKind};
-use crate::jelly::{ROW_MIN, ROWS};
-use crate::picture::{self, HEIGHT, Picture, STRIP_BORDER, WIDTH};
+use crate::jelly::{REST_WIDTH, ROW_MIN, ROWS};
+use crate::picture::{self, CROP_LEFT, HEIGHT, Picture, STRIP_BORDER, STRIP_WIDTH, WIDTH};
 use crate::timeline::{JellyState, Kind, LogoState, PictureFade};
 
 /// The reference screen, 320 × 240 units (a 320×400 row is 0.6 units).
@@ -56,6 +56,18 @@ const TABLE: f32 = 1.0;
 type Uniforms = [[f32; 4]; SLOTS];
 
 /// JPLOGO's frame in units: its fitted extent `(ew, eh)` and the unit at the
+/// `logos.wgsl`'s constants that the CPU side defines.
+fn shader_prelude() -> String {
+    format!(
+        "const ROW_UNITS: f32 = {:?};\nconst ROW_MIN: i32 = {ROW_MIN};\nconst ROWS: i32 = {ROWS};\n\
+         const REST_WIDTH: i32 = {REST_WIDTH};\nconst STRIP_WIDTH: i32 = {STRIP_WIDTH};\n\
+         const STRIP_BYTES: f32 = {STRIP_WIDTH}.0;\nconst STRIP_HEIGHT: f32 = {HEIGHT}.0;\n\
+         const STRIP_LEFT: f32 = {CROP_LEFT}.0;\n\
+         const PICTURE_SIZE: vec2<f32> = vec2<f32>({WIDTH}.0, {HEIGHT}.0);\n",
+        ROW_UNITS as f32,
+    )
+}
+
 /// output's top edge (spec §4.1).
 ///
 /// - Classic: the output's bottom edge is unit 240 (row 400, the floor), as
@@ -225,22 +237,18 @@ struct SmoothPicture {
 }
 
 impl SmoothPicture {
-    /// Decodes `kind`'s whole painting (BEGLOGO's is `picture` itself), or
-    /// loads its bundled art, under the held fade.
-    fn new(gpu: &Gpu, kind: Kind, picture: &Picture) -> SmoothPicture {
-        let (name, whole) = match kind {
-            Kind::Jp => (
-                "jplogo",
-                picture::jplogo().expect("JPLOGO's painting is embedded and decodes"),
-            ),
-            _ => ("beglogo", picture.clone()),
+    /// Decodes `kind`'s whole painting (BEGLOGO's is `picture` itself) under the held fade,
+    /// or loads `art`, its replacement art.
+    fn new(gpu: &Gpu, kind: Kind, picture: &Picture, art: Option<&[u8]>) -> SmoothPicture {
+        let name = kind.name();
+        let whole = match kind {
+            Kind::Jp => picture::jplogo().expect("JPLOGO's painting is embedded and decodes"),
+            _ => picture.clone(),
         };
         let size = (WIDTH as u32, HEIGHT as u32);
-        let art = art::lookup(name).map(|png| {
+        let art = art.map(|png| {
             PictureTexture::from_art(gpu, png, size, false, art::allowed_scales(name))
-                .unwrap_or_else(|e| {
-                    panic!("assets/art/{name}.png (bundled replacement art) is unusable: {e:#}")
-                })
+                .unwrap_or_else(|e| panic!("{name}'s replacement art is unusable: {e:#}"))
         });
         let smooth = SmoothPicture {
             enhancer: PictureDecoder::new(gpu),
@@ -308,16 +316,27 @@ impl LogoPass {
     /// Builds the pipeline and uploads `picture` (the part's 320×400
     /// picture, or JPLOGO's 185×400 strip) as an `R8Uint` texture, for
     /// drawing in `style`. Smooth BEGLOGO and JPLOGO also decode their smooth
-    /// picture (JPLOGO's is the whole painting, [`picture::jplogo`]) and
-    /// smooth JPLOGO builds its backdrop; elsewhere the pass binds 1×1
-    /// stand-ins it never reads. ENDLOGO's pass draws in classic only
-    /// (smooth ENDLOGO is the nuts).
-    pub fn new(gpu: &Gpu, kind: Kind, picture: &Picture, style: Style) -> LogoPass {
+    /// picture (JPLOGO's is the whole painting, [`picture::jplogo`]), or load
+    /// `art` (a PNG replacing it; the player passes the bundled art,
+    /// [`art::lookup`]), and smooth JPLOGO builds its backdrop; elsewhere the
+    /// pass binds 1×1 stand-ins it never reads. ENDLOGO's pass draws in
+    /// classic only: smooth ENDLOGO is the nuts ([`crate::nuts_pass`]).
+    pub fn new(
+        gpu: &Gpu,
+        kind: Kind,
+        picture: &Picture,
+        style: Style,
+        art: Option<&[u8]>,
+    ) -> LogoPass {
+        assert!(
+            !(kind == Kind::End && style == Style::Smooth),
+            "smooth ENDLOGO is drawn by NutsPass"
+        );
         let device = &gpu.device;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("logos"),
             source: wgpu::ShaderSource::Wgsl(
-                srr_picture::shader_source(include_str!("logos.wgsl")).into(),
+                srr_picture::shader_source(&(shader_prelude() + include_str!("logos.wgsl"))).into(),
             ),
         });
         let params = device.create_buffer(&wgpu::BufferDescriptor {
@@ -335,8 +354,7 @@ impl LogoPass {
             bytemuck::cast_slice(&vec![[-1i32, 0]; ROWS]),
         );
         let view = index_texture(gpu, "logos picture", picture);
-        let smooth = (style == Style::Smooth && kind != Kind::End)
-            .then(|| SmoothPicture::new(gpu, kind, picture));
+        let smooth = (style == Style::Smooth).then(|| SmoothPicture::new(gpu, kind, picture, art));
         let runs = u32::from(smooth.as_ref().is_some_and(|s| !s.is_art));
         let backdrop = match (kind, style) {
             (Kind::Jp, Style::Smooth) => backdrop::build(picture),
@@ -444,8 +462,9 @@ impl LogoPass {
         self.runs
     }
 
-    /// Draws `state`, taken in the pass's style, over the whole of
-    /// `target.view` (single-sample).
+    /// Draws `state` over the whole of `target.view` (single-sample). `state`
+    /// comes from [`Timeline::at`](crate::timeline::Timeline::at) in the
+    /// pass's own style.
     ///
     /// The uniforms, palette and rows are written with `queue.write_buffer`,
     /// so draw at most once per submitted encoder.
@@ -480,7 +499,7 @@ impl LogoPass {
                 let smooth = self
                     .smooth
                     .as_mut()
-                    .expect("a smooth BEGLOGO pass has its smooth picture");
+                    .expect("a smooth picture state needs a pass built for Style::Smooth");
                 // Only BEGLOGO's picture fades: JPLOGO's state is the jelly.
                 if !smooth.is_art && *f != smooth.last_fade {
                     let pal = fade::smooth_palette(&smooth.whole, *f);

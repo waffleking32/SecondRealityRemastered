@@ -480,8 +480,8 @@ impl NutsPass {
         }
     }
 
-    /// The edge pass's count of edge pixels for the current size and the slots it had (test
-    /// support: blocks on a readback).
+    /// The edge pass's count of edge pixels for the current size and the slots it had, `None`
+    /// before the first draw (test support: blocks on a readback).
     pub fn edge_count(&self, gpu: &Gpu) -> Option<(u32, u64)> {
         let g = self.geometry.as_ref()?;
         let staging = gpu.device.create_buffer(&wgpu::BufferDescriptor {
@@ -503,7 +503,9 @@ impl NutsPass {
                 timeout: None,
             })
             .expect("poll");
-        rx.recv().ok()?.ok()?;
+        rx.recv()
+            .expect("the edge count's map callback ran")
+            .expect("the edge count maps");
         let count = {
             let view = staging.get_mapped_range(..).expect("mapped range");
             u32::from_le_bytes([view[0], view[1], view[2], view[3]])

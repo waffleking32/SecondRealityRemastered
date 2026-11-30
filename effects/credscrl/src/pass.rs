@@ -31,7 +31,7 @@ use crate::cred::{
     self, CAPTION_LINES, Credits, LINE_LEN, PICTURE_COLOUR_OFFSET, PICTURE_HEIGHT, PICTURE_WIDTH,
     ROW_UNITS, Screen, TEXT_CENTRE, TEXT_FIRST_LINE, TEXT_LINE_STEP,
 };
-use crate::endscrl::{self, Scroller};
+use crate::endscrl::{self, GREYS, Scroller};
 use crate::glyphs;
 use crate::image::SCREEN_COUNT;
 use crate::strip::ADVANCE_GAP;
@@ -55,6 +55,27 @@ const ROW_WORDS: usize = endscrl::FRAME_WIDTH / 16;
 
 /// The coverage target's format.
 const COVERAGE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
+/// `credscrl.wgsl`'s constants that the CPU side defines.
+fn shader_prelude() -> String {
+    format!(
+        "const ROW_UNITS: f32 = {:?};\nconst PICTURE_W: i32 = {PICTURE_WIDTH};\n\
+         const PICTURE_H: i32 = {PICTURE_HEIGHT};\nconst PICTURE_LEFT: i32 = {};\n\
+         const PICTURE_UNITS_H: f32 = {:?};\nconst COLOUR_OFFSET: u32 = {PICTURE_COLOUR_OFFSET}u;\n\
+         const CAPTION_W: i32 = {LINE_LEN};\nconst CAPTION_ROWS: i32 = {CAPTION_PLANE_ROWS};\n\
+         const HOLD_SPLIT: i32 = {};\nconst SCREEN_CENTRE: vec2<f32> = vec2<f32>({:?}, {:?});\n\
+         const ROW_WORDS: i32 = {ROW_WORDS};\nconst ENDSCRL_W: i32 = {};\n\
+         const TEXT_GREY: f32 = {}.0;\n",
+        ROW_UNITS as f32,
+        PICTURE_LEFT as i32,
+        (PICTURE_HEIGHT as f64 * ROW_UNITS) as f32,
+        HOLD_SPLIT as i32,
+        CRED_CENTRE.0 as f32,
+        CRED_CENTRE.1 as f32,
+        endscrl::FRAME_WIDTH,
+        GREYS[3],
+    )
+}
+
 /// The composites' group for the coverage target.
 const COVERAGE_GROUP: u32 = 1;
 /// The decoded picture's texture binding in group 0 (its sampler follows).
@@ -337,7 +358,8 @@ impl Core {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some(label),
             source: wgpu::ShaderSource::Wgsl(
-                srr_picture::shader_source(include_str!("credscrl.wgsl")).into(),
+                srr_picture::shader_source(&(shader_prelude() + include_str!("credscrl.wgsl")))
+                    .into(),
             ),
         });
         let params = device.create_buffer(&wgpu::BufferDescriptor {

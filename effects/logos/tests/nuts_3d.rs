@@ -40,7 +40,7 @@ fn classic_draws_the_picture() {
     let Some(gpu) = require_adapter() else { return };
     let pic = picture::endlogo().unwrap();
     let timeline = Timeline::new(Kind::End, &pic);
-    let mut pass = LogoPass::new(&gpu, Kind::End, &pic, Style::Classic);
+    let mut pass = LogoPass::new(&gpu, Kind::End, &pic, Style::Classic, None);
     let mut effect = Logo::endlogo(Style::Classic);
     for (w, h) in SHAPES {
         let frame = Framing::new(w, h);
@@ -187,10 +187,10 @@ fn draw_pass(gpu: &Gpu, pass: &mut NutsPass, t: f64, w: u32, h: u32) -> Vec<u8> 
     })
 }
 
-/// Every frame marches its own geometry from its own camera. Two ticks in the
-/// hold give different silhouettes (the pixels that are black in one frame and not in the
-/// other: the nuts moved); the same tick drawn twice, and after another tick in between, gives
-/// the same bytes.
+/// Every frame marches its own geometry from its own camera: two ticks in the hold give
+/// different silhouettes (the pixels that are black in one frame and not in the other: the nuts
+/// moved). That a frame depends on its tick alone is `tests/effect.rs`'s
+/// `rendering_is_a_pure_function_of_time`.
 #[test]
 fn each_frame_has_its_own_geometry() {
     let Some(gpu) = require_adapter() else { return };
@@ -198,16 +198,12 @@ fn each_frame_has_its_own_geometry() {
     let (w, h) = (320, 180);
     let a = draw_pass(&gpu, &mut pass, 200.0, w, h);
     let b = draw_pass(&gpu, &mut pass, 500.0, w, h);
-    let again = draw_pass(&gpu, &mut pass, 200.0, w, h);
-    assert_eq!(a, again, "the same tick twice");
     let lit = |v: &[u8], i: usize| v[4 * i..4 * i + 3].iter().any(|&c| c > 0);
     let moved = (0..(w * h) as usize)
         .filter(|&i| lit(&a, i) != lit(&b, i))
         .count();
     eprintln!("silhouette pixels that changed from tick 200 to 500: {moved}");
     assert!(moved > 200, "{moved}");
-    let mut fresh = NutsPass::new(&gpu);
-    assert_eq!(a, draw_pass(&gpu, &mut fresh, 200.0, w, h), "a fresh pass");
 }
 
 /// The edge buffer never runs out: at the goldens' sizes, the common window sizes and 4K, in

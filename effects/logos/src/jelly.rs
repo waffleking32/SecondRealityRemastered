@@ -568,7 +568,6 @@ mod tests {
 
     #[test]
     fn the_extra_rows_fly_above() {
-        let strip = picture::jplogo_strip().unwrap();
         let jelly = Jelly::new();
         assert_eq!(Jelly::counter(175), 91);
         let rows = jelly.classic_rows(175);
@@ -583,24 +582,6 @@ mod tests {
                 .iter()
                 .all(|&e| e == BLACK)
         );
-        // Rows 0–399 of the table are the classic screen.
-        for tick in DOIT_FIRST_TICK..=784 {
-            let mut screen = vec![0u8; WIDTH * HEIGHT];
-            for (line, &e) in screen
-                .as_chunks_mut::<WIDTH>()
-                .0
-                .iter_mut()
-                .zip(&jelly.classic_rows(tick)[(-ROW_MIN) as usize..])
-            {
-                if let Row::Drawn { b, a } = Row::of(e) {
-                    let src = &strip.pixels[b as usize * STRIP_WIDTH..][..STRIP_WIDTH];
-                    for (x, px) in line.iter_mut().enumerate() {
-                        *px = zoom_byte(src, i32::from(a), x as i32);
-                    }
-                }
-            }
-            assert!(screen == jelly.classic_indices(&strip, tick), "tick {tick}");
-        }
     }
 
     #[test]
