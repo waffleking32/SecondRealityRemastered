@@ -93,24 +93,18 @@ impl Effect<Gpu> for Logo {
 
     fn render(&mut self, gpu: &Gpu, target: &Target, t: &Time, frame: &Framing) {
         let (style, kind) = (self.style, self.kind);
-        let mut enc = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some(kind.name()),
-            });
-        match self.ensure(gpu) {
+        gpu.submit(kind.name(), |enc| match self.ensure(gpu) {
             Draw::Pass(built) => {
                 let (tl, pass) = &mut **built;
                 let state = tl.at(t.ticks(), style);
-                pass.draw(gpu, &mut enc, target, &state, frame);
+                pass.draw(gpu, enc, target, &state, frame);
             }
             Draw::Nuts(nuts) => {
                 let tick = kind.clamp_ticks(t.ticks());
                 let fade = fade::smooth_c(Part::End, tick);
-                nuts.draw(gpu, &mut enc, target, fade, tick, frame);
+                nuts.draw(gpu, enc, target, fade, tick, frame);
             }
-        }
-        gpu.queue.submit([enc.finish()]);
+        });
     }
 
     fn duration(&self) -> Time {

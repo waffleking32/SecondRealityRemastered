@@ -47,6 +47,16 @@ impl Gpu {
         Self::open(instance, Some(surface))
     }
 
+    /// Records `record` into a new command encoder labelled `label` and submits it at once.
+    pub fn submit<R>(&self, label: &str, record: impl FnOnce(&mut wgpu::CommandEncoder) -> R) -> R {
+        let mut enc = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some(label) });
+        let out = record(&mut enc);
+        self.queue.submit([enc.finish()]);
+        out
+    }
+
     /// The largest width or height a texture, and so a [`crate::Target`], may have here.
     pub fn max_texture_side(&self) -> u32 {
         self.device.limits().max_texture_dimension_2d

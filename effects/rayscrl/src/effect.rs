@@ -55,13 +55,9 @@ impl Effect<Gpu> for Rayscrl {
         let (tl, pass) = self.ensure(gpu);
         // `at` clamps to [0, 2052], so the last frame holds after the end.
         let state = tl.at(t.ticks(), style);
-        let mut enc = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("rayscrl"),
-            });
-        pass.draw(gpu, &mut enc, target, tl, &state, frame);
-        gpu.queue.submit([enc.finish()]);
+        gpu.submit("rayscrl", |enc| {
+            pass.draw(gpu, enc, target, tl, &state, frame)
+        });
     }
 
     fn duration(&self) -> Time {

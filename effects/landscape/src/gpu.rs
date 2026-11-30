@@ -312,16 +312,12 @@ fn band_and_canvas(
         "the sky grid's size"
     );
     assert_eq!(canvas.gains.len(), EXTEND, "the ground gains");
-    let mut enc = gpu
-        .device
-        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("landscape canvas"),
-        });
-    let band = band.unwrap_or_else(|| decode_band(gpu, &mut enc, enhancer, panorama, canvas));
-    let canvas_tex = compose_canvas(gpu, &mut enc, canvas, palette, &band);
-    enhancer.mips(gpu, &mut enc, &canvas_tex);
-    gpu.queue.submit([enc.finish()]);
-    (band, canvas_tex)
+    gpu.submit("landscape canvas", |enc| {
+        let band = band.unwrap_or_else(|| decode_band(gpu, enc, enhancer, panorama, canvas));
+        let canvas_tex = compose_canvas(gpu, enc, canvas, palette, &band);
+        enhancer.mips(gpu, enc, &canvas_tex);
+        (band, canvas_tex)
+    })
 }
 
 /// The stars on the GPU ([`upload_stars`]).

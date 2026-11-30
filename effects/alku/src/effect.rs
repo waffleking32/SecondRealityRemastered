@@ -45,13 +45,9 @@ impl Effect<Gpu> for Alku {
         let state = timeline::at(t.ticks(), style);
         let xform = landscape::band_transform(frame);
         let pass = self.ensure(gpu);
-        let mut enc = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("alku"),
-            });
-        pass.draw(gpu, &mut enc, target, &state, xform, style);
-        gpu.queue.submit([enc.finish()]);
+        gpu.submit("alku", |enc| {
+            pass.draw(gpu, enc, target, &state, xform, style)
+        });
     }
 
     fn duration(&self) -> Time {

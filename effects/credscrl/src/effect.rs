@@ -74,13 +74,7 @@ impl Effect<Gpu> for Cred {
             Style::Smooth => cred::smooth_state(t.ticks()),
         };
         let (_, pass) = self.ensure(gpu);
-        let mut enc = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("cred"),
-            });
-        pass.draw(gpu, &mut enc, target, &state, frame);
-        gpu.queue.submit([enc.finish()]);
+        gpu.submit("cred", |enc| pass.draw(gpu, enc, target, &state, frame));
     }
 
     fn duration(&self) -> Time {
@@ -130,13 +124,7 @@ impl Effect<Gpu> for Endscrl {
             Style::Smooth => endscrl::smooth_steps(t.ticks()),
         };
         let (_, pass) = self.ensure(gpu);
-        let mut enc = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("endscrl"),
-            });
-        pass.draw(gpu, &mut enc, target, steps, frame);
-        gpu.queue.submit([enc.finish()]);
+        gpu.submit("endscrl", |enc| pass.draw(gpu, enc, target, steps, frame));
     }
 
     fn duration(&self) -> Time {

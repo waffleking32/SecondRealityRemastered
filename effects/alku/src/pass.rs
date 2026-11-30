@@ -369,16 +369,9 @@ impl AlkuPass {
         let p = Params::new(state, xform, size, Style::Smooth);
         gpu.queue
             .write_buffer(&self.params, 0, bytemuck::bytes_of(&p));
-        let mut enc = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("alku coverage"),
-            });
-        let texture = self
-            .glyph_coverage(gpu, &mut enc, size, block)
-            .texture
-            .clone();
-        gpu.queue.submit([enc.finish()]);
+        let texture = gpu.submit("alku coverage", |enc| {
+            self.glyph_coverage(gpu, enc, size, block).texture.clone()
+        });
         srr_gpu::read_f16(gpu, &texture, 0).2
     }
 

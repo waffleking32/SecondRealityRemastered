@@ -41,13 +41,9 @@ impl Effect<Gpu> for Sinfld {
         let (timeline, pass) = self.ensure(gpu);
         // `Timeline::at` holds its last instant (the cleared page) past the end.
         let state = timeline.at(t.ticks(), style);
-        let mut enc = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("3dsinfld"),
-            });
-        pass.draw(gpu, &mut enc, target, timeline, &state, frame);
-        gpu.queue.submit([enc.finish()]);
+        gpu.submit("3dsinfld", |enc| {
+            pass.draw(gpu, enc, target, timeline, &state, frame)
+        });
     }
 
     fn duration(&self) -> Time {

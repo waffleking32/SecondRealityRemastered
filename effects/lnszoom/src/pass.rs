@@ -494,24 +494,20 @@ fn decode_face(gpu: &Gpu) -> PictureTexture {
     let view = index.create_view(&Default::default());
     let enhancer = PictureDecoder::new(gpu);
     let face = PictureTexture::new(gpu, size);
-    let mut enc = gpu
-        .device
-        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("lnszoom decode"),
-        });
-    enhancer.run(
-        gpu,
-        &mut enc,
-        &Input {
-            index: &view,
-            size,
-            mask: MaskRule::None,
-            cutout: false,
-        },
-        &Palette::from_6bit(&data().palette),
-        &face,
-    );
-    gpu.queue.submit([enc.finish()]);
+    gpu.submit("lnszoom decode", |enc| {
+        enhancer.run(
+            gpu,
+            enc,
+            &Input {
+                index: &view,
+                size,
+                mask: MaskRule::None,
+                cutout: false,
+            },
+            &Palette::from_6bit(&data().palette),
+            &face,
+        )
+    });
     face
 }
 

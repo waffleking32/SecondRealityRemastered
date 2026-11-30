@@ -260,13 +260,7 @@ impl<K: Copy + PartialEq> SmoothTroll<K> {
             stage_sampler: stage::sampler(gpu, "troll stage"),
         };
         if out.key.is_some() {
-            let mut enc = gpu
-                .device
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("troll decode"),
-                });
-            out.decode(gpu, &mut enc, palette);
-            gpu.queue.submit([enc.finish()]);
+            gpu.submit("troll decode", |enc| out.decode(gpu, enc, palette));
         }
         out
     }

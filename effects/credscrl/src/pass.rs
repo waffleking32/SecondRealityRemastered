@@ -991,24 +991,20 @@ impl CredPass {
             ..Default::default()
         });
         let out = PictureTexture::new(gpu, size);
-        let mut enc = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("cred decode"),
-            });
-        enhancer.run(
-            gpu,
-            &mut enc,
-            &Input {
-                index: &layer,
-                size,
-                mask: MaskRule::Green,
-                cutout: true,
-            },
-            &Palette::from_6bit(&self.shared.screens[s].palette).shifted(PICTURE_COLOUR_OFFSET),
-            &out,
-        );
-        gpu.queue.submit([enc.finish()]);
+        gpu.submit("cred decode", |enc| {
+            enhancer.run(
+                gpu,
+                enc,
+                &Input {
+                    index: &layer,
+                    size,
+                    mask: MaskRule::Green,
+                    cutout: true,
+                },
+                &Palette::from_6bit(&self.shared.screens[s].palette).shifted(PICTURE_COLOUR_OFFSET),
+                &out,
+            )
+        });
         out
     }
 

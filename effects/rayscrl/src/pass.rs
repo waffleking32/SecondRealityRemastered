@@ -276,22 +276,20 @@ impl RayscrlPass {
         // Smooth's strip, decoded once: the palette never changes (the fade
         // is applied to the final colour).
         let strip_enhanced = PictureTexture::new(gpu, (STRIP_WIDTH as u32, STRIP_ROWS as u32));
-        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("rayscrl strip decode"),
+        gpu.submit("rayscrl strip decode", |enc| {
+            PictureDecoder::new(gpu).run(
+                gpu,
+                enc,
+                &Input {
+                    index: &font,
+                    size: (STRIP_WIDTH as u32, STRIP_ROWS as u32),
+                    mask: MaskRule::IndexIsNot(0),
+                    cutout: true,
+                },
+                &Palette::from_6bit(&data.pal),
+                &strip_enhanced,
+            )
         });
-        PictureDecoder::new(gpu).run(
-            gpu,
-            &mut enc,
-            &Input {
-                index: &font,
-                size: (STRIP_WIDTH as u32, STRIP_ROWS as u32),
-                mask: MaskRule::IndexIsNot(0),
-                cutout: true,
-            },
-            &Palette::from_6bit(&data.pal),
-            &strip_enhanced,
-        );
-        gpu.queue.submit([enc.finish()]);
         // Clamping: past the strip's edges the shader's own coverage is 0.
         let strip_sampler = srr_picture::picture_sampler(gpu, "rayscrl strip");
 

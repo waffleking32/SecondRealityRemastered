@@ -46,13 +46,7 @@ impl Effect<Gpu> for Ddstars {
         let (timeline, pass) = self.ensure(gpu);
         // `Timeline::at` holds its last instant (5,169.999) past the end.
         let state = timeline.at(t.ticks(), style);
-        let mut enc = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("ddstars"),
-            });
-        pass.draw(gpu, &mut enc, target, &state, frame);
-        gpu.queue.submit([enc.finish()]);
+        gpu.submit("ddstars", |enc| pass.draw(gpu, enc, target, &state, frame));
     }
 
     fn duration(&self) -> Time {

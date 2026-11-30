@@ -39,13 +39,9 @@ impl Effect<Gpu> for Tunneli {
         let pass = self.ensure(gpu);
         // `rings_at` holds the last tick, `veke`, after the end.
         let dots = dots(&rings_at(t.ticks(), style), style);
-        let mut enc = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("tunneli"),
-            });
-        pass.draw(gpu, &mut enc, target, &dots, frame, style);
-        gpu.queue.submit([enc.finish()]);
+        gpu.submit("tunneli", |enc| {
+            pass.draw(gpu, enc, target, &dots, frame, style)
+        });
     }
 
     fn duration(&self) -> Time {

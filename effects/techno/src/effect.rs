@@ -45,13 +45,9 @@ impl Effect<Gpu> for Techno {
         let style = self.style;
         let (timeline, pass) = self.ensure(gpu);
         let scene = timeline.at(t.ticks(), style);
-        let mut enc = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("techno"),
-            });
-        pass.draw(gpu, &mut enc, target, &scene, frame, style);
-        gpu.queue.submit([enc.finish()]);
+        gpu.submit("techno", |enc| {
+            pass.draw(gpu, enc, target, &scene, frame, style)
+        });
     }
 
     fn duration(&self) -> Time {

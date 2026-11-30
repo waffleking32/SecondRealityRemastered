@@ -40,11 +40,9 @@ impl Effect<Gpu> for Pam {
         let style = self.style;
         let xform = landscape::band_transform(frame);
         let pass = self.ensure(gpu);
-        let mut enc = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("pam") });
-        pass.draw(gpu, &mut enc, target, t.ticks(), style, xform);
-        gpu.queue.submit([enc.finish()]);
+        gpu.submit("pam", |enc| {
+            pass.draw(gpu, enc, target, t.ticks(), style, xform)
+        });
     }
 
     fn duration(&self) -> Time {

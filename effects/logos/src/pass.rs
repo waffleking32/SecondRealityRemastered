@@ -263,13 +263,9 @@ impl SmoothPicture {
             },
         };
         if !smooth.is_art {
-            let mut enc = gpu
-                .device
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("logos decode"),
-                });
-            smooth.decode(gpu, &mut enc, &PicPalette::from_6bit(&smooth.whole.palette));
-            gpu.queue.submit([enc.finish()]);
+            gpu.submit("logos decode", |enc| {
+                smooth.decode(gpu, enc, &PicPalette::from_6bit(&smooth.whole.palette))
+            });
         }
         smooth
     }

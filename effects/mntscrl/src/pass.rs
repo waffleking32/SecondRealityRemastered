@@ -737,11 +737,9 @@ impl MntscrlPass {
             target: None,
         };
         if pass.art.is_none() {
-            let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("mntscrl decode"),
+            gpu.submit("mntscrl decode", |enc| {
+                pass.decode(gpu, enc, &smooth::picture_palette(data, 0.0))
             });
-            pass.decode(gpu, &mut enc, &smooth::picture_palette(data, 0.0));
-            gpu.queue.submit([enc.finish()]);
         }
         pass
     }

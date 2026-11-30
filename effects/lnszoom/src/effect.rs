@@ -43,12 +43,7 @@ impl Effect<Gpu> for Lnszoom {
     fn render(&mut self, gpu: &Gpu, target: &Target, t: &Time, frame: &Framing) {
         let style = self.style;
         let pass = self.ensure(gpu);
-        let mut enc = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("lnszoom"),
-            });
-        match style {
+        gpu.submit("lnszoom", |enc| match style {
             Style::Classic => {
                 let tick = t.ticks().floor().min(LAST_TICK) as i64;
                 let grid = grid_for(frame).within(gpu.max_texture_side());
@@ -59,21 +54,20 @@ impl Effect<Gpu> for Lnszoom {
                     cells: &cells,
                     palette: &palette,
                 };
-                pass.draw(gpu, &mut enc, target, frame, draw);
+                pass.draw(gpu, enc, target, frame, draw);
             }
             Style::Smooth => {
                 let s = t.ticks().min(LAST_TICK);
                 let face_scale = pass.face_scale();
                 pass.draw(
                     gpu,
-                    &mut enc,
+                    enc,
                     target,
                     frame,
                     Draw::Smooth(smooth_uniforms(s, frame, face_scale)),
                 );
             }
-        }
-        gpu.queue.submit([enc.finish()]);
+        });
     }
 
     fn duration(&self) -> Time {

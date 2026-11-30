@@ -38,13 +38,9 @@ impl Effect<Gpu> for Glenz {
         let style = self.style;
         let (timeline, pass) = self.ensure(gpu);
         let state = timeline.at_in(t.ticks(), style, frame);
-        let mut enc = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("glenz"),
-            });
-        pass.draw(gpu, &mut enc, target, &state, frame, style);
-        gpu.queue.submit([enc.finish()]);
+        gpu.submit("glenz", |enc| {
+            pass.draw(gpu, enc, target, &state, frame, style)
+        });
     }
 
     fn duration(&self) -> Time {

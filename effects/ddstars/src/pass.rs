@@ -330,9 +330,9 @@ impl DdstarsPass {
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
-        let mut enc = gpu.device.create_command_encoder(&Default::default());
-        enc.copy_buffer_to_buffer(&c.records, 0, &staging, 0, size);
-        gpu.queue.submit([enc.finish()]);
+        gpu.submit("ddstars comets readback", |enc| {
+            enc.copy_buffer_to_buffer(&c.records, 0, &staging, 0, size)
+        });
         let (tx, rx) = std::sync::mpsc::channel();
         staging.map_async(wgpu::MapMode::Read, .., move |r| {
             let _ = tx.send(r);

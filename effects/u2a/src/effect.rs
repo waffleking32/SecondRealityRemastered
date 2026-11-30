@@ -45,18 +45,16 @@ impl Effect<Gpu> for U2a {
         let style = self.style;
         let (tl, pass) = self.ensure(gpu);
         let state = tl.at(t.ticks(), style);
-        let mut enc = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("u2a") });
-        pass.draw(
-            gpu,
-            &mut enc,
-            target,
-            tl,
-            &state,
-            landscape::band_transform(frame),
-        );
-        gpu.queue.submit([enc.finish()]);
+        gpu.submit("u2a", |enc| {
+            pass.draw(
+                gpu,
+                enc,
+                target,
+                tl,
+                &state,
+                landscape::band_transform(frame),
+            )
+        });
     }
 
     fn duration(&self) -> Time {

@@ -410,22 +410,20 @@ impl PamPass {
         );
         let palette = Palette::from_6bit(&anim::palette());
         let background = PictureTexture::new(gpu, PICTURE);
-        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("pam decode"),
+        gpu.submit("pam decode", |enc| {
+            hoi.enhancer().run(
+                gpu,
+                enc,
+                &Input {
+                    index: &page.create_view(&Default::default()),
+                    size: PICTURE,
+                    mask: MaskRule::None,
+                    cutout: false,
+                },
+                &palette,
+                &background,
+            )
         });
-        hoi.enhancer().run(
-            gpu,
-            &mut enc,
-            &Input {
-                index: &page.create_view(&Default::default()),
-                size: PICTURE,
-                mask: MaskRule::None,
-                cutout: false,
-            },
-            &palette,
-            &background,
-        );
-        gpu.queue.submit([enc.finish()]);
         let slots = [0, 1].map(|_| Slot {
             enhanced: PictureTexture::new(gpu, PICTURE),
             frame: None,

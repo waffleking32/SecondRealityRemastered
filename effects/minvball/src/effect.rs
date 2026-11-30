@@ -38,13 +38,9 @@ impl Effect<Gpu> for Minvball {
         let (timeline, pass) = self.ensure(gpu);
         // `Timeline::at` holds its last instant past the end.
         let state = timeline.at(t.ticks(), style);
-        let mut enc = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("minvball"),
-            });
-        pass.draw(gpu, &mut enc, target, timeline, &state, frame);
-        gpu.queue.submit([enc.finish()]);
+        gpu.submit("minvball", |enc| {
+            pass.draw(gpu, enc, target, timeline, &state, frame)
+        });
     }
 
     fn duration(&self) -> Time {
