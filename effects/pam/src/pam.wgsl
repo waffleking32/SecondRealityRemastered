@@ -31,9 +31,8 @@ struct U {
 // The 40 drawn frames, 320 × 200: r the index, g the mask F_k ≠ B (`srr-picture`'s).
 @group(0) @binding(2) var pam_frames: texture_2d_array<u32>;
 // Smooth's star visibility per frame (`star_visibility`), on and around each star's texels,
-// over `VISIBILITY_MAX` (pass.rs).
+// over `PAM_VIS_MAX`.
 @group(0) @binding(3) var pam_vis: texture_2d_array<f32>;
-const PAM_VIS_MAX: f32 = 8.0;
 // Smooth: two frames through `srr-picture` (linear, α the mask), and the background page B.
 @group(0) @binding(4) var pam_slot0: texture_2d<f32>;
 @group(0) @binding(5) var pam_slot1: texture_2d<f32>;
@@ -42,14 +41,11 @@ const PAM_VIS_MAX: f32 = 8.0;
 // the landscape under the explosion's cloud (`pam_cover`).
 @group(0) @binding(7) var pam_plain: texture_2d<f32>;
 
-// U2A's page starts at panorama column 320.
-const PAM_COLUMN: i32 = 320;
-// Frame row 0's band row: v = 1.2·(y − 25).
-const PAM_BAND_TOP: i32 = 25;
-const PAM_WIDTH: i32 = 320;
-const PAM_HEIGHT: i32 = 200;
-// The explosion's centre in continuous frame coordinates (spec §4.1).
-const PAM_CENTRE: vec2<f32> = vec2<f32>(160.0, 100.0);
+// `PamPass` prepends, from the Rust constants: `PAM_VIS_MAX` (`pass::VISIBILITY_MAX`),
+// `PAM_COLUMN` (U2A's page's panorama column, `panorama::U2A_COLUMN`), `PAM_BAND_TOP` (frame
+// row 0's band row: v = 1.2·(y − 25), `panorama::PAGE_BAND_TOP`), `PAM_WIDTH` and
+// `PAM_HEIGHT` (the frames' size) and `PAM_CENTRE` (the explosion's centre in continuous
+// frame coordinates, `warp::CENTRE`).
 
 // Classic (spec §4.4). The hold: U2A's classic Done call, `landscape_classic_at(u, v,
 // 320)` through the panorama's palette. From the gate: the cell (⌊x⌋, ⌊y⌋), nudged off

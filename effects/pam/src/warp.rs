@@ -8,6 +8,11 @@
 //! [`SCALES`] were fitted by `effects/pam/tools/fit_scales.py` on the port's
 //! frames (`SecondRealityRust/crates/sr-assets/src/anim.rs`), linear light.
 
+/// The explosion's centre in continuous frame coordinates (pixel i covers
+/// [i, i + 1)): pixel index (159.5, 99.5), the output's centre (spec §4.1).
+/// The scales are about it; the pass gives it to `pam.wgsl` as `PAM_CENTRE`.
+pub const CENTRE: (f32, f32) = (160.0, 100.0);
+
 /// S_k = (sx, sy), pair k → k + 1: the 0.01 grid point minimising the mean
 /// absolute error of D_k warped by S against D_{k+1} over D_{k+1}'s nonzero
 /// box, every pixel, bilinear (`fit_scales.py`, 2026-11-02). The grids are
@@ -74,11 +79,6 @@ mod tests {
     use crate::anim::{self, HEIGHT, WIDTH};
     use crate::grade::background;
     use srr_gpu::srgb;
-
-    /// The explosion's centre in continuous frame coordinates (pixel i covers
-    /// [i, i + 1)): pixel index (159.5, 99.5), the output's centre (spec §4.1;
-    /// `PAM_CENTRE` in `pam.wgsl`).
-    const CENTRE: (f32, f32) = (160.0, 100.0);
 
     /// The fit's grid upper bounds (sx, sy) for pair `k` (the lower bound is 1):
     /// [1, 3] × [1, 3] for pairs 0–2, where the core grows fastest, else

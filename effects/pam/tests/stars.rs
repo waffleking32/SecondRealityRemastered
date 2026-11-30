@@ -4,6 +4,7 @@
 //! not as the frames' star texel filtered and scaled into a soft blob.
 
 use landscape::Panorama;
+use landscape::panorama::U2A_COLUMN;
 use pam::anim;
 use pam::pass::{
     PamPass, Params, VISIBILITY_MAX, frame_texels, page_index, smooth_frame_texels,
@@ -37,11 +38,15 @@ fn stars_under_the_explosion_stay_sharp_points() {
     let canvas = landscape::canvas::build(&Panorama::decode().unwrap());
     let masks = frame_texels();
     let starless = starless_page(&canvas);
-    let vis = star_visibility(&canvas, &starless, &smooth_frame_texels(&canvas, &starless));
+    let vis = star_visibility(
+        &canvas,
+        &starless,
+        &smooth_frame_texels(&canvas, &starless, &masks),
+    );
     let at_least = (0.9 / VISIBILITY_MAX * 255.0) as u8;
     let (w, h) = (2560u32, 1440u32);
     let xform = landscape::band_transform(&Framing::new(w, h));
-    let on = landscape::stars::on_screen(&canvas.smooth.stars, xform, w, h, 320.0);
+    let on = landscape::stars::on_screen(&canvas.smooth.stars, xform, w, h, U2A_COLUMN as f32);
     let mut sharp = Vec::new();
     for tick in [266.5, 276.0, 287.3] {
         let (p, _) = Params::at(tick, Style::Smooth, xform, (w, h));
