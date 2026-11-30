@@ -1,8 +1,7 @@
 //! TUNNELI's GPU side (spec §4.4, §4.5): the view transform from reference
 //! units to NDC (upright in smooth, rotated a quarter turn for portrait in
-//! classic), and the
-//! instanced dot pass, one quad per dot, single-sample into the target's
-//! resolved `view`.
+//! classic), and the instanced dot pass, one quad per dot, single-sample into
+//! the target's resolved `view`.
 
 use srr_core::{Framing, Style};
 use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
@@ -40,23 +39,20 @@ impl ViewTransform {
     }
 }
 
-/// Smooth's portrait extent's height in reference units: the square frame's
-/// (review round 5, ruling R5-T1).
+/// Smooth's portrait extent's height in reference units: the square frame's.
 const SMOOTH_PORTRAIT_H: f64 = REF_W;
 
 /// Spec §4.4. Landscape and square frames, in both styles, fit 320 × 240
 /// inside the frame, centred.
 ///
-/// Portrait in smooth (review round 5, ruling R5-T1) stays upright with one
-/// scale for both axes, so a ring keeps the original's shape on its 4:3
+/// Portrait in smooth stays upright with one scale for both axes, so a ring keeps the original's shape on its 4:3
 /// display, 1.7 : 1.2 (1.417 wide), in every frame shape. The extent is
 /// `320·w/h × 320` units, centred: the square frame's height, which meets
 /// the landscape framing at 1:1, keeps the near rings filling the frame's
 /// top and bottom, and crops the sides (the tunnel's mouth runs further off
 /// the side edges than at 4:3).
 ///
-/// Portrait in classic is the tunnel turned 90° clockwise, as before:
-/// it fits 240 × 320 in screen axes, centred; reference x runs down the
+/// Portrait in classic is the tunnel turned 90° clockwise: it fits 240 × 320 in screen axes, centred; reference x runs down the
 /// screen and reference y from right to left,
 /// `ndc_x = −(y − 120)·2/ew`, `ndc_y = −(x − 160)·2/eh`. Its rings stand
 /// 1.417 tall.
@@ -311,8 +307,8 @@ mod tests {
         Framing { width, height }
     }
 
-    /// Landscape and square frames are the same in both styles, as before
-    /// review round 5: `fit_inside(320, 240)`, centred, unrotated.
+    /// Landscape and square frames are the same in both styles:
+    /// `fit_inside(320, 240)`, centred, unrotated.
     #[test]
     fn landscape_is_the_same_in_both_styles() {
         for (w, h) in [
@@ -335,8 +331,7 @@ mod tests {
         }
     }
 
-    /// Smooth portrait (review round 5, ruling R5-T1): no quarter turn, one
-    /// scale for both axes, the square frame's 320 units of height, centred.
+    /// Smooth portrait: no quarter turn, one scale for both axes, the square frame's 320 units of height, centred.
     #[test]
     fn smooth_portrait_is_upright_and_uniform() {
         for (w, h) in [(180, 320), (2160, 3840), (1080, 1081), (1000, 3000)] {

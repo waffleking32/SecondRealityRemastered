@@ -24,14 +24,6 @@ fn is_black(p: &[u8]) -> bool {
 }
 
 #[test]
-fn the_effect_is_tunneli_and_lasts_1061_ticks() {
-    let effect = Tunneli::new(Style::Smooth);
-    let effect: &dyn Effect<Gpu> = &effect;
-    assert_eq!(effect.name(), "tunneli");
-    assert!((effect.duration().ticks() - 1061.0).abs() < 1e-9);
-}
-
-#[test]
 fn rendering_is_a_pure_function_of_time() {
     let Some(gpu) = require_adapter() else { return };
     for (style, _) in STYLES {

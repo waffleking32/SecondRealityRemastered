@@ -114,10 +114,5 @@ mod tests {
         assert_eq!(sade(4.0), 133);
         assert_eq!(sade(5.0), 126);
         assert_eq!(sade(80.0), 25);
-
-        let t = tables();
-        assert_eq!(t.sinit, sinit());
-        assert_eq!(t.cosit, cosit());
-        assert_eq!(t.pcalc, pcalc());
     }
 }

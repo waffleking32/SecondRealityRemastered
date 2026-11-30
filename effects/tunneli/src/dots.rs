@@ -70,19 +70,15 @@ const CAMERA_DEPTH: f64 = 5.0;
 /// Smooth's dot diameter at the far end, in reference units (one unit is an
 /// original pixel's width; the original's dot is one pixel, 1 × 1.2 units).
 ///
-/// Chosen in review round 3 ("dots are too big", when this was 1.2), then
-/// raised from 0.3 after review: at 0.3 the tunnel gave a quarter of
-/// classic's light and the far wall faded into black at viewing size. The
-/// tunnel's light goes with the square of this number; 0.6 gives about 0.95
-/// of classic's (`smooth_keeps_about_classics_light`), with each dot well
-/// under half the old disc. At 3840×2160 (9 output pixels a unit) the dots
-/// are 5.4 output pixels across at the far end and 10.6 at the camera (the
-/// old discs were 10.8 and 21; 2160×3840, upright since review round 5, has
-/// 12 pixels a unit: 7.2 and 14.2), at 1920×1080 2.7 to 5.3:
-/// about the original pixel's width at the camera and half of it far away.
-/// The shader's 1.5-pixel floor (`FLOOR_DIAMETER_PX` in `tunneli.wgsl`),
-/// below which a dot keeps its light and not its size, now only acts under
-/// about 1280×720.
+/// The tunnel's light goes with the square of this number: 0.6 gives about
+/// 0.95 of classic's (`smooth_keeps_about_classics_light`), while a smaller
+/// dot lets the far wall fade into black at viewing size. At 3840×2160 (9
+/// output pixels a unit) the dots are 5.4 output pixels across at the far
+/// end and 10.6 at the camera (2160×3840 has 12 pixels a unit: 7.2 and
+/// 14.2), at 1920×1080 2.7 to 5.3: about the original pixel's width at the
+/// camera and half of it far away. The shader's 1.5-pixel floor
+/// (`FLOOR_DIAMETER_PX` in `tunneli.wgsl`), below which a dot keeps its
+/// light and not its size, only acts under about 1280×720.
 pub const DOT_DIAMETER_FAR: f64 = 0.6;
 
 /// Smooth's dot diameter at depth `d`, in reference units:
@@ -109,10 +105,10 @@ pub fn smooth_gain(d: f64) -> f64 {
     ratio * ratio
 }
 
-/// The dots of `rings` (from [`rings_at`] at time `s` in `style`), in ring
-/// order and then a = 0..63. The rings already carry `s` in their depths and
-/// offsets. Smooth skips rings of alpha or grey 0 (the camera's ring at d = 5).
-pub fn dots(rings: &[Ring], _s: f64, style: Style) -> Vec<Dot> {
+/// The dots of `rings` (from [`rings_at`] in `style`), in ring order and then
+/// a = 0..63. Smooth skips rings of alpha or grey 0 (the camera's ring at
+/// d = 5).
+pub fn dots(rings: &[Ring], style: Style) -> Vec<Dot> {
     let mut out = Vec::with_capacity(rings.len() * DOTS);
     for ring in rings {
         let grey = ring.grey as f32;
@@ -175,7 +171,7 @@ mod tests {
     fn ring_dots(s: f64, record: i64, style: Style) -> Option<Vec<Dot>> {
         let rings = rings_at(s, style);
         let ring = rings.iter().find(|r| r.record == record)?;
-        let d = dots(std::slice::from_ref(ring), s, style);
+        let d = dots(std::slice::from_ref(ring), style);
         (!d.is_empty()).then_some(d)
     }
 
@@ -270,7 +266,7 @@ mod tests {
         let s = 300.5;
         let rings = rings_at(s, Style::Smooth);
         let ring = rings.iter().find(|r| r.depth == 5.5).unwrap();
-        let d = dots(std::slice::from_ref(ring), s, Style::Smooth);
+        let d = dots(std::slice::from_ref(ring), Style::Smooth);
         assert_eq!(d.len(), DOTS);
         let bright = 64.0 - 5.5 / 1.3;
         let want = match ring.ramp {
@@ -282,14 +278,14 @@ mod tests {
             assert_eq!(dot.grey, want, "{dot:?}");
         }
         // Classic dots are always opaque; so are smooth's away from the camera.
-        for dot in dots(&rings_at(s, Style::Classic), s, Style::Classic) {
+        for dot in dots(&rings_at(s, Style::Classic), Style::Classic) {
             assert_eq!(dot.alpha, 1.0, "{dot:?}");
         }
         let far: Vec<_> = rings_at(s, Style::Smooth)
             .into_iter()
             .filter(|r| r.depth >= 6.0)
             .collect();
-        for dot in dots(&far, s, Style::Smooth) {
+        for dot in dots(&far, Style::Smooth) {
             assert_eq!(dot.alpha, 1.0, "{dot:?}");
         }
     }
@@ -304,7 +300,7 @@ mod tests {
             grey: 32.0,
             alpha: 1.0,
         };
-        let dots = dots(std::slice::from_ref(&ring), 0.0, Style::Smooth);
+        let dots = dots(std::slice::from_ref(&ring), Style::Smooth);
         assert_eq!(dots.len(), DOTS);
         assert!(dots.iter().all(|dot| dot.size == dots[0].size));
         f64::from(dots[0].size)
@@ -315,7 +311,7 @@ mod tests {
         // The original's dot is one pixel, 1 × 1.2 units. Smooth's is a point
         // half its width at the far end, 0.6 units across, growing with the
         // square root of the ellipse's radius to 0.74 at d = 40 and 1.18 at
-        // the camera (the old discs were 1.2 and 2.31).
+        // the camera.
         assert!((smooth_size(80.0) - 0.6).abs() < 1e-6);
         assert!((smooth_size(40.0) - 0.7430).abs() < 1e-4);
         assert!((smooth_size(5.0) - 1.1826).abs() < 1e-4);
@@ -358,12 +354,12 @@ mod tests {
         // Every dot of the frame carries its ring's size and gain; classic's
         // are plain.
         for ring in rings_at(300.25, Style::Smooth) {
-            for dot in dots(std::slice::from_ref(&ring), 300.25, Style::Smooth) {
+            for dot in dots(std::slice::from_ref(&ring), Style::Smooth) {
                 assert_eq!(dot.size, smooth_diameter(ring.depth) as f32);
                 assert_eq!(dot.gain, smooth_gain(ring.depth) as f32);
             }
         }
-        for dot in dots(&rings_at(300.0, Style::Classic), 300.0, Style::Classic) {
+        for dot in dots(&rings_at(300.0, Style::Classic), Style::Classic) {
             assert_eq!(dot.gain, 1.0);
         }
     }
@@ -373,7 +369,7 @@ mod tests {
         for style in [Style::Classic, Style::Smooth] {
             for i in 0..=(1060 * 4) {
                 let s = i as f64 * 0.25;
-                let n = dots(&rings_at(s, style), s, style).len();
+                let n = dots(&rings_at(s, style), style).len();
                 assert!(n <= MAX_DOTS, "{style:?} s = {s}: {n}");
             }
         }

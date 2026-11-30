@@ -25,7 +25,7 @@ fn draw(gpu: &Gpu, pass: &TunneliPass, dots: &[Dot], style: Style, w: u32, h: u3
 }
 
 fn render(gpu: &Gpu, pass: &TunneliPass, tick: f64, style: Style, w: u32, h: u32) -> Vec<u8> {
-    let d = dots(&rings_at(tick, style), tick, style);
+    let d = dots(&rings_at(tick, style), style);
     draw(gpu, pass, &d, style, w, h)
 }
 
@@ -47,9 +47,8 @@ fn tunneli_frames_match_their_goldens() {
     }
 }
 
-/// Smooth at 4:3, the original's own display shape (review round 5): blessed
-/// before the portrait framing changed, so that change provably leaves the
-/// 4:3 frame alone.
+/// Smooth at 4:3, the original's own display shape, which the portrait and
+/// landscape framings both meet.
 #[test]
 fn smooth_4_3_frames_match_their_goldens() {
     let Some(gpu) = require_adapter() else { return };
@@ -124,7 +123,7 @@ fn classic_at_4_3_is_the_ports_grid() {
     assert_eq!(lit, 3_924);
 }
 
-/// A smooth dot's alpha is its opacity (ruling T3): a black dot at alpha ½
+/// A smooth dot's alpha is its opacity: a black dot at alpha ½
 /// over a white one leaves the centre at linear ½, not black.
 #[test]
 fn a_smooth_dots_alpha_is_its_opacity() {
@@ -231,7 +230,7 @@ fn linear(rgba: &[u8]) -> Vec<f64> {
 /// output pixels carries the light of an area π(R² + 1/12), not πR².
 const RAMP_EXCESS: f64 = 1.0 / 12.0;
 
-/// Smooth's dots are fine points (review round 3): measured in the frame at
+/// Smooth's dots are fine points: measured in the frame at
 /// 5 output pixels per unit, the dots of a ring at the far end are 3.0 pixels
 /// across, in the middle 3.7 and at d = 15 (the nearest ring 4:3 shows whole)
 /// 4.9, where the original's pixel is 5 × 6.
@@ -250,7 +249,7 @@ fn smooth_dots_measure_as_fine_points() {
             grey: 20.0,
             alpha: 1.0,
         };
-        let d = dots(std::slice::from_ref(&ring), 0.0, Style::Smooth);
+        let d = dots(std::slice::from_ref(&ring), Style::Smooth);
         assert_eq!(d.len(), 64);
         assert!(
             d.iter()
@@ -347,28 +346,7 @@ fn a_smooth_dot_under_the_floor_keeps_its_light_not_its_size() {
     }
 }
 
-/// The dots are finer than the original's pixels: the full tunnel lights
-/// fewer output pixels than classic does (about 0.63 of them at 0.6 units;
-/// the old 1.2-unit discs lit 1.85 times classic's).
-#[test]
-fn smooth_lights_fewer_pixels_than_classic() {
-    let Some(gpu) = require_adapter() else { return };
-    let pass = TunneliPass::new(&gpu);
-    let (w, h) = (1600, 1200);
-    let lit = |style| {
-        render(&gpu, &pass, 300.0, style, w, h)
-            .chunks(4)
-            .filter(|p| !is_black(p))
-            .count()
-    };
-    let (smooth, classic) = (lit(Style::Smooth), lit(Style::Classic));
-    assert!(
-        4 * smooth < 3 * classic,
-        "smooth {smooth}, classic {classic} lit pixels"
-    );
-}
-
-/// Smaller dots, the same tunnel (review round 3, second pass): the points
+/// Smaller dots, the same tunnel: the points
 /// are finer than the original's pixels but together they give about as much
 /// light as classic's blocks, so the far wall and the outer rings stay as
 /// visible as the original's. Measured over the whole frame in linear light

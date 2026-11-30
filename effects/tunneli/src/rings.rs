@@ -174,8 +174,8 @@ mod tests {
             grey(80.5, Ramp::Bright, Style::Smooth),
             0.5 * (64.0 - 80.5 / 1.3)
         );
-        // The camera end fades the opacity, not the grey (ruling T3): a
-        // near-black opaque ring would occlude the far dots behind it.
+        // The camera end fades the opacity, not the grey: a near-black
+        // opaque ring would occlude the far dots behind it.
         assert_eq!(grey(5.5, Ramp::Bright, Style::Smooth), 64.0 - 5.5 / 1.3);
         assert_eq!(grey(5.0, Ramp::Bright, Style::Smooth), 64.0 - 5.0 / 1.3);
         assert_eq!(alpha(5.5, Style::Smooth), 0.5);
