@@ -1236,3 +1236,17 @@ parallel on their own devices, move the phase.
 - Probe and evidence: `/home/ew/.cache/srr-scratch/round3/impl/glenz-flake/tools/flake_probe.rs`
   (the in-process probe, not committed), `…/glenz-flake/fails/*.txt` (the failing runs' output),
   `…/glenz-flake/tools/diff.py` (the pixel diff), `…/glenz-flake/results.txt` (the loop counts).
+
+### Later: the same class of fault in DDSTARS (2026-11-29)
+
+- DDSTARS smooth blends overlapping comets into 4 samples, as GLENZ's coverage pass blends
+  overlapping faces. On Dozen, two renders from identical commands and data differed by 1/255 at
+  a few pixels: 13 of 100 at tick 5,169.999 with `Max` blending in a fixed order, 64 of 100 with
+  additive blending in a fixed order, 0 of 100 with 1 sample, 0 of 40 on lavapipe, 0 of 30 in each
+  other part. The comets used to be drawn in atomic append order, which made it far more frequent
+  (95 of 100 there); they are now drawn in star order (ddstars spec §4.8), which made the preload
+  test's two instants exact (0 of 600 renders, also under load).
+- GLENZ's lock stays: under load from other GPU test binaries the locked binary passed 66 of 66
+  runs. The export test binary's one SIGSEGV at process exit did not recur in 50 runs under load;
+  every thread that holds GPU objects (the export writer is scoped, the preload worker and the
+  audio pump are joined on drop) ends before `main` returns.
