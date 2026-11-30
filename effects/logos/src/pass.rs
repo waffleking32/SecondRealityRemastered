@@ -12,14 +12,15 @@
 //! smooth picture ([`SmoothPicture`]). ENDLOGO's pass is classic only: smooth
 //! ENDLOGO draws the nuts ([`crate::nuts_pass`]).
 //!
-//! The transforms follow TECHNO's (`effects/techno/src/pass.rs`
-//! `view_transform`, `troll_transform`).
+//! The view is [`Framing::pixel_to_units`]; ENDLOGO's narrow frames slide with
+//! [`slide_centre`].
 
 use srr_core::{Framing, Style, slide_centre};
 use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
 use srr_picture::{
     Input, MaskRule, Palette as PicPalette, PictureDecoder, PictureTexture, art, stage,
 };
+use wgpu::util::DeviceExt;
 
 use crate::backdrop;
 use crate::fade::{self, FadeC, Kind as FadeKind};
@@ -55,7 +56,6 @@ const TABLE: f32 = 1.0;
 
 type Uniforms = [[f32; 4]; SLOTS];
 
-/// JPLOGO's frame in units: its fitted extent `(ew, eh)` and the unit at the
 /// `logos.wgsl`'s constants that the CPU side defines.
 fn shader_prelude() -> String {
     format!(
@@ -68,6 +68,7 @@ fn shader_prelude() -> String {
     )
 }
 
+/// JPLOGO's frame in units: its fitted extent `(ew, eh)` and the unit at the
 /// output's top edge (spec §4.1).
 ///
 /// - Classic: the output's bottom edge is unit 240 (row 400, the floor), as
@@ -92,7 +93,7 @@ fn jp_frame(frame: &Framing, style: Style) -> (f64, f64, f64) {
 /// - BEGLOGO: `fit_inside(320, 240)` centred on (160, 120);
 /// - ENDLOGO: `fit_inside(294, 240)` over the painted columns 12–305,
 ///   centred on x 160 where the output covers them and sliding toward their
-///   centre 159 where it does not (TECHNO's `troll_transform`), y centred;
+///   centre 159 where it does not ([`slide_centre`]), y centred;
 /// - JPLOGO: `fit_inside(240, 240)` centred on x 160; vertically
 ///   [`jp_frame`]: classic's bottom edge at the floor, smooth's settled
 ///   picture centred.
@@ -347,12 +348,15 @@ impl LogoPass {
         });
         let mut own: Palette = [[0; 4]; 256];
         palette_entries(&mut own, &picture.palette);
-        let palette = storage(gpu, "logos palette", bytemuck::cast_slice(&own));
-        let rows = storage(
-            gpu,
-            "logos rows",
-            bytemuck::cast_slice(&vec![[-1i32, 0]; ROWS]),
-        );
+        let storage = |label: &str, contents: &[u8]| {
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some(label),
+                contents,
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            })
+        };
+        let palette = storage("logos palette", bytemuck::cast_slice(&own));
+        let rows = storage("logos rows", bytemuck::cast_slice(&vec![[-1i32, 0]; ROWS]));
         let view = index_texture(gpu, "logos picture", picture);
         let smooth = (style == Style::Smooth).then(|| SmoothPicture::new(gpu, kind, picture, art));
         let runs = u32::from(smooth.as_ref().is_some_and(|s| !s.is_art));
@@ -372,61 +376,40 @@ impl LogoPass {
             }
         };
 
-        let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty,
-            count: None,
-        };
-        let buffer = |ty| wgpu::BindingType::Buffer {
-            ty,
-            has_dynamic_offset: false,
-            min_binding_size: None,
-        };
-        let texture = |sample_type| wgpu::BindingType::Texture {
-            sample_type,
-            view_dimension: wgpu::TextureViewDimension::D2,
-            multisampled: false,
-        };
-        let read_only = wgpu::BufferBindingType::Storage { read_only: true };
-        let filterable = wgpu::TextureSampleType::Float { filterable: true };
+        let read_only =
+            srr_gpu::buffer_binding(wgpu::BufferBindingType::Storage { read_only: true });
+        let filterable = srr_gpu::texture_2d(wgpu::TextureSampleType::Float { filterable: true });
         let filtering = wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering);
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("logos"),
-            entries: &[
-                entry(0, buffer(wgpu::BufferBindingType::Uniform)),
-                entry(1, buffer(read_only)),
-                entry(2, buffer(read_only)),
-                entry(3, texture(wgpu::TextureSampleType::Uint)),
-                entry(4, texture(filterable)),
-                entry(5, filtering),
-                entry(6, texture(filterable)),
-                entry(7, filtering),
+        let layout = srr_gpu::bind_group_layout(
+            device,
+            "logos",
+            wgpu::ShaderStages::FRAGMENT,
+            &[
+                srr_gpu::buffer_binding(wgpu::BufferBindingType::Uniform),
+                read_only,
+                read_only,
+                srr_gpu::texture_2d(wgpu::TextureSampleType::Uint),
+                filterable,
+                filtering,
+                filterable,
+                filtering,
             ],
-        });
-        let resources = [
-            params.as_entire_binding(),
-            palette.as_entire_binding(),
-            rows.as_entire_binding(),
-            wgpu::BindingResource::TextureView(&view),
-            wgpu::BindingResource::TextureView(&backdrop),
-            wgpu::BindingResource::Sampler(&sampler),
-            wgpu::BindingResource::TextureView(smooth_view),
-            wgpu::BindingResource::Sampler(&picture_sampler),
-        ];
-        let entries: Vec<wgpu::BindGroupEntry> = resources
-            .into_iter()
-            .enumerate()
-            .map(|(binding, resource)| wgpu::BindGroupEntry {
-                binding: binding as u32,
-                resource,
-            })
-            .collect();
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("logos"),
-            layout: &layout,
-            entries: &entries,
-        });
+        );
+        let bind_group = srr_gpu::bind_group(
+            device,
+            "logos",
+            &layout,
+            &[
+                params.as_entire_binding(),
+                palette.as_entire_binding(),
+                rows.as_entire_binding(),
+                wgpu::BindingResource::TextureView(&view),
+                wgpu::BindingResource::TextureView(&backdrop),
+                wgpu::BindingResource::Sampler(&sampler),
+                wgpu::BindingResource::TextureView(smooth_view),
+                wgpu::BindingResource::Sampler(&picture_sampler),
+            ],
+        );
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("logos"),
             bind_group_layouts: &[Some(&layout)],
@@ -560,17 +543,3 @@ fn index_texture(gpu: &Gpu, label: &str, picture: &Picture) -> wgpu::TextureView
     );
     texture.create_view(&Default::default())
 }
-
-fn storage(gpu: &Gpu, label: &str, data: &[u8]) -> wgpu::Buffer {
-    let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some(label),
-        size: data.len() as u64,
-        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    gpu.queue.write_buffer(&buffer, 0, data);
-    buffer
-}
-
-/// The table's first row, as the shader indexes it.
-const _: () = assert!(ROW_MIN == -160 && ROWS == 560);

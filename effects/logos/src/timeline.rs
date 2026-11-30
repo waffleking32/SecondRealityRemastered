@@ -127,12 +127,7 @@ impl Timeline {
     /// The state at `ticks` (real), clamped to 0 and the last whole tick.
     /// Classic takes the whole tick `⌊ticks⌋`.
     pub fn at(&self, ticks: f64, style: Style) -> LogoState<'_> {
-        let last = self.kind().last_tick();
-        let t = if ticks.is_nan() {
-            0.0
-        } else {
-            ticks.clamp(0.0, last as f64)
-        };
+        let t = self.kind().clamp_ticks(ticks);
         let tick = t.floor() as i64;
         match (self, style) {
             (Timeline::Picture { part, picture }, Style::Classic) => LogoState::Picture {

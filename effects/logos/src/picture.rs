@@ -88,9 +88,9 @@ pub fn endlogo() -> anyhow::Result<Picture> {
 /// 0–169 with 64 black, entry 170 the file's red and green over blue 0, and
 /// 171–255 black. The background is index 0, the stage.
 pub fn jplogo_strip() -> anyhow::Result<Picture> {
-    let image = load(ICEKNGDM_UP, "JPLOGO/ICEKNGDM.UP", 0)?;
+    let whole = jplogo()?;
     let mut pixels = Vec::with_capacity(STRIP_WIDTH * HEIGHT);
-    for row in image.pixels.as_chunks::<WIDTH>().0 {
+    for row in whole.pixels.as_chunks::<WIDTH>().0 {
         pixels.extend(
             row[CROP_LEFT..CROP_LEFT + CROP_WIDTH]
                 .iter()
@@ -98,13 +98,11 @@ pub fn jplogo_strip() -> anyhow::Result<Picture> {
         );
         pixels.push(STRIP_BORDER);
     }
-    let palette = strip_palette(&image.palette);
     Ok(Picture {
         width: STRIP_WIDTH,
         height: HEIGHT,
         pixels,
-        palette,
-        background: 0,
+        ..whole
     })
 }
 
@@ -235,22 +233,5 @@ mod tests {
             sha256_hex(&screen),
             "201e9833044ab30a3d299ca63e055b8e5259fbae66205f5b158c4eb0e3659a6b"
         );
-    }
-
-    #[test]
-    fn the_whole_picture_is_the_strips_source() {
-        let whole = jplogo().unwrap();
-        let strip = jplogo_strip().unwrap();
-        assert_eq!((whole.width, whole.height), (WIDTH, HEIGHT));
-        assert_eq!(whole.background, 0);
-        assert_eq!(whole.palette, strip.palette);
-        for row in 0..HEIGHT {
-            for x in 0..CROP_WIDTH {
-                let s = strip.pixels[row * STRIP_WIDTH + x];
-                if s != STRIP_BLACK {
-                    assert_eq!(whole.pixels[row * WIDTH + CROP_LEFT + x], s, "({x}, {row})");
-                }
-            }
-        }
     }
 }

@@ -2,13 +2,13 @@
 // fitted to the painting (`nuts.rs` holds the CPU model and the constants; `nuts_pass.rs` writes
 // `U` and the letters' table).
 //
-// Every frame (the camera moves, so each frame has its own geometry): `fs_geometry` marches one ray through each pixel's centre, within the nuts'
-// prisms only, and stores its surface (normal, ambient occlusion, nut, material, distance) in a
-// float target; `cs_edges` lists the pixels whose 3×3 neighbourhood shows an edge (silhouette,
-// material, depth or normal step); `cs_edge_rays` marches four more samples inside each and
-// `cs_edge_shade` lights and blends them, one invocation a sample and a pixel, so the work is
-// dense; `fs_shade` lights every other pixel's centre (the key light's soft shadow marched) and
-// applies the fade.
+// Every frame (the camera moves, so each frame has its own geometry): `fs_geometry` marches one ray
+// through each pixel's centre, within the nuts' prisms only, and stores its surface (normal,
+// ambient occlusion, nut, material, distance) in a float target; `cs_edges` lists the pixels whose
+// 3×3 neighbourhood shows an edge (silhouette, material, depth or normal step); `cs_edge_rays`
+// marches four more samples inside each and `cs_edge_shade` lights and blends them, one invocation
+// a sample and a pixel, so the work is dense; `fs_shade` lights every other pixel's centre (the key
+// light's soft shadow marched) and applies the fade.
 //
 // World: units of the CREW nut's apothem, the fitted camera at the origin looking down −Z; the
 // moving camera (`nuts::Camera::at`) is `u.eye` and its axes. A nut's object point q maps to
@@ -237,7 +237,7 @@ fn to_object(p: vec3<f32>, n: Nut) -> vec3<f32> {
 }
 
 // The scene: (distance, material, nut).
-fn map_scene(p: vec3<f32>, threaded: bool) -> vec3<f32> {
+fn map_scene(p: vec3<f32>) -> vec3<f32> {
     var best = vec3<f32>(1e9, BODY, 0.0);
     for (var i = 0; i < 2; i++) {
         let n = u.nuts[i];
@@ -248,7 +248,7 @@ fn map_scene(p: vec3<f32>, threaded: bool) -> vec3<f32> {
             }
             continue;
         }
-        let h = nut_map(to_object(p, n), i, threaded);
+        let h = nut_map(to_object(p, n), i, true);
         let d = h.x * n.t.w;
         if (d < best.x) {
             best = vec3<f32>(d, h.y, f32(i));
@@ -257,12 +257,8 @@ fn map_scene(p: vec3<f32>, threaded: bool) -> vec3<f32> {
     return best;
 }
 
-fn map(p: vec3<f32>) -> vec3<f32> {
-    return map_scene(p, true);
-}
-
 fn dist(p: vec3<f32>) -> f32 {
-    return map(p).x;
+    return map_scene(p).x;
 }
 
 // The ray's span over the two bounding spheres: (enter, leave); leave < 0: misses both.
@@ -345,10 +341,11 @@ struct Hit {
     nut: i32,
 };
 
-// Marches the ray from the eye along `d` over [t0, t1]. Only within the two nuts' prisms (`prism`, found exactly): a ray that misses
-// both costs nothing, one that meets a side face starts on it, and the sphere tracing is left
-// to where the detail is (the chamfer, the fillets, the letters, the bore). In a prism only that
-// nut is evaluated, and a step never passes where the other's prism begins.
+// Marches the ray from the eye along `d` over [t0, t1]. Only within the two nuts' prisms (`prism`,
+// found exactly): a ray that misses both costs nothing, one that meets a side face starts on it,
+// and the sphere tracing is left to where the detail is (the chamfer, the fillets, the letters, the
+// bore). In a prism only that nut is evaluated, and a step never passes where the other's prism
+// begins.
 fn march_in(d: vec3<f32>, t0: f32, t1: f32) -> Hit {
     var out = Hit(0.0, BODY, false, 0);
     let o = u.eye.xyz;
@@ -622,17 +619,17 @@ fn grain_at(p: vec3<f32>) -> vec4<f32> {
 
 // ---- The metal's surface ----
 //
-// The painting's bodies are cast or sand-blasted steel: an isotropic speckle about one of its pixels across
-// (0.01 apothems), a few levels of luma (rms 3–4 on the lit E W face, 3 on C R, 1.5 on the
-// CREW end face), no direction, on every face alike; the bore is smoother, banded along its
-// axis. So the bodies take a micro-relief fixed in the nut's own frame: four octaves of value
-// noise from `GRAIN_WAVE` up, each turned against the last so no lattice shows, that tilt the
-// shading normal (`GRAIN_SLOPE`) and shade the tone a little (`GRAIN_TONE`); a broad unevenness
-// (`UNEVEN_WAVE`) that tilts the big faces a little and varies their tone and their roughness;
-// and on the end faces and chamfers faint turning marks, rings about the axis (`TURN_WAVE`).
+// The painting's bodies are cast or sand-blasted steel: an isotropic speckle about one of its
+// pixels across (0.01 apothems), a few levels of luma (rms 3–4 on the lit E W face, 3 on C R, 1.5
+// on the CREW end face), no direction, on every face alike; the bore is smoother, banded along its
+// axis. So the bodies take a micro-relief fixed in the nut's own frame: four octaves of value noise
+// from `GRAIN_WAVE` up, each turned against the last so no lattice shows, that tilt the shading
+// normal (`GRAIN_SLOPE`) and shade the tone a little (`GRAIN_TONE`); a broad unevenness
+// (`UNEVEN_WAVE`) that tilts the big faces a little and varies their tone and their roughness; and
+// on the end faces and chamfers faint turning marks, rings about the axis (`TURN_WAVE`).
 // Band-limited: each octave fades out as the pixel's footprint on the surface nears half its
-// wavelength, its slopes going into the highlight's roughness (Toksvig), so far away the
-// grain is the satin it averages to and never sparkles or crawls.
+// wavelength, its slopes going into the highlight's roughness (Toksvig), so far away the grain is
+// the satin it averages to and never sparkles or crawls.
 
 struct Relief {
     // The surface's slope (object frame): the normal tilts against it.
@@ -742,8 +739,8 @@ fn marble(q: vec3<f32>, blur: f32) -> f32 {
 }
 
 // The veins' scale (noise lattices an apothem), their colour at full strength (linear: a light
-// violet-grey, as the painting's), and their mean over the noise (a CPU copy of it, 60,000
-// random points).
+// violet-grey, as the painting's), and their mean over the noise (measured over 60,000 random
+// points).
 const MARBLE_FREQ: f32 = 11.0;
 const MARBLE: vec3<f32> = vec3<f32>(0.027, 0.029, 0.036);
 const MARBLE_MEAN: f32 = 0.158;
@@ -841,7 +838,6 @@ const BOUNCE: vec3<f32> = vec3<f32>(0.036, 0.1, 0.17);
 const MINNAERT: f32 = 0.3;
 const BODY_ALBEDO: vec3<f32> = vec3<f32>(0.55, 0.58, 0.64);
 
-// The key light's visibility at a surface point: its soft shadow, faded out as the light grazes.
 // Light reaching a point in the bore (object frame `q`) along the object-frame direction `lo`:
 // the light must leave through the end face without crossing the bore's wall (the root
 // cylinder, widened by the countersink). Sixteen points at fixed fractions of the way to the end
@@ -871,6 +867,7 @@ fn bore_light_soft(q: vec3<f32>, lo: vec3<f32>, k: f32) -> f32 {
     return r * r * (3.0 - 2.0 * r);
 }
 
+// The key light's visibility at a surface point: its soft shadow, faded out as the light grazes.
 fn key_shadow(p: vec3<f32>, n: vec3<f32>, t: f32, mat: f32, nut: i32) -> f32 {
     let l = u.key.xyz;
     let ndl = dot(n, l);
@@ -1008,7 +1005,7 @@ fn shade(
         // with the grain's tilt), its corners rounded `THREAD_ROUND` footprints wide along the
         // axis (`fa`, the pixel's footprint there, stretched as the wall turns edge on; at most
         // `THREAD_ROUND_MAX`), and about each rounding the glint keeps the energy a one-pixel
-        // rounding would give it (`w_old / w`), its way out to the sky softened
+        // rounding would give it (`w_pixel / w`), its way out to the sky softened
         // (`bore_light_soft`) so that it spreads over the rounding instead of a line within it.
         // A glint is so a soft band a few pixels wide, and the bore keeps its tone at any size
         // (`the_faces_take_the_paintings_tones`).
@@ -1020,11 +1017,11 @@ fn shade(
             let inward = -q.xy / max(length(q.xy), 1e-4);
             let iw = nn.c0.xyz * inward.x + nn.c1.xyz * inward.y;
             let fa = foot0 / max(abs(dot(iw, v)), 0.05);
-            let w_old = 2.0 * max(foot0, 8e-4 / nn.t.w);
-            let w = min(max(THREAD_ROUND * fa, w_old), THREAD_ROUND_MAX);
+            let w_pixel = 2.0 * max(foot0, 8e-4 / nn.t.w);
+            let w = min(max(THREAD_ROUND * fa, w_pixel), THREAD_ROUND_MAX);
             let tn = thread_normal(q, w);
             nr = tilt(nn.c0.xyz * tn.x + nn.c1.xyz * tn.y + nn.c2.xyz * tn.z, rel.g, nn);
-            damp = mix(1.0, min(w_old / w, 1.0), tn.w);
+            damp = mix(1.0, min(w_pixel / w, 1.0), tn.w);
             soft = mix(6.0, clamp(w / (8.0 * fa), 1.0, 6.0), tn.w);
         }
         let rb = reflect(px_dir, nr);
@@ -1128,7 +1125,7 @@ fn fs_geometry(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     return encode_ray(pos.xy, 0.0, 1e9, no_surface());
 }
 
-// ---- Pass 2: shading ----
+// ---- The geometry buffer's surfaces ----
 
 struct Surface {
     hit: bool,
@@ -1184,7 +1181,7 @@ const SS: array<vec2<f32>, 4> = array<vec2<f32>, 4>(
     vec2<f32>(0.375, -0.125),
 );
 
-// ---- Pass 2: the edges (once per size) ----
+// ---- Pass 2: the edges (every frame) ----
 
 // A pixel is an edge where its 3×3 neighbourhood differs (`differs`). An edge pixel takes the
 // next slot, while there are slots, and its four rotated-grid samples are marched there. They
@@ -1271,7 +1268,7 @@ fn cs_edge_rays(
         encode_ray(vec2<f32>(ip) + 0.5 + SS[k], bitcast<f32>(e.z), bitcast<f32>(e.w), surface(ip));
 }
 
-// ---- Pass 3: shading (every frame) ----
+// ---- Pass 3: shading ----
 
 fn shade_surface(d: vec3<f32>, s: Surface, c: Surface, c_sh: f32, nl: f32) -> vec3<f32> {
     if (!s.hit) {

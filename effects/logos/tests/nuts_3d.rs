@@ -22,17 +22,6 @@ const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 /// Ticks across the part: white, fading in, held, the fit, fading out, black.
 const TICKS: [f64; 7] = [20.0, 96.0, 200.5, 300.0, 358.0, 576.0, 607.0];
 
-/// ENDLOGO's smooth style draws the nuts; classic, BEGLOGO and JPLOGO do not.
-#[test]
-fn only_endlogo_smooth_draws_the_nuts() {
-    assert!(Logo::endlogo(Style::Smooth).draws_nuts());
-    assert!(!Logo::endlogo(Style::Classic).draws_nuts());
-    for style in Style::ALL {
-        assert!(!Logo::beglogo(style).draws_nuts(), "{style:?}");
-        assert!(!Logo::jplogo(style).draws_nuts(), "{style:?}");
-    }
-}
-
 /// Classic ENDLOGO is the picture, byte for byte: the effect's frame is `LogoPass`'s draw of
 /// the timeline's classic state.
 #[test]
@@ -245,10 +234,11 @@ fn an_8k_frame_fits_the_binding_limits() {
     pass.prepare(&gpu, &Framing::new(7680, 4320));
 }
 
-/// `cargo test -p logos --release --test nuts_3d -- --ignored --nocapture frame_time_at_4k`:
-/// the GPU time of a whole frame (geometry, edges, shading) at 3840×2160 and 2160×3840, every
-/// frame at its own tick, so its own camera (nothing is cached but the buffers): 120 frames 2.5 ticks apart through the hold, after 10 to warm up; the mean, the
-/// median and the worst. Wall time from submit to the queue's completion, one frame at a time.
+/// `cargo test -p logos --release --test nuts_3d -- --ignored --nocapture frame_time_at_4k`: the
+/// GPU time of a whole frame (geometry, edges, shading) at 3840×2160 and 2160×3840, every frame at
+/// its own tick, so its own camera (nothing is cached but the buffers): 120 frames 2.5 ticks apart
+/// through the hold, after 10 to warm up; the mean, the median and the worst. Wall time from submit
+/// to the queue's completion, one frame at a time.
 #[test]
 #[ignore]
 fn frame_time_at_4k() {
@@ -954,12 +944,13 @@ fn patch_at(f: &Frame, t: f64, nut: usize, q: [f64; 3], n: usize) -> (usize, usi
     )
 }
 
-/// The nuts' bodies are rough metal at 4K: inside a plain face, under the lights, the
-/// fine-scale relief (each pixel against its 5 × 5 neighbourhood) has an rms of `GRAIN` luma
-/// levels, as the painting's speckle; it stays a texture, never noise louder than the face (at most `GRAIN.1`). And the texture does not shift the faces' tones:
-/// the same patch's mean at 960 × 540, where the finest grain has faded out to its mean (and
-/// into the highlights' roughness), is the 4K one's within 2.5 levels. (The faces' means against
-/// the painting: `the_faces_take_the_paintings_tones`.)
+/// The nuts' bodies are rough metal at 4K: inside a plain face, under the lights, the fine-scale
+/// relief (each pixel against its 5 × 5 neighbourhood) has an rms of `GRAIN` luma levels, as the
+/// painting's speckle; it stays a texture, never noise louder than the face (at most `GRAIN.1`).
+/// And the texture does not shift the faces' tones: the same patch's mean at 960 × 540, where the
+/// finest grain has faded out to its mean (and into the highlights' roughness), is the 4K one's
+/// within 2.5 levels. (The faces' means against the painting:
+/// `the_faces_take_the_paintings_tones`.)
 #[test]
 fn the_bodies_are_rough_metal() {
     let Some(gpu) = require_adapter() else { return };
@@ -1029,10 +1020,11 @@ fn the_grain_is_fixed_to_the_nut() {
     assert!(still <= 0.3, "left in place {still:.3}");
 }
 
-/// The letters keep a faint marbling: on the floors of C R and T U (away from the streaks), at 4K, the mottling and veins
-/// (each pixel's 3 × 3 mean against its 21 × 21 neighbourhood) have an rms of `MARBLE` luma
-/// levels: there, but low in contrast, and never a streak's brightness. The streaks themselves stay as painted
-/// (`the_highlights_are_the_paintings_streaks`, `the_letters_shine_as_painted`).
+/// The letters keep a faint marbling: on the floors of C R and T U (away from the streaks), at 4K,
+/// the mottling and veins (each pixel's 3 × 3 mean against its 21 × 21 neighbourhood) have an rms
+/// of `MARBLE` luma levels: there, but low in contrast, and never a streak's brightness. The
+/// streaks themselves stay as painted (`the_highlights_are_the_paintings_streaks`,
+/// `the_letters_shine_as_painted`).
 #[test]
 fn the_letters_keep_a_faint_marbling() {
     use logos::nuts::{FACES, LAMPS, face_pieces, face_point, letters_distance, poses};
