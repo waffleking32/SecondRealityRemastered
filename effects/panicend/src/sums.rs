@@ -5,10 +5,10 @@
 
 use srr_gpu::srgb;
 use srr_picture::ArtImage;
-use techno::troll::{HEIGHT, PAINTED, Picture, WIDTH};
+use techno::troll::{HEIGHT, PAINTED, PAINTED_COLUMNS, Picture, WIDTH};
 
 /// The painted columns' count, 233: the prefix-sum texture's width.
-pub const COLUMNS: usize = PAINTED.1 + 1 - PAINTED.0;
+pub const COLUMNS: usize = PAINTED_COLUMNS;
 /// Row boundaries 0..=400: the texture's height.
 pub const BOUNDARIES: usize = HEIGHT + 1;
 
@@ -154,7 +154,7 @@ mod tests {
     #[test]
     fn the_arts_sums_are_the_pictures_for_the_picture_itself() {
         let p = decode().unwrap();
-        let png = srr_picture::art::nearest_png(320, 400, &techno::troll::painted_rgba(&p), 2);
+        let png = techno::troll::nearest_art(&p, 2);
         let art = srr_picture::validate_art(&png, (320, 400), false, &[2]).unwrap();
         let a = ArtSums::new(&art);
         assert_eq!((a.columns(), a.boundaries()), (466, 801));

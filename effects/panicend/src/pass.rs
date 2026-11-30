@@ -9,10 +9,10 @@
 //! 932×1601 at 4x); classic's current frame, `R8Uint` 320×400, rewritten
 //! only when the whole tick changes.
 
-use srr_core::{Framing, Style, slide_centre};
+use srr_core::{Framing, Style};
 use srr_gpu::{COLOR_FORMAT, Gpu, Target};
 use srr_picture::{Palette, art};
-use techno::pass::{SmoothTroll, troll_art, troll_transform};
+use techno::pass::{SmoothTroll, fitted, troll_art, troll_transform};
 use techno::troll::{HEIGHT, Picture, WIDTH};
 use wgpu::util::DeviceExt;
 
@@ -44,8 +44,6 @@ type Uniforms = [[f32; 4]; SLOTS];
 /// Classic's lit columns from tick 4, inclusive: the band and the line
 /// span x 40–276 (spec §3).
 pub const LIT: (f64, f64) = (40.0, 276.0);
-/// The reference height, as TECHNO's `REF_H`.
-const REF_H: f64 = 240.0;
 
 /// Classic's placement: TECHNO's troll transform wherever its output shows
 /// all of the lit columns 40–276 (4:3 and wider, so 16:9 is unchanged);
@@ -59,9 +57,7 @@ pub fn classic_transform(frame: &Framing) -> [f32; 4] {
     if left <= LIT.0 && right >= LIT.1 + 1.0 {
         return troll;
     }
-    let (ew, eh) = frame.fit_inside(LIT.1 + 1.0 - LIT.0, REF_H);
-    let cx = slide_centre(160.0, (LIT.0, LIT.1 + 1.0), ew);
-    frame.pixel_to_units((ew, eh), cx - ew / 2.0, REF_H / 2.0 - eh / 2.0)
+    fitted(frame, (LIT.0, LIT.1 + 1.0))
 }
 
 /// The troll's 6-bit palette at fade `f` (0–60) and flash `w`, the palette
@@ -135,7 +131,8 @@ fn uniforms(
     u
 }
 
-/// Classic's tick at time `t`: `⌊t⌋`, clamped to 0..=120.
+/// Classic's tick at time `t`: `⌊t⌋`, clamped to 0..=120 so that the hold
+/// after tick 120 keeps its uploaded frame instead of writing it again.
 fn classic_tick(t: f64) -> i64 {
     (t.floor() as i64).clamp(0, LAST_DRAWN_TICK as i64)
 }
@@ -232,101 +229,56 @@ impl PanicendPass {
                 sums::mean_colour(picture),
             ),
         };
-        let sums_texture = device.create_texture_with_data(
-            &gpu.queue,
-            &texture_descriptor(
-                "panicend prefix sums",
-                wgpu::TextureFormat::Rgba32Float,
-                size,
-            ),
-            wgpu::util::TextureDataOrder::LayerMajor,
+        let sums_texture = srr_gpu::texture_with_data(
+            gpu,
+            "panicend prefix sums",
+            wgpu::TextureFormat::Rgba32Float,
+            (size.0, size.1, 1),
             bytemuck::cast_slice(&sums),
         );
-        let frame = device.create_texture(&texture_descriptor(
+        // Written per classic tick (`write`).
+        let frame = srr_gpu::texture_with_data(
+            gpu,
             "panicend frame",
             wgpu::TextureFormat::R8Uint,
-            (WIDTH as u32, HEIGHT as u32),
-        ));
+            (WIDTH as u32, HEIGHT as u32, 1),
+            &vec![0; WIDTH * HEIGHT],
+        );
 
-        let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty,
-            count: None,
-        };
-        let buffer = |ty| wgpu::BindingType::Buffer {
-            ty,
-            has_dynamic_offset: false,
-            min_binding_size: None,
-        };
-        let read_only = wgpu::BufferBindingType::Storage { read_only: true };
-        let tex = |sample_type| wgpu::BindingType::Texture {
-            sample_type,
-            view_dimension: wgpu::TextureViewDimension::D2,
-            multisampled: false,
-        };
-        let uint = tex(wgpu::TextureSampleType::Uint);
-        let float = tex(wgpu::TextureSampleType::Float { filterable: false });
-        let filterable = tex(wgpu::TextureSampleType::Float { filterable: true });
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("panicend"),
-            entries: &[
-                entry(0, buffer(wgpu::BufferBindingType::Uniform)),
-                entry(2, buffer(read_only)),
-                entry(4, float),
-                entry(5, uint),
-                entry(6, filterable),
-                entry(
-                    7,
-                    wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                ),
-                entry(8, filterable),
-                entry(
-                    9,
-                    wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                ),
+        let filterable = srr_gpu::texture_2d(wgpu::TextureSampleType::Float { filterable: true });
+        let sampler = wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering);
+        let layout = srr_gpu::bind_group_layout(
+            device,
+            "panicend",
+            wgpu::ShaderStages::FRAGMENT,
+            &[
+                srr_gpu::buffer_binding(wgpu::BufferBindingType::Uniform),
+                srr_gpu::buffer_binding(wgpu::BufferBindingType::Storage { read_only: true }),
+                srr_gpu::texture_2d(wgpu::TextureSampleType::Float { filterable: false }),
+                srr_gpu::texture_2d(wgpu::TextureSampleType::Uint),
+                filterable,
+                sampler,
+                filterable,
+                sampler,
             ],
-        });
+        );
         let views = [&sums_texture, &frame].map(|t| t.create_view(&Default::default()));
         let [troll_tex, troll_sampler, stage_tex, stage_sampler] = troll.resources();
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("panicend"),
-            layout: &layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: params.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: dac.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: wgpu::BindingResource::TextureView(&views[0]),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 5,
-                    resource: wgpu::BindingResource::TextureView(&views[1]),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 6,
-                    resource: troll_tex,
-                },
-                wgpu::BindGroupEntry {
-                    binding: 7,
-                    resource: troll_sampler,
-                },
-                wgpu::BindGroupEntry {
-                    binding: 8,
-                    resource: stage_tex,
-                },
-                wgpu::BindGroupEntry {
-                    binding: 9,
-                    resource: stage_sampler,
-                },
+        let bind_group = srr_gpu::bind_group(
+            device,
+            "panicend",
+            &layout,
+            &[
+                params.as_entire_binding(),
+                dac.as_entire_binding(),
+                wgpu::BindingResource::TextureView(&views[0]),
+                wgpu::BindingResource::TextureView(&views[1]),
+                troll_tex,
+                troll_sampler,
+                stage_tex,
+                stage_sampler,
             ],
-        });
+        );
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("panicend"),
             bind_group_layouts: &[Some(&layout)],
@@ -410,28 +362,6 @@ impl PanicendPass {
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.bind_group, &[]);
         pass.draw(0..3, 0..1);
-    }
-}
-
-/// A sampled `w`×`h` texture of `format`, written whole by `write_texture`.
-fn texture_descriptor(
-    label: &str,
-    format: wgpu::TextureFormat,
-    (w, h): (u32, u32),
-) -> wgpu::TextureDescriptor<'_> {
-    wgpu::TextureDescriptor {
-        label: Some(label),
-        size: wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
     }
 }
 
