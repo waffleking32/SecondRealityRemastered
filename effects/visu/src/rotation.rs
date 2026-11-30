@@ -4,8 +4,8 @@
 
 use crate::replay::Mat;
 
-/// The fixed-point unit, `unit equ 16384` (`AD.INC:41`).
-pub const UNIT: f64 = 16_384.0;
+/// The fixed-point unit, [`math::UNIT`](crate::fixed::math::UNIT), in float.
+pub const UNIT: f64 = crate::fixed::math::UNIT as f64;
 
 /// `m.m / 16384`.
 pub fn mat3(m: &Mat) -> [f64; 9] {

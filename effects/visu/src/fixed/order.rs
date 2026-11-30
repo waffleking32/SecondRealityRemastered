@@ -7,14 +7,15 @@
 
 use sr_assets::visu::ObjectData;
 
-use super::math::{Matrix, Rotated, apply_matrix, single_z};
+use super::math::{Rotated, apply_matrix, single_z};
+use crate::replay::Mat;
 
 /// One instance the stream (or the extended set) has on, with its `r0`.
 #[derive(Clone, Copy, Debug)]
 pub struct Candidate<'a> {
     pub instance: usize,
     pub object: &'a ObjectData,
-    pub r0: Matrix,
+    pub r0: Mat,
 }
 
 /// One entry of the sorted `order[]`: the instance, `r = cam ∘ r0` and its
@@ -22,7 +23,7 @@ pub struct Candidate<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ordered {
     pub instance: usize,
-    pub r: Matrix,
+    pub r: Mat,
     pub distance: i32,
 }
 
@@ -47,7 +48,7 @@ pub const UNDERSCORE_DISTANCE: i32 = 1_000_000_000;
 /// the camera excluded.
 pub fn order_instances(
     candidates: &[Candidate<'_>],
-    cam: &Matrix,
+    cam: &Mat,
     hacks: OrderHacks,
     currframe: i32,
 ) -> Vec<Ordered> {
@@ -121,12 +122,11 @@ pub fn pick_list(object: &ObjectData, rotated: &[Rotated]) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fixed::math::UNIT;
     use sr_assets::visu::{FaceList, Normal, Vertex};
 
-    const UNIT: i32 = 16_384;
-
-    fn identity() -> Matrix {
-        Matrix {
+    fn identity() -> Mat {
+        Mat {
             m: [UNIT, 0, 0, 0, UNIT, 0, 0, 0, UNIT],
             ..Default::default()
         }
@@ -194,7 +194,7 @@ mod tests {
         // `r = cam ∘ r0`: the camera's z translation adds to the distance,
         // and the entry carries the applied matrix.
         let object = plane_object(10);
-        let cam = Matrix {
+        let cam = Mat {
             z: 1_000,
             ..identity()
         };

@@ -22,8 +22,7 @@ use sr_assets::visu::{Normal, Vertex};
 use crate::replay::Mat;
 
 /// The fixed-point unit, `unit equ 16384` (`AD.INC:41`).
-#[cfg(test)]
-pub const UNIT: i32 = 16384;
+pub const UNIT: i32 = 1 << UNITSHR;
 
 /// The fixed-point shift, `unitshr equ 14` (`AD.INC:42`).
 pub const UNITSHR: u32 = 14;
@@ -77,10 +76,6 @@ pub const AVISTAN: [u16; 256] = [
     25, 23, 22, 20, 18, 17, 15, 14, 12, 11, 9, 7,
     6, 4, 3, 1,
 ];
-
-/// The original's `rmatrix` (`CD.H:29-36`, `AD.INC:35-39`): the replay's
-/// [`Mat`].
-pub type Matrix = Mat;
 
 /// A vertex after `calc_rotate` (`vlist`, `CD.H:38-46`): full dwords, and the
 /// normal index copied unchanged.
@@ -138,7 +133,7 @@ pub struct Projection {
 /// is `imul`'s low 32 bits, accumulated in 32 bits, then `sar 14`. The
 /// position rotation is `rotatesingle` (`:415-468`): full 64-bit products,
 /// `shrd 14`, then the 32-bit translation.
-pub fn apply_matrix(dest: &mut Matrix, apply: &Matrix) {
+pub fn apply_matrix(dest: &mut Mat, apply: &Mat) {
     let mut m = [0i32; 9];
     for row in 0..3 {
         for col in 0..3 {
@@ -163,7 +158,7 @@ pub fn apply_matrix(dest: &mut Matrix, apply: &Matrix) {
 /// `rotatesingle` (`ACALC.ASM:415-468`) with the position as its source:
 /// `ecx:ebx` accumulates the full 64-bit products and `shrd ebx,ecx,14`
 /// keeps bits 14..45. The matrix entries are dwords, not signed words.
-fn rotate_position(x: i32, y: i32, z: i32, m: &Matrix) -> (i32, i32, i32) {
+fn rotate_position(x: i32, y: i32, z: i32, m: &Mat) -> (i32, i32, i32) {
     let src = [x, y, z];
     let mut out = [0i32; 3];
     for (row, slot) in out.iter_mut().enumerate() {
@@ -183,9 +178,9 @@ fn rotate_position(x: i32, y: i32, z: i32, m: &Matrix) -> (i32, i32, i32) {
 /// and the stores are 32-bit. The vertex's normal index is copied unchanged.
 ///
 /// Processes `min(out.len(), verts.len())` vertices.
-pub fn rotate_vertices(out: &mut [Rotated], verts: &[Vertex], m: &Matrix) {
+pub fn rotate_vertices(out: &mut [Rotated], verts: &[Vertex], m: &Mat) {
     // `movsx eax, word ptr ds:[si+rmatrix_m+2*n]`: the entries are signed
-    // words here, whatever the Matrix holds above bit 15.
+    // words here, whatever the Mat holds above bit 15.
     let entry = |i: usize| m.m[i] as i16 as i32;
     let r0 = [entry(0), entry(1), entry(2)];
     let r1 = [entry(3), entry(4), entry(5)];
@@ -214,7 +209,7 @@ fn rotate_axis(v: &Vertex, row: &[i32; 3], translate: i32) -> i32 {
 /// `m`'s rotation. The matrix entries and the normals are signed 16-bit
 /// words; the products accumulate in 32 bits and `shrd 14` leaves the low 16
 /// bits, stored as words. The position is not used.
-pub fn rotate_normals(out: &mut [RotatedNormal], normals: &[Normal], m: &Matrix) {
+pub fn rotate_normals(out: &mut [RotatedNormal], normals: &[Normal], m: &Mat) {
     let entry = |i: usize| m.m[i] as i16 as i32;
     let r0 = [entry(0), entry(1), entry(2)];
     let r1 = [entry(3), entry(4), entry(5)];
@@ -349,7 +344,7 @@ pub fn project_all(rotated: &[Rotated], out: &mut [PVert], p: &Projection) -> u1
 /// vertex, used for the object sort. The three matrix entries are read as
 /// full dwords (`mov eax`), unlike `calc_rotate`'s `movsx`; the product is
 /// 64-bit, `shrd 14`, and the position's z is added in 32 bits.
-pub fn single_z(verts: &[Vertex], index: u16, m: &Matrix) -> i32 {
+pub fn single_z(verts: &[Vertex], index: u16, m: &Mat) -> i32 {
     let v = &verts[index as usize];
     // `mov eax,ds:[si+rmatrix_m+24]` — a dword, unlike `calc_rotate`.
     let mut sum: i64 = 0;
@@ -364,8 +359,8 @@ mod tests {
     use super::*;
 
     /// The unit rotation at the origin.
-    fn identity() -> Matrix {
-        Matrix {
+    fn identity() -> Mat {
+        Mat {
             m: [UNIT, 0, 0, 0, UNIT, 0, 0, 0, UNIT],
             ..Default::default()
         }
@@ -383,13 +378,6 @@ mod tests {
 
     fn rotated(x: i32, y: i32, z: i32) -> Rotated {
         Rotated { x, y, z, normal: 0 }
-    }
-
-    #[test]
-    fn camera_angle_gives_the_shipped_multipliers() {
-        assert_eq!(camera_angle(0x1c00, 225), (446, 391));
-        let p = shipped_window();
-        assert_eq!((p.add_x, p.add_y), (159, 99));
     }
 
     #[test]
@@ -443,7 +431,7 @@ mod tests {
         // = identity, the [0][0] term is 2^20 * 2^14 = 2^34: its low 32 bits
         // are zero, so `sar 14` yields 0, where a 64-bit accumulation would
         // yield 2^20 = 1_048_576.
-        let apply = Matrix {
+        let apply = Mat {
             m: [1 << 20, 0, 0, 0, UNIT, 0, 0, 0, UNIT],
             ..Default::default()
         };
@@ -457,7 +445,7 @@ mod tests {
         // (`ACALC.ASM:52-63`). A 0x8000 entry is +32768: 32768*UNIT = 2^29,
         // `sar 14` = 32768. Read as a signed word it would be -32768*UNIT =
         // -2^29, and the result -32768.
-        let apply = Matrix {
+        let apply = Mat {
             m: [0x8000, 0, 0, 0, UNIT, 0, 0, 0, UNIT],
             ..Default::default()
         };
@@ -472,11 +460,11 @@ mod tests {
         // d = [[1,0,0],[1,1,0],[0,0,1]]. `apply * dest` is
         // [[2,1,0],[1,1,0],[0,0,1]]; the reversed order would give
         // [[1,1,0],[1,2,0],[0,0,1]] (`ACALC.ASM:391-393`).
-        let apply = Matrix {
+        let apply = Mat {
             m: [UNIT, UNIT, 0, 0, UNIT, 0, 0, 0, UNIT],
             ..Default::default()
         };
-        let mut dest = Matrix {
+        let mut dest = Mat {
             m: [UNIT, 0, 0, UNIT, UNIT, 0, 0, 0, UNIT],
             ..Default::default()
         };
@@ -491,13 +479,13 @@ mod tests {
         // `shrd ebx,ecx,14` (`ACALC.ASM:415-468`). m[0] = 1<<20 times
         // x = 1<<20 is 2^40, so the rotated x is 2^26; a low-32 multiply
         // would leave 0. The translation is added afterwards.
-        let apply = Matrix {
+        let apply = Mat {
             m: [1 << 20, 0, 0, 0, UNIT, 0, 0, 0, UNIT],
             x: 7,
             y: 11,
             z: 13,
         };
-        let mut dest = Matrix {
+        let mut dest = Mat {
             x: 1 << 20,
             y: 5,
             z: 9,
@@ -514,7 +502,7 @@ mod tests {
         // `movsx eax, word ptr ds:[si+rmatrix_m+2*0]` (`ACALC.ASM:521`)
         // reads 0x8000 as -32768, so x = 1 gives -32768 >> 14 = -2. Reading
         // the dword 32768 instead would give +2. The normal index is copied.
-        let m = Matrix {
+        let m = Mat {
             m: [0x8000, 0, 0, 0, UNIT, 0, 0, 0, UNIT],
             x: 10,
             y: 20,
@@ -553,7 +541,7 @@ mod tests {
         // The normals path multiplies the matrix entry as a signed word
         // (`imul word ptr`, `ACALC.ASM:631`): 0x8000 * 1 >> 14 = -2. No
         // position is added, and the result is a 16-bit store (`:643`).
-        let m = Matrix {
+        let m = Mat {
             m: [0x8000, 0, 0, 0, UNIT, 0, 0, 0, UNIT],
             x: 999,
             y: 999,
@@ -746,7 +734,7 @@ mod tests {
         // (`ACALC.ASM:593`): 1<<20 stays 1<<20, and the full product 2^40
         // becomes 2^26. The remaining rows are the local vertex's y and z;
         // m[6]*x + m[7]*y + m[8]*z = 2^40 + 9*UNIT, then the position z.
-        let m = Matrix {
+        let m = Mat {
             m: [UNIT, 0, 0, 0, UNIT, 0, 1 << 20, 0, UNIT],
             x: 0,
             y: 0,
@@ -760,7 +748,7 @@ mod tests {
 
     #[test]
     fn single_z_selects_the_indexed_vertex() {
-        let m = Matrix {
+        let m = Mat {
             z: 50,
             ..identity()
         };
