@@ -151,41 +151,25 @@ impl MinvballPass {
         let ball_buffer = instances("minvball balls", std::mem::size_of::<BallInstance>());
         let shadow_buffer = instances("minvball shadows", std::mem::size_of::<ShadowInstance>());
 
-        let params_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("minvball params"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            }],
-        });
-        let params_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("minvball params"),
-            layout: &params_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: params.as_entire_binding(),
-            }],
-        });
+        let params_layout = srr_gpu::bind_group_layout(
+            device,
+            "minvball params",
+            wgpu::ShaderStages::VERTEX_FRAGMENT,
+            &[srr_gpu::buffer_binding(wgpu::BufferBindingType::Uniform)],
+        );
+        let params_group = srr_gpu::bind_group(
+            device,
+            "minvball params",
+            &params_layout,
+            &[params.as_entire_binding()],
+        );
         let texture_layout = |label, sample_type| {
-            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some(label),
-                entries: &[wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type,
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                }],
-            })
+            srr_gpu::bind_group_layout(
+                device,
+                label,
+                wgpu::ShaderStages::FRAGMENT,
+                &[srr_gpu::texture_2d(sample_type)],
+            )
         };
         let grid_layout = texture_layout("minvball grid", wgpu::TextureSampleType::Uint);
         let raw_layout = texture_layout(
@@ -386,12 +370,11 @@ impl MinvballPass {
         self.grid_builds
     }
 
-    /// Draws `state` into `target`'s resolved `view` (any sample count). A
+    /// Draws `state` in its style into `target`'s resolved `view` (any sample count). A
     /// frame with no pixels draws nothing.
     ///
     /// The uniforms, instances and grid are written with the queue, so draw
     /// at most once per submitted encoder.
-    #[allow(clippy::too_many_arguments)]
     pub fn draw(
         &mut self,
         gpu: &Gpu,
@@ -400,12 +383,11 @@ impl MinvballPass {
         timeline: &Timeline,
         state: &MinvballState,
         frame: &Framing,
-        style: Style,
     ) {
         if frame.width == 0 || frame.height == 0 {
             return;
         }
-        match style {
+        match state.style {
             Style::Classic => {
                 let grid = Grid::for_framing(frame).within(gpu.max_texture_side());
                 fill_uniforms(&mut self.uniforms, frame, &grid, state.fx);
@@ -577,14 +559,12 @@ impl MinvballPass {
             view_formats: &[],
         });
         let view = texture.create_view(&Default::default());
-        let bind_group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("minvball grid"),
-            layout: &self.grid_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(&view),
-            }],
-        });
+        let bind_group = srr_gpu::bind_group(
+            &gpu.device,
+            "minvball grid",
+            &self.grid_layout,
+            &[wgpu::BindingResource::TextureView(&view)],
+        );
         self.grid = Some(GridTexture {
             size: (w, h),
             texture,
@@ -620,14 +600,12 @@ impl MinvballPass {
             1,
             attach | wgpu::TextureUsages::TEXTURE_BINDING,
         );
-        let composite = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("minvball raw"),
-            layout: &self.raw_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(&resolved),
-            }],
-        });
+        let composite = srr_gpu::bind_group(
+            &gpu.device,
+            "minvball raw",
+            &self.raw_layout,
+            &[wgpu::BindingResource::TextureView(&resolved)],
+        );
         self.raw = Some(Raw {
             size: (w, h),
             msaa,

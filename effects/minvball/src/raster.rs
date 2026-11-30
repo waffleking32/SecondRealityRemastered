@@ -1,10 +1,10 @@
 //! Classic's index raster (spec §4.3).
 //!
 //! Original mode adapts the port's `drawdots`
-//! (`SecondRealityRust/bins/secondreality/src/parts/minvball.rs`); extended
+//! (`bins/secondreality/src/parts/minvball.rs`); extended
 //! mode is the same erase-then-draw sequence in 2-D cells clipped to a grid.
 
-use srr_core::Framing;
+use srr_core::{Framing, middle_cells};
 
 use crate::replay::{
     DEPTH, DOTS, Dot, LAST_FRAME, Replay, SHADOW, VIDEO_BYTES, bgpic, depth_entry, drawdots,
@@ -56,17 +56,12 @@ impl Grid {
         }
     }
 
-    /// The middle `max_side × max_side` cells at most: a grid texture may be
-    /// no larger, and the shader repeats the edge cells beyond it (the floor
-    /// is the same along a row). Only frames wider or taller than about 50:1
-    /// lose cells.
+    /// The middle `max_side × max_side` cells at most ([`middle_cells`]): a grid texture may
+    /// be no larger, and the shader repeats the edge cells beyond it (the floor is the same
+    /// along a row).
     pub fn within(self, max_side: u32) -> Grid {
-        let cut = |start: i32, len: u32| {
-            let kept = len.min(max_side);
-            (start + ((len - kept) / 2) as i32, kept)
-        };
-        let (x0, width) = cut(self.x0, self.width);
-        let (row0, height) = cut(self.row0, self.height);
+        let (x0, width) = middle_cells(self.x0, self.width, max_side);
+        let (row0, height) = middle_cells(self.row0, self.height, max_side);
         Grid {
             x0,
             row0,
@@ -196,8 +191,8 @@ fn extended(replay: &Replay, f: usize, grid: &Grid) -> Vec<u8> {
 mod tests {
     use super::*;
     use crate::replay::{LAST_FRAME, replay};
-    use sha2::{Digest, Sha256};
     use srr_core::Framing;
+    use srr_gpu::golden::sha256_hex;
 
     /// The frame shown at tick `t`: the background before 130.
     fn frame_at(t: usize) -> usize {
@@ -242,11 +237,7 @@ mod tests {
         ] {
             let idx = classic(replay(), frame_at(t), &Grid::ORIGINAL);
             assert_eq!(idx.len(), 64_000);
-            let hex: String = Sha256::digest(&idx)
-                .iter()
-                .map(|b| format!("{b:02x}"))
-                .collect();
-            assert_eq!(hex, want, "tick {t}");
+            assert_eq!(sha256_hex(&idx), want, "tick {t}");
         }
     }
 

@@ -4,7 +4,6 @@
 //! and portrait, rendered through `MinvballPass` into a 4-sample target, as
 //! the player and export create it.
 
-use srr_gpu::golden::display6;
 use std::sync::OnceLock;
 
 use minvball::palette;
@@ -12,6 +11,7 @@ use minvball::pass::MinvballPass;
 use minvball::raster::{Grid, classic};
 use minvball::timeline::Timeline;
 use srr_core::{Framing, Style};
+use srr_gpu::golden::{assert_colour, pixel};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
@@ -26,7 +26,7 @@ fn render(gpu: &Gpu, pass: &mut MinvballPass, tick: f64, style: Style, w: u32, h
     let state = t.at(tick, style);
     let frame = Framing::new(w, h);
     render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
-        pass.draw(gpu, enc, target, t, &state, &frame, style)
+        pass.draw(gpu, enc, target, t, &state, &frame)
     })
 }
 
@@ -88,18 +88,12 @@ fn classic_cells_are_the_cpu_frame() {
     let pal = palette::base();
     for y in 0..200usize {
         for x in 0..320usize {
-            let entry = pal[idx[y * 320 + x] as usize];
-            let (px, py) = (5 * x + 2, 6 * y + 3);
-            let p = &rgba[(py * w as usize + px) * 4..][..3];
-            for c in 0..3 {
-                let want = display6(f32::from(entry[c]));
-                assert!(
-                    (f32::from(p[c]) - want).abs() <= 1.0,
-                    "cell ({x}, {y}) index {} channel {c}: {} not {want}",
-                    idx[y * 320 + x],
-                    p[c]
-                );
-            }
+            let index = idx[y * 320 + x];
+            assert_colour(
+                pixel(&rgba, w, 5 * x + 2, 6 * y + 3),
+                pal[usize::from(index)],
+                &format!("cell ({x}, {y}) index {index}"),
+            );
         }
     }
 }
@@ -123,7 +117,7 @@ fn portrait_shows_floor_below_the_frame() {
                 continue;
             }
             for px in 0..w {
-                let p = &rgba[((py * w + px) * 4) as usize..][..3];
+                let p = pixel(&rgba, w, px as usize, py as usize);
                 assert!(
                     p.iter().any(|&c| c >= 16),
                     "{style:?} ({px}, {py}) row {row:.1}: {p:?}"
@@ -191,11 +185,7 @@ fn overlapping_shadows_darken_no_more_than_one() {
     let strong_then_weak = draw(&mut pass, &[quad(0.6), quad(0.3)]);
     // The quad's centre: reference (160, 200) is output pixel
     // ((160 + 53.3) · 0.75, 200 · 0.75) at 320×180.
-    let at = |rgba: &[u8]| {
-        let (px, py) = (160usize, 150usize);
-        let i = (py * w as usize + px) * 4;
-        [rgba[i], rgba[i + 1], rgba[i + 2]]
-    };
+    let at = |rgba: &[u8]| pixel(rgba, w, 160, 150);
     assert!(
         at(&one)[0] < at(&floor)[0],
         "{:?} {:?}",
@@ -232,7 +222,7 @@ fn a_frame_with_no_pixels_draws_nothing() {
             Framing::new(0, 180),
         ] {
             render_to_rgba_samples(&gpu, 8, 8, SAMPLES, |enc, target| {
-                pass.draw(&gpu, enc, target, t, &state, &frame, style)
+                pass.draw(&gpu, enc, target, t, &state, &frame)
             });
         }
     }

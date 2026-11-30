@@ -1,6 +1,6 @@
 //! `DOTS`'s sine lookups over the shared [`SIN1024`] table.
 //!
-//! Adapted from the port: `SecondRealityRust/bins/secondreality/src/parts/minvball.rs`
+//! Adapted from the port's `bins/secondreality/src/parts/minvball.rs`
 //! (`isin`, `icos`).
 
 use srr_core::SIN1024;

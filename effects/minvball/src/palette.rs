@@ -1,6 +1,6 @@
 //! The palette and its fades (spec §4.5).
 //!
-//! Adapted from the port: `SecondRealityRust/bins/secondreality/src/parts/minvball.rs`
+//! Adapted from the port's `bins/secondreality/src/parts/minvball.rs`
 //! (`build_palette`, `fade`, and `physics`'s blue ramp and fade to black,
 //! `MAIN.C:242-269`). Every value is a 6-bit display value.
 

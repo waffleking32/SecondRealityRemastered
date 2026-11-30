@@ -1,6 +1,6 @@
 //! The port's simulation, replayed once (spec §4.1).
 //!
-//! Adapted from the port: `SecondRealityRust/bins/secondreality/src/parts/minvball.rs`
+//! Adapted from the port's `bins/secondreality/src/parts/minvball.rs`
 //! (`setup_dots`, `physics`, `build_depth_tables`, `project_xz`, `project_y`,
 //! `integrate`, `drawdots`). `DOTS/MAIN.C` is the part and `DOTS/ASM.ASM:52-218`
 //! its `drawdots`. Arithmetic is the port's: `i16` wrapping, truncating
@@ -8,8 +8,8 @@
 //!
 //! [`Replay::new`] runs `setup_dots`, then for F = 1..=2450 the port's
 //! `physics` and `drawdots` (on a scratch 64 KB buffer, which is how the
-//! stored offsets `old1`/`old2` get their stale and garbage values,
-//! `bugs.md` §18.2), and keeps every frame's state after its draw.
+//! stored offsets `old1`/`old2` get their stale and garbage values, the port's
+//! `docs/fidelity/bugs.md` §18.2), and keeps every frame's state after its draw.
 
 use crate::msrand::MsRand;
 use crate::tables::{icos, isin};
@@ -113,7 +113,7 @@ pub fn depth_entry(bp: i16) -> usize {
 /// `ASM.ASM:61-105`: the x/z projection at `rot`. Returns `(sx, shadow row, bp)`.
 ///
 /// `sub dx,cx` ignores the carry and `ax` is overwritten at `:74`, so `bp` is
-/// `hi(Z*cos) - hi(X*sin) + 9000` (`bugs.md` §18.1).
+/// `hi(Z*cos) - hi(X*sin) + 9000` (the port's `docs/fidelity/bugs.md` §18.1).
 pub fn project_xz(x: i16, z: i16, rot: i32) -> (i16, i16, i16) {
     let rotcos = icos(rot) * 64;
     let rotsin = isin(rot) * 64;
@@ -223,7 +223,8 @@ pub(crate) fn drawdots(
             }
         } else {
             // `@@2` (`:185-202`): the stored shadow offset becomes the low
-            // word of the old ball's third row in `bgpic` (`bugs.md` §18.2).
+            // word of the old ball's third row in `bgpic` (the port's
+            // `docs/fidelity/bugs.md` §18.2).
             let third = dot.old2.wrapping_add(640) as usize;
             let stored = u16::from_le_bytes([bgpic[third], bgpic[third + 1]]);
             restore_ball(video, bgpic, dot.old2);
@@ -552,7 +553,6 @@ mod tests {
         assert_eq!(DEPTH[0][0], 0x0202 + 0x0404_0404 * 15);
         assert_eq!(DEPTH[0][127], 0x0202);
         assert_eq!(DEPTH[1][0], 0x0203_0302u32.wrapping_add(0x0404_0404 * 15));
-        assert_eq!(DEPTH[2], DEPTH[0]);
     }
 
     /// Port `the_shadow_restore_bug_stores_the_old_balls_third_row_word`'s

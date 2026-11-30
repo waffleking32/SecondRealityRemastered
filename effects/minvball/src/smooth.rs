@@ -1,20 +1,17 @@
 //! Smooth's scene (spec §4.2, §4.4): the continuous camera, the spheres and
 //! their soft shadows at any fractional frame, interpolated from the replay.
 //!
-//! The camera is `drawdots`' projection (`ASM.ASM:61-141`, port
-//! `SecondRealityRust/bins/secondreality/src/parts/minvball.rs`'s
-//! `project_xz`/`project_y`) in continuous form.
+//! The camera is `drawdots`' projection (`ASM.ASM:61-141`, the port's
+//! `bins/secondreality/src/parts/minvball.rs` `project_xz`/`project_y`) in continuous form.
 
 use crate::replay::{self, Dot, GRAVITY_BOTTOM, LAST_FRAME, Replay};
 
 /// A sphere's radius in world units, horizontally: 4 reference units across
 /// at w 36,000, the sprite's width at the scene's centre.
 pub const BALL_RADIUS: f64 = 250.0;
-/// The radius in world Y: `250 · 15/16`, the 16/15 fold that makes the
-/// spheres round in square units (vertical focal 307.2 against 288).
-pub const BALL_RADIUS_Y: f64 = 234.375;
-/// The centre sits this far above the ball's `y`, so its bottom is at
-/// `y + 87` and a ball at the bounce line 8,105 touches the floor at 8,192.
+/// The centre sits this far above the ball's `y`: `250 · 15/16 − 87`, the sphere's radius in
+/// world Y (vertical focal 307.2 against 288) less 87, so a ball at the bounce line 8,105
+/// touches the floor at 8,192.
 pub const CENTRE_DROP: f64 = 147.375;
 /// `x = 160 + 288·u/w`.
 pub const FOCAL_X: f64 = 288.0;
@@ -29,9 +26,8 @@ const HORIZON_ROW: f64 = 100.0;
 /// A 320×200 row is 1.2 reference units.
 const ROW_UNITS: f64 = 1.2;
 const FLOOR_Y: f64 = replay::FLOOR_Y as f64;
-/// A ball is hidden while its `y` is below this, and a jump in `y` larger
-/// than it is not interpolated: the five one-frame 16-bit wraps, which
-/// classic keeps.
+/// A ball is hidden while its `y` is above this (wrapped past the floor), and a jump in `y`
+/// larger than it is not interpolated: the five one-frame 16-bit wraps, which classic keeps.
 const WRAP_LIMIT: f64 = 16384.0;
 /// `rot` steps a full circle in 1,024.
 const ROT_STEPS: f64 = 1024.0;
