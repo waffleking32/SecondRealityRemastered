@@ -16,10 +16,10 @@ use srr_picture::{
 use wgpu::util::DeviceExt;
 
 use crate::rings::{self, LUT_SIDE, Pass};
-use crate::sin1024::SIN1024;
 use crate::timeline::{BarsState, Scene};
 use crate::troll::{self, Picture};
 use crate::{bars, wipe};
+use srr_core::SIN1024;
 
 /// The reference frame, 320 × 240 units (a 320×200 row is 1.2 units).
 const REF_W: f64 = 320.0;

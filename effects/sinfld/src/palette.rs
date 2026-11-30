@@ -4,7 +4,7 @@
 //! integers ([`palette`]); smooth the same construction in real arithmetic
 //! ([`smooth_palette`]).
 
-use crate::tables::SIN1024;
+use srr_core::SIN1024;
 
 /// The palette, six bits a component. The formula writes entries 223 down
 /// to 8, the `*9/6` pass brightens 0..239, the dark-red bar writes

@@ -3,7 +3,7 @@
 //! `SecondRealityRust/bins/secondreality/src/parts/coman.rs` (`Coman::render`,
 //! `Coman::iteration`).
 
-use crate::tables::SIN1024;
+use srr_core::SIN1024;
 
 /// Renders the part runs: k = 0..=1005 (the break fires before render 1006).
 pub const SHOTS: usize = 1006;

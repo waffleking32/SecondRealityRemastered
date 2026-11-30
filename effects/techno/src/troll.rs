@@ -10,7 +10,7 @@ use srr_core::Style;
 use srr_gpu::srgb;
 use srr_picture::stage::{self, Stage};
 
-use crate::sin1024::SIN1024;
+use srr_core::SIN1024;
 
 /// `TROLL.UP`: the Origin RLE picture, 320×400, 256 colours.
 pub const TROLL_UP: &[u8] = include_bytes!("../../../assets/TECHNO/TROLL.UP");

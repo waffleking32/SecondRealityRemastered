@@ -4,7 +4,8 @@
 //! (`wflip`, `labels`, `add32`, `adc_ax`, `adc_ecx`, `theloop`, and the
 //! column directions of `Coman::render`).
 
-use crate::tables::{SIN1024, Waves, zwave};
+use crate::tables::{Waves, zwave};
+use srr_core::SIN1024;
 
 /// `DOLOOP.C`: `bail = 192` ray steps; at `bailhalve = 64` the step doubles.
 const BAIL: usize = 192;

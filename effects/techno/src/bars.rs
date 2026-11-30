@@ -11,7 +11,7 @@
 
 use srr_core::Style;
 
-use crate::sin1024::SIN1024;
+use srr_core::SIN1024;
 
 /// doit1's first draw tick.
 pub const DOIT1_TICK: i64 = 1438;

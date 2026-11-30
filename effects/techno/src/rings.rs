@@ -11,7 +11,7 @@
 use srr_core::Style;
 
 use crate::knots::{self, Knot};
-use crate::sin1024::SIN1024;
+use srr_core::SIN1024;
 
 /// `KOEB.ASM`'s `pal0`: entry 0 is the blue, the other seven black.
 pub const PAL0: [[u8; 3]; 8] = [

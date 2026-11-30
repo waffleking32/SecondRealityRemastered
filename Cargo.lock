@@ -2378,6 +2378,9 @@ source = "git+https://github.com/waffleking32/SecondRealityRust?tag=v2026-10-31.
 [[package]]
 name = "srr-core"
 version = "0.1.0"
+dependencies = [
+ "sha2",
+]
 
 [[package]]
 name = "srr-gpu"
