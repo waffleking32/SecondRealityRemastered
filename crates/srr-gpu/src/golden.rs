@@ -4,7 +4,6 @@
 //! differ by more than 3/255 in any channel. Also the small helpers the effects' tests share.
 
 use std::fs::File;
-use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 
 use srr_core::{Effect, Framing, Time};
@@ -40,7 +39,7 @@ pub fn check_in(dir: &Path, name: &str, w: u32, h: u32, rgba: &[u8], bless: bool
     let path = dir.join(format!("{name}.png"));
     if bless {
         std::fs::create_dir_all(dir).expect("create golden dir");
-        write_png(&path, w, h, rgba);
+        crate::image::write_png(&path, w, h, rgba).expect("write png");
         eprintln!("blessed {}", path.display());
         return;
     }
@@ -59,7 +58,7 @@ pub fn check_in(dir: &Path, name: &str, w: u32, h: u32, rgba: &[u8], bless: bool
     let total = (w * h) as usize;
     if differing * 1000 > total * PIXEL_SHARE_PER_MILLE {
         let actual = std::env::temp_dir().join(format!("srr-{name}.actual.png"));
-        write_png(&actual, w, h, rgba);
+        crate::image::write_png(&actual, w, h, rgba).expect("write png");
         panic!(
             "{name}: {:.3}% of pixels differ by more than {CHANNEL_TOLERANCE}/255 \
              ({differing} of {total}; limit 0.5%); actual written to {}",
@@ -147,16 +146,6 @@ pub fn assert_colour(got: [u8; 3], want: [u8; 3], what: &str) {
             "{what}: {got:?}, want 6-bit {want:?} ({w} in channel {c})"
         );
     }
-}
-
-fn write_png(path: &Path, w: u32, h: u32, rgba: &[u8]) {
-    let file = File::create(path).unwrap_or_else(|e| panic!("create {}: {e}", path.display()));
-    let mut enc = png::Encoder::new(BufWriter::new(file), w, h);
-    enc.set_color(png::ColorType::Rgba);
-    enc.set_depth(png::BitDepth::Eight);
-    enc.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
-    let mut writer = enc.write_header().expect("png header");
-    writer.write_image_data(rgba).expect("png data");
 }
 
 fn read_png(path: &Path) -> Option<(u32, u32, Vec<u8>)> {

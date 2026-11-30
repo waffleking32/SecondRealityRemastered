@@ -16,5 +16,4 @@ srr-picture.workspace = true
 wgpu.workspace = true
 
 [dev-dependencies]
-png.workspace = true
 sha2.workspace = true

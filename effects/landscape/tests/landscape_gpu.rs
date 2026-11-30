@@ -399,12 +399,7 @@ fn art_png(panorama: &Panorama) -> Vec<u8> {
             data.extend_from_slice(&[c[0], c[1], c[2], 255]);
         }
     }
-    let mut out = Vec::new();
-    let mut enc = png::Encoder::new(&mut out, w as u32, h as u32);
-    enc.set_color(png::ColorType::Rgba);
-    enc.set_depth(png::BitDepth::Eight);
-    enc.write_header().unwrap().write_image_data(&data).unwrap();
-    out
+    srr_gpu::image::encode_png(w as u32, h as u32, &data)
 }
 
 /// The art path (sharp-pixels spec §4.9, §5): a 2× band makes the 2× canvas,

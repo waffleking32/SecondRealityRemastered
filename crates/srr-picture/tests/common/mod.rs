@@ -3,6 +3,7 @@
 
 #![allow(dead_code, reason = "each test file uses a subset")]
 
+pub use srr_gpu::image::encode_png;
 use srr_gpu::{Gpu, read_f16};
 use srr_picture::{Input, MaskRule, Palette, PictureDecoder, PictureTexture};
 
@@ -109,16 +110,6 @@ pub fn decode(
 
 /// Every multiple replacement art may have, for tests that take any.
 pub const ALL_SCALES: &[u32] = &[2, 3, 4, 5, 6, 7, 8];
-
-/// An 8-bit RGBA PNG of `w` x `h`.
-pub fn encode_png(w: u32, h: u32, rgba: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    let mut enc = png::Encoder::new(&mut out, w, h);
-    enc.set_color(png::ColorType::Rgba);
-    enc.set_depth(png::BitDepth::Eight);
-    enc.write_header().unwrap().write_image_data(rgba).unwrap();
-    out
-}
 
 /// Art for a 4x2 picture at 2x: each 2x2 block is a checker of two greys, `60c` and `255 - 60c`
 /// for block column `c`, so level 1 (their mean) differs from every level-0 texel.

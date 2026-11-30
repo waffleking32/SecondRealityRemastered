@@ -21,7 +21,6 @@ mntscrl.workspace = true
 pam.workspace = true
 panicend.workspace = true
 plzpart.workspace = true
-png.workspace = true
 rayscrl.workspace = true
 sinfld.workspace = true
 srr-core.workspace = true
@@ -38,4 +37,5 @@ winit.workspace = true
 libc.workspace = true
 
 [dev-dependencies]
+png.workspace = true
 sha2.workspace = true

@@ -19,8 +19,8 @@
 
 use std::collections::VecDeque;
 use std::ffi::OsStr;
-use std::fs::File;
-use std::io::{BufRead, BufReader, BufWriter, Write};
+
+use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{channel, sync_channel};
@@ -494,7 +494,7 @@ fn write_output(
             std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
             wav(&dir.join("audio.wav"))?;
             render_frames(gpu, job.size, job.dither, frames, render, |i, px| {
-                write_png(&dir.join(format!("{i:06}.png")), w, h, px)
+                srr_gpu::image::write_png(&dir.join(format!("{i:06}.png")), w, h, px)
             })
         }
         Output::Video(out) => {
@@ -710,18 +710,6 @@ impl Progress {
             self.rate(written)
         );
     }
-}
-
-fn write_png(path: &Path, w: u32, h: u32, rgba: &[u8]) -> anyhow::Result<()> {
-    let file = File::create(path).with_context(|| format!("create {}", path.display()))?;
-    let mut enc = png::Encoder::new(BufWriter::new(file), w, h);
-    enc.set_color(png::ColorType::Rgba);
-    enc.set_depth(png::BitDepth::Eight);
-    enc.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
-    let mut writer = enc.write_header()?;
-    writer.write_image_data(rgba)?;
-    writer.finish()?;
-    Ok(())
 }
 
 /// A hidden WAV beside the output, unique to this process.

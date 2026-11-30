@@ -6,6 +6,7 @@
 mod device;
 mod fullscreen;
 pub mod golden;
+pub mod image;
 mod readback;
 pub mod srgb;
 mod target;
