@@ -230,10 +230,10 @@ impl RayscrlPass {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("rayscrl"),
             source: wgpu::ShaderSource::Wgsl(
-                srr_gpu::with_wgsl(&srr_picture::with_wgsl(&format!(
+                srr_picture::shader_source(&format!(
                     "{STRIP_FILTER_WGSL}\n{}",
                     include_str!("rayscrl.wgsl")
-                )))
+                ))
                 .into(),
             ),
         });

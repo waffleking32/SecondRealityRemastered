@@ -4,18 +4,11 @@
 
 mod common;
 
-use common::{ALL_SCALES, checker_png, decode, grey_palette};
+use common::{ALL_SCALES, TOL, checker_png, decode, grey_palette, lin};
 use srr_gpu::{
     COLOR_FORMAT, Gpu, Target, draw_fullscreen, fullscreen_pipeline, read_f16, require_adapter,
-    srgb,
 };
 use srr_picture::{MaskRule, PictureTexture};
-
-const TOL: f32 = 1.0 / 1024.0;
-
-fn lin(v6: f32) -> f32 {
-    srgb::decode(v6 / 63.0)
-}
 
 const PROBE: &str = r"
 struct P {
@@ -92,7 +85,7 @@ struct Probe {
 
 impl Probe {
     fn new(gpu: &Gpu) -> Probe {
-        let source = srr_picture::with_wgsl(PROBE);
+        let source = format!("{}\n{PROBE}", srr_picture::WGSL);
         Probe {
             pipe: fullscreen_pipeline(gpu, "pixels probe", &source, "fs", COLOR_FORMAT),
         }

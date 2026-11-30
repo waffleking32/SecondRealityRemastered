@@ -571,12 +571,12 @@ impl MntscrlPass {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("mntscrl"),
             source: wgpu::ShaderSource::Wgsl(
-                srr_gpu::with_wgsl(&srr_picture::with_wgsl(&format!(
+                srr_picture::shader_source(&format!(
                     "const MESH_U_MIN: f32 = {:?};\nconst MESH_U_MAX: f32 = {:?};\n{}",
                     MESH_U_MIN as f32,
                     MESH_U_MAX as f32,
                     include_str!("mntscrl.wgsl")
-                )))
+                ))
                 .into(),
             ),
         });

@@ -337,7 +337,7 @@ impl Core {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some(label),
             source: wgpu::ShaderSource::Wgsl(
-                srr_gpu::with_wgsl(&srr_picture::with_wgsl(include_str!("credscrl.wgsl"))).into(),
+                srr_picture::shader_source(include_str!("credscrl.wgsl")).into(),
             ),
         });
         let params = device.create_buffer(&wgpu::BufferDescriptor {

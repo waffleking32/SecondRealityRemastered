@@ -94,9 +94,7 @@ struct Probe {
 impl Probe {
     fn new(gpu: &Gpu) -> Probe {
         let device = &gpu.device;
-        let source = srr_gpu::with_wgsl(&srr_picture::with_wgsl(&format!(
-            "{STRIP_FILTER_WGSL}\n{PROBE}"
-        )));
+        let source = srr_picture::shader_source(&format!("{STRIP_FILTER_WGSL}\n{PROBE}"));
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("strip filter probe"),
             source: wgpu::ShaderSource::Wgsl(source.into()),

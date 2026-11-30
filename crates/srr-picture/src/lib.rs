@@ -5,13 +5,14 @@
 //! - The decode: [`PictureDecoder::run`] writes an index picture through a [`Palette`] into a
 //!   [`PictureTexture`], the picture at its own size in linear light, and builds its mips. It is
 //!   run again whenever the palette changes.
-//! - The art slot: [`art`] holds the replacement PNGs embedded from `assets/art/` at build time;
-//!   [`PictureTexture::from_art`] makes the texture of one, a whole multiple of its picture.
+//! - The art slots: [`art`] lists them and holds the replacement PNGs embedded from
+//!   `assets/art/` at build time; [`PictureTexture::from_art`] makes the texture of one, a whole
+//!   multiple of its picture.
 //! - The mips: [`mips`] is the CPU chain; the GPU chain ([`PictureDecoder::mips`]) is the same
 //!   boxes.
-//! - The two samplers, in [`WGSL`]: `picture_pixels` shows a picture as its original pixels,
-//!   crisp blocks with edges one output pixel wide, and hands over to `picture_sample`, the
-//!   filtered picture, where it is minified. Replacement art is always filtered.
+//! - The two samplers, in [`WGSL`] (which [`shader_source`] prepends to a shader):
+//!   `picture_pixels` shows a picture as its original pixels, crisp blocks with edges one output
+//!   pixel wide, and hands over to `picture_sample`, the filtered picture, where it is minified. Replacement art is always filtered.
 //! - The stage: [`stage`] is what surrounds a picture painted to its own edge where the original
 //!   shows black: the picture's own blurred, darkened light. `picture_cover` draws the
 //!   picture's edge and `picture_stage` the stage.
@@ -47,8 +48,8 @@ pub fn picture_sampler(gpu: &srr_gpu::Gpu, label: &str) -> wgpu::Sampler {
     })
 }
 
-/// `shader` with [`WGSL`] prepended. The shared WGSL is not included; wrap with
-/// `srr_gpu::with_wgsl` as well when needed.
-pub fn with_wgsl(shader: &str) -> String {
-    format!("{WGSL}\n{shader}")
+/// The source of a shader that uses [`WGSL`]: `shader` with it and the shared WGSL
+/// (`srr_gpu::with_wgsl`) prepended.
+pub fn shader_source(shader: &str) -> String {
+    srr_gpu::with_wgsl(&format!("{WGSL}\n{shader}"))
 }

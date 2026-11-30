@@ -317,7 +317,7 @@ impl LogoPass {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("logos"),
             source: wgpu::ShaderSource::Wgsl(
-                srr_gpu::with_wgsl(&srr_picture::with_wgsl(include_str!("logos.wgsl"))).into(),
+                srr_picture::shader_source(include_str!("logos.wgsl")).into(),
             ),
         });
         let params = device.create_buffer(&wgpu::BufferDescriptor {

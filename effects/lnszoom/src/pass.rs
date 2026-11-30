@@ -219,7 +219,7 @@ impl LnszoomPass {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("lnszoom"),
             source: wgpu::ShaderSource::Wgsl(
-                srr_gpu::with_wgsl(&srr_picture::with_wgsl(&format!(
+                srr_picture::shader_source(&format!(
                     "const RADIUS: f32 = {:?};\nconst IOR: f32 = {:?};\n\
                      const TILT_Z_MAX: f32 = {:?};\nconst FOG: f32 = {:?};\n{}",
                     sphere::RADIUS as f32,
@@ -227,7 +227,7 @@ impl LnszoomPass {
                     tilt::Z_MAX as f32,
                     tilt::FOG as f32,
                     include_str!("lnszoom.wgsl")
-                )))
+                ))
                 .into(),
             ),
         });

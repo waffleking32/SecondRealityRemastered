@@ -51,6 +51,14 @@ pub fn upload(
     tex
 }
 
+/// The tolerance of a decoded texel against its CPU value: one f16 step at 1.0.
+pub const TOL: f32 = 1.0 / 1024.0;
+
+/// A 6-bit level in linear light.
+pub fn lin(v6: f32) -> f32 {
+    srr_gpu::srgb::decode(v6 / 63.0)
+}
+
 /// A grey of 6-bit level `v`.
 pub fn grey6(v: f32) -> [f32; 3] {
     [v, v, v]

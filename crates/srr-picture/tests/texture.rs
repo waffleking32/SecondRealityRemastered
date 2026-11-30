@@ -18,7 +18,6 @@ fn new_is_the_pictures_size_with_a_full_chain() {
     assert_eq!(e.picture(), (320, 400));
     assert_eq!(e.scale(), 1);
     assert_eq!(e.mip_levels(), 9);
-    assert_eq!(e.lod_bias(), 0.0);
     assert_eq!(PictureTexture::new(&gpu, (1280, 1900)).mip_levels(), 11);
     assert_eq!(PictureTexture::new(&gpu, (1, 1)).mip_levels(), 1);
 }
@@ -93,7 +92,7 @@ fn fs_outside(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
 
 fn probe(gpu: &Gpu, e: &PictureTexture, entry: &str) -> Vec<u8> {
     let device = &gpu.device;
-    let source = srr_picture::with_wgsl(PROBE);
+    let source = format!("{}\n{PROBE}", srr_picture::WGSL);
     let pipe = fullscreen_pipeline(gpu, "picture probe", &source, entry, COLOR_FORMAT);
     let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
         mag_filter: wgpu::FilterMode::Linear,

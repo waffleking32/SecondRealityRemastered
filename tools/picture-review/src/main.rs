@@ -235,7 +235,7 @@ impl Review {
         let pipe = fullscreen_pipeline(
             gpu,
             "picture-review sharp",
-            &srr_picture::with_wgsl(SHARP),
+            &format!("{}\n{SHARP}", srr_picture::WGSL),
             "fs",
             COLOR_FORMAT,
         );

@@ -59,10 +59,7 @@ const LANDSCAPE_NEAR_INDEX: u32 = {index:#010x}u;
 /// A part's shader over the landscape: `srr_gpu::srgb`'s and `srr_picture`'s
 /// WGSL, then [`constants`] and [`WGSL`], then `effect_wgsl`.
 pub fn shader(effect_wgsl: &str) -> String {
-    srr_gpu::with_wgsl(&srr_picture::with_wgsl(&format!(
-        "{}{WGSL}\n{effect_wgsl}",
-        constants()
-    )))
+    srr_picture::shader_source(&format!("{}{WGSL}\n{effect_wgsl}", constants()))
 }
 
 /// The band in reference units: u ∈ [0, 320), v ∈ [0, 180) (spec §4.1).

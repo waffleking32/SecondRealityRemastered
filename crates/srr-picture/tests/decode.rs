@@ -3,16 +3,10 @@
 
 mod common;
 
-use common::{decode, grey_palette, upload};
-use srr_gpu::{read_f16, require_adapter, srgb};
+use common::{TOL, decode, grey_palette, lin, upload};
+use srr_gpu::{read_f16, require_adapter};
 use srr_picture::mips::mip_chain;
 use srr_picture::{Input, MaskRule, Palette, PictureDecoder, PictureTexture};
-
-const TOL: f32 = 1.0 / 1024.0;
-
-fn lin(v6: f32) -> f32 {
-    srgb::decode(v6 / 63.0)
-}
 
 /// The greys of [`pattern`]'s indices: 0..=5 a ramp, 6 and 7 two near greys, 8 and 9 two far
 /// ones, 10 a bright dot.

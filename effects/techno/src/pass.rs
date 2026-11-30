@@ -362,10 +362,10 @@ impl TechnoPass {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("techno"),
             source: wgpu::ShaderSource::Wgsl(
-                srr_gpu::with_wgsl(&srr_picture::with_wgsl(&with_wgsl(&format!(
+                srr_picture::shader_source(&with_wgsl(&format!(
                     "const LUT_SIDE: i32 = {LUT_SIDE};\n{}",
                     include_str!("techno.wgsl")
-                ))))
+                )))
                 .into(),
             ),
         });

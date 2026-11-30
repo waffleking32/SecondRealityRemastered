@@ -198,10 +198,8 @@ impl PanicendPass {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("panicend"),
             source: wgpu::ShaderSource::Wgsl(
-                srr_gpu::with_wgsl(&srr_picture::with_wgsl(&techno::pass::with_wgsl(
-                    include_str!("panicend.wgsl"),
-                )))
-                .into(),
+                srr_picture::shader_source(&techno::pass::with_wgsl(include_str!("panicend.wgsl")))
+                    .into(),
             ),
         });
         let params = device.create_buffer(&wgpu::BufferDescriptor {
