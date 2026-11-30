@@ -8,8 +8,7 @@ fn main() {
     let dir = root.join("../../assets/art");
     println!("cargo:rerun-if-changed=../../assets/art");
     let mut pngs: Vec<(String, PathBuf)> = std::fs::read_dir(&dir)
-        .into_iter()
-        .flatten()
+        .unwrap_or_else(|e| panic!("{}: {e}", dir.display()))
         .map(|e| e.unwrap().path())
         .filter(|p| p.extension().is_some_and(|e| e == "png"))
         .map(|p| (p.file_stem().unwrap().to_str().unwrap().to_owned(), p))
