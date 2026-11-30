@@ -750,6 +750,11 @@ impl App {
                 }
             }
             Scene::Menu { drawn } => {
+                // A part still being made when its run was left arrives here; drop it now
+                // rather than hold its effect and picture-sized target while the menu shows.
+                while let Some(ready) = gfx.preloader.try_take()? {
+                    gfx.preloader.discard((ready.effect, ready.target));
+                }
                 let into = Placement {
                     view: &view,
                     display,
