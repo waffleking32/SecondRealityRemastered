@@ -1,8 +1,8 @@
 # Second Reality Remastered
 
 A GPU remaster of the 1993 Future Crew demo *Second Reality*. Each effect is re-rendered with wgpu
-at any resolution, aspect ratio and refresh rate, keeping the original timing and music. The effects
-done so far are ALKU (the opening credits and the panning landscape), PLZPART (the plasma and cube),
+at any resolution, aspect ratio and refresh rate, keeping the original timing and music. The parts
+are ALKU (the opening credits and the panning landscape), PLZPART (the plasma and cube),
 GLENZ (the glass polyhedra), TUNNELI (the dot tunnel), TECHNO (the interference rings, the bars and
 the troll), PANICEND (the fake ending), MINVBALL (the mini vector balls), 3DSINFLD (the sinus field
 flight), DDSTARS (the hidden starfield, which the original plays only when started as `SECOND U`),
@@ -15,8 +15,9 @@ ray-marched at the painting's pose and framing, with the CREW nut's threaded bor
 countersink, the engraved letters and the painting's highlights, seen by a camera that slowly
 orbits them, under the picture's fades; classic shows the original picture), CRED (the credits) and ENDSCRL (the end scroller). U2E and U2A share the VISU engine (`effects/visu`), and
 ALKU, U2A and PAM share the landscape (`effects/landscape`). U2A, PAM and BEGLOGO follow one another
-on block 1's music (MUSIC0), with no gap between them. The original data and music come from the
-[faithful Rust port](https://github.com/waffleking32/SecondRealityRust).
+on block 1's music (MUSIC0), with no gap between them. The original data and music in `assets/` were copied from the
+[faithful Rust port](https://github.com/waffleking32/SecondRealityRust), which took them from Future
+Crew's public-domain release (`assets/PROVENANCE.md`).
 
 ## Building
 
@@ -24,7 +25,7 @@ Rust 1.99 (pinned by `rust-toolchain.toml`).
 
     cargo build --workspace --release
 
-On Linux, install the ALSA headers (`libasound2-dev` on Debian and Ubuntu) and a Vulkan driver
+On Linux, install `pkg-config` and the ALSA headers (`libasound2-dev` on Debian and Ubuntu) and a Vulkan driver
 (`mesa-vulkan-drivers`, or your GPU's). Tests need a GPU adapter; CI uses Mesa's software
 Vulkan (lavapipe). `SRR_REQUIRE_GPU=1` makes the GPU tests fail instead of skip when there is no
 adapter.
