@@ -57,6 +57,19 @@ impl Grid {
         }
     }
 
+    /// The middle `max_side × max_side` cells at most: a grid texture may be
+    /// no larger, and `fs_composite` shows cells outside the grid black. Only
+    /// frames taller than about 1:30 or wider than about 68:1 lose cells.
+    pub fn within(self, max_side: u32) -> Grid {
+        let cut = |start: i32, len: u32| {
+            let kept = len.min(max_side);
+            (start + ((len - kept) / 2) as i32, kept)
+        };
+        let (c0, cols) = cut(self.c0, self.cols);
+        let (q0, rows) = cut(self.q0, self.rows);
+        Grid { c0, q0, cols, rows }
+    }
+
     /// The cell's index, row-major, if the grid holds it.
     pub fn cell(&self, col: i32, q: i32) -> Option<usize> {
         let (c, r) = (col - self.c0, q - self.q0);
@@ -117,6 +130,18 @@ mod tests {
         for (w, h) in [(320, 180), (180, 320), (320, 240), (1600, 1200)] {
             assert_eq!(tiles(&framing(w, h)), (1, 1), "{w}x{h}");
         }
+        let tall = Grid::for_framing(&framing(180, 320));
+        assert_eq!(tall.within(950), tall);
+        assert_eq!(
+            tall.within(900),
+            Grid {
+                c0: 0,
+                q0: -250,
+                cols: 320,
+                rows: 900
+            }
+        );
+        assert_eq!(tall.within(100).c0, 110);
         // Very wide or tall outputs clamp at 8.
         assert_eq!(tiles(&framing(100_000, 10)).0, 8);
         assert_eq!(tiles(&framing(10, 100_000)).1, 8);

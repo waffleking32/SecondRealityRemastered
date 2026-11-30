@@ -144,3 +144,15 @@ fn late_frames_at_4k() {
         }
     }
 }
+
+/// Classic's grid is cut to the largest texture the GPU allows, so a frame
+/// far wider or taller than 16:9 still renders.
+#[test]
+fn classic_renders_in_a_very_wide_or_tall_frame() {
+    let Some(gpu) = require_adapter() else { return };
+    let mut effect = Ddstars::new(Style::Classic);
+    for (w, h) in [(100, 4000), (8000, 100)] {
+        let rgba = render(&gpu, &mut effect, 2900.0, w, h);
+        assert!(rgba.chunks(4).any(|p| !is_black(p)), "{w}x{h}");
+    }
+}

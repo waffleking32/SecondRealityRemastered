@@ -451,7 +451,7 @@ impl DdstarsPass {
         if frame.width == 0 || frame.height == 0 {
             return;
         }
-        let grid = Grid::for_framing(frame);
+        let grid = Grid::for_framing(frame).within(gpu.max_texture_side());
         let n = self.fill_uniforms(frame, &grid, state, style);
         self.ensure_targeted(gpu, target.samples());
         match style {
