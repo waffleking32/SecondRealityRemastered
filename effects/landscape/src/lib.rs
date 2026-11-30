@@ -75,13 +75,7 @@ pub const BAND_H: f64 = 180.0;
 /// through its inverse. 16:9 shows exactly the band, 4:3 the original's
 /// whole screen; taller shapes add rows above and below, wider ones columns.
 pub fn band_transform(frame: &Framing) -> [f32; 4] {
-    let (ew, eh) = frame.fit_inside(BAND_W, BAND_H);
-    [
-        (2.0 / ew) as f32,
-        (-2.0 / eh) as f32,
-        (-BAND_W / ew) as f32,
-        (BAND_H / eh) as f32,
-    ]
+    frame.reference_to_ndc(BAND_W, BAND_H)
 }
 
 /// `landscape_smooth`'s level of detail for a view `xform` (as
@@ -106,24 +100,15 @@ mod tests {
     #[test]
     fn the_band_transform_centres_the_band() {
         for (w, h) in [(320, 180), (180, 320), (420, 180), (1600, 1200)] {
-            let x = band_transform(&Framing {
-                width: w,
-                height: h,
-            });
+            let x = band_transform(&Framing::new(w, h));
             let (cx, cy) = to_ndc(x, 160.0, 90.0);
             assert!(cx.abs() < 1e-6 && cy.abs() < 1e-6, "{w}x{h}");
         }
-        let wide = band_transform(&Framing {
-            width: 320,
-            height: 180,
-        });
+        let wide = band_transform(&Framing::new(320, 180));
         assert_eq!(to_ndc(wide, 0.0, 0.0), (-1.0, 1.0));
         assert_eq!(to_ndc(wide, 320.0, 180.0), (1.0, -1.0));
         // 9:16 shows 320 × 568.9 units: 194.4 above and below the band.
-        let tall = band_transform(&Framing {
-            width: 180,
-            height: 320,
-        });
+        let tall = band_transform(&Framing::new(180, 320));
         let eh = 320.0f32 * 320.0 / 180.0;
         assert!((to_ndc(tall, 0.0, 90.0 - eh / 2.0).1 - 1.0).abs() < 1e-5);
         assert!(((eh - 180.0) / 2.0 - 194.44).abs() < 0.01);
@@ -131,15 +116,7 @@ mod tests {
 
     #[test]
     fn the_canvas_lod_counts_units_per_pixel() {
-        let at = |w, h| {
-            canvas_lod(
-                band_transform(&Framing {
-                    width: w,
-                    height: h,
-                }),
-                w,
-            )
-        };
+        let at = |w, h| canvas_lod(band_transform(&Framing::new(w, h)), w);
         // Magnified: negative, not clamped (the footprint comes from it).
         assert!((at(3840, 2160) - (1.0f32 / 12.0).log2()).abs() < 1e-6);
         assert!((at(640, 360) + 1.0).abs() < 1e-6);
@@ -148,10 +125,7 @@ mod tests {
         // 320 units across 80 pixels: 4 columns a pixel.
         assert!((at(80, 45) - 2.0).abs() < 1e-6);
         // A mirrored view counts the same.
-        let x = band_transform(&Framing {
-            width: 80,
-            height: 45,
-        });
+        let x = band_transform(&Framing::new(80, 45));
         assert_eq!(canvas_lod([-x[0], x[1], x[2], x[3]], 80), at(80, 45));
     }
 }

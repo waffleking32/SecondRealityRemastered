@@ -296,11 +296,7 @@ fn the_smooth_picture_is_its_pixels() {
     let artwork = |x: i64, y: i64| {
         (0..pw).contains(&x) && (0..ph).contains(&y) && !background[(y * pw + x) as usize]
     };
-    let k = credscrl::pass::cred_transform(&Framing {
-        width: w,
-        height: h,
-    })
-    .map(f64::from);
+    let k = credscrl::pass::cred_transform(&Framing::new(w, h)).map(f64::from);
     // The picture's left edge at the hold is unit 80; a row is 1.2 units.
     let (fx, fy) = (k[0], k[1] / cred::ROW_UNITS);
     let interior = |s: f64, f: f64| {

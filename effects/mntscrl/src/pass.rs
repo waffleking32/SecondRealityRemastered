@@ -135,12 +135,11 @@ pub fn view_transform(frame: &Framing, style: Style) -> [f32; 4] {
 
 fn view_with_anchor(frame: &Framing, anchor: f64) -> [f32; 4] {
     let (ew, eh) = frame.fit_inside(REF_W, REF_H);
-    [
-        (ew / f64::from(frame.width)) as f32,
-        (eh / f64::from(frame.height)) as f32,
-        (REF_W / 2.0 - ew / 2.0) as f32,
-        (REF_H / 2.0 - eh / 2.0 - anchor * (eh - REF_H) / 2.0) as f32,
-    ]
+    frame.pixel_to_units(
+        (ew, eh),
+        REF_W / 2.0 - ew / 2.0,
+        REF_H / 2.0 - eh / 2.0 - anchor * (eh - REF_H) / 2.0,
+    )
 }
 
 /// A level-0 grid of `w`×`h` values and its 2×2 box mips down to 1×1, each

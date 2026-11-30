@@ -27,30 +27,6 @@ const ERASE_ALL: f32 = 1.0e9;
 /// backpal[16], base[24].
 const PARAMS_VEC4S: usize = 4 + 16 + 16 + 24;
 
-/// Scale and offset `[sx, sy, ox, oy]` from reference units (x, 1.2·row) to
-/// NDC (y up), through `fit_inside(320, 240)`, centred.
-pub fn view_transform(frame: &Framing) -> [f32; 4] {
-    let (ew, eh) = frame.fit_inside(REF_W, REF_H);
-    [
-        (2.0 / ew) as f32,
-        (-2.0 / eh) as f32,
-        (-REF_W / ew) as f32,
-        (REF_H / eh) as f32,
-    ]
-}
-
-/// `[kx, ky, cx, cy]`: an output pixel position (in pixels, y down) to
-/// reference units, `ref = px · k + c`. The inverse of [`view_transform`].
-fn to_reference(frame: &Framing) -> [f32; 4] {
-    let (ew, eh) = frame.fit_inside(REF_W, REF_H);
-    [
-        (ew / f64::from(frame.width)) as f32,
-        (eh / f64::from(frame.height)) as f32,
-        ((REF_W - ew) / 2.0) as f32,
-        ((REF_H - eh) / 2.0) as f32,
-    ]
-}
-
 /// The uniform block for `state`.
 fn params(state: &GlenzState, frame: &Framing, style: Style) -> Vec<[f32; 4]> {
     let phase = match state.phase {
@@ -68,7 +44,7 @@ fn params(state: &GlenzState, frame: &Framing, style: Style) -> Vec<[f32; 4]> {
     };
     let rgb = |c: &[f32; 3]| [c[0], c[1], c[2], 0.0];
     let mut out = Vec::with_capacity(PARAMS_VEC4S);
-    out.push(to_reference(frame));
+    out.push(frame.pixel_to_reference(REF_W, REF_H));
     out.push([phase, classic, 0.0, 0.0]);
     out.push([top as f32, bottom as f32, grey as f32, 0.0]);
     out.push([
@@ -88,7 +64,7 @@ fn params(state: &GlenzState, frame: &Framing, style: Style) -> Vec<[f32; 4]> {
 /// corners in NDC with `(solid, face)`, as `[x, y, solid, face]` words; a
 /// solid that is off gives degenerate triangles.
 fn vertices(state: &GlenzState, frame: &Framing) -> Vec<[u32; 4]> {
-    let t = view_transform(frame);
+    let t = frame.reference_to_ndc(REF_W, REF_H);
     let mut out = Vec::with_capacity(VERTICES);
     for (solid, points) in state.solids.iter().enumerate() {
         for (face, tri) in TRIANGLES.iter().enumerate() {
@@ -456,46 +432,6 @@ fn upload_fc(gpu: &Gpu) -> wgpu::TextureView {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn to_reference_inverts_the_view_transform() {
-        for (w, h) in [(320, 240), (320, 180), (180, 320), (3840, 2160)] {
-            let frame = Framing {
-                width: w,
-                height: h,
-            };
-            let t = view_transform(&frame);
-            let k = to_reference(&frame);
-            for (px, py) in [(0.0f32, 0.0f32), (w as f32, h as f32), (17.5, 3.25)] {
-                let (rx, ry) = (px * k[0] + k[2], py * k[1] + k[3]);
-                let (nx, ny) = (rx * t[0] + t[2], ry * t[1] + t[3]);
-                assert!((nx - (px / w as f32 * 2.0 - 1.0)).abs() < 1e-5);
-                assert!((ny - (1.0 - py / h as f32 * 2.0)).abs() < 1e-5);
-            }
-        }
-    }
-
-    #[test]
-    fn the_view_transform_centres_the_4_3_frame() {
-        let framing = |width, height| Framing { width, height };
-        // 4:3: x 0..320 and rows 0..200 span NDC −1..1, y up.
-        let t = view_transform(&framing(320, 240));
-        let ndc = |x: f32, y: f32| (x * t[0] + t[2], y * t[1] + t[3]);
-        assert_eq!(ndc(0.0, 0.0), (-1.0, 1.0));
-        assert_eq!(ndc(320.0, 240.0), (1.0, -1.0));
-        // 16:9 widens: the frame's sides sit at ±0.75.
-        let t = view_transform(&framing(320, 180));
-        assert!((t[2] + 0.75).abs() < 1e-6);
-        assert!((240.0 * t[1] + t[3] + 1.0).abs() < 1e-6);
-        // 9:16 heightens: the frame's top and bottom at ±(240/568.9).
-        let t = view_transform(&framing(180, 320));
-        assert!((t[2] + 1.0).abs() < 1e-6);
-        assert!(
-            (t[3] - 240.0 / (320.0 * 16.0 / 9.0)).abs() < 1e-6,
-            "{}",
-            t[3]
-        );
-    }
 
     #[test]
     fn the_uniforms_fill_the_block() {

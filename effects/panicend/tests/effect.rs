@@ -49,10 +49,7 @@ fn after_the_end_the_last_frame_holds() {
             // under one output pixel (in both directions: units are square),
             // e.g. 0.76 px at 180 wide, no pixel centre need fall in it
             // (point sampling), so the check is skipped there.
-            let k = classic_transform(&Framing {
-                width: w,
-                height: h,
-            });
+            let k = classic_transform(&Framing::new(w, h));
             let sub_pixel = k[0] > 1.0 && k[1] > 1.0;
             if !(style == Style::Classic && sub_pixel) {
                 assert!(last.chunks(4).any(|p| !is_black(p)), "{style:?}: black");

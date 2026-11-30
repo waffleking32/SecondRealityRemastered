@@ -7,7 +7,7 @@
 use std::sync::OnceLock;
 
 use minvball::palette;
-use minvball::pass::{MinvballPass, view_transform};
+use minvball::pass::MinvballPass;
 use minvball::raster::{Grid, classic};
 use minvball::timeline::Timeline;
 use srr_core::{Framing, Style};
@@ -159,25 +159,6 @@ fn the_textures_follow_the_target() {
         render(&gpu, &mut pass, 1500.0, style, 320, 180);
         assert_eq!(builds(&pass) - before, 2, "{style:?}");
     }
-}
-
-#[test]
-fn the_view_transform_centres_the_4_3_frame() {
-    let ndc = |t: [f32; 4], x: f32, y: f32| (x * t[0] + t[2], y * t[1] + t[3]);
-    let t = view_transform(&Framing::new(320, 240));
-    assert_eq!(ndc(t, 0.0, 0.0), (-1.0, 1.0));
-    assert_eq!(ndc(t, 320.0, 240.0), (1.0, -1.0));
-    for (w, h) in SHAPES {
-        let t = view_transform(&Framing::new(w, h));
-        assert_eq!(ndc(t, 160.0, 120.0), (0.0, 0.0));
-    }
-    // 16:9 gains x −53.3 to 373.3; 9:16 rows −137 to 337.
-    let t = view_transform(&Framing::new(320, 180));
-    assert!((ndc(t, -160.0 / 3.0, 0.0).0 + 1.0).abs() < 1e-5);
-    let t = view_transform(&Framing::new(180, 320));
-    let top: f32 = 120.0 - 320.0 * 16.0 / 9.0 / 2.0;
-    assert!((ndc(t, 0.0, top).1 - 1.0).abs() < 1e-5);
-    assert!((top / 1.2 + 137.0).abs() < 0.1);
 }
 
 /// Smooth's shadows are bounded, as the original's sparse grey dots are. Two shadows over the same floor

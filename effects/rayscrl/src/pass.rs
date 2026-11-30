@@ -57,12 +57,7 @@ type SceneUniforms = [[f32; 4]; 26];
 pub fn view_transform(frame: &Framing) -> [f32; 4] {
     let (l, t, r, b) = grid::view_rect(frame);
     let row = grid::ROW_UNITS;
-    [
-        ((r - l) / f64::from(frame.width)) as f32,
-        ((b - t) * row / f64::from(frame.height)) as f32,
-        l as f32,
-        (t * row) as f32,
-    ]
+    frame.pixel_to_units((r - l, (b - t) * row), l, t * row)
 }
 
 /// The per-frame uniforms for `state`.

@@ -31,6 +31,42 @@ impl Framing {
             (ref_w, ref_w / a)
         }
     }
+
+    /// `[sx, sy, ox, oy]`: reference units (x right, y down) to NDC (y up), `ndc = ref·s + o`,
+    /// through `fit_inside(ref_w, ref_h)` centred on `(ref_w / 2, ref_h / 2)`.
+    pub fn reference_to_ndc(&self, ref_w: f64, ref_h: f64) -> [f32; 4] {
+        let (ew, eh) = self.fit_inside(ref_w, ref_h);
+        [
+            (2.0 / ew) as f32,
+            (-2.0 / eh) as f32,
+            (-ref_w / ew) as f32,
+            (ref_h / eh) as f32,
+        ]
+    }
+
+    /// `[kx, ky, cx, cy]`: an output pixel position (pixels, y down) to units, `units = p·k + c`,
+    /// for an extent `(ew, eh)` whose top-left is `(left, top)`.
+    pub fn pixel_to_units(&self, (ew, eh): (f64, f64), left: f64, top: f64) -> [f32; 4] {
+        [
+            (ew / f64::from(self.width)) as f32,
+            (eh / f64::from(self.height)) as f32,
+            left as f32,
+            top as f32,
+        ]
+    }
+
+    /// The inverse of [`Framing::reference_to_ndc`]: an output pixel position to reference units.
+    pub fn pixel_to_reference(&self, ref_w: f64, ref_h: f64) -> [f32; 4] {
+        let (ew, eh) = self.fit_inside(ref_w, ref_h);
+        self.pixel_to_units((ew, eh), (ref_w - ew) / 2.0, (ref_h - eh) / 2.0)
+    }
+}
+
+/// The centre of an `ew`-unit-wide view that sits at `centre` while that still shows the painted
+/// columns `painted.0..painted.1`, and otherwise slides toward their middle, so a narrow output
+/// crops neither edge more than it must.
+pub fn slide_centre(centre: f64, painted: (f64, f64), ew: f64) -> f64 {
+    centre.max(painted.1 - ew / 2.0).min(painted.0 + ew / 2.0)
 }
 
 /// How a full-screen transition made of strips is laid out in a frame:
@@ -120,6 +156,32 @@ mod tests {
         assert_eq!(layout.place(1080.0, 960.0), (960.0, 1080.0));
         // One pixel taller than wide is already portrait.
         assert!(StripLayout::of(&frame(1000, 1001), Style::Smooth).turned);
+    }
+
+    #[test]
+    fn pixel_to_reference_inverts_reference_to_ndc() {
+        for (w, h) in [(320, 240), (320, 180), (180, 320), (3840, 2160)] {
+            let frame = Framing::new(w, h);
+            let t = frame.reference_to_ndc(320.0, 240.0);
+            let k = frame.pixel_to_reference(320.0, 240.0);
+            let ndc = |x: f32, y: f32| (x * t[0] + t[2], y * t[1] + t[3]);
+            // The reference frame is centred.
+            let (cx, cy) = ndc(160.0, 120.0);
+            assert!(cx.abs() < 1e-6 && cy.abs() < 1e-6, "{w}x{h}");
+            for (px, py) in [
+                (0.5f32, 0.5f32),
+                (w as f32 - 0.5, h as f32 - 0.5),
+                (17.5, 3.5),
+            ] {
+                let (nx, ny) = ndc(px * k[0] + k[2], py * k[1] + k[3]);
+                assert!((nx - (px / w as f32 * 2.0 - 1.0)).abs() < 1e-5, "{w}x{h}");
+                assert!((ny - (1.0 - py / h as f32 * 2.0)).abs() < 1e-5, "{w}x{h}");
+            }
+        }
+        // At 4:3 the reference frame is the whole output.
+        let t = Framing::new(320, 240).reference_to_ndc(320.0, 240.0);
+        assert_eq!((t[2], t[3]), (-1.0, 1.0));
+        assert_eq!((320.0 * t[0] + t[2], 240.0 * t[1] + t[3]), (1.0, -1.0));
     }
 
     #[test]

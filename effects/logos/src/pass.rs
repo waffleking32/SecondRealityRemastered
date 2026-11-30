@@ -15,7 +15,7 @@
 //! The transforms follow TECHNO's (`effects/techno/src/pass.rs`
 //! `view_transform`, `troll_transform`).
 
-use srr_core::{Framing, Style};
+use srr_core::{Framing, Style, slide_centre};
 use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
 use srr_picture::{
     Input, MaskRule, Palette as PicPalette, PictureDecoder, PictureTexture, art, stage,
@@ -94,22 +94,14 @@ pub fn transform(kind: Kind, frame: &Framing, style: Style) -> [f32; 4] {
     };
     let (ew, eh) = frame.fit_inside(fit_w, fit_h);
     let cx = match kind {
-        Kind::End => {
-            let (left, right) = END_PAINTED;
-            (REF_W / 2.0).max(right - ew / 2.0).min(left + ew / 2.0)
-        }
+        Kind::End => slide_centre(REF_W / 2.0, END_PAINTED, ew),
         _ => REF_W / 2.0,
     };
     let top = match kind {
         Kind::Jp => jp_frame(frame, style).2,
         _ => REF_H / 2.0 - eh / 2.0,
     };
-    [
-        (ew / f64::from(frame.width)) as f32,
-        (eh / f64::from(frame.height)) as f32,
-        (cx - ew / 2.0) as f32,
-        top as f32,
-    ]
+    frame.pixel_to_units((ew, eh), cx - ew / 2.0, top)
 }
 
 /// JPLOGO's entry scale `k = max(1, rows / 400)`, `rows` the rows from the

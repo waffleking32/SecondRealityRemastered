@@ -109,10 +109,7 @@ fn the_pass_reads_each_band() {
 
 /// Tick `t` smooth, drawn by `pass` into a 4-sample `w` × `h` target through the band's view.
 fn draw(gpu: &Gpu, pass: &mut PamPass, t: f64, w: u32, h: u32) -> Vec<u8> {
-    let xform = landscape::band_transform(&Framing {
-        width: w,
-        height: h,
-    });
+    let xform = landscape::band_transform(&Framing::new(w, h));
     render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
         pass.draw(gpu, enc, target, t, Style::Smooth, xform)
     })
@@ -120,10 +117,7 @@ fn draw(gpu: &Gpu, pass: &mut PamPass, t: f64, w: u32, h: u32) -> Vec<u8> {
 
 /// The frame position (x, 25 + v/1.2) at output pixel (x, y)'s centre.
 fn frame_pos(x: u32, y: u32, w: u32, h: u32) -> (f64, f64) {
-    let f = landscape::band_transform(&Framing {
-        width: w,
-        height: h,
-    });
+    let f = landscape::band_transform(&Framing::new(w, h));
     let nx = (f64::from(x) + 0.5) / f64::from(w) * 2.0 - 1.0;
     let ny = 1.0 - (f64::from(y) + 0.5) / f64::from(h) * 2.0;
     let u = (nx - f64::from(f[2])) / f64::from(f[0]);

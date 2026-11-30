@@ -149,10 +149,7 @@ fn classic_rings_are_the_cpu_model() {
 fn classic_rings_in_a_tall_frame_are_the_cpu_model() {
     let Some(mut rig) = Rig::new() else { return };
     let (w, h) = (240u32, 1200u32);
-    let k = view_transform(&Framing {
-        width: w,
-        height: h,
-    });
+    let k = view_transform(&Framing::new(w, h));
     for tick in [300i64, 600, 800, 1000, 1100, 1200] {
         let rgba = rig.render(tick as f64, Style::Classic, w, h);
         let mut checked = 0;
@@ -387,10 +384,7 @@ fn the_doit3_field_slides_right() {
 
 /// The texel `troll_transform` puts at output pixel (px, py)'s centre, at rest.
 fn texel(w: u32, h: u32, px: usize, py: usize) -> (i64, i64) {
-    let k = troll_transform(&Framing {
-        width: w,
-        height: h,
-    });
+    let k = troll_transform(&Framing::new(w, h));
     let x = (px as f32 + 0.5) * k[0] + k[2];
     let y = ((py as f32 + 0.5) * k[1] + k[3]) / 0.6;
     (x.floor() as i64, y.floor() as i64)
@@ -490,11 +484,7 @@ fn assert_troll_on_its_stage(
     what: &str,
 ) {
     let stage = techno::troll::stage(picture);
-    let k = troll_transform(&Framing {
-        width: w,
-        height: h,
-    })
-    .map(f64::from);
+    let k = troll_transform(&Framing::new(w, h)).map(f64::from);
     let lo = [k[2], k[3]];
     let hi = [f64::from(w) * k[0] + k[2], f64::from(h) * k[1] + k[3]];
     let centre = [160.5 + slide, 120.0];
@@ -603,11 +593,7 @@ fn the_smooth_troll_slides_in_on_its_stage() {
     let Some(mut rig) = Rig::index() else { return };
     let picture = rig.timeline.picture().clone();
     let (w, h) = (1600, 900);
-    let k = troll_transform(&Framing {
-        width: w,
-        height: h,
-    })
-    .map(f64::from);
+    let k = troll_transform(&Framing::new(w, h)).map(f64::from);
     let right = f64::from(w) * k[0] + k[2];
     let slide = (320.0 - 144.0) / 320.0 * right;
     let shown = ((right - (44.0 + slide)) / 233.0).clamp(0.0, 1.0).sqrt();
@@ -632,11 +618,7 @@ fn the_smooth_troll_is_its_pixels() {
     let picture = rig.timeline.picture().clone();
     let (w, h) = (1500u32, 1125u32);
     let rgba = rig.render(3600.0, Style::Smooth, w, h);
-    let k = troll_transform(&Framing {
-        width: w,
-        height: h,
-    })
-    .map(f64::from);
+    let k = troll_transform(&Framing::new(w, h)).map(f64::from);
     let (fx, fy) = (k[0], k[1] / 0.6);
     let interior = |s: f64, f: f64| {
         let fr = s - s.floor();
@@ -708,11 +690,7 @@ fn at_rest(fade: f64) -> Scene {
 /// The source position (column, row) of output pixel (px, py)'s centre in
 /// the `SQUARE` frame at rest.
 fn square_source(px: usize, py: usize) -> (f64, f64) {
-    let k = troll_transform(&Framing {
-        width: SQUARE.0,
-        height: SQUARE.1,
-    })
-    .map(f64::from);
+    let k = troll_transform(&Framing::new(SQUARE.0, SQUARE.1)).map(f64::from);
     (
         (px as f64 + 0.5) * k[0] + k[2],
         ((py as f64 + 0.5) * k[1] + k[3]) / 0.6,
@@ -858,11 +836,7 @@ fn the_bundled_troll_sits_on_its_stage() {
     for (w, h) in [(1600u32, 900u32), (900, 1600)] {
         let ours = rig.render(3600.0, Style::Smooth, w, h);
         let theirs = index.render(3600.0, Style::Smooth, w, h);
-        let k = troll_transform(&Framing {
-            width: w,
-            height: h,
-        })
-        .map(f64::from);
+        let k = troll_transform(&Framing::new(w, h)).map(f64::from);
         // Output column of unit x.
         let col = |x: f64| ((x - k[2]) / k[0]) as i64;
         let (left, right) = (col(44.0), col(277.0));

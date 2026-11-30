@@ -31,10 +31,7 @@ fn render(gpu: &Gpu, effect: &mut dyn Effect<Gpu>, ticks: f64, w: u32, h: u32) -
 /// Tick `t` in `style` drawn by `pass` directly into a 4-sample `w` × `h`
 /// target, through the band's view.
 fn draw(gpu: &Gpu, pass: &mut PamPass, t: f64, style: Style, w: u32, h: u32) -> Vec<u8> {
-    let xform = landscape::band_transform(&Framing {
-        width: w,
-        height: h,
-    });
+    let xform = landscape::band_transform(&Framing::new(w, h));
     render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
         pass.draw(gpu, enc, target, t, style, xform)
     })
@@ -72,10 +69,7 @@ fn longest_uniform_band(rgba: &[u8], w: u32, h: u32) -> f64 {
 
 /// The frame row (25 + v/1.2) at output row `y`'s centre.
 fn frame_row(y: u32, w: u32, h: u32) -> f64 {
-    let x = landscape::band_transform(&Framing {
-        width: w,
-        height: h,
-    });
+    let x = landscape::band_transform(&Framing::new(w, h));
     let ndc = 1.0 - (f64::from(y) + 0.5) / f64::from(h) * 2.0;
     let v = (ndc - f64::from(x[3])) / f64::from(x[1]);
     25.0 + v / 1.2
@@ -304,10 +298,7 @@ fn the_hold_is_u2as_last_frame() {
                 differing * 1000 <= (w * h) as usize * golden::PIXEL_SHARE_PER_MILLE,
                 "{style} {w}x{h}: {differing} pixels differ from U2A's last frame"
             );
-            let xform = landscape::band_transform(&Framing {
-                width: w,
-                height: h,
-            });
+            let xform = landscape::band_transform(&Framing::new(w, h));
             let on = landscape::stars::on_screen(&stars, xform, w, h, 320.0);
             let near_a_star = |x: u32, y: u32| {
                 on.iter().any(|&(_, sx, sy)| {
@@ -410,10 +401,7 @@ fn rendering_is_a_pure_function_of_time() {
 fn slots_follow_the_frames() {
     let Some(gpu) = require_adapter() else { return };
     let (w, h) = SHAPES[0];
-    let xform = landscape::band_transform(&Framing {
-        width: w,
-        height: h,
-    });
+    let xform = landscape::band_transform(&Framing::new(w, h));
     let layers = |t: f64| {
         let (p, _) = Params::at(t, Style::Smooth, xform, (w, h));
         (p.state[2], p.state[3])

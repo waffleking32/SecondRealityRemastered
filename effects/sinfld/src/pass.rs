@@ -60,30 +60,6 @@ type Uniforms = [[f32; 4]; SLOTS];
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct PatchInstance([f32; 2]);
 
-/// `[sx, sy, ox, oy]`: reference units `(x, 1.2·row)` to NDC (y up),
-/// `ndc = ref · s + o`, through `fit_inside(320, 240)` centred on (160, 120).
-pub fn view_transform(frame: &Framing) -> [f32; 4] {
-    let (ew, eh) = frame.fit_inside(REF_W, REF_H);
-    [
-        (2.0 / ew) as f32,
-        (-2.0 / eh) as f32,
-        (-REF_W / ew) as f32,
-        (REF_H / eh) as f32,
-    ]
-}
-
-/// `[kx, ky, cx, cy]`: an output pixel position (pixels, y down) to
-/// reference units, `ref = px · k + c`. The inverse of [`view_transform`].
-fn to_reference(frame: &Framing) -> [f32; 4] {
-    let (ew, eh) = frame.fit_inside(REF_W, REF_H);
-    [
-        (ew / f64::from(frame.width)) as f32,
-        (eh / f64::from(frame.height)) as f32,
-        ((REF_W - ew) / 2.0) as f32,
-        ((REF_H - eh) / 2.0) as f32,
-    ]
-}
-
 /// The light in world (X, Y, up) for heading `psi`, unit length, and
 /// `1 / up` (flat ground keeps the palette's value).
 fn light(psi: f64) -> [f32; 4] {
@@ -448,8 +424,8 @@ impl SinfldPass {
                 return;
             }
         };
-        self.uniforms[VIEW] = view_transform(frame);
-        self.uniforms[TO_REF] = to_reference(frame);
+        self.uniforms[VIEW] = frame.reference_to_ndc(REF_W, REF_H);
+        self.uniforms[TO_REF] = frame.pixel_to_reference(REF_W, REF_H);
         match style {
             Style::Classic => self.draw_classic(gpu, enc, target, timeline, picture, frame),
             Style::Smooth => self.draw_smooth(gpu, enc, target, timeline, state, frame),
@@ -653,24 +629,6 @@ mod tests {
     use super::*;
     use crate::world::PHI;
     use std::f64::consts::TAU;
-
-    #[test]
-    fn to_reference_inverts_the_view_transform() {
-        for (w, h) in [(320, 240), (320, 180), (180, 320), (3840, 2160)] {
-            let frame = Framing {
-                width: w,
-                height: h,
-            };
-            let t = view_transform(&frame);
-            let k = to_reference(&frame);
-            for (px, py) in [(0.0f32, 0.0f32), (w as f32, h as f32), (17.5, 3.25)] {
-                let (rx, ry) = (px * k[0] + k[2], py * k[1] + k[3]);
-                let (nx, ny) = (rx * t[0] + t[2], ry * t[1] + t[3]);
-                assert!((nx - (px / w as f32 * 2.0 - 1.0)).abs() < 1e-5);
-                assert!((ny - (1.0 - py / h as f32 * 2.0)).abs() < 1e-5);
-            }
-        }
-    }
 
     #[test]
     fn the_sky_fades_with_the_rise() {

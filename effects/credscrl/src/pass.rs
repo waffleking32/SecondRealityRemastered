@@ -60,38 +60,17 @@ const COVERAGE_GROUP: u32 = 1;
 /// The decoded picture's texture binding in group 0 (its sampler follows).
 const PICTURE_BINDING: u32 = 9;
 
-/// `[kx, ky, cx, cy]` from an output pixel position (pixels, y down) to units,
-/// `units = p·k + c`, for an extent `(ew, eh)` whose top-left is `(left, top)`.
-fn transform(frame: &Framing, (ew, eh): (f64, f64), left: f64, top: f64) -> [f32; 4] {
-    [
-        (ew / f64::from(frame.width)) as f32,
-        (eh / f64::from(frame.height)) as f32,
-        left as f32,
-        top as f32,
-    ]
-}
-
 /// CRED's view: `fit_inside(256, 240)` about (160, 120).
 pub fn cred_transform(frame: &Framing) -> [f32; 4] {
     let (ew, eh) = frame.fit_inside(CRED_FIT.0, CRED_FIT.1);
-    transform(
-        frame,
-        (ew, eh),
-        CRED_CENTRE.0 - ew / 2.0,
-        CRED_CENTRE.1 - eh / 2.0,
-    )
+    frame.pixel_to_units((ew, eh), CRED_CENTRE.0 - ew / 2.0, CRED_CENTRE.1 - eh / 2.0)
 }
 
 /// ENDSCRL's view: `fit_inside(600, 480)` about x = 320, with the bottom edge at units 480
 /// (the original's row 400) in every shape.
 pub fn endscrl_transform(frame: &Framing) -> [f32; 4] {
     let (ew, eh) = frame.fit_inside(ENDSCRL_FIT.0, ENDSCRL_FIT.1);
-    transform(
-        frame,
-        (ew, eh),
-        ENDSCRL_CENTRE_X - ew / 2.0,
-        ENDSCRL_BOTTOM - eh,
-    )
+    frame.pixel_to_units((ew, eh), ENDSCRL_CENTRE_X - ew / 2.0, ENDSCRL_BOTTOM - eh)
 }
 
 /// ENDSCRL's output height in rows, H: the fitted height in units / 1.2.

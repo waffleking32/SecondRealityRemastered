@@ -8,7 +8,7 @@
 //! 1024×1024 `R8Uint` d² lookup ([`rings::lut`]) and `TROLL.UP`'s 320×400
 //! `R8Uint` indices; for smooth, the [`SmoothTroll`], which PANICEND shares.
 
-use srr_core::{Framing, SIN1024, StripLayout, Style};
+use srr_core::{Framing, SIN1024, StripLayout, Style, slide_centre};
 use srr_gpu::{COLOR_FORMAT, FULLSCREEN_VS, Gpu, Target, srgb};
 use srr_picture::{
     ArtImage, Input, MaskRule, Palette, PictureDecoder, PictureTexture, art, stage, validate_art,
@@ -91,12 +91,7 @@ type Uniforms = [[f32; 4]; SLOTS];
 
 fn transform(frame: &Framing, fit_w: f64, cx: f64) -> [f32; 4] {
     let (ew, eh) = frame.fit_inside(fit_w, REF_H);
-    [
-        (ew / f64::from(frame.width)) as f32,
-        (eh / f64::from(frame.height)) as f32,
-        (cx - ew / 2.0) as f32,
-        (REF_H / 2.0 - eh / 2.0) as f32,
-    ]
+    frame.pixel_to_units((ew, eh), cx - ew / 2.0, REF_H / 2.0 - eh / 2.0)
 }
 
 /// `[kx, ky, cx, cy]`: an output pixel position (pixels, y down) to
@@ -115,7 +110,7 @@ pub fn troll_transform(frame: &Framing) -> [f32; 4] {
     let (ew, _) = frame.fit_inside(troll::FIT_W, REF_H);
     let left = troll::PAINTED.0 as f64;
     let right = left + troll::FIT_W;
-    let cx = (REF_W / 2.0).max(right - ew / 2.0).min(left + ew / 2.0);
+    let cx = slide_centre(REF_W / 2.0, (left, right), ew);
     transform(frame, troll::FIT_W, cx)
 }
 

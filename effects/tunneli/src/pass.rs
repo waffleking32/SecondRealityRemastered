@@ -260,20 +260,8 @@ mod tests {
 
     #[test]
     fn classic_view_transform_centres_and_rotates() {
-        let wide = view_transform(
-            &Framing {
-                width: 320,
-                height: 180,
-            },
-            Style::Classic,
-        );
-        let tall = view_transform(
-            &Framing {
-                width: 180,
-                height: 320,
-            },
-            Style::Classic,
-        );
+        let wide = view_transform(&Framing::new(320, 180), Style::Classic);
+        let tall = view_transform(&Framing::new(180, 320), Style::Classic);
         assert!(close(wide.apply(160.0, 120.0), [0.0, 0.0]));
         assert!(close(tall.apply(160.0, 120.0), [0.0, 0.0]));
 

@@ -137,10 +137,7 @@ fn classic_9_16_crops_no_lit_column() {
     let Some(mut rig) = Rig::new() else { return };
     // 9:16, wide enough that a cell is about 2 × 2.4 output pixels.
     let (w, h) = (468, 832);
-    let k = classic_transform(&Framing {
-        width: w,
-        height: h,
-    });
+    let k = classic_transform(&Framing::new(w, h));
     let mut span = (usize::MAX, 0);
     for tick in 4..=20i64 {
         let rgba = rig.render(tick as f64, Style::Classic, w, h);
@@ -174,10 +171,7 @@ fn classic_9_16_crops_no_lit_column() {
 fn classic_9_16_shows_the_dot() {
     let Some(mut rig) = Rig::new() else { return };
     let (w, h) = (466, 828);
-    let k = classic_transform(&Framing {
-        width: w,
-        height: h,
-    });
+    let k = classic_transform(&Framing::new(w, h));
     assert!(k[0] <= 1.0, "a unit is {} px", 1.0 / k[0]);
     let rgba = rig.render(61.0, Style::Classic, w, h);
     let f = rig.replay.frame(61).clone();
@@ -210,10 +204,7 @@ fn classic_flash_is_white_outside_the_band() {
     let Some(mut rig) = Rig::new() else { return };
     let (w, h) = (320, 180);
     let rgba = rig.render(1.0, Style::Classic, w, h);
-    let k = classic_transform(&Framing {
-        width: w,
-        height: h,
-    });
+    let k = classic_transform(&Framing::new(w, h));
     let mut outside = 0;
     for py in 0..h as usize {
         let row = (((py as f32 + 0.5) * k[1] + k[3]) / 0.6 + 1.0 / 256.0).floor() as i64;

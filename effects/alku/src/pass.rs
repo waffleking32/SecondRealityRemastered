@@ -699,10 +699,7 @@ mod tests {
             (3840, 2160),
             (2160, 3840),
         ] {
-            let xform = landscape::band_transform(&srr_core::Framing {
-                width: w,
-                height: h,
-            });
+            let xform = landscape::band_transform(&srr_core::Framing::new(w, h));
             assert!(isotropic(xform, (w, h)), "{w}x{h}");
         }
         assert!(!isotropic(ORIGINAL_GRID, (320, 400)));

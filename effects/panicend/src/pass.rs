@@ -9,7 +9,7 @@
 //! 932×1601 at 4x); classic's current frame, `R8Uint` 320×400, rewritten
 //! only when the whole tick changes.
 
-use srr_core::{Framing, Style};
+use srr_core::{Framing, Style, slide_centre};
 use srr_gpu::{COLOR_FORMAT, FULLSCREEN_VS, Gpu, Target, srgb};
 use srr_picture::{Palette, art};
 use techno::pass::{SmoothTroll, troll_art, troll_transform};
@@ -60,13 +60,8 @@ pub fn classic_transform(frame: &Framing) -> [f32; 4] {
         return troll;
     }
     let (ew, eh) = frame.fit_inside(LIT.1 + 1.0 - LIT.0, REF_H);
-    let cx = 160f64.max(LIT.1 + 1.0 - ew / 2.0).min(LIT.0 + ew / 2.0);
-    [
-        (ew / f64::from(frame.width)) as f32,
-        (eh / f64::from(frame.height)) as f32,
-        (cx - ew / 2.0) as f32,
-        (REF_H / 2.0 - eh / 2.0) as f32,
-    ]
+    let cx = slide_centre(160.0, (LIT.0, LIT.1 + 1.0), ew);
+    frame.pixel_to_units((ew, eh), cx - ew / 2.0, REF_H / 2.0 - eh / 2.0)
 }
 
 /// The troll's 6-bit palette at fade `f` (0–60) and flash `w`, the palette

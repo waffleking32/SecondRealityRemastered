@@ -10,7 +10,7 @@ mod style;
 mod time;
 
 pub use effect::{Effect, GpuContext};
-pub use framing::{Framing, StripLayout};
+pub use framing::{Framing, StripLayout, slide_centre};
 pub use sin1024::SIN1024;
 pub use style::{ParseStyleError, Style};
 pub use time::{TICK_HZ, Time, tick_seconds};

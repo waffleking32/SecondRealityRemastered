@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 use ddstars::comets;
 use ddstars::frame::{classic, classic_screen};
 use ddstars::grid::{Grid, SCANLINE, tiles};
-use ddstars::pass::{DdstarsPass, view_transform};
+use ddstars::pass::DdstarsPass;
 use ddstars::timeline::Timeline;
 use srr_core::{Framing, Style};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
@@ -355,25 +355,6 @@ fn the_grid_texture_follows_the_target() {
     // The same size again keeps it.
     render(&gpu, &mut pass, 1600.0, Style::Classic, 320, 180);
     assert_eq!(pass.builds().0, 3);
-}
-
-#[test]
-fn the_view_transform_centres_the_4_3_frame() {
-    for (w, h) in [(320, 240), (320, 180), (180, 320), (3840, 2160)] {
-        let t = view_transform(&Framing::new(w, h));
-        let ndc = |x: f32, y: f32| [x * t[0] + t[2], y * t[1] + t[3]];
-        let c = ndc(160.0, 120.0);
-        assert!(c[0].abs() < 1e-6 && c[1].abs() < 1e-6, "{w}x{h}");
-        // The 4:3 frame is inside, touching two edges.
-        let tl = ndc(0.0, 0.0);
-        let br = ndc(320.0, 240.0);
-        assert!(tl[0] >= -1.0 - 1e-6 && tl[1] <= 1.0 + 1e-6);
-        assert!(br[0] <= 1.0 + 1e-6 && br[1] >= -1.0 - 1e-6);
-        assert!(
-            (tl[0] + 1.0).abs() < 1e-6 || (tl[1] - 1.0).abs() < 1e-6,
-            "{w}x{h}: {tl:?}"
-        );
-    }
 }
 
 /// The mean Rec.709 linear luminance of a decoded RGBA8 frame.

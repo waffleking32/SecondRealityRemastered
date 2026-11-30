@@ -6,7 +6,7 @@
 use std::sync::OnceLock;
 
 use sinfld::palette::palette;
-use sinfld::pass::{SinfldPass, view_transform};
+use sinfld::pass::SinfldPass;
 use sinfld::raster::{Grid, classic};
 use sinfld::replay::shown;
 use sinfld::timeline::Timeline;
@@ -170,20 +170,6 @@ fn smooth_is_a_function_of_time_and_fills_the_sides() {
             assert!(!is_black(p), "{style:?} bottom row x {x}: black");
         }
     }
-}
-
-#[test]
-fn the_view_transform_centres_the_4_3_frame() {
-    let ndc = |t: [f32; 4], x: f32, y: f32| (x * t[0] + t[2], y * t[1] + t[3]);
-    let t = view_transform(&Framing::new(320, 240));
-    assert_eq!(ndc(t, 0.0, 0.0), (-1.0, 1.0));
-    assert_eq!(ndc(t, 320.0, 240.0), (1.0, -1.0));
-    for (w, h) in SHAPES {
-        let t = view_transform(&Framing::new(w, h));
-        assert_eq!(ndc(t, 160.0, 120.0), (0.0, 0.0));
-    }
-    let t = view_transform(&Framing::new(320, 180));
-    assert!((ndc(t, -160.0 / 3.0, 0.0).0 + 1.0).abs() < 1e-5);
 }
 
 /// Smooth's night sky at 9:16, tick 500 (fully risen). The top

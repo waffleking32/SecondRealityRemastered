@@ -47,13 +47,7 @@ pub const ORIGINAL_GRID: [f32; 4] = [2.0 / 320.0, -2.0 / 180.0, -1.0, 1.0];
 /// units, to NDC (y up) through `fit_inside(320, 180)`, centred on the
 /// window's centre (160, 90).
 pub fn view_transform(frame: &Framing) -> [f32; 4] {
-    let (ew, eh) = frame.fit_inside(WINDOW_W, WINDOW_H);
-    [
-        (2.0 / ew) as f32,
-        (-2.0 / eh) as f32,
-        (-WINDOW_W / ew) as f32,
-        (WINDOW_H / eh) as f32,
-    ]
+    frame.reference_to_ndc(WINDOW_W, WINDOW_H)
 }
 
 /// The object pass's uniforms.
@@ -377,10 +371,7 @@ mod tests {
 
     #[test]
     fn the_window_fills_16_9_and_the_grid() {
-        let t = view_transform(&Framing {
-            width: 3840,
-            height: 2160,
-        });
+        let t = view_transform(&Framing::new(3840, 2160));
         for g in [t, ORIGINAL_GRID] {
             let (x0, y0) = apply(g, 0.0, 0.0);
             let (x1, y1) = apply(g, 320.0, 180.0);
@@ -392,10 +383,7 @@ mod tests {
     #[test]
     fn other_shapes_keep_the_window_centred() {
         for (w, h, ew, eh) in [(320, 240, 320.0, 240.0), (180, 320, 320.0, 568.888_9)] {
-            let t = view_transform(&Framing {
-                width: w,
-                height: h,
-            });
+            let t = view_transform(&Framing::new(w, h));
             let (cx, cy) = apply(t, 160.0, 90.0);
             assert!(cx.abs() < 1e-6 && cy.abs() < 1e-6);
             let (x1, y1) = apply(t, 160.0 + ew / 2.0, 90.0 + eh / 2.0);
