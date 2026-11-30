@@ -1,6 +1,6 @@
-//! Float rotation helpers for the replay's 1.14 matrices: the conversion to
-//! float, Gram–Schmidt over the rows, quaternions and the slerp (spec §4.3,
-//! §4.4). Matrices are row-major `[f64; 9]`.
+//! Float helpers for the replay's 1.14 matrices: the conversion to float,
+//! Gram–Schmidt over the rows, quaternions and the slerp (U2E spec §4.3,
+//! §4.4), and the vector products. Matrices are row-major `[f64; 9]`.
 
 use crate::replay::Mat;
 

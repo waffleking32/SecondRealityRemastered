@@ -42,7 +42,7 @@ struct ClassicOut {
     @location(2) @interpolate(flat) face: vec4<u32>,
 }
 
-// The projection of spec §4.1, kept homogeneous so that Z <= 0 needs no divide:
+// The projection of U2E spec §4.1, kept homogeneous so that Z <= 0 needs no divide:
 // clip.xy = (xform (u, v)) Z.
 fn project(p: vec3<f32>) -> vec4<f32> {
     let ux = params.proj.x * p.x + params.proj.z * p.z;
@@ -94,7 +94,7 @@ fn vs_smooth(in: VertexIn) -> SmoothOut {
     return out;
 }
 
-// The original's light in float (spec §4.6): b = 128 + n.L / 2^21 in [0, 255], then b / 2^k,
+// The original's light in float (U2E spec §4.6): b = 128 + n.L / 2^21 in [0, 255], then b / 2^k,
 // k = 5, 4, 3 by the shade bits, in [1, 30]; 1 with none.
 fn shade(n: vec3<f32>, flags: u32) -> f32 {
     let bits = flags & F_SHADE32;

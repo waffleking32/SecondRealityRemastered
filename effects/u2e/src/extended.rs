@@ -28,7 +28,7 @@ pub enum Set {
 const STREAM_WIDTH_SLACK: f64 = 1.02;
 
 /// [`Set::Stream`] when the shape's `fit_inside(320, 180)` extent lies within
-/// the exporter's 320 × 240 units, its width within [`STREAM_WIDTH_SLACK`],
+/// the exporter's 320 × 240 units, its width within `STREAM_WIDTH_SLACK`,
 /// else [`Set::Extended`].
 pub fn set_for(frame: &Framing) -> Set {
     let (width, height) = frame.fit_inside(320.0, 180.0);

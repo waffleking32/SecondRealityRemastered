@@ -42,9 +42,9 @@ pub fn with_wgsl(shader: &str) -> String {
 }
 
 /// The original's window width in square units: 320 pixels.
-pub const WINDOW_W: f64 = 320.0;
+const WINDOW_W: f64 = 320.0;
 /// The original's window height in square units: 150 rows of 1.2.
-pub const WINDOW_H: f64 = 180.0;
+const WINDOW_H: f64 = 180.0;
 
 /// Maps the window, u ∈ [0, 320) and v ∈ [0, 180) in square units
 /// (v = 1.2·(row − 25)), onto a whole 320 × 150 target: one target pixel per

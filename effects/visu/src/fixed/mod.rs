@@ -1,4 +1,4 @@
-//! `fixed`: the VISU integer pipeline, bit-exact with the port (spec §4.5).
+//! `fixed`: the VISU integer pipeline, bit-exact with the port (U2E spec §4.5).
 //!
 //! For a whole state and a pose source it gives the draw list: the
 //! instances in painter's order, each one's picked face list, and per kept

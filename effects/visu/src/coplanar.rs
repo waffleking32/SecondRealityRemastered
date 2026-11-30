@@ -1,4 +1,4 @@
-//! Smooth's coplanar layers (spec §4.6): the order the original's lists give
+//! Smooth's coplanar layers (U2E spec §4.6): the order the original's lists give
 //! overlapping faces in one plane, as a depth nudge.
 //!
 //! Smooth draws with a depth buffer, so faces that lie in the same plane and
@@ -22,14 +22,14 @@ use crate::rotation::dot;
 use crate::scene::Scene;
 
 /// Normals within this (Euclidean, after normalising) share a direction.
-pub const NORMAL_TOLERANCE: f64 = 1e-3;
+const NORMAL_TOLERANCE: f64 = 1e-3;
 /// Plane offsets within this many object units share a plane.
-pub const OFFSET_TOLERANCE: f64 = 2.0;
+const OFFSET_TOLERANCE: f64 = 2.0;
 /// Two polygons overlap when their interiors do by more than this many units
 /// along every separating axis (touching edges do not count).
 const OVERLAP_MARGIN: f64 = 0.5;
 /// The largest face layer: 16 face layers per object layer.
-pub const MAX_FACE_LAYER: u8 = 15;
+const MAX_FACE_LAYER: u8 = 15;
 
 /// One face's plane and its fan triangles in the plane's 2D basis.
 pub struct Planar {
@@ -156,8 +156,8 @@ pub fn ord0(object: &ObjectData) -> Vec<usize> {
 }
 
 /// Every pair `(earlier, later)` of `polys` indices, in `ORD0` order, that
-/// lies in one plane (normals within [`NORMAL_TOLERANCE`], offsets within
-/// [`OFFSET_TOLERANCE`]) and overlaps.
+/// lies in one plane (normals within `NORMAL_TOLERANCE`, offsets within
+/// `OFFSET_TOLERANCE`) and overlaps.
 pub fn pairs(object: &ObjectData) -> Vec<(usize, usize)> {
     let order = ord0(object);
     let planes: Vec<Option<Planar>> = order.iter().map(|&f| planar(object, f, None)).collect();
@@ -179,7 +179,7 @@ pub fn pairs(object: &ObjectData) -> Vec<(usize, usize)> {
 /// the highest layer among the earlier `ORD0` faces it overlaps in its plane
 /// (so every overlapping pair keeps its order), at most [`MAX_FACE_LAYER`];
 /// 0 for a face with none, or not in `ORD0`.
-pub fn layers(object: &ObjectData) -> Vec<u8> {
+fn layers(object: &ObjectData) -> Vec<u8> {
     let mut layer = vec![0u8; object.polys.len()];
     // `pairs` lists each later face's pairs after every earlier face's.
     for (earlier, later) in pairs(object) {
@@ -222,7 +222,7 @@ impl Layers {
         self.instances.get(instance).map_or(0, |i| i.1)
     }
 
-    /// `16 · object layer + face layer` (spec §4.6).
+    /// `16 · object layer + face layer` (U2E spec §4.6).
     pub fn of(&self, instance: usize, face: usize) -> u32 {
         let face_layer = self
             .instances
