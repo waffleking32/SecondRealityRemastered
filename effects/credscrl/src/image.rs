@@ -284,14 +284,7 @@ fn endscrl_from(image: &LoadImage) -> anyhow::Result<EndscrlImage> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sha2::{Digest, Sha256};
-
-    fn hex(bytes: &[u8]) -> String {
-        Sha256::digest(bytes)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect()
-    }
+    use srr_gpu::golden::sha256_hex;
 
     /// Port `cred.rs` tests' `RELEASE_SCREENS`: `main`'s 21 calls' caption lines.
     const RELEASE_SCREENS: [&[&str]; SCREEN_COUNT] = [
@@ -352,21 +345,21 @@ mod tests {
     fn the_assets_are_the_ports() {
         // `assets/PROVENANCE.md`'s rows (spec §2).
         assert_eq!(
-            (CRED_EXE.len(), hex(CRED_EXE).as_str()),
+            (CRED_EXE.len(), sha256_hex(CRED_EXE).as_str()),
             (
                 148_711,
                 "aa6d3d6d977259ada269ccc89e770ba4185840e98852f8bd74e76da0468a586f"
             )
         );
         assert_eq!(
-            (ENDSCRL_EXE.len(), hex(ENDSCRL_EXE).as_str()),
+            (ENDSCRL_EXE.len(), sha256_hex(ENDSCRL_EXE).as_str()),
             (
                 9_965,
                 "9fc42d30e5c34c4c943e557482c8a63795e3f95d861770b65d361a6b09c23236"
             )
         );
         assert_eq!(
-            (ENDSCROL_TXT.len(), hex(ENDSCROL_TXT).as_str()),
+            (ENDSCROL_TXT.len(), sha256_hex(ENDSCROL_TXT).as_str()),
             (
                 6_141,
                 "11067c5f245a22d6a50ad366f312e562caad6958d1f73147eb667c8f2de37bed"

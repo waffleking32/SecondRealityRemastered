@@ -129,14 +129,7 @@ pub fn jplogo() -> anyhow::Result<Picture> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sha2::{Digest, Sha256};
-
-    fn sha(bytes: &[u8]) -> String {
-        Sha256::digest(bytes)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect()
-    }
+    use srr_gpu::golden::sha256_hex;
 
     /// The first and last column and row holding a non-background index:
     /// `(x0, x1, y0, y1)`, inclusive. A picture of background alone gives
@@ -179,13 +172,13 @@ mod tests {
         let beg = beglogo().unwrap();
         assert_eq!((beg.width, beg.height), (WIDTH, HEIGHT));
         assert_eq!(
-            sha(&beg.pixels),
+            sha256_hex(&beg.pixels),
             "e10481c71b2ac341c8424a071e59c0a5c652c0517687f0c1f7d6817d5c004b08"
         );
         let end = endlogo().unwrap();
         assert_eq!((end.width, end.height), (WIDTH, HEIGHT));
         assert_eq!(
-            sha(&end.pixels),
+            sha256_hex(&end.pixels),
             "c0e0e259e96dfffd984763818a7891c6af610bdcd8e282375a10336c6637b03c"
         );
     }
@@ -239,7 +232,7 @@ mod tests {
             screen[y * WIDTH + 68..y * WIDTH + 68 + STRIP_WIDTH].copy_from_slice(row);
         }
         assert_eq!(
-            sha(&screen),
+            sha256_hex(&screen),
             "201e9833044ab30a3d299ca63e055b8e5259fbae66205f5b158c4eb0e3659a6b"
         );
     }

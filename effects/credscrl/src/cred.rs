@@ -392,20 +392,8 @@ pub fn classic_dac(credits: &Credits, tick: i64) -> [[u8; 3]; 256] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sha2::{Digest, Sha256};
-    use std::sync::OnceLock;
-
-    fn credits() -> &'static Credits {
-        static CREDITS: OnceLock<Credits> = OnceLock::new();
-        CREDITS.get_or_init(|| Credits::new().unwrap())
-    }
-
-    fn hex(bytes: &[u8]) -> String {
-        Sha256::digest(bytes)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect()
-    }
+    use crate::fixtures::credits;
+    use srr_gpu::golden::sha256_hex;
 
     /// The port's dump rule: 6-bit DAC values widened `(v·259 + 33) >> 6`, RGB per pixel.
     fn rgb(frame: &[u8], dac: &[[u8; 3]; 256]) -> Vec<u8> {
@@ -565,7 +553,11 @@ mod tests {
         ];
         for (ticks, expected) in table {
             for &tick in *ticks {
-                assert_eq!(hex(&classic_frame(credits, tick)), *expected, "tick {tick}");
+                assert_eq!(
+                    sha256_hex(&classic_frame(credits, tick)),
+                    *expected,
+                    "tick {tick}"
+                );
             }
         }
     }
@@ -614,7 +606,7 @@ mod tests {
         for &(tick, expected) in table {
             let frame = classic_frame(credits, tick);
             let dac = classic_dac(credits, tick);
-            assert_eq!(hex(&rgb(&frame, &dac)), expected, "tick {tick}");
+            assert_eq!(sha256_hex(&rgb(&frame, &dac)), expected, "tick {tick}");
         }
         // τ 0 keeps the previous screen's DAC; tick 0 has screen 0's.
         assert_eq!(classic_dac(credits, 363), credits.screens[0].palette);

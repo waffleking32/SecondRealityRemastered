@@ -150,7 +150,7 @@ pub fn widen(v: u8) -> u8 {
 mod tests {
     use super::*;
     use crate::picture::{self, HEIGHT, Picture, WIDTH};
-    use sha2::{Digest, Sha256};
+    use srr_gpu::golden::sha256_hex;
 
     #[test]
     fn art_fade_is_the_dac_fade_on_white_and_black() {
@@ -173,10 +173,7 @@ mod tests {
         for &i in &pic.pixels {
             rgb.extend(dac[usize::from(i)].map(widen));
         }
-        Sha256::digest(&rgb)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect()
+        sha256_hex(&rgb)
     }
 
     #[test]

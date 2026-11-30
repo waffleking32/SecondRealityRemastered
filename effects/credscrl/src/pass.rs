@@ -1298,6 +1298,7 @@ impl EndscrlPass {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fixtures::{credits, scroller};
 
     #[test]
     fn classic_offsets_round_away_from_the_hold() {
@@ -1366,9 +1367,9 @@ mod tests {
     /// exactly the caption memory's inked glyph runs.
     #[test]
     fn the_glyph_quads_hold_their_ink() {
-        let credits = Credits::new().unwrap();
-        let atlas = glyphs::cred_atlas(&credits);
-        let (all, ranges) = cred_instances(&credits, &atlas);
+        let credits = credits();
+        let atlas = glyphs::cred_atlas(credits);
+        let (all, ranges) = cred_instances(credits, &atlas);
         assert_eq!(ranges.len(), SCREEN_COUNT);
         assert_eq!(ranges.last().unwrap().end as usize, all.len());
         let inked: usize = credits
@@ -1388,9 +1389,9 @@ mod tests {
             assert!(q.quad[2] >= 6.0 && q.quad[3] >= 18.0 + 4.0, "{q:?}");
         }
 
-        let scroller = Scroller::new().unwrap();
-        let atlas = glyphs::endscrl_atlas(&scroller);
-        let (all, lines) = endscrl_instances(&scroller, &atlas);
+        let scroller = scroller();
+        let atlas = glyphs::endscrl_atlas(scroller);
+        let (all, lines) = endscrl_instances(scroller, &atlas);
         assert_eq!(all.len(), 4_034, "the inked glyph instances");
         assert_eq!(lines.len(), 267, "the lines with ink");
         assert_eq!(lines.last().unwrap().last_ink, 10_774);
@@ -1399,9 +1400,9 @@ mod tests {
 
     #[test]
     fn the_visible_lines_are_the_on_screen_ink() {
-        let scroller = Scroller::new().unwrap();
-        let atlas = glyphs::endscrl_atlas(&scroller);
-        let (_, lines) = endscrl_instances(&scroller, &atlas);
+        let scroller = scroller();
+        let atlas = glyphs::endscrl_atlas(scroller);
+        let (_, lines) = endscrl_instances(scroller, &atlas);
         for h in [400.0, 8000.0 / 9.0] {
             let v = endscrl::rate(h, scroller.last_ink_row);
             // Nothing before the first step, nothing once the last ink row has left.

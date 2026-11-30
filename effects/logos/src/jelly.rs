@@ -400,14 +400,7 @@ fn replay(t1: &[i32; 800], t2: &[i32; 800], guard: bool) -> Vec<[i16; 2]> {
 mod tests {
     use super::*;
     use crate::picture;
-    use sha2::{Digest, Sha256};
-
-    fn sha(bytes: &[u8]) -> String {
-        Sha256::digest(bytes)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect()
-    }
+    use srr_gpu::golden::sha256_hex;
 
     fn states() -> Vec<(i64, i32, i32)> {
         let (fy1, fy2) = spring_tables();
@@ -535,7 +528,7 @@ mod tests {
             ),
         ] {
             assert_eq!(
-                sha(&jelly.classic_indices(&strip, tick)),
+                sha256_hex(&jelly.classic_indices(&strip, tick)),
                 want,
                 "tick {tick}"
             );

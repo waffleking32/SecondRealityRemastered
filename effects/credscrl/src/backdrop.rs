@@ -189,13 +189,13 @@ pub fn share(picture_left: f64, left: f64, right: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cred::Credits;
+    use crate::fixtures::credits;
 
     /// Art that is the picture itself, enlarged with an opaque artwork and a transparent
     /// background, builds the picture's own backdrop (up to the 6-bit to 8-bit colour step).
     #[test]
     fn art_of_the_picture_builds_its_backdrop() {
-        let credits = Credits::new().unwrap();
+        let credits = credits();
         for k in [0usize, 4, 13] {
             let screen = &credits.screens[k];
             let bg = background(screen);
@@ -225,7 +225,7 @@ mod tests {
 
     #[test]
     fn the_backdrops_are_smooth_fields() {
-        let credits = Credits::new().unwrap();
+        let credits = credits();
         let mut worst = 0.0f32;
         for (k, screen) in credits.screens.iter().enumerate() {
             let b = build(screen);
@@ -262,7 +262,7 @@ mod tests {
 
     #[test]
     fn the_background_is_the_edge_connected_black() {
-        let credits = Credits::new().unwrap();
+        let credits = credits();
         let shares: Vec<usize> = credits
             .screens
             .iter()
@@ -286,7 +286,7 @@ mod tests {
 
     #[test]
     fn dark_pictures_get_more_gain() {
-        let credits = Credits::new().unwrap();
+        let credits = credits();
         let gains: Vec<f32> = credits.screens.iter().map(|s| gain(&build(s))).collect();
         assert_eq!(
             gains[3], GAIN,

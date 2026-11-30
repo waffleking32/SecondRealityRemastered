@@ -333,20 +333,8 @@ pub fn classic_frame(scroller: &Scroller, tick: i64) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sha2::{Digest, Sha256};
-    use std::sync::OnceLock;
-
-    fn scroller() -> &'static Scroller {
-        static SCROLLER: OnceLock<Scroller> = OnceLock::new();
-        SCROLLER.get_or_init(|| Scroller::new().unwrap())
-    }
-
-    fn hex(bytes: &[u8]) -> String {
-        Sha256::digest(bytes)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect()
-    }
+    use crate::fixtures::scroller;
+    use srr_gpu::golden::sha256_hex;
 
     fn rgb(frame: &[u8]) -> Vec<u8> {
         frame
@@ -508,7 +496,7 @@ mod tests {
         for (ticks, expected) in table {
             for &tick in *ticks {
                 assert_eq!(
-                    hex(&classic_frame(scroller, tick)),
+                    sha256_hex(&classic_frame(scroller, tick)),
                     *expected,
                     "tick {tick}"
                 );
@@ -534,7 +522,7 @@ mod tests {
         ];
         for &(tick, expected) in rgbs {
             assert_eq!(
-                hex(&rgb(&classic_frame(scroller, tick))),
+                sha256_hex(&rgb(&classic_frame(scroller, tick))),
                 expected,
                 "tick {tick}"
             );

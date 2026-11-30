@@ -138,6 +138,25 @@ pub fn pixel(rgba: &[u8], w: u32, x: usize, y: usize) -> [u8; 3] {
     [rgba[at], rgba[at + 1], rgba[at + 2]]
 }
 
+/// The longest run of whole rows, and of whole columns, of a `w`×`h` RGBA frame whose every
+/// channel is below 4/255: how the smooth parts' tests find a dark bar.
+pub fn dark_bands(rgba: &[u8], w: u32, h: u32) -> (usize, usize) {
+    let (w, h) = (w as usize, h as usize);
+    let dark = |x: usize, y: usize| rgba[(y * w + x) * 4..][..3].iter().all(|&c| c < 4);
+    let longest = |n: usize, line_is_dark: &dyn Fn(usize) -> bool| {
+        let (mut best, mut run) = (0, 0);
+        for i in 0..n {
+            run = if line_is_dark(i) { run + 1 } else { 0 };
+            best = best.max(run);
+        }
+        best
+    };
+    (
+        longest(h, &|y| (0..w).all(|x| dark(x, y))),
+        longest(w, &|x| (0..h).all(|y| dark(x, y))),
+    )
+}
+
 /// `rgba` (`w`×`h`) averaged over `kx`×`ky` blocks.
 pub fn reduce(rgba: &[u8], w: u32, h: u32, kx: u32, ky: u32) -> Vec<u8> {
     let (rw, rh) = (w / kx, h / ky);

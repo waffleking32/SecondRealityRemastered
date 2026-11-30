@@ -21,3 +21,22 @@ pub mod pass;
 pub mod strip;
 
 pub use effect::{Cred, Endscrl};
+
+/// The shipped screens and scroller, read once for all the unit tests.
+#[cfg(test)]
+pub(crate) mod fixtures {
+    use std::sync::OnceLock;
+
+    use crate::cred::Credits;
+    use crate::endscrl::Scroller;
+
+    pub fn credits() -> &'static Credits {
+        static CREDITS: OnceLock<Credits> = OnceLock::new();
+        CREDITS.get_or_init(|| Credits::new().unwrap())
+    }
+
+    pub fn scroller() -> &'static Scroller {
+        static SCROLLER: OnceLock<Scroller> = OnceLock::new();
+        SCROLLER.get_or_init(|| Scroller::new().unwrap())
+    }
+}

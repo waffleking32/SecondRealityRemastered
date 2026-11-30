@@ -12,7 +12,7 @@ use logos::pass::{LogoPass, entry_scale, transform};
 use logos::picture::{self, Picture};
 use logos::timeline::{Kind, Timeline};
 use srr_core::{Framing, Style};
-use srr_gpu::golden::{display6, pixel};
+use srr_gpu::golden::{dark_bands, display6, pixel};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
@@ -516,22 +516,6 @@ fn the_portrait_entry_reaches_the_top() {
     }
 }
 
-/// The longest run of whole rows (or, with `columns`, whole columns) whose
-/// every pixel is below 4/255 in every channel.
-fn black_band(rgba: &[u8], w: u32, h: u32, columns: bool) -> u32 {
-    let (outer, inner) = if columns { (w, h) } else { (h, w) };
-    let (mut best, mut run) = (0, 0);
-    for a in 0..outer as usize {
-        let black = (0..inner as usize).all(|b| {
-            let (x, y) = if columns { (a, b) } else { (b, a) };
-            pixel(rgba, w, x, y).iter().all(|&c| c < 4)
-        });
-        run = if black { run + 1 } else { 0 };
-        best = best.max(run);
-    }
-    best
-}
-
 /// Smooth JPLOGO has no black stage (the backdrop fills it). In held frames no
 /// full-width row band over 2% of the height, and no full-height column band
 /// over 2% of the width, is uniformly below 4/255, in 16:9 and 9:16. Classic
@@ -542,16 +526,18 @@ fn smooth_jplogo_has_no_black_stage() {
     for (w, h) in [(640u32, 360u32), (360, 640)] {
         for t in [175.0, 300.0, 635.0] {
             let rgba = rig.render(Kind::Jp, t, Style::Smooth, w, h);
-            let rows = black_band(&rgba, w, h, false);
-            let cols = black_band(&rgba, w, h, true);
+            let (rows, cols) = dark_bands(&rgba, w, h);
             assert!(
-                rows * 50 <= h && cols * 50 <= w,
+                rows * 50 <= h as usize && cols * 50 <= w as usize,
                 "jplogo {t} smooth {w}x{h}: black rows {rows}, columns {cols}"
             );
         }
         let rgba = rig.render(Kind::Jp, 635.0, Style::Classic, w, h);
-        let bands = black_band(&rgba, w, h, false) + black_band(&rgba, w, h, true);
-        assert!(bands > 0, "jplogo 635 classic {w}x{h}: no black stage");
+        let (rows, cols) = dark_bands(&rgba, w, h);
+        assert!(
+            rows + cols > 0,
+            "jplogo 635 classic {w}x{h}: no black stage"
+        );
     }
 }
 

@@ -6,7 +6,7 @@ use credscrl::cred::{self, Credits};
 use credscrl::endscrl::{self, GREYS, Scroller};
 use credscrl::pass::{ArtBytes, CredPass, EndscrlPass, bundled_art, endscrl_height_rows};
 use srr_core::{Framing, Style};
-use srr_gpu::golden::{assert_colour, display6, pixel};
+use srr_gpu::golden::{assert_colour, dark_bands, display6, pixel};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
@@ -216,24 +216,6 @@ fn portrait_recomposes() {
     }
 }
 
-/// The longest run of full-width rows, and of full-height columns, whose every channel is
-/// below 4/255, as shares of the height and width.
-fn bands(rgba: &[u8], w: u32, h: u32) -> (f64, f64) {
-    let dark = |x: usize, y: usize| pixel(rgba, w, x, y).iter().all(|&c| c < 4);
-    let longest = |n: usize, f: &dyn Fn(usize) -> bool| {
-        let (mut best, mut run) = (0, 0);
-        for i in 0..n {
-            run = if f(i) { run + 1 } else { 0 };
-            best = best.max(run);
-        }
-        best
-    };
-    let (wu, hu) = (w as usize, h as usize);
-    let rows = longest(hu, &|y| (0..wu).all(|x| dark(x, y)));
-    let cols = longest(wu, &|x| (0..hu).all(|y| dark(x, y)));
-    (rows as f64 / hu as f64, cols as f64 / wu as f64)
-}
-
 /// The backdrop leaves no bars: every screen's smooth hold, 16:9 and 9:16, has no dark
 /// full-width or full-height band over 2%.
 #[test]
@@ -244,7 +226,8 @@ fn smooth_cred_has_no_bars() {
             for tau in [cred::HOLD_FIRST, 200, cred::CLOSE_FIRST - 1] {
                 let tick = screen * cred::SCREEN_TICKS + tau;
                 let rgba = rig.cred(tick as f64, Style::Smooth, w, h);
-                let (rows, cols) = bands(&rgba, w, h);
+                let (rows, cols) = dark_bands(&rgba, w, h);
+                let (rows, cols) = (rows as f64 / f64::from(h), cols as f64 / f64::from(w));
                 assert!(
                     rows <= 0.02 && cols <= 0.02,
                     "screen {screen} τ {tau} {w}x{h}: bands {:.1}% rows, {:.1}% columns",
