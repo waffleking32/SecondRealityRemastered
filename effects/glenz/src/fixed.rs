@@ -13,45 +13,31 @@
 //! `draw_object`) and `poly.rs` (`cross`, `ColourState::visible_face`'s
 //! shade).
 
-use crate::model::TRIANGLES;
+use crate::model::{
+    self, ADD_X, ADD_Y, CLIP_UNTIL, FLOOR, MUL_X, MUL_Y, TRIANGLES, Y_OFFSET, ZPOS,
+};
 use crate::physics::MainFrame;
 use crate::tables::{CIRCLE, cos, sin};
 
-/// `ZZZ` (`MAIN.C:57`): `points`' corners ±100·ZZZ, apexes ±170·ZZZ.
-const ZZZ: i32 = 50;
-const CORNER: i32 = 100 * ZZZ;
-const APEX: i32 = 170 * ZZZ;
-/// `points` (`MAIN.C:60-74`), as words.
-const POINTS: [[i32; 3]; 14] = [
-    [-CORNER, -CORNER, -CORNER],
-    [CORNER, -CORNER, -CORNER],
-    [CORNER, CORNER, -CORNER],
-    [-CORNER, CORNER, -CORNER],
-    [-CORNER, -CORNER, CORNER],
-    [CORNER, -CORNER, CORNER],
-    [CORNER, CORNER, CORNER],
-    [-CORNER, CORNER, CORNER],
-    [0, 0, -APEX],
-    [0, 0, APEX],
-    [APEX, 0, 0],
-    [-APEX, 0, 0],
-    [0, APEX, 0],
-    [0, -APEX, 0],
-];
-/// `zpos` (`MAIN.C:277`).
-const ZPOS: i16 = 7500;
-/// `ccliplist`'s floor, while `frame < 800` (`MAIN.C:612`).
-const FLOOR: i32 = 1500;
-const CLIP_UNTIL: usize = 800;
+/// `points` (`MAIN.C:60-74`) as the source's words.
+const POINTS: [[i32; 3]; 14] = {
+    let mut out = [[0; 3]; 14];
+    let mut i = 0;
+    while i < 14 {
+        let mut a = 0;
+        while a < 3 {
+            out[i][a] = model::POINTS[i][a] as i32;
+            a += 1;
+        }
+        i += 1;
+    }
+    out
+};
 /// `rx`, `ry` step and wrap (`MAIN.C:419-421`).
 const RX_STEP: usize = 32;
 const RY_STEP: usize = 7;
 const ANGLE_WRAP: usize = 3 * CIRCLE;
-/// `init320x200` (`VID.ASM:199-218`).
-const MUL_X: i64 = 256;
-const MUL_Y: i64 = 213;
-const ADD_X: i16 = 160;
-const ADD_Y: i16 = 130;
+/// `projlist`'s smallest divisor.
 const MIN_Z: i32 = 128;
 
 /// `imul` / `shld dx,ax,1`: the product `>> 15` as a word.
@@ -137,7 +123,7 @@ pub fn first_crosses(frames: &[MainFrame], k: usize) -> Option<[i32; 24]> {
     let scale = [s(m.xscale), 0, 0, 0, s(m.yscale), 0, 0, 0, s(m.zscale)];
     let add = [
         i32::from(m.oxp),
-        i32::from(m.ypos.wrapping_add(1500).wrapping_add(m.oyp)),
+        i32::from(m.ypos.wrapping_add(Y_OFFSET).wrapping_add(m.oyp)),
         i32::from(ZPOS.wrapping_add(m.ozp)),
     ];
     let projected = POINTS.map(|p| {

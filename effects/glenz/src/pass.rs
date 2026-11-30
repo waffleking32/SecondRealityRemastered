@@ -8,17 +8,13 @@
 //! `ColourState::face`); the plate rows follow `intro.rs` (`Bounce::tick`).
 
 use srr_core::{Framing, Style};
-use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
+use srr_gpu::{COLOR_FORMAT, FULLSCREEN_VS, Gpu, Target, srgb};
+use wgpu::util::DeviceExt;
 
 use crate::model::TRIANGLES;
 use crate::plate;
 use crate::timeline::{self, GlenzState, Phase};
-
-/// The reference frame every phase fits inside (spec §4.1).
-const REF_W: f64 = 320.0;
-const REF_H: f64 = 240.0;
-/// A 200-line row is 1.2 square units.
-const ROW: f64 = 1.2;
+use crate::{REF_H, REF_W, ROW};
 /// The coverage texture's format: small integer counts, exact in `f16`.
 const COVERAGE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// Smooth's coverage samples (the standard 4× pattern the composite assumes).
@@ -140,7 +136,9 @@ impl GlenzPass {
         let device = &gpu.device;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("glenz"),
-            source: wgpu::ShaderSource::Wgsl(srgb::with_wgsl(include_str!("glenz.wgsl")).into()),
+            source: wgpu::ShaderSource::Wgsl(
+                srgb::with_wgsl(&format!("{FULLSCREEN_VS}\n{}", include_str!("glenz.wgsl"))).into(),
+            ),
         });
         let params = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("glenz params"),
@@ -255,7 +253,7 @@ impl GlenzPass {
                 layout: Some(&pipeline_layout),
                 vertex: wgpu::VertexState {
                     module: &shader,
-                    entry_point: Some("vs_composite"),
+                    entry_point: Some("vs_fullscreen"),
                     compilation_options: Default::default(),
                     buffers: &[],
                 },
@@ -372,8 +370,8 @@ impl GlenzPass {
             0,
             bytemuck::cast_slice(&params(state, frame, style)),
         );
-        // Smooth's fall-in (ruling R5-G1) puts the first solid into the
-        // plate's rest in a frame narrower than 4:3; it is drawn there too.
+        // Smooth's fall-in puts the first solid into the plate's rest in a
+        // frame narrower than 4:3; it is drawn there too.
         let any_solid = matches!(state.phase, Phase::Plate | Phase::Main)
             && state.solids.iter().any(Option::is_some);
         if any_solid {
@@ -433,35 +431,24 @@ impl GlenzPass {
 /// `FC.UH`'s 320×200 indices as an `R8Uint` texture.
 fn upload_fc(gpu: &Gpu) -> wgpu::TextureView {
     let picture = plate::decode(plate::FC_UH).expect("FC.UH is a Uh1 picture");
-    let size = wgpu::Extent3d {
-        width: plate::WIDTH as u32,
-        height: plate::HEIGHT as u32,
-        depth_or_array_layers: 1,
-    };
-    let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("glenz FC.UH"),
-        size,
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::R8Uint,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-    });
-    gpu.queue.write_texture(
-        wgpu::TexelCopyTextureInfo {
-            texture: &texture,
-            mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
-            aspect: wgpu::TextureAspect::All,
+    let texture = gpu.device.create_texture_with_data(
+        &gpu.queue,
+        &wgpu::TextureDescriptor {
+            label: Some("glenz FC.UH"),
+            size: wgpu::Extent3d {
+                width: plate::WIDTH as u32,
+                height: plate::HEIGHT as u32,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::R8Uint,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
         },
+        wgpu::util::TextureDataOrder::LayerMajor,
         &picture.pixels,
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(plate::WIDTH as u32),
-            rows_per_image: Some(plate::HEIGHT as u32),
-        },
-        size,
     );
     texture.create_view(&Default::default())
 }
@@ -486,6 +473,28 @@ mod tests {
                 assert!((ny - (1.0 - py / h as f32 * 2.0)).abs() < 1e-5);
             }
         }
+    }
+
+    #[test]
+    fn the_view_transform_centres_the_4_3_frame() {
+        let framing = |width, height| Framing { width, height };
+        // 4:3: x 0..320 and rows 0..200 span NDC −1..1, y up.
+        let t = view_transform(&framing(320, 240));
+        let ndc = |x: f32, y: f32| (x * t[0] + t[2], y * t[1] + t[3]);
+        assert_eq!(ndc(0.0, 0.0), (-1.0, 1.0));
+        assert_eq!(ndc(320.0, 240.0), (1.0, -1.0));
+        // 16:9 widens: the frame's sides sit at ±0.75.
+        let t = view_transform(&framing(320, 180));
+        assert!((t[2] + 0.75).abs() < 1e-6);
+        assert!((240.0 * t[1] + t[3] + 1.0).abs() < 1e-6);
+        // 9:16 heightens: the frame's top and bottom at ±(240/568.9).
+        let t = view_transform(&framing(180, 320));
+        assert!((t[2] + 1.0).abs() < 1e-6);
+        assert!(
+            (t[3] - 240.0 / (320.0 * 16.0 / 9.0)).abs() < 1e-6,
+            "{}",
+            t[3]
+        );
     }
 
     #[test]

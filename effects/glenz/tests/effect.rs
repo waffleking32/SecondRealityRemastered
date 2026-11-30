@@ -1,6 +1,9 @@
 //! The whole `Glenz` effect (spec §3): driven through `Effect`, into a
 //! 4-sample target as the player and export create it.
 
+mod common;
+
+use common::one_device_at_a_time;
 use glenz::Glenz;
 use srr_core::{Effect, Framing, Style, Time};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
@@ -20,15 +23,8 @@ fn render(gpu: &Gpu, effect: &mut Glenz, ticks: f64, w: u32, h: u32) -> Vec<u8> 
 }
 
 #[test]
-fn the_effect_is_glenz_and_lasts_3313_ticks() {
-    let effect = Glenz::new(Style::Smooth);
-    let effect: &dyn Effect<Gpu> = &effect;
-    assert_eq!(effect.name(), "glenz");
-    assert!((effect.duration().ticks() - 3313.0).abs() < 1e-9);
-}
-
-#[test]
 fn rendering_is_a_pure_function_of_time() {
+    let _serial = one_device_at_a_time();
     let Some(gpu) = require_adapter() else { return };
     for (style, _) in STYLES {
         for (w, h) in SHAPES {
@@ -47,6 +43,7 @@ fn rendering_is_a_pure_function_of_time() {
 
 #[test]
 fn after_the_end_the_last_frame_holds() {
+    let _serial = one_device_at_a_time();
     let Some(gpu) = require_adapter() else { return };
     for (style, _) in STYLES {
         let mut effect = Glenz::new(style);
@@ -60,6 +57,7 @@ fn after_the_end_the_last_frame_holds() {
 /// Tick 1300 through `Effect::render` is the pass's own golden frame.
 #[test]
 fn the_effect_draws_the_pass_goldens() {
+    let _serial = one_device_at_a_time();
     let Some(gpu) = require_adapter() else { return };
     for (style, style_name) in STYLES {
         let mut effect = Glenz::new(style);

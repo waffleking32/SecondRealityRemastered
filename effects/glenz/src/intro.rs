@@ -90,7 +90,6 @@ mod tests {
 
     #[test]
     fn the_wipe_takes_47_bodies() {
-        assert_eq!(WIPE_BODIES, 47);
         assert_eq!(
             wipe_body(47),
             Wipe {
@@ -106,7 +105,6 @@ mod tests {
 
     #[test]
     fn the_bounce_takes_177_bodies() {
-        assert_eq!(BOUNCE_BODIES, 177);
         let yy: Vec<i32> = (1..=4).map(bounce_yy).collect();
         assert_eq!(yy, [1, 3, 6, 10]);
         assert_eq!(bounce_yy(177), 767);

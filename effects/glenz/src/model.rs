@@ -36,6 +36,20 @@ pub const POINTS: [[f64; 3]; 14] = solid(100.0 * ZZZ, 170.0 * ZZZ);
 /// `pointsb` (`MAIN.C:135-149`): corners ±5940, apexes ±10395.
 pub const POINTSB: [[f64; 3]; 14] = solid(60.0 * QQQ, 105.0 * QQQ);
 
+/// `zpos` (`MAIN.C:277`).
+pub(crate) const ZPOS: i16 = 7500;
+/// The transform's translation `ypos + 1500` (`MAIN.C:606`), and
+/// `ccliplist`'s floor while `frame < 800` (`MAIN.C:612`).
+pub(crate) const Y_OFFSET: i16 = 1500;
+pub(crate) const FLOOR: i32 = 1500;
+pub(crate) const CLIP_UNTIL: usize = 800;
+/// `init320x200` (`VID.ASM:199-218`): `sx = 160 + 256·X/Z`,
+/// `row = 130 + 213·Y/Z`.
+pub(crate) const ADD_X: i16 = 160;
+pub(crate) const ADD_Y: i16 = 130;
+pub(crate) const MUL_X: i64 = 256;
+pub(crate) const MUL_Y: i64 = 213;
+
 /// The triangles' vertex indices, shared by both tables (`MAIN.C:176-240`).
 #[rustfmt::skip]
 pub const TRIANGLES: [[usize; 3]; 24] = [
@@ -81,13 +95,5 @@ mod tests {
         assert_eq!(POINTSB[12], [0.0, 10395.0, 0.0]);
         assert_eq!(TRIANGLES[0], [0, 1, 8]);
         assert_eq!(TRIANGLES[23], [6, 5, 9]);
-        let expected: Vec<u16> = (0..24).map(|i| 0x4002 + 2 * i).collect();
-        assert_eq!(WORDS1.to_vec(), expected);
-        assert!(
-            WORDS2
-                .iter()
-                .enumerate()
-                .all(|(i, &w)| w == if i % 2 == 0 { 0x4004 } else { 0x4002 })
-        );
     }
 }

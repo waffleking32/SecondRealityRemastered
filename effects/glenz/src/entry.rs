@@ -1,42 +1,27 @@
-//! Smooth's fall-in from above a tall frame's top edge (review round 5,
-//! ruling R5-G1).
+//! Smooth's fall-in from above a tall frame's top edge.
 //!
 //! The source drops the first solid from rest at `ypos = −9000` (frame 0,
-//! `MAIN.C:273`), which projects just above row 0: off screen in 4:3 and in
-//! every wider frame, but inside a frame narrower than 4:3, whose visible
-//! extent reaches above row 0 (`fit_inside(320, 240)`). There the solid
-//! appeared at tick 1160, at rest, cut by nothing.
+//! `MAIN.C:273`), which projects just above row 0: off screen at 4:3 and
+//! wider, but inside a frame narrower than 4:3, whose visible extent reaches
+//! above row 0 (`fit_inside(320, 240)`).
 //!
-//! In such a frame smooth drops it instead from rest at the height where
-//! its bounding sphere lies just above the frame's top edge, as one
-//! free fall of constant acceleration that reaches the source's lowest
-//! point before the first bounce (frame 149, `ypos −413`) at the source's
-//! moment and speed (115 a frame). From there on everything is the source's:
-//! the landing at frame 150, the bounces and the rest. The longer fall
-//! takes longer, so it starts before the main loop, during the plate's rest,
-//! and, with the same landing speed over a longer drop, its acceleration is
-//! lower than the source's 31/40 a frame² (0.49 at 9:16).
-//!
-//! Why not keep the source's fall below row 0 and add the extra height
-//! above it: the source's fall starts from rest, so the only fall of the
-//! source's gravity through its position and speed at any frame is the
-//! source's own; meeting it continuously from higher means a far lower
-//! acceleration above (1/8 of it at 9:16, for 5 s) and then a sudden
-//! jump to full gravity in the middle of a tall frame.
+//! In such a frame smooth drops it instead from rest at the height where its
+//! bounding sphere lies just above the frame's top edge, under one constant
+//! acceleration that meets the source's lowest point before the first bounce
+//! (frame 149, `ypos −413`) at the source's moment and speed (115 a frame).
+//! From there on everything is the source's: the landing at frame 150, the
+//! bounces and the rest. The longer fall starts before the main loop, during
+//! the plate's rest, and its acceleration is lower than the source's 31/40 a
+//! frame² (0.49 at 9:16).
 
-use crate::model::POINTS;
+use crate::model::{self, POINTS};
 use crate::physics::MainFrame;
+use crate::{REF_H, ROW};
 
-/// The projection's centre row and its scale (`INIT_320X200`).
-const ROW_CENTRE: f64 = 130.0;
-const ROW_SCALE: f64 = 213.0;
-/// The reference frame's height in square units, and a 200-line row's.
-const REF_H: f64 = 240.0;
-const ROW: f64 = 1.2;
-/// `zpos` (`MAIN.C:277`).
-const ZPOS: f64 = 7500.0;
-/// `ypos + 1500` (`MAIN.C:606`).
-const Y_OFFSET: f64 = 1500.0;
+const ROW_CENTRE: f64 = model::ADD_Y as f64;
+const ROW_SCALE: f64 = model::MUL_Y as f64;
+const ZPOS: f64 = model::ZPOS as f64;
+const Y_OFFSET: f64 = model::Y_OFFSET as f64;
 /// The scale the first solid falls at, before the jello (`MAIN.C:281`).
 const FALL_SCALE: f64 = 120.0;
 

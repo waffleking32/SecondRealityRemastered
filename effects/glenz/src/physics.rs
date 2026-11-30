@@ -4,8 +4,9 @@
 //! Adapted from the port's `bins/secondreality/src/parts/glenz/mod.rs`
 //! (`MainState::step`, `fade_pal`, `rebuilt_backpal`; `MAIN.C:417-591`), with
 //! `SIN1024` copied from `bins/secondreality/src/parts/sin1024.rs`. The
-//! source's `int`s are 16-bit: every field is `i16`, products are
-//! `wrapping_mul` and divisions truncate. Only `−yposa·boingm` wraps in the
+//! source's `int`s are 16-bit: every field is `i16`, products are `imul`'s
+//! low word (`wrapping_mul`) and divisions `cwd; idiv`'s truncation
+//! (`wrapping_div`). Only `−yposa·boingm` wraps in the
 //! shipped run (F 667–669), but the arithmetic stays 16-bit throughout. The
 //! frame-765..789 band clear's buffer writes are dropped: the erase is a row
 //! the renderer derives from the frame.
@@ -49,16 +50,6 @@ pub fn replay(backpal: [[u8; 3]; 16]) -> Vec<MainFrame> {
         frames.push(state.snapshot());
     }
     frames
-}
-
-/// The low word of a 16-bit `imul`.
-fn mul16(a: i16, b: i16) -> i16 {
-    a.wrapping_mul(b)
-}
-
-/// `cwd; idiv`: truncating toward zero.
-fn div16(a: i16, b: i16) -> i16 {
-    a.wrapping_div(b)
 }
 
 /// `sin1024[(a*n) & 1023]` with the 16-bit product's low word (`MAIN.C:456`).
@@ -148,10 +139,10 @@ impl MainState {
             // `MAIN.C:454-478`.
             let a = frame.wrapping_sub(900);
             let b = if a > 50 { 50 } else { a };
-            self.oxp = div16(mul16(sin1024(a, 3), b), 10);
-            self.oyp = div16(mul16(sin1024(a, 5), b), 10);
-            let half = div16(sin1024(a, 4), 2);
-            self.ozp = div16(mul16(half.wrapping_add(128), b), 16);
+            self.oxp = sin1024(a, 3).wrapping_mul(b).wrapping_div(10);
+            self.oyp = sin1024(a, 5).wrapping_mul(b).wrapping_div(10);
+            let half = sin1024(a, 4).wrapping_div(2);
+            self.ozp = half.wrapping_add(128).wrapping_mul(b).wrapping_div(16);
             if frame > 1800 {
                 // The three `(long)` products (`:459-466`).
                 let mut a2 = frame.wrapping_sub(1800).wrapping_add(64);
@@ -173,7 +164,7 @@ impl MainState {
                 if b2 < -99 {
                     b2 = -99;
                 }
-                self.oyp = self.oyp.wrapping_sub(div16(mul16(b2, b2), 2));
+                self.oyp = self.oyp.wrapping_sub(b2.wrapping_mul(b2).wrapping_div(2));
             }
         }
 
@@ -212,16 +203,20 @@ impl MainState {
             // `MAIN.C:502-536`: the bounce and the jello.
             if frame < 640 + 70 {
                 self.yposa = self.yposa.wrapping_add(31);
-                self.ypos = self.ypos.wrapping_add(div16(self.yposa, 40));
+                self.ypos = self.ypos.wrapping_add(self.yposa.wrapping_div(40));
                 if self.ypos > -300 {
-                    self.ypos = self.ypos.wrapping_sub(div16(self.yposa, 40));
+                    self.ypos = self.ypos.wrapping_sub(self.yposa.wrapping_div(40));
                     // The product wraps at 16 bits before the divide.
-                    self.yposa = div16(mul16(self.yposa.wrapping_neg(), self.boingm), self.boingd);
+                    self.yposa = self
+                        .yposa
+                        .wrapping_neg()
+                        .wrapping_mul(self.boingm)
+                        .wrapping_div(self.boingd);
                     self.boingm = self.boingm.wrapping_add(2);
                     self.boingd = self.boingd.wrapping_add(1);
                 }
                 if self.ypos > -900 && self.yposa > 0 {
-                    self.jello = div16(mul16(self.ypos.wrapping_add(900), 5), 3);
+                    self.jello = self.ypos.wrapping_add(900).wrapping_mul(5).wrapping_div(3);
                     self.jelloa = 0;
                 }
             } else if self.ypos > -2800 {
@@ -229,16 +224,16 @@ impl MainState {
             } else if self.ypos < -2800 {
                 self.ypos = self.ypos.wrapping_add(16);
             }
-            let jello_over_30 = div16(self.jello, 30);
+            let jello_over_30 = self.jello.wrapping_div(30);
             self.xscale = 120i16.wrapping_add(jello_over_30);
             self.yscale = self.xscale;
             self.zscale = 120i16.wrapping_sub(jello_over_30);
             let previous = self.jello;
             self.jello = self.jello.wrapping_add(self.jelloa);
             if (previous < 0 && self.jello > 0) || (previous > 0 && self.jello < 0) {
-                self.jelloa = div16(mul16(self.jelloa, 5), 6);
+                self.jelloa = self.jelloa.wrapping_mul(5).wrapping_div(6);
             }
-            self.jelloa = self.jelloa.wrapping_sub(div16(self.jello, 20));
+            self.jelloa = self.jelloa.wrapping_sub(self.jello.wrapping_div(20));
         }
 
         // `MAIN.C:538-590`: the palette phases.

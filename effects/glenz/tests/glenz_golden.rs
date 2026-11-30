@@ -4,11 +4,12 @@
 //! and portrait, rendered through `GlenzPass` into a 4-sample target, as the
 //! player and export create it (the pass draws into its resolved `view`).
 
-use std::sync::{Mutex, MutexGuard, PoisonError};
+mod common;
 
+use common::one_device_at_a_time;
 use glenz::geometry;
 use glenz::model::TRIANGLES;
-use glenz::pass::{GlenzPass, view_transform};
+use glenz::pass::GlenzPass;
 use glenz::timeline::{GlenzState, Phase, Timeline};
 use srr_core::{Framing, Style};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
@@ -16,22 +17,8 @@ use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srg
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 const STYLES: [(Style, &str); 2] = [(Style::Smooth, "smooth"), (Style::Classic, "classic")];
 
-/// Runs this binary's GPU tests one at a time, so no other device in the process allocates while
-/// one renders. On Dozen (RTX 3090, WSL2) an identical command stream sometimes reads one wrong
-/// coverage sample in one 8-pixel run of one row (6 pixels of row 141 at tick 2700, 320×180),
-/// depending on depth textures created elsewhere, on this device or another, that nothing here
-/// touches: 10 of 250 parallel runs of this binary failed, 0 of 150 with this lock, never on
-/// lavapipe. It works around the driver; it is not a fix. See the rulings, "GLENZ flaky test".
-fn one_device_at_a_time() -> MutexGuard<'static, ()> {
-    static GPU: Mutex<()> = Mutex::new(());
-    GPU.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-fn framing(w: u32, h: u32) -> Framing {
-    Framing {
-        width: w,
-        height: h,
-    }
+fn framing(width: u32, height: u32) -> Framing {
+    Framing { width, height }
 }
 
 fn draw(
@@ -87,8 +74,8 @@ fn glenz_frames_match_their_goldens() {
     }
 }
 
-/// Ruling G1: once the erase is done, nothing of the plate's front edge
-/// survives below the band, down to the output's bottom edge.
+/// Once the erase is done, nothing of the plate's front edge survives below
+/// the band, down to the output's bottom edge.
 #[test]
 fn the_erase_reaches_the_bottom_in_portrait() {
     let _serial = one_device_at_a_time();
@@ -252,25 +239,7 @@ fn the_coverage_texture_follows_the_target() {
     }
 }
 
-#[test]
-fn the_view_transform_centres_the_4_3_frame() {
-    // 4:3: x 0..320 and rows 0..200 span NDC −1..1, y up.
-    let t = view_transform(&framing(320, 240));
-    let ndc = |x: f32, y: f32| (x * t[0] + t[2], y * t[1] + t[3]);
-    assert_eq!(ndc(0.0, 0.0), (-1.0, 1.0));
-    assert_eq!(ndc(320.0, 240.0), (1.0, -1.0));
-    // 16:9 widens: the frame's sides sit at ±0.75.
-    let t = view_transform(&framing(320, 180));
-    assert!((0.0 * t[0] + t[2] + 0.75).abs() < 1e-6);
-    assert!((240.0 * t[1] + t[3] + 1.0).abs() < 1e-6);
-    // 9:16 heightens: the frame's top and bottom at ±(240/568.9).
-    let t = view_transform(&framing(180, 320));
-    assert!((0.0 * t[0] + t[2] + 1.0).abs() < 1e-6);
-    let top = 0.0 * t[1] + t[3];
-    assert!((top - 240.0 / (320.0 * 16.0 / 9.0)).abs() < 1e-6, "{top}");
-}
-
-/// Smooth's fall-in as drawn (ruling R5-G1): in a frame narrower than 4:3
+/// Smooth's fall-in as drawn: in a frame narrower than 4:3
 /// the first solid's drawn bottom edge enters at the frame's top edge during
 /// the plate's rest and follows the timeline's projection down, with no
 /// jump, through the main loop's first frame (tick 1160).

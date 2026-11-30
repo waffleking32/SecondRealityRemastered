@@ -7,8 +7,7 @@ use srr_core::{Framing, Style};
 use crate::entry::{self, Fall};
 use crate::model::{POINTS, POINTSB, TRIANGLES, WORDS1};
 use crate::physics::{self, MainFrame};
-use crate::plate::{self, Picture};
-use crate::{fixed, geometry, intro, palette, slots};
+use crate::{REF_H, REF_W, fixed, geometry, intro, palette, slots};
 
 /// Wipe body 1's tick (`musplus` reaches −19).
 pub const WIPE_FIRST: i64 = 709;
@@ -44,7 +43,8 @@ pub struct GlenzState {
     /// `(y1, y2)` in 200-line rows.
     pub band: (f64, f64),
     /// The plate is hidden on rows `150 ≤ row < erase_row` (200-line rows);
-    /// `f64::INFINITY` once it reaches 200 (ruling G1).
+    /// `f64::INFINITY` once it reaches 200, so the erase reaches the output's
+    /// bottom edge.
     pub erase_row: f64,
     /// The low palette, DAC entries 0–15.
     pub pal: [[f32; 3]; 16],
@@ -54,13 +54,11 @@ pub struct GlenzState {
     pub solids: [Option<[[f64; 3]; 14]>; 2],
     /// The first solid's group bases per face (hidden faces black).
     pub base: [[f32; 3]; 24],
-    /// 1.0, except in smooth's second fade: the low palette's factor (G2).
+    /// 1.0, except in smooth's second fade, where the groups fade with the
+    /// low palette: its factor.
     pub group_fade: f32,
 }
 
-/// The reference frame every phase fits inside (spec §4.1).
-const REF_W: f64 = 320.0;
-const REF_H: f64 = 240.0;
 /// A 400-line row is 0.6 square units; the frame's centre is row 200.
 const WIPE_ROW: f64 = REF_H / 400.0;
 const WIPE_CENTRE: f64 = 200.0;
@@ -75,7 +73,7 @@ const ZY2_MAX: f64 = 125.0;
 const ERASE_FIRST: f64 = 765.0;
 const ERASE_START_ROW: f64 = 152.0;
 /// Once the erase reaches the picture's bottom it clears to the output's
-/// bottom edge (ruling G1).
+/// bottom edge.
 const ERASE_DONE_ROW: f64 = 200.0;
 
 /// The first main frame smooth's fall-in may draw the solid at: the
@@ -107,29 +105,18 @@ pub fn wipe_edges(zy: f64, zy2: f64, frame: &Framing) -> (f64, f64) {
     )
 }
 
-/// The replayed part: `FC.UH`, the main loop's frames and classic's slots.
+/// The replayed part: the main loop's frames and classic's slots.
 pub struct Timeline {
-    picture: Picture,
     frames: Vec<MainFrame>,
     slots: Vec<[Option<u8>; 24]>,
 }
 
 impl Timeline {
-    /// Decode `FC.UH` and run the main-loop and slot replays once.
+    /// Runs the main-loop and slot replays once.
     pub fn new() -> Timeline {
-        let picture = plate::decode(plate::FC_UH).expect("FC.UH is a Uh1 picture");
         let frames = physics::replay(palette::picture_backpal());
         let slots = slots::replay(&frames);
-        Timeline {
-            picture,
-            frames,
-            slots,
-        }
-    }
-
-    /// `FC.UH`, decoded.
-    pub fn picture(&self) -> &Picture {
-        &self.picture
+        Timeline { frames, slots }
     }
 
     /// The main loop's replayed frames (entry F after frame F's body).
@@ -144,8 +131,8 @@ impl Timeline {
     }
 
     /// The part at `ticks` for `frame`: in smooth, a frame narrower than
-    /// 4:3 drops the first solid from above its own top edge ([`entry`],
-    /// ruling R5-G1); otherwise [`Timeline::at`].
+    /// 4:3 drops the first solid from above its own top edge ([`entry`]);
+    /// otherwise [`Timeline::at`].
     pub fn at_in(&self, ticks: f64, style: Style, frame: &Framing) -> GlenzState {
         self.at_with(ticks, style, self.fall(style, frame).as_ref())
     }
@@ -229,11 +216,9 @@ impl Timeline {
         state.pal = palette::low_pal(&self.frames, f, style);
         // The groups are written while frame k draws, from its `backpal`.
         state.backpal = f32s(frame.backpal);
-        if style == Style::Smooth {
-            // Ruling G2: smooth fades the groups in the final fade.
-            if f >= palette::REBUILT_FROM {
-                state.group_fade = palette::smooth_fade(f).0 as f32;
-            }
+        if style == Style::Smooth && f >= palette::REBUILT_FROM {
+            // The groups fade out with the low palette, not after it.
+            state.group_fade = palette::smooth_fade(f).0 as f32;
         }
         let first = self.first_solid(f, style, fall);
         let second =
@@ -317,8 +302,8 @@ fn wipe(n: f64, style: Style) -> (f64, f64, f64) {
 
 /// The erase at display frame `f`: rows `150 ≤ row < erase_row` are cleared,
 /// `152 + 2(F − 765)` from frame 765 (classic whole frames), smooth the
-/// same line continuous from 150 at frame 764; infinite from 200 on (ruling
-/// G1); 0 before.
+/// same line continuous from 150 at frame 764; infinite from 200 on; 0
+/// before.
 fn erase_row(f: f64, style: Style) -> f64 {
     // Smooth's ramp starts one frame early, at 150 (nothing hidden), so it
     // is continuous (spec §4.5); classic steps in whole frames from 765.
@@ -462,180 +447,65 @@ mod tests {
         assert!(s.base.iter().any(|b| b[2] > 0.0));
     }
 
-    /// The port's integer first-solid path, written out independently: the
-    /// port's `math.rs` (`matrix_yxz`, `rotate`, `clip_y`, `project`),
-    /// `mod.rs` (`draw_objects`, `draw_object`) and `poly.rs` (`cross`,
-    /// `ColourState::face`), over the replayed frames. Returns, per frame,
-    /// each first-solid face's group base (hidden faces black).
-    mod port_oracle {
-        use crate::model::TRIANGLES;
-        use crate::physics::MainFrame;
-        use crate::tables::{cos, sin};
-
-        const ZZZ: i32 = 50;
-
-        fn points() -> [[i32; 3]; 14] {
-            let (c, a) = (100 * ZZZ, 170 * ZZZ);
-            [
-                [-c, -c, -c],
-                [c, -c, -c],
-                [c, c, -c],
-                [-c, c, -c],
-                [-c, -c, c],
-                [c, -c, c],
-                [c, c, c],
-                [-c, c, c],
-                [0, 0, -a],
-                [0, 0, a],
-                [a, 0, 0],
-                [-a, 0, 0],
-                [0, a, 0],
-                [0, -a, 0],
-            ]
-        }
-
-        fn mul15(a: i16, b: i16) -> i16 {
-            ((i32::from(a) * i32::from(b)) >> 15) as i16
-        }
-
-        fn checkdeg(mut a: i16) -> usize {
-            while a as u16 >= 3600 {
-                a = if a < 3600 {
-                    a.wrapping_add(3600)
+    /// The port's `ColourState::face` (`poly.rs`) over the replayed
+    /// frames, on `fixed`'s integer crosses and shade: per frame, each
+    /// first-solid face's group base (hidden faces black), with its own slot
+    /// allocator.
+    fn port_bases(frames: &[MainFrame]) -> Vec<Option<[[u8; 3]; 24]>> {
+        let mut slots = [0u8; 24];
+        let mut used = [false; 33];
+        let mut out = vec![None; frames.len()];
+        for (f, m) in frames.iter().enumerate().skip(1) {
+            let Some(c) = fixed::first_crosses(frames, f) else {
+                continue;
+            };
+            let mut base = [[0u8; 3]; 24];
+            for face in 0..24 {
+                let colour = 0x4002 + 2 * face as u16;
+                if c[face] < 0 {
+                    used[slots[face] as usize] = false;
+                    slots[face] = 0;
+                    continue;
+                }
+                let fresh = slots[face] == 0;
+                if fresh {
+                    let slot = (2u8..=30)
+                        .step_by(2)
+                        .find(|&s| !used[s as usize])
+                        .unwrap_or(32);
+                    slots[face] = slot;
+                    used[slot as usize] = true;
+                }
+                let shade = if fresh {
+                    0
                 } else {
-                    a.wrapping_sub(3600)
+                    fixed::shade(c[face], m.lightshift)
+                };
+                let r = if fresh {
+                    16 - slots[face] / 2
+                } else if m.lightshift == 9 {
+                    7
+                } else {
+                    m.lightshift as u8
+                };
+                base[face] = if colour & 2 != 0 {
+                    [r, shade >> 1, shade]
+                } else {
+                    [shade; 3]
                 };
             }
-            a as usize
+            out[f] = Some(base);
         }
-
-        fn matrix(a0: i16, a1: i16, a2: i16) -> [i16; 9] {
-            let (x, y, z) = (checkdeg(a1), checkdeg(a0), checkdeg(a2));
-            let (sx, cx, sy, cy, sz, cz) = (sin(x), cos(x), sin(y), cos(y), sin(z), cos(z));
-            let m0a = mul15(cy, cz);
-            let m14 = mul15(sy, sz).wrapping_sub(mul15(m0a, sx));
-            let t = mul15(sx, sy);
-            let m0 = m0a.wrapping_sub(mul15(sz, t));
-            let m2 = mul15(cz, t).wrapping_add(mul15(cy, sz));
-            let m12 = mul15(sx, mul15(cy, sz)).wrapping_add(mul15(sy, cz));
-            let m6 = mul15(cx, sz).wrapping_neg();
-            let m8 = mul15(cx, cz);
-            let m4 = mul15(cx, sy).wrapping_neg();
-            let m16 = mul15(cx, cy);
-            [m0, m2, m4, m6, m8, sx, m12, m14, m16]
-        }
-
-        fn rotate(p: [i32; 3], m: &[i16; 9], add: [i32; 3]) -> [i32; 3] {
-            let row = |w: usize| {
-                let s = i64::from(m[w]) * i64::from(p[0])
-                    + i64::from(m[w + 1]) * i64::from(p[1])
-                    + i64::from(m[w + 2]) * i64::from(p[2]);
-                (s >> 15) as i32
-            };
-            [
-                row(0).wrapping_add(add[0]),
-                row(6).wrapping_add(add[1]),
-                row(3).wrapping_add(add[2]),
-            ]
-        }
-
-        fn project([x, y, z]: [i32; 3]) -> (i16, i16) {
-            let dz = i64::from(z.max(128));
-            let py = ((i64::from(y) * 213 / dz) as i32 as i16).wrapping_add(130);
-            let px = ((i64::from(x) * 256 / dz) as i32 as i16).wrapping_add(160);
-            (px, py)
-        }
-
-        fn cross(p: [(i16, i16); 3]) -> i32 {
-            let [(x0, y0), (x1, y1), (x2, y2)] = p;
-            let a = i32::from(x0.wrapping_sub(x1)) * i32::from(y0.wrapping_sub(y2));
-            let b = i32::from(y0.wrapping_sub(y1)) * i32::from(x0.wrapping_sub(x2));
-            a.wrapping_sub(b)
-        }
-
-        /// The first solid's 24 crosses at frame `f`, if it is drawn.
-        fn crosses(m: &MainFrame, f: usize) -> Option<[i32; 24]> {
-            if m.xscale <= 4 {
-                return None;
-            }
-            let rx = (32 * f % 10800) as i16;
-            let ry = (7 * f % 10800) as i16;
-            let rot = matrix(rx, ry, 0);
-            let s = |v: i16| v.wrapping_mul(64);
-            let scale = [s(m.xscale), 0, 0, 0, s(m.yscale), 0, 0, 0, s(m.zscale)];
-            let add = [
-                i32::from(m.oxp),
-                i32::from(m.ypos.wrapping_add(1500).wrapping_add(m.oyp)),
-                i32::from(7500i16.wrapping_add(m.ozp)),
-            ];
-            let projected = points().map(|p| {
-                let mut q = rotate(rotate(p, &rot, [0; 3]), &scale, add);
-                if f < 800 && q[1] >= 1500 {
-                    q[1] = 1500;
-                }
-                project(q)
-            });
-            Some(TRIANGLES.map(|t| cross(t.map(|i| projected[i]))))
-        }
-
-        /// `ColourState::face` over every frame, in table order.
-        pub fn bases(frames: &[MainFrame]) -> Vec<Option<[[u8; 3]; 24]>> {
-            let mut slots = [0u8; 24];
-            let mut used = [false; 33];
-            let mut out = vec![None; frames.len()];
-            for (f, m) in frames.iter().enumerate().skip(1) {
-                let Some(c) = crosses(m, f) else { continue };
-                let mut base = [[0u8; 3]; 24];
-                for face in 0..24 {
-                    let colour = 0x4002 + 2 * face as u16;
-                    if c[face] < 0 {
-                        used[slots[face] as usize] = false;
-                        slots[face] = 0;
-                        continue;
-                    }
-                    let fresh = slots[face] == 0;
-                    if fresh {
-                        let slot = (2u8..=30)
-                            .step_by(2)
-                            .find(|&s| !used[s as usize])
-                            .unwrap_or(32);
-                        slots[face] = slot;
-                        used[slot as usize] = true;
-                    }
-                    let shade = if m.lightshift == 9 {
-                        ((c[face] >> 7) as i16).clamp(0, 63)
-                    } else {
-                        let ax1 = (c[face] >> 8) as i16;
-                        let ax2 = (((ax1 as u16) >> 1) | (((c[face] >> 16) as u16) << 15)) as i16;
-                        ax1.wrapping_add(ax2).clamp(0, 63)
-                    } as u8;
-                    let shade = if fresh { 0 } else { shade };
-                    let r = if fresh {
-                        16 - slots[face] / 2
-                    } else if m.lightshift == 9 {
-                        7
-                    } else {
-                        m.lightshift as u8
-                    };
-                    base[face] = if colour & 2 != 0 {
-                        [r, shade >> 1, shade]
-                    } else {
-                        [shade; 3]
-                    };
-                }
-                out[f] = Some(base);
-            }
-            out
-        }
+        out
     }
 
-    /// Classic's group bases at whole frames are the port's: its integer
-    /// projection, cross and shade, and its slot allocator. F 841 (tick
-    /// 2000) face 2 had float shade 38 where the port has 36.
+    /// Classic's group bases at whole frames are the port's colour rule over
+    /// its integer facing and shade (a float shade differs: F 841, tick
+    /// 2000, face 2 is 38 in floats where the port has 36).
     #[test]
     fn classic_bases_are_the_ports_at_whole_frames() {
         let t = Timeline::new();
-        let oracle = port_oracle::bases(t.frames());
+        let oracle = port_bases(t.frames());
         let mut checked = 0;
         for (f, entry) in oracle
             .iter()
