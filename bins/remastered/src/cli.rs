@@ -62,11 +62,11 @@ pub struct Cli {
     /// out for that shape (9:16 on a landscape monitor is the portrait demo); without it,
     /// fullscreen fills the display in its own shape. With --windowed, the window's shape
     /// (default 16:9).
-    #[arg(long, value_parser = parse_aspect, conflicts_with = "output")]
+    #[arg(long, value_parser = parse_aspect, conflicts_with_all = ["export", "frames"])]
     pub aspect: Option<(u32, u32)>,
 
     /// Play in a window instead of borderless fullscreen on the current monitor.
-    #[arg(long, conflicts_with = "output")]
+    #[arg(long, conflicts_with_all = ["export", "frames"])]
     pub windowed: bool,
 
     /// Rendering style: smooth or classic.
@@ -85,7 +85,7 @@ pub struct Cli {
     /// 8, with a dither of one 8-bit step unless the display reports 10 bits), 8, or 10 (a
     /// display known to show 10 bits: a dither of one 10-bit step; bands there mean it does
     /// not). Exported frames are 8-bit (see --pix-fmt for the video).
-    #[arg(long, value_enum, default_value = "auto", conflicts_with = "output")]
+    #[arg(long, value_enum, default_value = "auto", conflicts_with_all = ["export", "frames"])]
     pub bit_depth: BitDepth,
 
     /// Play without sound (time from the system clock).
