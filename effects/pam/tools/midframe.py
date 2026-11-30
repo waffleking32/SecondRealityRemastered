@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""PAM's mid-frame evidence for the motion-compensated in-betweens (ruling PM5).
+"""PAM's mid-frame evidence for the motion-compensated in-betweens.
 
-Spec `docs/superpowers/specs/2026-11-02-remastered-pam-design.md` §4.5, plan Task 4 Step 1.
+Spec `docs/superpowers/specs/2026-11-02-remastered-pam-design.md` §4.5.
 Same deltas, coordinates, sampling and error as `fit_scales.py` (linear light, every pixel).
 For each interior frame m = k + 1, k = 1..37 (the 37 frames 2..38), frame m is predicted from
 D_k and D_{k+2} at alpha = 1/2 over D_{k+2}'s nonzero box:
