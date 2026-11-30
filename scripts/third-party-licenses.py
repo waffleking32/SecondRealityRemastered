@@ -7,8 +7,9 @@ TARGET is a Rust target triple (default: the host's, from `rustc -vV`); only the
 that target builds are listed. The crates' sources must be on disk (run after a build, or after
 `cargo fetch`). For each crate the file gives its name, version, licence expression and
 repository, then the text of each licence file the crate ships (LICENSE*, LICENCE*, COPYING*,
-NOTICE*, UNLICENSE*, and its `license-file`). A text that is byte for byte one already written is
-not repeated; the entry names the crate that holds it.
+NOTICE*, UNLICENSE*, and its `license-file`; for a crate from a git workspace that ships none,
+the workspace root's). A text that is byte for byte one already written is not repeated; the
+entry names the crate that holds it.
 
 Standard library only.
 """
@@ -45,14 +46,38 @@ def linked_packages(meta):
     return sorted(found, key=lambda p: (p["name"], p["version"]))
 
 
+def licence_files_in(root):
+    names = sorted(f for f in os.listdir(root) if LICENCE_FILE.match(f))
+    return [os.path.join(root, f) for f in names]
+
+
+def workspace_root(root):
+    """The nearest directory at or above `root` whose Cargo.toml has a [workspace] table."""
+    while True:
+        manifest = os.path.join(root, "Cargo.toml")
+        if os.path.isfile(manifest):
+            with open(manifest, encoding="utf-8") as f:
+                if re.search(r"^\[workspace\]", f.read(), re.MULTILINE):
+                    return root
+        parent = os.path.dirname(root)
+        if parent == root:
+            return None
+        root = parent
+
+
 def licence_files(package):
     root = os.path.dirname(package["manifest_path"])
-    names = sorted(f for f in os.listdir(root) if LICENCE_FILE.match(f))
-    paths = [os.path.join(root, f) for f in names]
+    paths = licence_files_in(root)
     if package.get("license_file"):
         extra = os.path.normpath(os.path.join(root, package["license_file"]))
         if extra not in paths and os.path.isfile(extra):
             paths.append(extra)
+    # A crate of a git workspace (sr-audio, sr-assets, sr-engine) has its licence at the
+    # checkout's root, not in its own directory.
+    if not paths and (package.get("source") or "").startswith("git+"):
+        top = workspace_root(root)
+        if top:
+            paths = licence_files_in(top)
     return [p for p in paths if os.path.isfile(p)]
 
 
