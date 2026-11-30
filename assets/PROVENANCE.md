@@ -1,8 +1,13 @@
 # Asset provenance
 
-Copied byte for byte from `/home/ew/workplace/reality/SecondRealityRust/assets/` (the faithful port); `assets/GLENZ/MATHSIN.INC` from the port's
-`upstream/SecondReality/GLENZ/MATHSIN.INC` (the original source tree).
-The original Second Reality assets are public domain under the Unlicense.
+Copied byte for byte from the faithful port, https://github.com/waffleking32/SecondRealityRust at
+tag `v2026-10-31.0` (its `assets/`), which took them from Future Crew's release of the original
+source and data, https://github.com/mtuomi/SecondReality, public domain under the Unlicense (see
+that repository's `UNLICENSE`). `assets/GLENZ/MATHSIN.INC` is the original's `GLENZ/MATHSIN.INC`
+(in the port at `upstream/SecondReality/GLENZ/MATHSIN.INC`).
+
+The replacement art in `assets/art/` is not listed here; `assets/art/README.md` says how each file
+was made.
 
 | File | SHA-256 |
 |---|---|
