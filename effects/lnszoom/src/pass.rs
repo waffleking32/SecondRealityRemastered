@@ -21,15 +21,17 @@ use crate::data::{HEIGHT, WIDTH, data};
 use crate::lens::smooth_centre;
 use crate::palette::{flash_add, lens_fade, whiten};
 use crate::rotozoom::smooth_params;
+use crate::sphere;
 use crate::textures::{ROT_SIDE, face_indices, rotpic_from_art, rotpic_linear};
-use crate::tilt::tilt_at;
+use crate::tilt::{self, tilt_at};
 use crate::timeline::{LENS_START, ROT_START};
 
 /// The reference frame, 320 × 240 square units (a row is 1.2 units).
 const REF_W: f64 = 320.0;
 const REF_H: f64 = 240.0;
 const ROW: f64 = 1.2;
-/// The lens's frames, and the ticks its effect fades in over (ruling LZ4).
+/// The lens's frames, and the ticks its effect fades in over: smooth draws the
+/// whole ball, which a 9:16 frame shows above the picture before it enters.
 const LENS_FRAMES: f64 = 715.0;
 const LENS_FADE_IN: f64 = 16.0;
 /// `MAIN.C:211`: the rotozoomer's last frame; white from it.
@@ -88,15 +90,15 @@ pub struct SmoothUniforms {
     pub whiten: f32,
     /// `rotpic`'s level of detail.
     pub lod_rot: f32,
-    /// The tilted floor's fog density (`c.w`); 0 when the plane is flat.
-    pub fog: f32,
+    /// Unused (`c.w`), so `c` keeps its four lanes.
+    pub _pad_c: f32,
     /// The tilted floor's plane: tan and 1/cos of its angle, the hinge row and the viewer's
     /// distance, in units ([`crate::tilt::Tilt`]). All 0 draws the flat rotozoomer.
     pub tilt: [f32; 4],
 }
 
 /// Smooth's uniforms at continuous tick `s` (spec §4.2–§4.6): what the effect draws, the
-/// rotozoomer's plane tilted as [`crate::tilt`] says (review round 5: the default). `face_scale`
+/// rotozoomer's plane tilted as [`crate::tilt`] says. `face_scale`
 /// is [`LnszoomPass::face_scale`]: 1, or the art's multiple, which `rotpic` built from the art
 /// shares, so both levels of detail are in the textures' own levels.
 pub fn smooth_uniforms(s: f64, frame: &Framing, face_scale: u32) -> SmoothUniforms {
@@ -104,7 +106,7 @@ pub fn smooth_uniforms(s: f64, frame: &Framing, face_scale: u32) -> SmoothUnifor
 }
 
 /// Smooth's uniforms at continuous tick `s`; with `tilt` false, the flat rotozoomer throughout
-/// (round 4's default look, kept as the yardstick the tilt's tests measure against). Wherever
+/// (the yardstick the tilt's tests measure against). Wherever
 /// the plane is flat the two are equal.
 pub fn smooth_uniforms_with(
     s: f64,
@@ -145,7 +147,6 @@ pub fn smooth_uniforms_with(
                 .max(0.0) as f32;
             if let Some(t) = tilt.then(|| tilt_at(k, frame, upp)).flatten() {
                 u.tilt = [t.tan, t.sec, t.hinge, t.depth].map(|v| v as f32);
-                u.fog = t.fog as f32;
             }
         }
     }
@@ -193,14 +194,14 @@ pub struct LnszoomPass {
     rotpic: wgpu::TextureView,
     clamp: wgpu::Sampler,
     repeat: wgpu::Sampler,
-    grid: GridTexture,
+    /// Built on the first draw, and again whenever classic's grid changes size.
+    grid: Option<GridTexture>,
     grid_builds: u32,
-    palette_staging: Box<[[f32; 4]; 256]>,
 }
 
 impl LnszoomPass {
-    /// Builds the pipeline, the buffers, smooth's two textures with their
-    /// samplers and a 1×1 grid. Smooth's face is the bundled replacement art
+    /// Builds the pipeline, the buffers and smooth's two textures with their
+    /// samplers. Smooth's face is the bundled replacement art
     /// (`assets/art/lens.png`) when there is one.
     pub fn new(gpu: &Gpu) -> LnszoomPass {
         LnszoomPass::with_art(gpu, art::lookup("lens"))
@@ -218,7 +219,16 @@ impl LnszoomPass {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("lnszoom"),
             source: wgpu::ShaderSource::Wgsl(
-                srgb::with_wgsl(&srr_picture::with_wgsl(include_str!("lnszoom.wgsl"))).into(),
+                srgb::with_wgsl(&srr_picture::with_wgsl(&format!(
+                    "const RADIUS: f32 = {:?};\nconst IOR: f32 = {:?};\n\
+                     const TILT_Z_MAX: f32 = {:?};\nconst FOG: f32 = {:?};\n{}",
+                    sphere::RADIUS as f32,
+                    sphere::IOR as f32,
+                    tilt::Z_MAX as f32,
+                    tilt::FOG as f32,
+                    include_str!("lnszoom.wgsl")
+                )))
+                .into(),
             ),
         });
         let uniform = |label, size: usize| {
@@ -326,7 +336,7 @@ impl LnszoomPass {
             multiview_mask: None,
             cache: None,
         });
-        let mut pass = LnszoomPass {
+        LnszoomPass {
             pipeline,
             layout,
             params,
@@ -335,17 +345,9 @@ impl LnszoomPass {
             rotpic,
             clamp,
             repeat,
-            grid: GridTexture {
-                size: (0, 0),
-                texture: grid_texture(gpu, 1, 1),
-                bind_group: dummy_group(device),
-            },
+            grid: None,
             grid_builds: 0,
-            palette_staging: Box::new([[0.0; 4]; 256]),
-        };
-        pass.ensure_grid(gpu, 1, 1);
-        pass.grid_builds = 0;
-        pass
+        }
     }
 
     /// The face texture's scale: 1 without art, else the art's; `rotpic`'s
@@ -360,10 +362,16 @@ impl LnszoomPass {
         self.grid_builds
     }
 
-    fn ensure_grid(&mut self, gpu: &Gpu, w: u32, h: u32) {
-        if self.grid.size == (w, h) {
-            return;
+    /// The grid texture of `w`×`h` cells and the bind group using it.
+    fn ensure_grid(&mut self, gpu: &Gpu, w: u32, h: u32) -> &GridTexture {
+        if !self.grid.as_ref().is_some_and(|g| g.size == (w, h)) {
+            self.grid = Some(self.make_grid(gpu, w, h));
+            self.grid_builds += 1;
         }
+        self.grid.as_ref().expect("built above")
+    }
+
+    fn make_grid(&self, gpu: &Gpu, w: u32, h: u32) -> GridTexture {
         let texture = grid_texture(gpu, w, h);
         let view = texture.create_view(&Default::default());
         let bind_group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -400,12 +408,11 @@ impl LnszoomPass {
                 },
             ],
         });
-        self.grid = GridTexture {
+        GridTexture {
             size: (w, h),
             texture,
             bind_group,
-        };
-        self.grid_builds += 1;
+        }
     }
 
     /// Draws `draw` over the whole of `target.view` (single-sample). A frame
@@ -440,22 +447,21 @@ impl LnszoomPass {
                 assert_eq!(cells.len(), (grid.w * grid.h) as usize, "classic cells");
                 p.grid = [grid.x0, grid.y0, grid.w as i32, grid.h as i32];
                 let (w, h) = (grid.w.max(1), grid.h.max(1));
-                self.ensure_grid(gpu, w, h);
+                let texture = &self.ensure_grid(gpu, w, h).texture;
                 if !cells.is_empty() {
-                    write_grid(gpu, &self.grid.texture, w, h, cells);
+                    write_grid(gpu, texture, w, h, cells);
                 }
-                for (slot, c) in self.palette_staging.iter_mut().zip(palette) {
-                    *slot = [f32::from(c[0]), f32::from(c[1]), f32::from(c[2]), 0.0];
-                }
-                gpu.queue.write_buffer(
-                    &self.palette,
-                    0,
-                    bytemuck::cast_slice(&self.palette_staging[..]),
-                );
+                let palette = Palette::from_6bit(palette);
+                gpu.queue
+                    .write_buffer(&self.palette, 0, bytemuck::cast_slice(&palette.0));
             }
             Draw::Smooth(s) => {
                 p.misc[3] = 1.0;
                 p.smooth = s;
+                // Smooth reads no cell; any grid completes the bind group.
+                if self.grid.is_none() {
+                    self.ensure_grid(gpu, 1, 1);
+                }
             }
         }
         gpu.queue
@@ -477,22 +483,10 @@ impl LnszoomPass {
             multiview_mask: None,
         });
         pass.set_pipeline(&self.pipeline);
-        pass.set_bind_group(0, &self.grid.bind_group, &[]);
+        let grid = self.grid.as_ref().expect("built above");
+        pass.set_bind_group(0, &grid.bind_group, &[]);
         pass.draw(0..3, 0..1);
     }
-}
-
-/// A placeholder bind group of an empty layout, replaced in `new`.
-fn dummy_group(device: &wgpu::Device) -> wgpu::BindGroup {
-    let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("lnszoom placeholder"),
-        entries: &[],
-    });
-    device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("lnszoom placeholder"),
-        layout: &layout,
-        entries: &[],
-    })
 }
 
 fn extent(w: u32, h: u32) -> wgpu::Extent3d {

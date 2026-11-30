@@ -11,7 +11,8 @@ use crate::data::{HEIGHT, WIDTH, data};
 
 /// The picture's painted bounds (spec §4.7): x 47–282, y 6–189. The rest of
 /// the 320×200 picture is index 0, its black border. Classic extends the
-/// painted edge outside the frame (ruling LZ9); smooth does not.
+/// painted edge outside the frame, so no bars show; smooth shows the picture
+/// whole, on black.
 pub const PAINTED_X: (usize, usize) = (47, 282);
 pub const PAINTED_Y: (usize, usize) = (6, 189);
 /// `rotpic`'s side.
@@ -27,7 +28,7 @@ fn linear_palette() -> [[f32; 4]; 64] {
 }
 
 /// The 320×200 picture's indices, whole: the painted area and its black
-/// border (review round 3). Its outermost rows and columns are index 0, so
+/// border, which every static picture keeps. Its outermost rows and columns are index 0, so
 /// the shader's clamping sampler continues that black beyond the picture.
 pub fn face_indices() -> Vec<u8> {
     data().picture[..WIDTH * HEIGHT].to_vec()

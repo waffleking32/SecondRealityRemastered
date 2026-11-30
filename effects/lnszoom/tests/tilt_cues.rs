@@ -1,4 +1,4 @@
-//! The `lnszoom-tilt` experiment's cues (`tilt::ORDER_KS`) fall on the music's order
+//! The tilt's cues (`tilt::ORDER_KS`) fall on the music's order
 //! boundaries: at tick `ROT_START + k` MUSIC1, as the player starts it for LNS&ZOOM, is on row 0
 //! of a new order, and on the tick before it was still on the previous one.
 

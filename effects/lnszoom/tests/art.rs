@@ -1,9 +1,11 @@
-//! LNS&ZOOM with the face's replacement art (`assets/art/lens.png`; the learned-art round,
-//! `docs/superpowers/rulings/2026-11-28-learned-art.md`): the lens phase draws the art, the
+//! LNS&ZOOM with the face's replacement art (`assets/art/lens.png`): the lens phase draws the art, the
 //! rotozoomer's tile is built from it (`textures::rotpic_from_art`), and classic never reads it.
 //! Art that is the picture itself (4x, nearest) draws what the index path draws; art that is a
 //! different picture shows that picture in every phase.
 
+mod common;
+
+use common::{PAINTED, framing, interior, pixel};
 use lnszoom::data::data;
 use lnszoom::pass::{Draw, LnszoomPass, ROT, smooth_uniforms, view_transform};
 use lnszoom::rotozoom::{smooth_params, smooth_uv};
@@ -12,13 +14,6 @@ use lnszoom::timeline::ROT_START;
 use srr_core::Framing;
 use srr_gpu::{Gpu, SAMPLES, render_to_rgba_samples, require_adapter};
 use srr_picture::art;
-
-/// The picture's painted bounds in picture pixels (columns 47-282, rows 6-189).
-const PAINTED: ([f64; 2], [f64; 2]) = ([47.0, 6.0], [283.0, 190.0]);
-
-fn framing(width: u32, height: u32) -> Framing {
-    Framing { width, height }
-}
 
 fn smooth(gpu: &Gpu, pass: &mut LnszoomPass, tick: f64, w: u32, h: u32) -> Vec<u8> {
     let frame = framing(w, h);
@@ -41,11 +36,6 @@ fn classic(gpu: &Gpu, pass: &mut LnszoomPass, tick: i64, w: u32, h: u32) -> Vec<
         };
         pass.draw(gpu, enc, target, &frame, draw)
     })
-}
-
-fn pixel(rgba: &[u8], w: u32, x: usize, y: usize) -> [u8; 3] {
-    let at = (y * w as usize + x) * 4;
-    [rgba[at], rgba[at + 1], rgba[at + 2]]
 }
 
 fn to8(v: u8) -> u8 {
@@ -136,7 +126,7 @@ fn magnified_rot_tick(frame: &Framing) -> i64 {
 }
 
 /// The shipped face (`assets/art/lens.png`) is 4x art that keeps the picture's black border
-/// (review round 3's policy): every texel outside the painted bounds is black, so the border is
+/// as every static picture does: every texel outside the painted bounds is black, so the border is
 /// black, the frame beyond it is (the sampler clamps to the outermost texels), and the
 /// rotozoomer's tile built from it has a black edge on every side.
 #[test]
@@ -246,10 +236,6 @@ fn the_art_path_is_the_index_path() {
         upp / 2048.0 * k[3].hypot(k[2] * q),
         upp / 2048.0 * k[2].hypot(k[3] * q),
     );
-    let interior = |s: f64, f: f64| {
-        let fr = s - s.floor();
-        fr >= f / 2.0 + 0.02 && fr <= 1.0 - f / 2.0 - 0.02
-    };
     let (a, b) = (
         smooth(&gpu, &mut index, tick as f64, w, h),
         smooth(&gpu, &mut ours, tick as f64, w, h),
@@ -371,7 +357,7 @@ fn classic_ignores_the_art() {
     }
 }
 
-/// The shipped face keeps its black border on screen as the pixel picture does (review round 3):
+/// The shipped face keeps its black border on screen as the pixel picture does:
 /// every output pixel whose footprint, widened by the art filter's reach (one picture pixel), lies
 /// outside the painted bounds is black, in every shape, in the wipe, the whole face and around
 /// the ball.

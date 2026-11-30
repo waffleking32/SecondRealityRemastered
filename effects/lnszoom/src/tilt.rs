@@ -1,6 +1,4 @@
-//! Smooth's tilted floor (review round 4's `lnszoom-tilt` experiment, proposal design A; the
-//! owner approved it on 2026-11-26 and it is smooth's rotozoomer since review round 5): the
-//! rotozoomer's plane tilted into a floor that recedes to a horizon, fogged to black with depth.
+//! Smooth's rotozoomer: the plane tilted into a floor that recedes to a horizon, fogged to black with depth.
 //! Classic keeps the original's flat rotozoom.
 //!
 //! - The plane turns about the screen row through the frame's centre (the hinge), so that row
@@ -70,7 +68,7 @@ pub fn horizon_fraction(frame: &Framing) -> f64 {
     HORIZON_WIDE + (HORIZON_TALL - HORIZON_WIDE) * smoothstep(0.75, 1.5, tall)
 }
 
-/// The tilted plane for one frame: what the shader's `u.s.tilt` and `u.s.c.w` carry.
+/// The tilted plane for one frame: what the shader's `u.s.tilt` carries.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tilt {
     /// tan and 1/cos of the angle.
@@ -80,8 +78,6 @@ pub struct Tilt {
     pub hinge: f64,
     /// The viewer's distance from the hinge row, in units.
     pub depth: f64,
-    /// The fog's density.
-    pub fog: f64,
 }
 
 /// The tilt at rotozoomer frame `k` for `frame`, whose height is `units_per_px · height`
@@ -99,7 +95,6 @@ pub fn tilt_at(k: f64, frame: &Framing, units_per_px: f64) -> Option<Tilt> {
         sec: 1.0 / phi.cos(),
         hinge: CENTRE[1],
         depth,
-        fog: FOG,
     })
 }
 
@@ -137,7 +132,7 @@ impl Tilt {
     /// a ramp one output pixel (`units_per_px`) tall.
     pub fn light(&self, g: &Ground, units_per_px: f64) -> f64 {
         let cover = (g.w / (self.tan * units_per_px) + 0.5).clamp(0.0, 1.0);
-        cover * (-self.fog * (g.z - 1.0).max(0.0)).exp()
+        cover * (-FOG * (g.z - 1.0).max(0.0)).exp()
     }
 }
 

@@ -2,8 +2,7 @@
 //! [`LnszoomPass`], as a pure function of time. Classic shows the whole tick
 //! (the original's frame index); smooth runs at continuous ticks. From tick
 //! 3,196 on, the last frame (tick 3,195, all white) holds. Smooth's rotozoomer is the tilted
-//! floor ([`crate::tilt`]; review round 4's `lnszoom-tilt` experiment, the default since review
-//! round 5); classic's is the original's flat rotozoom.
+//! floor ([`crate::tilt`]); classic's is the original's flat rotozoom.
 
 use srr_core::{Effect, Framing, Style, Time};
 use srr_gpu::{Gpu, Target};

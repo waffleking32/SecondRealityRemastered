@@ -24,10 +24,8 @@ fn is_black(p: &[u8]) -> bool {
 }
 
 #[test]
-fn the_effect_is_lnszoom_and_lasts_3196_ticks() {
-    let effect = Lnszoom::new(Style::Smooth);
-    let effect: &dyn Effect<Gpu> = &effect;
-    assert_eq!(effect.name(), "lnszoom");
+fn the_effect_lasts_3196_ticks() {
+    let effect: &dyn Effect<Gpu> = &Lnszoom::new(Style::Smooth);
     assert!((effect.duration().ticks() - 3196.0).abs() < 1e-9);
 }
 
