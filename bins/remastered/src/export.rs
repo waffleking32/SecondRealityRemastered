@@ -385,7 +385,7 @@ pub fn run_sequence_with_path(
 /// The sequence's music runs for `seconds` of audio, as `render_runs` writes them and the live
 /// playlist plays them: each run's module, `Start` (the exit fade moved onto it) and share
 /// ([`Sequence::audio`], given each run's lead, so every run's effect tick 0 is heard at its first
-/// part's begin sample; spec §8.1).
+/// part's begin sample).
 pub fn music_runs(
     seq: &Sequence,
     seconds: f64,
