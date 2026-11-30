@@ -381,47 +381,6 @@ fn the_view_transform_centres_the_4_3_frame() {
     }
 }
 
-/// The GPU frame time near tick 5,169 at 4K, both shapes and styles: the
-/// mean wall time of 30 submitted and awaited frames (the plan's perf gate,
-/// 8.33 ms for 120 fps). Run with `--ignored --nocapture`.
-#[test]
-#[ignore]
-fn frame_time_at_4k() {
-    let Some(gpu) = require_adapter() else { return };
-    let mut pass = DdstarsPass::new(&gpu, timeline());
-    for (w, h) in [(3840, 2160), (2160, 3840)] {
-        let target = srr_gpu::Target::new(&gpu, w, h, SAMPLES);
-        let frame = framing(w, h);
-        for (style, name) in STYLES {
-            let mut times = Vec::new();
-            for k in 0..40 {
-                let tick = 5160.0 + k as f64 * 0.23;
-                let state = timeline().at(tick, style);
-                let start = std::time::Instant::now();
-                let mut enc = gpu.device.create_command_encoder(&Default::default());
-                pass.draw(&gpu, &mut enc, &target, &state, &frame, style);
-                let index = gpu.queue.submit([enc.finish()]);
-                gpu.device
-                    .poll(wgpu::PollType::Wait {
-                        submission_index: Some(index),
-                        timeout: None,
-                    })
-                    .expect("poll");
-                if k >= 10 {
-                    times.push(start.elapsed().as_secs_f64() * 1000.0);
-                }
-            }
-            times.sort_by(f64::total_cmp);
-            let mean = times.iter().sum::<f64>() / times.len() as f64;
-            eprintln!(
-                "{w}x{h} {name}: mean {mean:.2} ms, median {:.2} ms, min {:.2} ms",
-                times[times.len() / 2],
-                times[0]
-            );
-        }
-    }
-}
-
 /// The mean Rec.709 linear luminance of a decoded RGBA8 frame.
 fn mean_luminance(rgba: &[u8]) -> f64 {
     let lin = |c: u8| f64::from(srgb::decode(f32::from(c) / 255.0));
@@ -432,7 +391,7 @@ fn mean_luminance(rgba: &[u8]) -> f64 {
     sum / (rgba.len() / 4) as f64
 }
 
-/// Ruling DS5 (amended): smooth's mean linear luminance is within ±15% of
+/// Smooth does not read as noise: its mean linear luminance is within ±15% of
 /// classic's at 720p in both shapes (the 320×180 goldens are not held to it:
 /// an output pixel spans 1.33-1.78 reference units there).
 #[test]

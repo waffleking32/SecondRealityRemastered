@@ -145,15 +145,9 @@ pub fn classic_screen(lives: &Lives, t: i64) -> Vec<u8> {
 mod tests {
     use super::*;
     use crate::grid::tiles;
-    use crate::stars::LAST_PASS;
+    use crate::stars::tests::lives;
     use sha2::{Digest, Sha256};
     use srr_core::Framing;
-    use std::sync::OnceLock;
-
-    fn lives() -> &'static Lives {
-        static LIVES: OnceLock<Lives> = OnceLock::new();
-        LIVES.get_or_init(|| Lives::replay(LAST_PASS))
-    }
 
     #[test]
     fn members_at_the_end() {

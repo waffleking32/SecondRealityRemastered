@@ -102,9 +102,9 @@ fn the_effect_draws_the_pass_goldens() {
     }
 }
 
-/// The plan's performance number (reported, not a gate): `render`, submit
-/// and wait through `Effect::render` for 120 frames at ticks 5,169.0 to
-/// 5,169.99 (the densest frames), at 4K in both shapes and styles. Run with
+/// The frame time, reported (8.33 ms is 120 fps): `render`, submit and wait
+/// through `Effect::render` for 120 frames at ticks 5,169.0 to 5,169.99 (the
+/// densest frames), at 4K in both shapes and styles. Run with
 /// `cargo test --release -p ddstars --test effect -- --ignored --nocapture`.
 #[test]
 #[ignore]

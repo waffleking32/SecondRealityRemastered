@@ -4,7 +4,8 @@
 //! oracle ([`frame`], §4.2, §4.4); the text wipe ([`text`], §4.5); the grid
 //! and tiles ([`grid`], §4.3), the times ([`timeline`], §3) and the whole
 //! effect, [`Ddstars`]. Spec
-//! `docs/superpowers/specs/2026-11-02-remastered-ddstars-design.md`.
+//! `docs/superpowers/specs/2026-11-02-remastered-ddstars-design.md`; the
+//! design decisions taken on it, `docs/superpowers/rulings/2026-11-02-ddstars.md`.
 
 pub mod comets;
 mod effect;

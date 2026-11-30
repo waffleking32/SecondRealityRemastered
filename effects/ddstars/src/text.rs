@@ -4,15 +4,13 @@
 
 /// The marks (tick, first source row): `starframe` 1200 sets `startxtp0` to 80
 /// (`STARS.ASM:655`), 3200 to `101 * 80` (`:660`).
-pub const MARKS: [(i64, usize); 2] = [(1199, 1), (3199, 101)];
+const MARKS: [(i64, usize); 2] = [(1199, 1), (3199, 101)];
 
 /// `startxtopen`'s and `startxtclose`'s starts at a mark (`:656-657`).
 const OPEN_START: f64 = -256.0;
 const CLOSE_START: f64 = 1500.0;
 /// The counters cap at 99 and floor at 0.
 const FULL: f64 = 99.0;
-/// The band's last scanline: `2(150 - A) + 3 + 2(A - 5)`.
-pub const LAST_SCANLINE: i32 = 293;
 /// The scanline `risetext`'s 80-byte clear blanks when `A` is 1 or 2.
 pub const CLEAR_SCANLINE: i32 = 298;
 
@@ -96,7 +94,6 @@ mod tests {
         assert_eq!(band(1486.0).unwrap().0, 1);
         assert_eq!(band(3199.0).unwrap().0, 101);
         assert_eq!(band(3198.0).unwrap().0, 1);
-        assert_eq!(MARKS, [(1199, 1), (3199, 101)]);
 
         let clears: Vec<i64> = (0..=5169)
             .filter(|&t| a(t).is_some_and(clears_298))

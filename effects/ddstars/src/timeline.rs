@@ -9,7 +9,7 @@ use crate::stars::{LAST_PASS, Lives};
 use crate::tables::{STAR_COLOURS, TEXT_COLOURS, fade_b, palette};
 use crate::text::{band, clears_298};
 
-/// The part's length (73.77 s): MUSIC0's order 77 ends and loops (ruling DS2).
+/// The part's length (73.77 s): MUSIC0's order 77 ends and loops there.
 pub const DURATION_TICKS: f64 = 5170.0;
 
 /// The last instant [`Timeline::at`] evaluates: later times hold it.
@@ -108,16 +108,10 @@ impl Timeline {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::OnceLock;
-
-    fn timeline() -> &'static Timeline {
-        static T: OnceLock<Timeline> = OnceLock::new();
-        T.get_or_init(Timeline::new)
-    }
 
     #[test]
     fn the_timeline_follows_the_ports_ticks() {
-        let tl = timeline();
+        let tl = &Timeline::new();
         assert_eq!(tl.lives().xy.len(), 36_784);
 
         let c = tl.at(1486.7, Style::Classic);
@@ -156,6 +150,5 @@ mod tests {
         }
         assert_eq!(tl.at(9000.0, Style::Classic).t, 5169);
         assert!(tl.at(0.0, Style::Classic).members.is_empty());
-        assert_eq!(DURATION_TICKS, 5170.0);
     }
 }

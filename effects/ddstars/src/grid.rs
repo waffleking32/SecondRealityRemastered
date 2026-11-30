@@ -4,8 +4,8 @@
 
 use srr_core::Framing;
 
-const REF_W: f64 = 320.0;
-const REF_H: f64 = 240.0;
+pub(crate) const REF_W: f64 = 320.0;
+pub(crate) const REF_H: f64 = 240.0;
 /// A scanline's height in reference units (400 scanlines in 240).
 pub const SCANLINE: f64 = 0.6;
 /// The comparison tolerance of the grid's edges.
@@ -28,7 +28,7 @@ pub struct Grid {
 }
 
 /// The output's extent in reference units: (left, top, right, bottom).
-fn extent(frame: &Framing) -> (f64, f64, f64, f64) {
+pub(crate) fn extent(frame: &Framing) -> (f64, f64, f64, f64) {
     let (w, h) = frame.fit_inside(REF_W, REF_H);
     let (cx, cy) = (REF_W / 2.0, REF_H / 2.0);
     (cx - w / 2.0, cy - h / 2.0, cx + w / 2.0, cy + h / 2.0)

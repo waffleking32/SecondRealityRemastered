@@ -1,4 +1,4 @@
-//! smooth's comets (spec §4.7, ruling DS4) on the CPU: the mirror of the
+//! smooth's comets (spec §4.7) on the CPU: the mirror of the
 //! compute pass `cs_comets` in `ddstars.wgsl`, in `f32` and in the shader's
 //! order of operations, so that [`on_screen`] counts the survivors the GPU
 //! draws. A member's star is culled when its pass is absent, it respawns,
@@ -10,30 +10,24 @@
 use srr_core::Framing;
 
 use crate::frame::Family;
-use crate::grid::tiles;
+use crate::grid::{extent, tiles};
 use crate::stars::{STARS, depth, kind, life, limit, respawns, walks};
 use crate::timeline::{DdstarsState, Timeline};
 
-const REF_W: f64 = 320.0;
 /// The comet radius `RADIUS_FAR + RADIUS_NEAR · (1 - z_c / 255)` units
-/// (spec §4.7, ruling DS5), as `ddstars.wgsl` has it.
+/// (spec §4.7), as `ddstars.wgsl` has it: cores of about half an original
+/// pixel, so the field does not read as noise and smooth's mean brightness
+/// stays within 15% of classic's.
 pub const RADIUS_FAR: f32 = 0.37;
 pub const RADIUS_NEAR: f32 = 0.10;
-const REF_H: f64 = 240.0;
 
 /// The output's extent in reference units `[left, top, right, bottom]` and
 /// one output pixel in reference units, as the uniforms carry them.
 pub fn output_extent(frame: &Framing) -> ([f32; 4], f32) {
-    let (ew, eh) = frame.fit_inside(REF_W, REF_H);
-    let (left, top) = ((REF_W - ew) / 2.0, (REF_H - eh) / 2.0);
+    let (left, top, right, bottom) = extent(frame);
     (
-        [
-            left as f32,
-            top as f32,
-            (left + ew) as f32,
-            (top + eh) as f32,
-        ],
-        (ew / f64::from(frame.width)) as f32,
+        [left as f32, top as f32, right as f32, bottom as f32],
+        ((right - left) / f64::from(frame.width)) as f32,
     )
 }
 
@@ -141,6 +135,7 @@ pub fn on_screen(timeline: &Timeline, state: &DdstarsState, frame: &Framing) -> 
 mod tests {
     use super::*;
     use crate::frame::members;
+    use crate::stars::{FIRST_PASS, LAST_PASS, Lives};
     use std::sync::OnceLock;
 
     fn timeline() -> &'static Timeline {
@@ -179,13 +174,63 @@ mod tests {
                 height: 320,
             },
         );
-        // The quad's box (spec §4.8; the fact-check's 88,989 and 155,986
-        // used a box not widened by the radius and pixel).
+        // The quad's box, widened by the radius and a pixel (spec §4.8).
         assert_eq!((wide, tall), (91_450, 160_815));
         assert_eq!(
             on_screen(tl, &tl.at(0.0, srr_core::Style::Smooth), &frame),
             0
         );
+    }
+
+    #[test]
+    fn smooth_members_meet_at_the_tick() {
+        let lives = timeline().lives();
+        // A pass's comet at the end of its tick is the next pass's at the
+        // start of its own; tiles below the first (b ≥ 1) are above the
+        // horizon for every life.
+        let (i, s) = (0, 2899);
+        assert!(!respawns(i, walks(i, s + 1)));
+        for tile in [(0, 1), (-1, 1), (1, 2)] {
+            let a = comet(lives, s, Family::Top, tile, i, 1.0 - 1e-9).unwrap();
+            let b = comet(lives, s + 1, Family::Top, tile, i, 0.0).unwrap();
+            for (p, q) in [(a.head, b.head), (a.tail, b.tail)] {
+                assert!(
+                    (p[0] - q[0]).abs() < 1e-3 && (p[1] - q[1]).abs() < 1e-3,
+                    "{a:?} {b:?}"
+                );
+            }
+        }
+        // At f = 0 the head is the continuous projection at the pass's
+        // depth: a star at z 0 and (511, -1) is at D = 150; the tail is at
+        // D + 8; a tile moves it by (1024a, -1024b).
+        let one = Lives {
+            offset: (0..=STARS as u32).map(|k| 64 * k).collect(),
+            xy: vec![[511, -1]; 64 * STARS],
+        };
+        let j = (0..STARS)
+            .find(|&j| depth(j, 2000) == 0 && !respawns(j, walks(j, 2000)))
+            .unwrap();
+        let near = |a: [f32; 2], b: [f64; 2]| {
+            (f64::from(a[0]) - b[0]).abs() < 1e-3 && (f64::from(a[1]) - b[1]).abs() < 1e-3
+        };
+        let at =
+            |x: f64, y: f64, d: f64| [160.0 + 288.0 * x / d, 1.2 * (100.0 + 216.0 * y / d) - 0.3];
+        let c = comet(&one, 2000, Family::Top, (0, 0), j, 0.0).unwrap();
+        assert!(near(c.head, at(511.0, -1.0, 150.0)), "{c:?}");
+        assert!(near(c.tail, at(511.0, -1.0, 158.0)), "{c:?}");
+        let c = comet(&one, 2000, Family::Top, (1, 1), j, 0.0).unwrap();
+        assert!(near(c.head, at(1535.0, -1025.0, 150.0)), "{c:?}");
+        // The bottom half mirrors the top about 119.7.
+        let m = comet(&one, 2000, Family::Bottom, (0, 0), j, 0.0).unwrap();
+        assert!((m.head[1] - (239.4 - at(511.0, -1.0, 150.0)[1] as f32)).abs() < 1e-3);
+        // No pass, no comet; a slot past the pass's entries or respawning,
+        // no comet.
+        assert!(comet(lives, 1000, Family::Top, (0, 1), 0, 0.0).is_none());
+        assert!(comet(lives, 500, Family::Top, (0, 1), 600, 0.0).is_none());
+        let r = (FIRST_PASS..=LAST_PASS)
+            .find(|&s| kind(s).is_some() && respawns(5, walks(5, s)))
+            .unwrap();
+        assert!(comet(lives, r, Family::Top, (0, 1), 5, 0.0).is_none());
     }
 
     #[test]

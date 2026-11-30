@@ -7,7 +7,7 @@
 //!   blending, which is OR per plane; then `fs_composite`, full screen into
 //!   the target: the grid cell, the text on odd scanlines, the scanline-298
 //!   clear, the palette and the decode;
-//! - smooth (ruling DS4): the compute pre-pass `cs_comets`, one thread per
+//! - smooth: the compute pre-pass `cs_comets`, one thread per
 //!   (member, tile, slot), writes that star's comet record into its own
 //!   slot, culled ones with opacity 0; then the comets in star order (4
 //!   vertices each, `Max` blending, culled ones without area) and the text
@@ -25,14 +25,11 @@ use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
 
 use crate::comets::output_extent;
 use crate::frame::{Family, members};
-use crate::grid::{Grid, tiles};
+use crate::grid::{Grid, REF_H, REF_W, tiles};
 use crate::stars::STARS;
 use crate::tables::{muldiv, text_planes};
 use crate::timeline::{DURATION_TICKS, DdstarsState, Timeline};
 
-/// The reference frame, 320 × 240 units.
-const REF_W: f64 = 320.0;
-const REF_H: f64 = 240.0;
 /// The members the uniform block holds (spec §4.8; 280 at tick 5,169).
 pub const MAX_MEMBERS: usize = 400;
 /// `cs_comets`' workgroup size, and the most workgroups in a dispatch row.

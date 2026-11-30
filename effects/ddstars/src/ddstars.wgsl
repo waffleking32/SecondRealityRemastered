@@ -53,9 +53,9 @@ struct Comet {
 
 const STARS: u32 = 1024u;
 const CELL_BIAS: f32 = 1.0 / 1024.0;
-// The comet's shape (spec §4.7, ruling DS5): a full-intensity head disc and
-// a dim tail, `TAIL_GAIN · (1 - t)^TAIL_EXPONENT` along it, so that smooth's
-// mean luminance stays within ±15% of classic's.
+// The comet's shape (spec §4.7): a full-intensity head disc and a dim tail,
+// `TAIL_GAIN · (1 - t)^TAIL_EXPONENT` along it, so that smooth's mean
+// luminance stays within ±15% of classic's.
 const TAIL_GAIN: f32 = 0.08;
 const TAIL_EXPONENT: f32 = 2.0;
 // The radius `RADIUS_FAR + RADIUS_NEAR · (1 - z / 255)` (mirrored in `comets.rs`).
@@ -406,8 +406,9 @@ fn ink_at(c: vec2<i32>) -> u32 {
 }
 
 // The 50% panel over the window, its vertical edges feathered out over
-// `FEATHER` units past columns 0 and 320 (ruling DS6), and the
-// sharp-bilinear ink over the 320 columns (spec §4.5), premultiplied.
+// `FEATHER` units past columns 0 and 320 (a hard edge would cut through the
+// stars beside it), and the sharp-bilinear ink over the 320 columns (spec
+// §4.5), premultiplied.
 const FEATHER: f32 = 16.0;
 
 @fragment
