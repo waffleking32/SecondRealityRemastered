@@ -277,7 +277,7 @@ pub fn depth_onto(mesh: &mut [Vertex], flat: &[Vertex]) -> bool {
             // the near plane (depth ≤ 1) and never behind the vertex's own.
             let wanted = (p[2] / hull_z - 1.0) * LAYERS_PER_UNIT;
             let limit = (p[2] / NEAR - 1.0) * LAYERS_PER_UNIT;
-            let layer = wanted.min(limit).ceil();
+            let layer = wanted.ceil().min(limit.floor());
             if layer > f64::from(v.face[3]) {
                 v.face[3] = layer as u32;
             }
@@ -359,7 +359,16 @@ mod tests {
             let cfg = DrawConfig::at(tl.replay(), n, OrderHacks::None);
             let mut mesh = visu::mesh::build(tl.scene(), tl.poses(), s, n, &cfg, &layers);
             let other = visu::mesh::build(&flat, tl.poses(), s, n, &cfg, &flat_layers);
+            let before: Vec<u32> = mesh.iter().map(|v| v.face[3]).collect();
             assert!(depth_onto(&mut mesh, &other), "s {s}");
+            // A raised vertex stays on the near side of the near plane.
+            for (v, &layer) in mesh.iter().zip(&before) {
+                if v.face[3] != layer {
+                    let depth =
+                        NEAR * (1.0 + f64::from(v.face[3]) * LAYER_NUDGE) / f64::from(v.pos[2]);
+                    assert!(depth <= 1.0, "s {s}: depth {depth} at {:?}", v.pos);
+                }
+            }
             let top = mesh.iter().map(|v| v.face[3]).max().unwrap_or(0);
             assert!(top < 1 << 24, "s {s}: layer {top}");
             nudged += usize::from(top > 15);
