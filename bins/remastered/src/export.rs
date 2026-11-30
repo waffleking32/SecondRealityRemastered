@@ -33,6 +33,9 @@ use crate::assets;
 use crate::registry::{self, EffectEntry};
 use crate::sequence::Sequence;
 
+/// Why an export of the demo refuses `--at`.
+pub const AT_NEEDS_PART: &str = "--at needs --part (it is a tick of one part)";
+
 /// The message for an ffmpeg that cannot be started.
 pub const FFMPEG_NOT_FOUND: &str =
     "ffmpeg not found on PATH (needed for --export; use --frames to write PNGs instead)";
@@ -340,10 +343,7 @@ pub fn run_sequence_with_path(
     seq: &Sequence,
     path: Option<&OsStr>,
 ) -> anyhow::Result<u64> {
-    ensure!(
-        job.at_tick.is_none(),
-        "--at needs --part (it is a tick of one part)"
-    );
+    ensure!(job.at_tick.is_none(), AT_NEEDS_PART);
     let codec = check_job(job, path)?;
     let (frames, audio_seconds) = plan(job, seq.seconds())?;
     let (w, h) = job.size;
@@ -1107,6 +1107,31 @@ mod tests {
         j.at_tick = Some(4656);
         assert_eq!(frame_seconds(&j, 0), tick_seconds(4656));
         assert_eq!(frame_seconds(&j, 3), tick_seconds(4656) + 0.1);
+    }
+
+    #[test]
+    fn the_dither_phase_follows_the_frame_only_when_temporal() {
+        for frame in [0, 1, 63, 64, 1000, u64::MAX] {
+            assert_eq!(DitherMode::Off.at(frame), srr_gpu::Dither::Off);
+            assert_eq!(
+                DitherMode::Static.at(frame),
+                srr_gpu::Dither::On { phase: 0 }
+            );
+        }
+        assert_eq!(DitherMode::Temporal.at(0), srr_gpu::Dither::On { phase: 0 });
+        assert_eq!(DitherMode::Temporal.at(1), srr_gpu::Dither::On { phase: 1 });
+        assert_eq!(
+            DitherMode::Temporal.at(63),
+            srr_gpu::Dither::On { phase: 63 }
+        );
+        assert_eq!(
+            DitherMode::Temporal.at(64),
+            srr_gpu::Dither::On { phase: 0 }
+        );
+        assert_eq!(
+            DitherMode::Temporal.at((1 << 32) + 5),
+            srr_gpu::Dither::On { phase: 5 }
+        );
     }
 
     #[test]

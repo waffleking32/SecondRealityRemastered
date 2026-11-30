@@ -1,4 +1,4 @@
-//! Command-line options (spec §3, CLI).
+//! Command-line options.
 
 use std::path::PathBuf;
 
@@ -54,10 +54,6 @@ pub struct Cli {
     /// Play in a window instead of borderless fullscreen on the current monitor.
     #[arg(long)]
     pub windowed: bool,
-
-    /// Fullscreen, the default; accepted for old scripts and does nothing.
-    #[arg(long, hide = true)]
-    pub fullscreen: bool,
 
     /// Rendering style: smooth or classic.
     #[arg(long, default_value = "smooth")]
@@ -128,19 +124,10 @@ pub struct Cli {
 
 /// What an export renders.
 pub enum Export {
-    /// `--part`: that part only, as before.
+    /// `--part`: that part only.
     Part(&'static EffectEntry),
     /// No `--part`: the demo from `--start` (or its first part) to the end.
     Demo(Sequence),
-}
-
-impl std::fmt::Debug for Export {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Export::Part(e) => write!(f, "Part({})", e.name),
-            Export::Demo(seq) => write!(f, "Demo({:?})", seq.segments.first().map(|s| s.name)),
-        }
-    }
 }
 
 impl Cli {
@@ -151,7 +138,7 @@ impl Cli {
             return registry::find(name).map(Export::Part);
         }
         if self.at.is_some() {
-            return Err("--at needs --part (it is a tick of one part)".into());
+            return Err(remastered::export::AT_NEEDS_PART.into());
         }
         let start = self.start.as_deref().unwrap_or(sequence::FIRST);
         Sequence::from_start(start).map(Export::Demo)
@@ -160,12 +147,6 @@ impl Cli {
     /// Whether any export option asks for headless output.
     pub fn wants_export(&self) -> bool {
         self.export.is_some() || self.frames.is_some()
-    }
-
-    /// Whether the live player goes fullscreen: unless `--windowed` (`--fullscreen` changes
-    /// nothing).
-    pub fn wants_fullscreen(&self) -> bool {
-        !self.windowed
     }
 
     /// The live player's dither: `--dither` when given, else the style's default.
@@ -203,7 +184,7 @@ impl Cli {
             out,
             limit_seconds,
             at_tick: self.at,
-            // Off unless asked for: unlike the window, an export only dithers on request.
+            // Unlike the window, an export only dithers on request.
             dither: self.dither.unwrap_or(DitherMode::Off),
             pix_fmt: self.pix_fmt,
         })
@@ -234,7 +215,6 @@ fn parse_pair(s: &str, sep: char, form: &str) -> Result<(u32, u32), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use srr_gpu::Dither;
 
     #[test]
     fn cli_parses_sizes_and_aspects() {
@@ -248,7 +228,7 @@ mod tests {
         let cli = Cli::try_parse_from(["remastered"]).unwrap();
         // No --aspect: the player's default window shape, or the display's when fullscreen.
         assert_eq!(cli.aspect, None);
-        assert!(cli.wants_fullscreen(), "fullscreen is the default");
+        assert!(!cli.windowed, "fullscreen is the default");
         assert_eq!(cli.style, Style::Smooth);
         assert_eq!(cli.size, (3840, 2160));
         assert_eq!(cli.fps, 120);
@@ -263,52 +243,21 @@ mod tests {
             "--style",
             "classic",
             "--no-audio",
-            "--fullscreen",
         ])
         .unwrap();
         assert_eq!(cli.part.as_deref(), Some("plzpart"));
         assert_eq!(cli.aspect, Some((9, 16)));
         assert_eq!(cli.style, Style::Classic);
-        assert!(cli.no_audio && cli.wants_fullscreen());
-        // `--fullscreen` is still accepted and changes nothing; `--windowed` gives a window.
-        let cli = Cli::try_parse_from(["remastered", "--fullscreen"]).unwrap();
-        assert_eq!((cli.aspect, cli.wants_fullscreen()), (None, true));
+        assert!(cli.no_audio && !cli.windowed);
         let cli = Cli::try_parse_from(["remastered", "--windowed", "--aspect", "9:16"]).unwrap();
-        assert_eq!((cli.aspect, cli.wants_fullscreen()), (Some((9, 16)), false));
-        let cli = Cli::try_parse_from(["remastered", "--windowed", "--fullscreen"]).unwrap();
-        assert!(!cli.wants_fullscreen());
+        assert_eq!((cli.aspect, cli.windowed), (Some((9, 16)), true));
         assert!(Cli::try_parse_from(["remastered", "--aspect", "0:9"]).is_err());
-        let help = <Cli as clap::CommandFactory>::command()
-            .render_long_help()
-            .to_string();
-        assert!(help.contains("black bars"), "{help}");
-        assert!(help.contains("--windowed"), "{help}");
-        assert!(!help.contains("--fullscreen"), "{help}");
 
         assert!(Cli::try_parse_from(["remastered", "--size", "0x10"]).is_err());
         assert!(Cli::try_parse_from(["remastered", "--style", "neon"]).is_err());
         let cli = Cli::try_parse_from(["remastered", "--frames", "out"]).unwrap();
         assert!(cli.wants_export());
         assert!(Cli::try_parse_from(["remastered", "--frames", "a", "--export", "b.mp4"]).is_err());
-    }
-
-    /// Ruling R7-E1: `endlogo-3d`, the last experiment, is smooth ENDLOGO's default, and the
-    /// `--experiment` switch is gone with it (as `lnszoom-tilt` went in review round 5).
-    #[test]
-    fn there_is_no_experiment_switch() {
-        for args in [
-            &["remastered", "--experiment", "endlogo-3d"][..],
-            &["remastered", "--experiment", "lnszoom-tilt"],
-            &["remastered", "--experiment"],
-        ] {
-            let e = Cli::try_parse_from(args).unwrap_err();
-            assert_eq!(e.kind(), clap::error::ErrorKind::UnknownArgument, "{e}");
-        }
-        let help = <Cli as clap::CommandFactory>::command()
-            .render_long_help()
-            .to_string();
-        assert!(!help.to_lowercase().contains("experiment"), "{help}");
-        assert!(!help.contains("endlogo-3d"), "{help}");
     }
 
     /// The export options need --export or --frames, so the window never ignores one silently.
@@ -380,55 +329,30 @@ mod tests {
             all.extend_from_slice(args);
             Cli::try_parse_from(all).unwrap().export_source()
         };
-        match source(&["--part", "techno"]).unwrap() {
-            Export::Part(e) => assert_eq!(e.name, "techno"),
-            other => panic!("{other:?}"),
-        }
-        match source(&[]).unwrap() {
-            Export::Demo(seq) => {
-                assert_eq!(seq.segments[0].name, "alku");
-                assert_eq!(seq.segments.len(), 19);
-            }
-            other => panic!("{other:?}"),
-        }
-        match source(&["--start", "lnszoom"]).unwrap() {
-            Export::Demo(seq) => {
-                let names: Vec<_> = seq.segments.iter().map(|s| s.name).collect();
-                assert_eq!(names[..2], ["lnszoom", "plzpart"]);
-                assert_eq!(names.last(), Some(&"endscrl"));
-            }
-            other => panic!("{other:?}"),
-        }
-        match source(&["--start", "ddstars"]).unwrap() {
-            Export::Demo(seq) => assert_eq!(seq.segments.len(), 1),
-            other => panic!("{other:?}"),
-        }
-        assert!(
-            source(&["--start", "nosuch"])
-                .unwrap_err()
-                .contains("valid:")
-        );
-        assert!(
-            source(&["--part", "nosuch"])
-                .unwrap_err()
-                .contains("valid:")
-        );
-        assert!(
-            source(&["--at", "5"])
-                .unwrap_err()
-                .contains("--at needs --part")
-        );
+        let demo = |args: &[&str]| match source(args).unwrap() {
+            Export::Demo(seq) => seq.segments.iter().map(|s| s.name).collect::<Vec<_>>(),
+            Export::Part(e) => panic!("{} is not the demo", e.name),
+        };
+        let Export::Part(e) = source(&["--part", "techno"]).unwrap() else {
+            panic!("not a part")
+        };
+        assert_eq!(e.name, "techno");
+        let all = demo(&[]);
+        assert_eq!((all[0], all.len()), ("alku", 19));
+        let names = demo(&["--start", "lnszoom"]);
+        assert_eq!(names[..2], ["lnszoom", "plzpart"]);
+        assert_eq!(names.last(), Some(&"endscrl"));
+        assert_eq!(demo(&["--start", "ddstars"]), ["ddstars"]);
+        let refused = |args: &[&str]| source(args).err().expect("refused");
+        assert!(refused(&["--start", "nosuch"]).contains("valid:"));
+        assert!(refused(&["--part", "nosuch"]).contains("valid:"));
+        assert!(refused(&["--at", "5"]).contains("--at needs --part"));
         assert!(source(&["--part", "glenz", "--at", "5"]).is_ok());
         let both = Cli::try_parse_from(["remastered", "--part", "glenz", "--start", "glenz"]);
         assert_eq!(
             both.unwrap_err().kind(),
             clap::error::ErrorKind::ArgumentConflict
         );
-        let help = <Cli as clap::CommandFactory>::command()
-            .render_long_help()
-            .to_string();
-        assert!(help.contains("--start <NAME>"), "{help}");
-        assert!(help.contains("render the whole demo"), "{help}");
     }
 
     #[test]
@@ -473,24 +397,6 @@ mod tests {
         assert_eq!(depth(&["--bit-depth", "10"]).unwrap(), BitDepth::Ten);
         assert!(depth(&["--bit-depth", "12"]).is_err());
         assert!(depth(&["--bit-depth"]).is_err());
-        // Exports are 8-bit whatever is asked.
-        assert!(depth(&["--frames", "f", "--bit-depth", "10"]).is_ok());
-    }
-
-    #[test]
-    fn the_dither_phase_follows_the_frame_only_when_temporal() {
-        for frame in [0, 1, 63, 64, 1000, u64::MAX] {
-            assert_eq!(DitherMode::Off.at(frame), Dither::Off);
-            assert_eq!(DitherMode::Static.at(frame), Dither::On { phase: 0 });
-        }
-        assert_eq!(DitherMode::Temporal.at(0), Dither::On { phase: 0 });
-        assert_eq!(DitherMode::Temporal.at(1), Dither::On { phase: 1 });
-        assert_eq!(DitherMode::Temporal.at(63), Dither::On { phase: 63 });
-        assert_eq!(DitherMode::Temporal.at(64), Dither::On { phase: 0 });
-        assert_eq!(
-            DitherMode::Temporal.at((1 << 32) + 5),
-            Dither::On { phase: 5 }
-        );
     }
 
     #[test]

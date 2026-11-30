@@ -35,7 +35,7 @@ fn main() -> ExitCode {
     let options = app::Options {
         begin,
         aspect: cli.aspect,
-        fullscreen: cli.wants_fullscreen(),
+        fullscreen: !cli.windowed,
         style: cli.style,
         dither: cli.dither_mode(),
         bit_depth: cli.bit_depth,
