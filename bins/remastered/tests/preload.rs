@@ -86,7 +86,8 @@ fn a_preloaded_part_renders_as_a_fresh_one() {
 #[test]
 #[ignore = "a measurement, not a check: prints frame times across every boundary at 4K"]
 fn print_frame_times_across_the_boundaries() {
-    use remastered::sequence::{RUN, tick_seconds};
+    use remastered::sequence::RUN;
+    use srr_core::tick_seconds;
     use std::time::{Duration, Instant};
     let Some(gpu) = require_adapter() else { return };
     let gpu = Arc::new(gpu);

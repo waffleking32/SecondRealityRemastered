@@ -14,9 +14,8 @@ use std::time::Instant;
 use anyhow::{Context, Result, bail};
 use cred_stills::{Image, RECURSION_PASSES, RENDER, SLOTS, Slot, table::RECURSIVE};
 use credscrl::pass::ArtBytes;
-use remastered::export::tick_seconds;
 use remastered::registry;
-use srr_core::{Effect, Framing, Style, Time};
+use srr_core::{Effect, Framing, Style, Time, tick_seconds};
 use srr_gpu::{Gpu, SAMPLES, Target, read_f16};
 
 const USAGE: &str = "usage: cred-stills [--out DIR] [--only N,N,...] [--frames DIR]";
@@ -66,7 +65,7 @@ fn render(gpu: &Gpu, effect: &mut dyn Effect<Gpu>, tick: u64) -> Image {
     effect.prepare(gpu, &frame);
     let target = Target::new(gpu, frame.width, frame.height, SAMPLES);
     let t = Time {
-        seconds: tick_seconds(tick),
+        seconds: tick_seconds(tick as i64),
     };
     effect.render(gpu, &target, &t, &frame);
     let (rw, rh, values) = read_f16(gpu, &target.texture, 0);

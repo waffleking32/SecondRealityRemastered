@@ -214,7 +214,7 @@ fn an_export_starts_at_a_tick() {
         let mut effect = (entry.make)(Style::Smooth);
         effect.prepare(&gpu, &frame);
         let t = Time {
-            seconds: export::tick_seconds(140) + i as f64 / 10.0,
+            seconds: srr_core::tick_seconds(140) + i as f64 / 10.0,
         };
         let expected = render_to_rgba_samples(&gpu, 64, 36, SAMPLES, |_, target| {
             effect.render(&gpu, target, &t, &frame)
@@ -231,7 +231,7 @@ fn an_export_starts_at_a_tick() {
     )
     .unwrap();
     let plain = std::fs::read(plain_dir.join("audio.wav")).unwrap();
-    let skip = (export::tick_seconds(140) * 48_000.0).round() as usize;
+    let skip = (srr_core::tick_seconds(140) * 48_000.0).round() as usize;
     assert_eq!(&wav[44..], &plain[44 + skip * 4..][..24_000 * 4]);
 
     let past = scratch("at-past");
@@ -480,7 +480,7 @@ fn a_demo_export_crosses_a_part_boundary_inside_a_song() {
     let own = std::fs::read(&own).unwrap();
     let s = frames_before(&pam, 377);
     // The song position is within a sample of the frame time.
-    let t = (export::tick_seconds(377) * 48_000.0).round() as i64;
+    let t = (srr_core::tick_seconds(377) * 48_000.0).round() as i64;
     assert!((s as i64 - t).abs() <= 1, "{s} against {t}");
     assert_eq!(&wav[44 + s * 4..][..24_000 * 4], &own[44..]);
     let _ = std::fs::remove_dir_all(&dir);
@@ -510,7 +510,7 @@ fn a_demo_export_starts_the_next_song_at_a_stretch_boundary() {
     }
     let wav = std::fs::read(dir.join("audio.wav")).unwrap();
     assert_eq!(wav.len(), 44 + 3 * 48_000 * 4);
-    let b = (export::tick_seconds(172) * 48_000.0).round() as usize;
+    let b = (srr_core::tick_seconds(172) * 48_000.0).round() as usize;
     let own = |name: &str, seconds: f64| {
         let entry = registry::find(name).unwrap();
         let path = dir.join(format!("{name}.wav"));

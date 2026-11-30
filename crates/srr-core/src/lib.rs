@@ -10,4 +10,4 @@ mod time;
 pub use effect::{Effect, GpuContext};
 pub use framing::{Framing, StripLayout};
 pub use style::{ParseStyleError, Style};
-pub use time::{TICK_HZ, Time};
+pub use time::{TICK_HZ, Time, tick_seconds};

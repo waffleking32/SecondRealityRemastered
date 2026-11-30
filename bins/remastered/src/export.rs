@@ -26,7 +26,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, anyhow, bail, ensure};
-use srr_core::{Effect, Framing, Style, TICK_HZ, Time};
+use srr_core::{Effect, Framing, Style, Time, tick_seconds};
 use srr_gpu::{Dither, Gpu, Readback, RgbaOut, SAMPLES, Target};
 
 use crate::assets;
@@ -145,24 +145,13 @@ pub struct Job {
     pub pix_fmt: PixFmt,
 }
 
-/// The effect time, in seconds, of tick `tick`: the smallest `f64` whose
-/// [`Time::whole_tick`] is `tick` (a plain `tick / TICK_HZ` lands one ulp short for some ticks,
-/// 43 the first, and classic would then show the tick before).
-pub fn tick_seconds(tick: u64) -> f64 {
-    let mut s = tick as f64 / TICK_HZ;
-    while (Time { seconds: s }).whole_tick() < tick as i64 {
-        s = s.next_up();
-    }
-    s
-}
-
-/// The time of frame `i` of `job`: [`tick_seconds`] of `--at`, plus `i / fps`. Without `--at`
-/// it is `i / fps` exactly, as it always was.
+/// The time of frame `i` of `job`: the time of the `--at` tick plus `i / fps` (`i / fps` exactly
+/// without `--at`).
 pub fn frame_seconds(job: &Job, i: u64) -> f64 {
     let frame = i as f64 / f64::from(job.fps);
     match job.at_tick {
         None | Some(0) => frame,
-        Some(tick) => tick_seconds(tick) + frame,
+        Some(tick) => tick_seconds(tick as i64) + frame,
     }
 }
 
@@ -1109,16 +1098,6 @@ mod tests {
     }
 
     #[test]
-    fn a_tick_lands_on_itself() {
-        for tick in 0..40_000u64 {
-            let s = tick_seconds(tick);
-            assert_eq!(Time { seconds: s }.whole_tick(), tick as i64, "{tick}");
-            assert!(s - tick as f64 / TICK_HZ < 1e-12, "{tick}");
-        }
-        assert_eq!(tick_seconds(43), (43.0f64 / TICK_HZ).next_up());
-    }
-
-    #[test]
     fn frames_start_at_the_tick() {
         let mut j = job((320, 180));
         j.fps = 30;
@@ -1163,7 +1142,7 @@ mod tests {
                             0 => 0,
                             _ => srr_music::lead_frames(r.module, &m.start).unwrap(),
                         };
-                        let b = (crate::sequence::tick_seconds(m.begin) * 48_000.0).round() as u64;
+                        let b = (tick_seconds(m.begin) * 48_000.0).round() as u64;
                         assert_eq!(
                             at,
                             (b - lead).min(total),
@@ -1201,7 +1180,7 @@ mod tests {
 
     fn begin_sample(seq: &crate::sequence::Sequence, name: &str) -> usize {
         let s = seq.segments.iter().find(|s| s.name == name).unwrap();
-        (tick_seconds(s.begin as u64) * 48_000.0).round() as usize
+        (tick_seconds(s.begin) * 48_000.0).round() as usize
     }
 
     /// The run from JPLOGO: U2E's song is led in under JPLOGO's last ticks, so ENDLOGO's and
@@ -1250,7 +1229,7 @@ mod tests {
                 .sqrt()
         };
         let endscrl = seq.segments.last().unwrap().begin;
-        let at = |tick: i64| (tick_seconds((endscrl + tick) as u64) * 48_000.0).round() as usize;
+        let at = |tick: i64| (tick_seconds(endscrl + tick) * 48_000.0).round() as usize;
         let loud = rms(at(22_900), at(22_968));
         let (early, late) = (rms(at(22_968), at(22_984)), rms(at(23_016), at(23_031)));
         assert!(loud > 3_000.0, "{loud}");

@@ -11,7 +11,7 @@
 //! part's own length (ruling DS2): a longer part is cut where the next starts, a shorter one is
 //! held on its last frame.
 
-use srr_core::{TICK_HZ, Time};
+use srr_core::{Time, tick_seconds};
 use srr_music::Start;
 
 use crate::registry::{self, EffectEntry};
@@ -117,24 +117,6 @@ pub struct Moment {
 pub struct Sequence {
     pub segments: Vec<Segment>,
     pub music: Vec<MusicRun>,
-}
-
-/// The effect time, in seconds, of tick `tick`: the smallest `f64` whose [`Time::whole_tick`] is
-/// `tick`.
-pub fn tick_seconds(tick: i64) -> f64 {
-    let mut s = tick as f64 / TICK_HZ;
-    while (Time { seconds: s }).whole_tick() < tick {
-        s = s.next_up();
-    }
-    while (Time {
-        seconds: s.next_down(),
-    })
-    .whole_tick()
-        >= tick
-    {
-        s = s.next_down();
-    }
-    s
 }
 
 /// `global` seconds as the local time of a part whose tick 0 is global tick `origin`: the same
@@ -298,7 +280,7 @@ impl Sequence {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use srr_core::Style;
+    use srr_core::{Style, TICK_HZ};
 
     #[test]
     fn the_run_is_the_registrys_run_in_order() {

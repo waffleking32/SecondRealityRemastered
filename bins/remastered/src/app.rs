@@ -30,8 +30,8 @@ use std::time::Instant;
 
 use anyhow::Context;
 use remastered::preload::{self, BoxedEffect, Preloader, Ready, Request};
-use remastered::sequence::{self, Sequence};
-use srr_core::{Effect, Framing, Style, Time};
+use remastered::sequence::Sequence;
+use srr_core::{Effect, Framing, Style, Time, tick_seconds};
 use srr_gpu::{Gpu, SAMPLES, Target, Tonemap};
 use srr_music::{Live, Music, Playlist};
 use winit::application::ApplicationHandler;
@@ -860,7 +860,7 @@ enum Step {
 /// last tick when it is held).
 fn last_local(seq: &Sequence, segment: usize) -> Time {
     let end = seq.segments[segment].end;
-    let at = sequence::tick_seconds(end).next_down();
+    let at = tick_seconds(end).next_down();
     seq.at(at)
         .filter(|m| m.segment == segment)
         .map_or(Time { seconds: 0.0 }, |m| m.local)
@@ -933,7 +933,7 @@ fn advance_demo(
                 preloader.discard(effect);
                 d.segment = m.segment;
                 d.asked = None;
-                let begin = sequence::tick_seconds(d.seq.segments[m.segment].begin);
+                let begin = tick_seconds(d.seq.segments[m.segment].begin);
                 let late = seconds - begin;
                 let late = if late * 1e3 > 20.0 {
                     format!(", {:.0} ms late", late * 1e3)
@@ -1584,7 +1584,7 @@ mod tests {
         for (name, tick) in [("panicend", 444), ("mntscrl", 2030), ("tunneli", 1060)] {
             let i = at(name);
             assert_eq!(last_local(&seq, i).whole_tick(), tick, "{name}");
-            assert!(last_local(&seq, i).seconds < sequence::tick_seconds(tick + 1));
+            assert!(last_local(&seq, i).seconds < tick_seconds(tick + 1));
         }
         let last = seq.segments.len() - 1;
         assert_eq!(last_local(&seq, last).whole_tick(), 23051);
@@ -1653,7 +1653,7 @@ mod tests {
             p.demo.as_mut().unwrap().receive(ready, &preloader);
         };
         let at = |p: &mut Playing, tick: i64, size| {
-            let seconds = sequence::tick_seconds(tick) + 0.002;
+            let seconds = tick_seconds(tick) + 0.002;
             match advance_demo(p, &preloader, Style::Classic, size, seconds) {
                 Step::Show(t, changed) => (t.whole_tick(), changed),
                 Step::Ended(t) => (-1 - t.whole_tick(), None),
