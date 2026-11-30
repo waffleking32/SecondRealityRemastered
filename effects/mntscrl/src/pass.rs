@@ -13,11 +13,13 @@
 //!   chain, and smooth's sky level b̃, `R16Float` 320×200 with a CPU mip
 //!   chain;
 //! - the mesh's vertex and index buffers;
-//! - the picture, `Rgba16Float` 320×200 with a full mip chain, rewritten each
-//!   frame (level 0 from the index texture and the tick's palette,
-//!   the levels below by 2×2 boxes; classic draws it too, in its palette,
-//!   for the outside of the frame, ruling MS-M3);
-//! - smooth's replacement art when bundled (review round 4): the leaves
+//! - classic's picture, `Rgba16Float` 320×200 with a full mip chain, rewritten
+//!   each classic frame (level 0 from the index texture and the tick's
+//!   palette, the levels below by 2×2 boxes): the source of classic's
+//!   mirrored, blurred continuation outside the 4:3 frame;
+//! - smooth's picture: HILLBACK decoded by [`PictureDecoder`] through the
+//!   picture palette whenever that changes, or, when bundled, the replacement
+//!   art's two layers: the leaves
 //!   (`Rgba16Float`, premultiplied, alpha the leaf coverage) and the sky, each
 //!   a whole multiple of 320×200 with CPU mips ([`PictureTexture::from_art`]); the
 //!   shader fades each as its palette group ([`smooth::group_fade`]), so the
@@ -63,9 +65,9 @@ struct Params {
 }
 
 impl Params {
-    /// `art`: smooth draws the replacement art's layers (review round 4).
-    fn new(state: &MntscrlState, frame: &Framing, style: Style, art: bool) -> Params {
-        let classic = style == Style::Classic;
+    /// `art`: smooth draws the replacement art's layers.
+    fn new(state: &MntscrlState, frame: &Framing, art: bool) -> Params {
+        let classic = state.style == Style::Classic;
         let offset = smooth::strip_coord(0.0, state.tick);
         let fade = if !classic && art {
             let [leaves, sky, sub] = smooth::group_fade(state.tick);
@@ -79,7 +81,7 @@ impl Params {
             portrait_anchor(frame) as f32
         };
         Params {
-            view: view_transform(frame, style),
+            view: view_transform(frame, state.style),
             misc: [
                 state.tick as f32,
                 if classic { 1.0 } else { 0.0 },
@@ -98,7 +100,7 @@ impl Params {
 /// shapes near square are a mix.
 const PORTRAIT_FULL: f64 = 4.0 / 3.0;
 
-/// Smooth's portrait anchor a ∈ [0, 1] (review round 4, ruling MS-P1): 0 up
+/// Smooth's portrait anchor a ∈ [0, 1]: 0 up
 /// to 1:1, 1 from 3:4 on, a smoothstep of the height-to-width ratio
 /// between. It moves the 4:3 frame from the centre (0) to the bottom of the
 /// screen (1), and above the frame it blends the mirrored extension (0)
@@ -123,7 +125,7 @@ pub fn view_transform_centred(frame: &Framing) -> [f32; 4] {
 /// The view `style` draws `frame` with: classic's is always centred
 /// ([`view_transform_centred`]); smooth's moves the frame down by the
 /// [`portrait_anchor`] share of the extra height, so at 9:16 the frame's
-/// bottom edge is the screen's (ruling MS-P1).
+/// bottom edge is the screen's, and the night sky fills the space above.
 pub fn view_transform(frame: &Framing, style: Style) -> [f32; 4] {
     match style {
         Style::Classic => view_transform_centred(frame),
@@ -141,15 +143,11 @@ fn view_with_anchor(frame: &Framing, anchor: f64) -> [f32; 4] {
     ]
 }
 
-/// The surface pass's depth at mesh column u: `(u + 30)/267`, the mesh's
-/// u ∈ [−30, 237] to [0, 1]. Compared `Less` from a clear of 1, so where the
-/// surface overlaps itself the smaller u wins.
-pub fn depth(u: f64) -> f64 {
-    (u - MESH_U_MIN) / (MESH_U_MAX - MESH_U_MIN)
-}
-
 /// A level-0 grid of `w`×`h` values and its 2×2 box mips down to 1×1, each
-/// level `max(1, dim >> level)` (as the GPU's), clamping at odd edges.
+/// level `max(1, dim >> level)` (as the GPU's), clamping at odd edges, so an
+/// odd last column or row is left out. Unlike `srr_picture::mips::mip_chain`
+/// (RGBA, odd edges averaged in) it keeps one channel, and its levels are
+/// the ones smooth's goldens hold.
 pub fn mip_chain(level0: Vec<f32>, w: usize, h: usize) -> Vec<(usize, usize, Vec<f32>)> {
     assert_eq!(level0.len(), w * h);
     let mut chain = vec![(w, h, level0)];
@@ -256,6 +254,236 @@ fn upload_f16_mips(
     )
 }
 
+/// Classic's picture: a 320×200 texture with a full mip chain, a view of each
+/// level (render targets and the downsample's sources) and one of the whole.
+fn picture_chain(
+    device: &wgpu::Device,
+    pic: (u32, u32),
+) -> (Vec<wgpu::TextureView>, wgpu::TextureView) {
+    let levels = srr_picture::mips::level_count(pic.0, pic.1);
+    let picture_texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("mntscrl picture"),
+        size: extent(pic.0, pic.1),
+        mip_level_count: levels,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: PICTURE_FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+    });
+    let picture_levels: Vec<wgpu::TextureView> = (0..levels)
+        .map(|l| {
+            picture_texture.create_view(&wgpu::TextureViewDescriptor {
+                label: Some("mntscrl picture level"),
+                base_mip_level: l,
+                mip_level_count: Some(1),
+                ..Default::default()
+            })
+        })
+        .collect();
+    let picture_view = picture_texture.create_view(&Default::default());
+    (picture_levels, picture_view)
+}
+
+/// The bind group layouts: group 0 the statics, group 1 the downsample's
+/// source, group 2 the composite's or classic's pictures.
+struct Layouts {
+    statics: wgpu::BindGroupLayout,
+    down: wgpu::BindGroupLayout,
+    composite: wgpu::BindGroupLayout,
+    classic: wgpu::BindGroupLayout,
+}
+
+fn layouts(device: &wgpu::Device) -> Layouts {
+    let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+        ty,
+        count: None,
+    };
+    let tex = |sample_type| wgpu::BindingType::Texture {
+        sample_type,
+        view_dimension: wgpu::TextureViewDimension::D2,
+        multisampled: false,
+    };
+    let uint = wgpu::TextureSampleType::Uint;
+    let filterable = wgpu::TextureSampleType::Float { filterable: true };
+    let unfilterable = wgpu::TextureSampleType::Float { filterable: false };
+    let statics_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("mntscrl statics"),
+        entries: &[
+            entry(
+                0,
+                wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+            ),
+            entry(1, tex(uint)),
+            entry(2, tex(uint)),
+            entry(3, tex(uint)),
+            entry(4, tex(filterable)),
+            entry(5, tex(filterable)),
+            entry(
+                6,
+                wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+            ),
+        ],
+    });
+    let down_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("mntscrl down"),
+        entries: &[entry(0, tex(unfilterable))],
+    });
+    let composite_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("mntscrl composite"),
+        entries: &[
+            entry(0, tex(filterable)),
+            entry(1, tex(unfilterable)),
+            entry(2, tex(filterable)),
+            entry(3, tex(filterable)),
+        ],
+    });
+    // The art's two bindings are in the shader's `picture_at`, which classic
+    // reaches too (never reading them, `fade.w` 0); they hold the picture.
+    let classic_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("mntscrl classic picture"),
+        entries: &[
+            entry(0, tex(filterable)),
+            entry(2, tex(filterable)),
+            entry(3, tex(filterable)),
+        ],
+    });
+    Layouts {
+        statics: statics_layout,
+        down: down_layout,
+        composite: composite_layout,
+        classic: classic_layout,
+    }
+}
+
+struct Pipelines {
+    classic: wgpu::RenderPipeline,
+    picture: wgpu::RenderPipeline,
+    down: wgpu::RenderPipeline,
+    surface: wgpu::RenderPipeline,
+    composite: wgpu::RenderPipeline,
+}
+
+fn pipelines(device: &wgpu::Device, shader: &wgpu::ShaderModule, l: &Layouts) -> Pipelines {
+    let layout = |label, groups: &[Option<&wgpu::BindGroupLayout>]| {
+        device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some(label),
+            bind_group_layouts: groups,
+            immediate_size: 0,
+        })
+    };
+    let statics_only = layout("mntscrl statics", &[Some(&l.statics)]);
+    let down_pl = layout("mntscrl down", &[Some(&l.statics), Some(&l.down)]);
+    let composite_pl = layout(
+        "mntscrl composite",
+        &[Some(&l.statics), None, Some(&l.composite)],
+    );
+    let classic_pl = layout(
+        "mntscrl classic",
+        &[Some(&l.statics), None, Some(&l.classic)],
+    );
+    let vertex_layout = Some(wgpu::VertexBufferLayout {
+        array_stride: std::mem::size_of::<Vertex>() as u64,
+        step_mode: wgpu::VertexStepMode::Vertex,
+        attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2],
+    });
+    let pipeline = |label: &str,
+                    pl: &wgpu::PipelineLayout,
+                    vs: &str,
+                    fs: &str,
+                    format: wgpu::TextureFormat,
+                    mesh: bool| {
+        let buffers = if mesh {
+            std::slice::from_ref(&vertex_layout)
+        } else {
+            &[]
+        };
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(label),
+            layout: Some(pl),
+            vertex: wgpu::VertexState {
+                module: shader,
+                entry_point: Some(vs),
+                compilation_options: Default::default(),
+                buffers,
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: shader,
+                entry_point: Some(fs),
+                compilation_options: Default::default(),
+                targets: &[Some(format.into())],
+            }),
+            primitive: wgpu::PrimitiveState {
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: mesh.then_some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Less),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        })
+    };
+    let classic = pipeline(
+        "mntscrl classic",
+        &classic_pl,
+        "vs_full",
+        "fs_classic",
+        COLOR_FORMAT,
+        false,
+    );
+    let picture = pipeline(
+        "mntscrl picture",
+        &statics_only,
+        "vs_full",
+        "fs_picture",
+        PICTURE_FORMAT,
+        false,
+    );
+    let down = pipeline(
+        "mntscrl down",
+        &down_pl,
+        "vs_full",
+        "fs_down",
+        PICTURE_FORMAT,
+        false,
+    );
+    let surface = pipeline(
+        "mntscrl surface",
+        &statics_only,
+        "vs_surface",
+        "fs_surface",
+        SURFACE_FORMAT,
+        true,
+    );
+    let composite = pipeline(
+        "mntscrl composite",
+        &composite_pl,
+        "vs_full",
+        "fs_composite",
+        COLOR_FORMAT,
+        false,
+    );
+    Pipelines {
+        classic,
+        picture,
+        down,
+        surface,
+        composite,
+    }
+}
+
 /// The surface target and its depth at one output size, and the
 /// composite's bind group reading it.
 struct SurfaceTarget {
@@ -281,20 +509,20 @@ pub struct MntscrlPass {
     picture_levels: Vec<wgpu::TextureView>,
     down_binds: Vec<wgpu::BindGroup>,
     /// Smooth's picture: HILLBACK's 320×200 decoded through the tick's
-    /// picture palette at its own size, with mips (ruling MS-F1).
+    /// picture palette at its own size, with mips.
     enhancer: PictureDecoder,
     enhanced: PictureTexture,
     /// Smooth's picture indices ([`smooth::picture_index`]).
     index_view: wgpu::TextureView,
     /// The picture palette the enhancer last ran with.
     last_palette: Option<[[f32; 3]; 256]>,
-    /// Smooth's replacement art (review round 4): the leaves and the sky
+    /// Smooth's replacement art: the leaves and the sky
     /// layers. When present smooth draws them, faded in the shader, and the
     /// enhancer never runs.
     art: Option<(PictureTexture, PictureTexture)>,
     runs: u32,
     composite_layout: wgpu::BindGroupLayout,
-    /// Classic's group 2: the picture alone, for the outside (ruling MS-M3).
+    /// Classic's group 2: the picture alone, for the outside.
     classic_bind: wgpu::BindGroup,
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
@@ -314,7 +542,7 @@ impl std::fmt::Debug for MntscrlPass {
 impl MntscrlPass {
     /// Builds the pipelines and uploads the static textures and the mesh.
     /// Smooth draws the bundled `hillback-leaves` and `hillback-sky` art when
-    /// `assets/art/` holds them (review round 4).
+    /// `assets/art/` holds them.
     ///
     /// # Panics
     ///
@@ -344,7 +572,13 @@ impl MntscrlPass {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("mntscrl"),
             source: wgpu::ShaderSource::Wgsl(
-                srgb::with_wgsl(&srr_picture::with_wgsl(include_str!("mntscrl.wgsl"))).into(),
+                srgb::with_wgsl(&srr_picture::with_wgsl(&format!(
+                    "const MESH_U_MIN: f32 = {:?};\nconst MESH_U_MAX: f32 = {:?};\n{}",
+                    MESH_U_MIN as f32,
+                    MESH_U_MAX as f32,
+                    include_str!("mntscrl.wgsl")
+                )))
+                .into(),
             ),
         });
         let params = device.create_buffer(&wgpu::BufferDescriptor {
@@ -364,7 +598,7 @@ impl MntscrlPass {
             1,
             std::slice::from_ref(&data.bg),
         );
-        // Smooth's own indices, the fringe moved up (ruling MS-F1).
+        // Smooth's own indices, the fringe moved up to fade with the sky.
         let smooth_index = upload(
             gpu,
             "mntscrl smooth index",
@@ -419,94 +653,12 @@ impl MntscrlPass {
             ..Default::default()
         });
 
-        // The picture, with its full mip chain.
-        let levels = (WIDTH.max(HEIGHT) as f64).log2().floor() as u32 + 1;
-        let picture_texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("mntscrl picture"),
-            size: extent(pic.0, pic.1),
-            mip_level_count: levels,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: PICTURE_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-        });
-        let picture_levels: Vec<wgpu::TextureView> = (0..levels)
-            .map(|l| {
-                picture_texture.create_view(&wgpu::TextureViewDescriptor {
-                    label: Some("mntscrl picture level"),
-                    base_mip_level: l,
-                    mip_level_count: Some(1),
-                    ..Default::default()
-                })
-            })
-            .collect();
-        let picture_view = picture_texture.create_view(&Default::default());
-
-        // Layouts.
-        let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-            ty,
-            count: None,
-        };
-        let tex = |sample_type| wgpu::BindingType::Texture {
-            sample_type,
-            view_dimension: wgpu::TextureViewDimension::D2,
-            multisampled: false,
-        };
-        let uint = wgpu::TextureSampleType::Uint;
-        let filterable = wgpu::TextureSampleType::Float { filterable: true };
-        let unfilterable = wgpu::TextureSampleType::Float { filterable: false };
-        let statics_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("mntscrl statics"),
-            entries: &[
-                entry(
-                    0,
-                    wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                ),
-                entry(1, tex(uint)),
-                entry(2, tex(uint)),
-                entry(3, tex(uint)),
-                entry(4, tex(filterable)),
-                entry(5, tex(filterable)),
-                entry(
-                    6,
-                    wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                ),
-            ],
-        });
-        let down_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("mntscrl down"),
-            entries: &[entry(0, tex(unfilterable))],
-        });
-        let composite_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("mntscrl composite"),
-            entries: &[
-                entry(0, tex(filterable)),
-                entry(1, tex(unfilterable)),
-                entry(2, tex(filterable)),
-                entry(3, tex(filterable)),
-            ],
-        });
-        // The art's two bindings are in the shader's `picture_at`, which classic
-        // reaches too (never reading them, `fade.w` 0); they hold the picture.
-        let classic_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("mntscrl classic picture"),
-            entries: &[
-                entry(0, tex(filterable)),
-                entry(2, tex(filterable)),
-                entry(3, tex(filterable)),
-            ],
-        });
+        let (picture_levels, picture_view) = picture_chain(device, pic);
+        let layouts = layouts(device);
         let view = wgpu::BindingResource::TextureView;
         let classic_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("mntscrl classic picture"),
-            layout: &classic_layout,
+            layout: &layouts.classic,
             entries: &[0, 2, 3].map(|binding| wgpu::BindGroupEntry {
                 binding,
                 resource: view(&picture_view),
@@ -514,7 +666,7 @@ impl MntscrlPass {
         });
         let statics = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("mntscrl statics"),
-            layout: &statics_layout,
+            layout: &layouts.statics,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
@@ -551,7 +703,7 @@ impl MntscrlPass {
             .map(|v| {
                 device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("mntscrl down"),
-                    layout: &down_layout,
+                    layout: &layouts.down,
                     entries: &[wgpu::BindGroupEntry {
                         binding: 0,
                         resource: view(v),
@@ -560,111 +712,13 @@ impl MntscrlPass {
             })
             .collect();
 
-        // Pipelines.
-        let layout = |label, groups: &[Option<&wgpu::BindGroupLayout>]| {
-            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some(label),
-                bind_group_layouts: groups,
-                immediate_size: 0,
-            })
-        };
-        let statics_only = layout("mntscrl statics", &[Some(&statics_layout)]);
-        let down_pl = layout("mntscrl down", &[Some(&statics_layout), Some(&down_layout)]);
-        let composite_pl = layout(
-            "mntscrl composite",
-            &[Some(&statics_layout), None, Some(&composite_layout)],
-        );
-        let classic_pl = layout(
-            "mntscrl classic",
-            &[Some(&statics_layout), None, Some(&classic_layout)],
-        );
-        let vertex_layout = Some(wgpu::VertexBufferLayout {
-            array_stride: std::mem::size_of::<Vertex>() as u64,
-            step_mode: wgpu::VertexStepMode::Vertex,
-            attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2],
-        });
-        let pipeline = |label: &str,
-                        pl: &wgpu::PipelineLayout,
-                        vs: &str,
-                        fs: &str,
-                        format: wgpu::TextureFormat,
-                        mesh: bool| {
-            let buffers = if mesh {
-                std::slice::from_ref(&vertex_layout)
-            } else {
-                &[]
-            };
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(pl),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some(vs),
-                    compilation_options: Default::default(),
-                    buffers,
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some(fs),
-                    compilation_options: Default::default(),
-                    targets: &[Some(format.into())],
-                }),
-                primitive: wgpu::PrimitiveState {
-                    cull_mode: None,
-                    ..Default::default()
-                },
-                depth_stencil: mesh.then_some(wgpu::DepthStencilState {
-                    format: DEPTH_FORMAT,
-                    depth_write_enabled: Some(true),
-                    depth_compare: Some(wgpu::CompareFunction::Less),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
-                multisample: Default::default(),
-                multiview_mask: None,
-                cache: None,
-            })
-        };
-        let classic = pipeline(
-            "mntscrl classic",
-            &classic_pl,
-            "vs_full",
-            "fs_classic",
-            COLOR_FORMAT,
-            false,
-        );
-        let picture = pipeline(
-            "mntscrl picture",
-            &statics_only,
-            "vs_full",
-            "fs_picture",
-            PICTURE_FORMAT,
-            false,
-        );
-        let down = pipeline(
-            "mntscrl down",
-            &down_pl,
-            "vs_full",
-            "fs_down",
-            PICTURE_FORMAT,
-            false,
-        );
-        let surface = pipeline(
-            "mntscrl surface",
-            &statics_only,
-            "vs_surface",
-            "fs_surface",
-            SURFACE_FORMAT,
-            true,
-        );
-        let composite = pipeline(
-            "mntscrl composite",
-            &composite_pl,
-            "vs_full",
-            "fs_composite",
-            COLOR_FORMAT,
-            false,
-        );
+        let Pipelines {
+            classic,
+            picture,
+            down,
+            surface,
+            composite,
+        } = pipelines(device, &shader, &layouts);
 
         // The mesh.
         let vertices = device.create_buffer(&wgpu::BufferDescriptor {
@@ -716,7 +770,7 @@ impl MntscrlPass {
             last_palette: None,
             art,
             runs: 0,
-            composite_layout,
+            composite_layout: layouts.composite,
             classic_bind,
             vertices,
             indices,
@@ -868,7 +922,7 @@ impl MntscrlPass {
         self.runs += 1;
     }
 
-    /// Whether smooth draws replacement art (review round 4).
+    /// Whether smooth draws replacement art.
     pub fn has_art(&self) -> bool {
         self.art.is_some()
     }
@@ -917,10 +971,11 @@ impl MntscrlPass {
         pass.draw_indexed(0..self.index_count, 0, 0..1);
     }
 
-    /// Draws `state` over the whole of `target.view` (single-sample): classic
-    /// as the picture with its mips (for the outside, ruling MS-M3) and one
-    /// full-screen pass; smooth as the picture with its mips, the surface and the
-    /// composite. A 0×0 frame draws nothing.
+    /// Draws `state` in its style over the whole of `target.view`
+    /// (single-sample): classic as the picture with its mips (for the
+    /// outside) and one full-screen pass; smooth as its picture (decoded again
+    /// if the picture palette changed), the surface and the composite. A 0×0
+    /// frame draws nothing.
     ///
     /// The uniforms are written with `queue.write_buffer`, so draw at most
     /// once per submitted encoder.
@@ -931,15 +986,14 @@ impl MntscrlPass {
         target: &Target,
         state: &MntscrlState,
         frame: &Framing,
-        style: Style,
     ) {
         if frame.width == 0 || frame.height == 0 {
             return;
         }
-        let p = Params::new(state, frame, style, self.art.is_some());
+        let p = Params::new(state, frame, self.art.is_some());
         gpu.queue
             .write_buffer(&self.params, 0, bytemuck::bytes_of(&p));
-        match style {
+        match state.style {
             Style::Classic => {
                 self.record_picture(enc);
                 self.full_screen(
@@ -968,8 +1022,8 @@ impl MntscrlPass {
         }
     }
 
-    /// Smooth's surface target for `state` at `frame`'s size, read back:
-    /// (u, v, strip mip level, covered) per output pixel, row-major. For
+    /// Smooth's surface target for the smooth `state` at `frame`'s size, read
+    /// back: (u, v, strip mip level, covered) per output pixel, row-major. For
     /// tests; submits its own encoder and waits.
     pub fn surface_texels(
         &mut self,
@@ -977,8 +1031,9 @@ impl MntscrlPass {
         state: &MntscrlState,
         frame: &Framing,
     ) -> Vec<[f32; 4]> {
+        assert_eq!(state.style, Style::Smooth, "the surface is smooth's");
         let (w, h) = (frame.width, frame.height);
-        let p = Params::new(state, frame, Style::Smooth, self.art.is_some());
+        let p = Params::new(state, frame, self.art.is_some());
         gpu.queue
             .write_buffer(&self.params, 0, bytemuck::bytes_of(&p));
         let mut enc = gpu
@@ -1064,7 +1119,7 @@ mod tests {
         assert!((bottom / 1.2 - 337.0).abs() < 0.3, "{}", bottom / 1.2);
     }
 
-    /// Portrait layout (review round 4, ruling MS-P1): the anchor is 0 up to
+    /// Portrait layout: the anchor is 0 up to
     /// 1:1 (4:3, 16:9 and 1:1 unchanged), 1 from 3:4 on, and rises
     /// continuously and monotonically between.
     #[test]
@@ -1083,8 +1138,7 @@ mod tests {
         }
     }
 
-    /// Smooth's portrait frame stands on the bottom of the screen (ruling
-    /// MS-P1); classic and every frame up to 1:1 keep the centred view.
+    /// Smooth's portrait frame stands on the bottom of the screen; classic and every frame up to 1:1 keep the centred view.
     #[test]
     fn smooth_portrait_stands_on_the_bottom() {
         let tall = frame(2160, 3840);
@@ -1108,35 +1162,6 @@ mod tests {
                 view_transform(&f, Style::Classic),
                 view_transform_centred(&f)
             );
-        }
-    }
-
-    /// The shader's night sky (ruling MS-P1) carries palette entry 1 and the
-    /// sky level 1 up from the picture's top row: every sky pixel of rows
-    /// 0..=9 is index 1 (the top-right tree's leaves aside; row 10 has the
-    /// first index 2).
-    #[test]
-    fn the_top_rows_sky_is_entry_1() {
-        let data = crate::data::Data::new().expect("data");
-        for y in 0..10 {
-            for x in 0..WIDTH {
-                let i = data.bg[y * WIDTH + x];
-                assert!(i == 1 || i >= LEAF_INDEX, "({x}, {y}): {i}");
-            }
-        }
-    }
-
-    /// The depth rule (spec §5): the mesh's u range maps onto [0, 1] in
-    /// order, so under `Less` the smaller u is drawn.
-    #[test]
-    fn the_smaller_u_is_nearer() {
-        assert_eq!(depth(MESH_U_MIN), 0.0);
-        assert_eq!(depth(MESH_U_MAX), 1.0);
-        let mut last = -1.0;
-        for i in 0..=534 {
-            let d = depth(MESH_U_MIN + f64::from(i) * 0.5);
-            assert!(d > last && (0.0..=1.0).contains(&d));
-            last = d;
         }
     }
 

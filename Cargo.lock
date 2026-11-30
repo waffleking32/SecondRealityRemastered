@@ -1281,7 +1281,6 @@ dependencies = [
  "srr-core",
  "srr-gpu",
  "srr-picture",
- "srr-text",
  "wgpu",
 ]
 

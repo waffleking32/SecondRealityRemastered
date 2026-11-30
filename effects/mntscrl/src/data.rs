@@ -159,17 +159,32 @@ fn pos_list(name: &str, bytes: &[u8]) -> anyhow::Result<PosList> {
     Ok(list)
 }
 
+/// Helpers for the crate's unit tests.
 #[cfg(test)]
-mod tests {
-    use super::*;
+pub(crate) mod testing {
+    use super::Data;
     use sha2::{Digest, Sha256};
+    use std::sync::OnceLock;
 
-    fn hex(bytes: &[u8]) -> String {
+    /// The decoded assets, built once.
+    pub fn data() -> &'static Data {
+        static DATA: OnceLock<Data> = OnceLock::new();
+        DATA.get_or_init(|| Data::new().unwrap())
+    }
+
+    /// The SHA-256 of `bytes` in lower-case hex.
+    pub fn hex(bytes: &[u8]) -> String {
         Sha256::digest(bytes)
             .iter()
             .map(|b| format!("{b:02x}"))
             .collect()
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::testing::hex;
+    use super::*;
 
     #[test]
     fn the_assets_are_the_ports() {

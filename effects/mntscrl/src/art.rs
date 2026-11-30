@@ -1,4 +1,4 @@
-//! The 1× sources of MNTSCRL's replacement art (review round 4), which
+//! The 1× sources of MNTSCRL's replacement art, which
 //! `picture-review` writes and `scripts/art/make.sh` upscales into
 //! `assets/art/hillback-leaves.png` and `assets/art/hillback-sky.png`.
 //!
@@ -7,8 +7,8 @@
 //!
 //! - **the leaves**: RGBA, every leaf pixel (index ≥ 32) in its own colour,
 //!   alpha 255, except the fringe ([`crate::smooth::fringe`], the artist's
-//!   blue blends of a leaf's edge into the sky), which is transparent: the
-//!   owner's choice, so the blue fringes are gone by construction;
+//!   blue blends of a leaf's edge into the sky), which is transparent, so no
+//!   blue edge can show before the sky fades in;
 //! - **the sky**: RGB, every sky pixel (index < 32) in its own colour, and
 //!   under the leaves (fringe included) each channel filled from the
 //!   surrounding sky ([`crate::smooth::fill_over_leaves`]), so the sky has a
@@ -56,12 +56,7 @@ pub fn sky(data: &Data) -> Vec<[u8; 3]> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::OnceLock;
-
-    fn data() -> &'static Data {
-        static DATA: OnceLock<Data> = OnceLock::new();
-        DATA.get_or_init(|| Data::new().unwrap())
-    }
+    use crate::data::testing::data;
 
     #[test]
     fn the_layers_split_the_picture() {
@@ -134,12 +129,12 @@ mod tests {
             .collect()
     }
 
-    /// The learned-art round (`scripts/art/sky_top.py`): the shipped sky's
-    /// flat top is palette entry 1 exactly, as the night sky smooth continues
-    /// above the picture in portrait (ruling MS-P1) is, so the join shows no
-    /// seam. The source's rows 0-9 are all entry 1; the art's rows 0-35
-    /// (texel rows 0-8, more than 1.25 texels from row 10's first cloud) are
-    /// (8, 8, 28) in every column. The model alone left about (8, 8, 26).
+    /// The shipped sky's flat top is palette entry 1 exactly
+    /// (`scripts/art/sky_top.py` sets it), as the night sky smooth continues
+    /// above the picture in portrait is, so the join shows no seam. The
+    /// source's rows 0-9 are all entry 1; the art's rows 0-35 (texel rows
+    /// 0-8, more than 1.25 texels from row 10's first cloud) are (8, 8, 28)
+    /// in every column.
     #[test]
     fn the_bundled_sky_top_rows_are_entry_1() {
         let data = data();
@@ -160,16 +155,12 @@ mod tests {
         }
     }
 
-    /// The bundled layers (review round 4) are the picture once reduced to
-    /// 1x: the leaves' coverage is the leaf mask but the fringe (all but 3 %
-    /// of pixels within 0.25, measured 1.4 %; xBRZ rounds corners and lone
-    /// pixels), and the
-    /// sky, de-dithered, keeps the sky's colour on average (mean within 0.02
-    /// of full scale over the sky pixels; it is smoothed, so single pixels
-    /// move more). Measured 0.0123 for the learned sky of 2026-11-28
-    /// (Real-ESRGAN animevideov3, which flattens the dither more than round
-    /// 4's file did: 0.008 with 35 % of the dither's detail added back); the
-    /// bound is unchanged.
+    /// The bundled layers are the picture once reduced to 1x: the leaves'
+    /// coverage is the leaf mask but the fringe (all but 3 % of pixels within
+    /// 0.25; the upscale rounds corners and lone pixels), and the sky,
+    /// de-dithered, keeps the sky's colour on average (mean within 0.02 of
+    /// full scale over the sky pixels; it is smoothed, so single pixels move
+    /// more).
     #[test]
     fn the_bundled_layers_reduced_to_one_x_are_the_picture() {
         let data = data();
@@ -191,7 +182,6 @@ mod tests {
             count += 3;
         }
         let mean = sum / count as f64;
-        eprintln!("leaves: {off} of {n} pixels' coverage off by > 0.25; sky mean {mean:.4}");
         assert!(off * 100 <= n * 3, "{off}");
         assert!(mean <= 0.02, "{mean}");
     }

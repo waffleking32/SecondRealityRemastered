@@ -58,7 +58,7 @@ impl Effect<Gpu> for Mntscrl {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("mntscrl"),
             });
-        pass.draw(gpu, &mut enc, target, &state, frame, style);
+        pass.draw(gpu, &mut enc, target, &state, frame);
         gpu.queue.submit([enc.finish()]);
     }
 

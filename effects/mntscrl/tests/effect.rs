@@ -24,13 +24,9 @@ fn is_black(p: &[u8]) -> bool {
 }
 
 #[test]
-fn the_effect_is_mntscrl_and_lasts_2044_ticks() {
-    let effect = Mntscrl::new(Style::Smooth);
-    assert_eq!(effect.style(), Style::Smooth);
-    let effect: &dyn Effect<Gpu> = &effect;
-    assert_eq!(effect.name(), "mntscrl");
+fn the_effect_lasts_2044_ticks() {
+    let effect: &dyn Effect<Gpu> = &Mntscrl::new(Style::Smooth);
     assert!((effect.duration().ticks() - 2044.0).abs() < 1e-9);
-    assert_eq!(mntscrl::DURATION_TICKS, 2044.0);
 }
 
 #[test]

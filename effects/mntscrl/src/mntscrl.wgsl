@@ -6,18 +6,19 @@
 // original 320×200 screen. Every colour is a 6-bit display value, formed in
 // 6-bit units and decoded to linear here.
 //
-// - classic: the picture (`fs_picture`, `fs_down`, as smooth's, in classic's
-//   palette), then `fs_classic`: the closed-form index of §4.3 per reference
-//   cell, nearest, in the tick's palette; outside the frame smooth's
-//   mirrored, blurred, darkened continuation of the picture, no letters
-//   (rulings MS3, MS-M3).
-// - smooth: the picture (`fs_picture`, then `fs_down` per mip level), or
-//   the replacement art's two layers faded per group (review round 4), the
-//   surface (`vs_surface`/`fs_surface`: the mesh's (u, v) into an
-//   `Rgba32Float` target, the nearer u winning by depth), and the composite
+// - classic: its picture in the tick's palette (`fs_picture`, then `fs_down`
+//   per mip level), the source of the outside; then `fs_classic`: the
+//   closed-form index of §4.3 per reference cell, nearest, in the tick's
+//   palette, and outside the frame the mirrored, blurred, darkened
+//   continuation of the picture, no letters (edge streaks would cover much
+//   of a 9:16 frame).
+// - smooth: the decoder's picture or the replacement art's two layers faded
+//   per group, sampled by `picture_pixels`; the surface
+//   (`vs_surface`/`fs_surface`: the mesh's (u, v) into an `Rgba32Float`
+//   target, the nearer u winning by depth); and the composite
 //   (`fs_composite`): picture, leaves, sky level and letters (§4.5, §4.6).
 //   In portrait (`size.z`, the anchor, > 0) the frame stands on the bottom
-//   of the screen and the night sky goes on above it (ruling MS-P1).
+//   of the screen and the night sky goes on above it.
 
 struct U {
     // Output pixel → reference units: ref = p · view.xy + view.zw.
@@ -26,9 +27,9 @@ struct U {
     // (τ ≥ 136); w: smooth's strip offset, s = u + w (`smooth::strip_coord`).
     misc: vec4<f32>,
     // x, y: the output's width and height in pixels; z: smooth's portrait
-    // anchor (`pass::portrait_anchor`, ruling MS-P1), 0 in classic.
+    // anchor (`pass::portrait_anchor`), 0 in classic.
     size: vec4<f32>,
-    // Smooth with replacement art (review round 4; `smooth::group_fade`):
+    // Smooth with replacement art (`smooth::group_fade`):
     // x: the leaves' level, y: the sky's level, z: the fade-out's
     // subtraction, all 6-bit; w: 1 = the picture is the art's two layers.
     fade: vec4<f32>,
@@ -55,7 +56,7 @@ struct U {
 // target (u, v, strip mip level, covered).
 @group(2) @binding(0) var picture: texture_2d<f32>;
 @group(2) @binding(1) var surface: texture_2d<f32>;
-// Smooth's replacement art (review round 4), when `fade.w` is 1: the leaves
+// Smooth's replacement art, when `fade.w` is 1: the leaves
 // (linear, premultiplied, alpha the leaf coverage) and the sky (linear,
 // opaque), each a whole multiple of 320×200 with mips. Without art both are
 // the picture, unread.
@@ -76,9 +77,9 @@ const RAMP_LAST: i32 = 159;
 // 40/27 rows a pixel), where f32 rounding would pick the cell differently per
 // GPU. Classic nudges its cell lookups off such ties (as TECHNO).
 const TIE_BIAS: f32 = 1.0 / 256.0;
-// The mesh's u range, for the depth (u + 30)/267.
-const MESH_U_MIN: f32 = -30.0;
-const MESH_U_MAX: f32 = 237.0;
+// MESH_U_MIN and MESH_U_MAX, the mesh's u range (the depth is
+// (u + 30)/267), come from `surface.rs`.
+// The far end's letters fade out: weight 1 at u ≤ 224, 0 at u ≥ 237.
 const FAR_FADE: f32 = 13.0;
 // The extension (spec §4.6): blur level log2(1 + d/EXT_BLUR), darkening
 // 1 − EXT_DARK·smoothstep(0, EXT_DARK_RANGE, d), d in reference units.
@@ -135,7 +136,7 @@ fn fs_classic(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
     return vec4<f32>(decode6(u.palette[index].rgb), 1.0);
 }
 
-// ---- Smooth: the picture (spec §4.8 step 1) ----
+// ---- Classic: the picture for the outside ----
 
 // Level 0: the tick's palette colour (linear) and the leaf coverage L.
 @fragment
@@ -207,9 +208,9 @@ fn catmull_rom(t: f32) -> vec4<f32> {
     );
 }
 
-// classic only; smooth samples its picture through picture_pixels (ruling: classic is byte-identical)
-// The two bilinear taps' positions and weights of one axis of Catmull-Rom
-// as nine bilinear taps (LNS&ZOOM's form): at fraction f from base texel b.
+// The positions and weights of one axis of Catmull-Rom as three bilinear
+// taps (nine in 2-D), at fraction f from base texel b. Classic only; smooth
+// samples through `picture_pixels`.
 struct Axis {
     t: vec3<f32>,
     k: vec3<f32>,
@@ -245,24 +246,6 @@ fn picture_cr(pos: vec2<f32>, level: i32) -> vec4<f32> {
     return sum;
 }
 
-fn sky_cr(pos: vec2<f32>, level: i32) -> f32 {
-    let dims = vec2<f32>(textureDimensions(sky_tex, level));
-    let q = pos * dims / PIC - 0.5;
-    let b = floor(q);
-    let f = q - b;
-    let ax = axis(b.x, f.x, dims.x);
-    let ay = axis(b.y, f.y, dims.y);
-    var sum = 0.0;
-    for (var j = 0; j < 3; j++) {
-        var row = 0.0;
-        for (var i = 0; i < 3; i++) {
-            row += ax.k[i] * textureSampleLevel(sky_tex, mirror, vec2<f32>(ax.t[i], ay.t[j]), f32(level)).r;
-        }
-        sum += ay.k[j] * row;
-    }
-    return sum;
-}
-
 struct Picture {
     // B (linear), L.
     bl: vec4<f32>,
@@ -276,7 +259,8 @@ struct Picture {
 // own pixels, sharp (`picture_pixels`), at the larger of the blur level and
 // the view's own level of detail, so they hand over to the mip-mapped,
 // de-ringed Catmull-Rom of `picture_sample` where the view minifies them and
-// as the extension blurs. Classic keeps its own 1× chain code.
+// as the extension blurs. Classic reads its own picture's chain by
+// Catmull-Rom and needs no b̃ (it draws no letters outside the frame).
 fn picture_at(pos: vec2<f32>, lod: f32) -> Picture {
     var out: Picture;
     if (u.misc.y > 0.5) {
@@ -284,10 +268,8 @@ fn picture_at(pos: vec2<f32>, lod: f32) -> Picture {
         let l = clamp(lod, 0.0, top);
         let l0 = floor(l);
         out.bl = picture_cr(pos, i32(l0));
-        out.sky = sky_cr(pos, i32(l0));
         if (l > l0) {
             out.bl = mix(out.bl, picture_cr(pos, i32(l0) + 1), l - l0);
-            out.sky = mix(out.sky, sky_cr(pos, i32(l0) + 1), l - l0);
         }
     } else {
         let fw = vec2<f32>(u.view.x, u.view.y / ROW);
@@ -302,8 +284,8 @@ fn picture_at(pos: vec2<f32>, lod: f32) -> Picture {
     return out;
 }
 
-// A linear colour faded as the palette fades its group (review round 4,
-// `smooth::group_fade`): per channel, its 6-bit value capped at the group's
+// A linear colour faded as the palette fades its group
+// (`smooth::group_fade`): per channel, its 6-bit value capped at the group's
 // `level`, less the fade-out's subtraction, decoded.
 fn group_fade(lin: vec3<f32>, level: f32) -> vec3<f32> {
     let c = srgb_encode(clamp(lin, vec3<f32>(0.0), vec3<f32>(1.0))) * 63.0;
@@ -322,7 +304,7 @@ fn art_lod(t: texture_2d<f32>, fw: vec2<f32>, blur: f32) -> f32 {
     return max(b, log2(max(max(fw.x * k.x, fw.y * k.y), PICTURE_MIN_FOOTPRINT)));
 }
 
-// B and L from the replacement art (review round 4): the leaves layer over
+// B and L from the replacement art: the leaves layer over
 // the sky layer, each filtered at its own level (`picture_pixels` on art is
 // the de-ringed Catmull-Rom of `picture_sample`) and faded as its group:
 // the leaves from tick 1, the sky from 137 at half speed, then the common
@@ -401,7 +383,7 @@ fn continued_at(r: vec2<f32>) -> Picture {
     return pic;
 }
 
-// Smooth's portrait layout (review round 4, ruling MS-P1): above the frame
+// Smooth's portrait layout: above the frame
 // the night sky goes on. The flat sky of the picture's top rows (palette
 // entry 1, fading with the sky as the palette does) carried up and darkened
 // by 1 − SKY_DARK·smoothstep(0, SKY_DARK_RANGE, d); within TREE_FADE units
@@ -441,7 +423,7 @@ fn smooth_continued_at(r: vec2<f32>) -> Picture {
     return pic;
 }
 
-// Classic's outside (ruling MS-M3): the darkened B, L.
+// Classic's outside: the darkened B, L.
 fn continued(r: vec2<f32>) -> vec4<f32> {
     let pic = continued_at(r);
     return vec4<f32>(clamp(pic.bl.rgb, vec3<f32>(0.0), vec3<f32>(1.0)), pic.bl.a);

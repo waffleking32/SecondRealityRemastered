@@ -1,4 +1,4 @@
-//! Smooth's fitted surface (spec §4.4, ruling MS2): a forward map F(u, v)
+//! Smooth's fitted surface (spec §4.4): a forward map F(u, v)
 //! from the lettering's surface to the screen, in reference pixels (x right,
 //! y down in rows), fitted to the three position lists.
 //!
@@ -33,9 +33,6 @@ pub const MESH_U_MAX: f64 = 237.0;
 pub const MESH_STEP: f64 = 0.5;
 pub const MESH_NU: usize = 535;
 pub const MESH_NV: usize = 63;
-
-/// The far end's letter fade: weight 1 at u ≤ 224, 0 at u ≥ 237.
-pub const FAR_FADE_START: f64 = 224.0;
 
 /// A mesh vertex: its position in reference pixels (x, and y in rows) and
 /// its surface coordinate (u, v).
@@ -120,11 +117,6 @@ pub fn cell_centre(k: usize, col: u8, row: u8) -> [f64; 2] {
         f64::from(col) + (2 - k as i32) as f64 / 3.0 + 1.0 / 6.0,
         f64::from(row) + 0.5,
     ]
-}
-
-/// The far end's letter weight, `clamp((237 − u)/13, 0, 1)`.
-pub fn far_weight(u: f64) -> f64 {
-    ((MESH_U_MAX - u) / (MESH_U_MAX - FAR_FADE_START)).clamp(0.0, 1.0)
 }
 
 impl Surface {
@@ -308,9 +300,7 @@ mod tests {
         static FIT: OnceLock<(Data, Surface)> = OnceLock::new();
         FIT.get_or_init(|| {
             let data = Data::new().unwrap();
-            let t = std::time::Instant::now();
             let surface = Surface::fit(&data);
-            eprintln!("Surface::fit took {:?}", t.elapsed());
             (data, surface)
         })
     }
@@ -367,7 +357,7 @@ mod tests {
         let (_, s) = fitted();
         let wide = view(3840, 2160);
         let tall = view(2160, 3840);
-        // Smooth's 9:16 and 3:4 stand the frame on the bottom (ruling MS-P1).
+        // Smooth's 9:16 and 3:4 stand the frame on the bottom.
         let grounded = |width: u32, height: u32| {
             let (x, y) = view(width, height);
             (x, [200.0 - (y[1] - y[0]), 200.0])
@@ -430,15 +420,6 @@ mod tests {
             folds.iter().all(|f| !(MESH_U_MIN..110.0).contains(&f.0)),
             "a fold in the drawn near part"
         );
-    }
-
-    #[test]
-    fn the_far_end_fades() {
-        assert_eq!(far_weight(224.0), 1.0);
-        assert_eq!(far_weight(200.0), 1.0);
-        assert_eq!(far_weight(237.0), 0.0);
-        assert_eq!(far_weight(240.0), 0.0);
-        assert!((far_weight(230.5) - 0.5).abs() < 1e-12);
     }
 
     #[test]
