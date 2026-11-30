@@ -1,6 +1,5 @@
 # Remastered MINVBALL Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add MINVBALL to the player, live and exported, at any shape and refresh rate, in
 `smooth` and `classic` styles, on the original's music cues. MINVBALL is 512 mini vector balls
@@ -28,7 +27,7 @@ port-hash test (the TECHNO ruling; reuse its workspace entry if TECHNO has lande
 **Spec:** `docs/superpowers/specs/2026-11-02-remastered-minvball-design.md` (drafted in
 `.superpowers/drafts/`). §3 holds every tick and §4 every formula. Read it with this plan.
 
-**Reference implementation:** the faithful port at `/home/ew/workplace/reality/SecondRealityRust`:
+**Reference implementation:** the faithful port (https://github.com/waffleking32/SecondRealityRust):
 - `bins/secondreality/src/parts/minvball.rs` (`setup_dots`, `build_palette`,
   `build_depth_tables`, `physics`, `fade`, `project_xz`, `project_y`, `integrate`, `drawdots`);
 - `parts/msrand.rs`, `parts/sin1024.rs`.
@@ -44,8 +43,8 @@ wins. Fix the test, and say so in the commit message. Every value below was meas
 
 ## Global Constraints
 
-- **Repo:** `/home/ew/workplace/reality/SecondRealityRemastered`, on branch `main`, remote
-  `origin` (private). Push, merge and tag only with the user's explicit go-ahead.
+- **Repo:** this repository, on branch `main`, remote
+  `origin`. Push, merge and tag only with the maintainer's explicit go-ahead.
 - **Git dependencies:** `{ git = "https://github.com/waffleking32/SecondRealityRust", tag = "v2026-10-31.0" }`
   for `sr-audio`, `sr-assets` and `sr-engine`. Use HTTPS, so CI needs no SSH key.
 - **Versions:** pin every direct dependency with `=x.y.z` in `[workspace.dependencies]`, and
@@ -400,5 +399,5 @@ What the shaders do (spec §4.3–4.6):
     - the first balls at 2.68 s (188);
     - the rings at 8.97 s (629), the fountain at 14.68 s (1029), the scatter at 26.10 s (1829);
     - the flash at 35.54 s (2491) and black at 36.55 s (2562); the end at 36.81 s.
-  - Note in the report that smoothness at 120 Hz is checked by the user on a native desktop.
+  - Note in the report that smoothness at 120 Hz is checked by the reviewer on a native desktop.
 - [ ] **Step 5: Commit:** "minvball: the Minvball effect and its registry entry".

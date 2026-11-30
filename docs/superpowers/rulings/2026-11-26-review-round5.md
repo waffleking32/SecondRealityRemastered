@@ -1,11 +1,11 @@
 # Rulings made in review round 5 (2026-11-26)
 
-The owner's notes on the round-4 Windows build. One section per note: the note, what was found
+The reviewer's notes on the round-4 Windows build. One section per note: the note, what was found
 (the cause, with file and line), what was changed, what was deliberately not changed, and what
-is left to the owner's eye. Classic is byte-identical throughout: no classic shader branch
+is left to the reviewer's eye. Classic is byte-identical throughout: no classic shader branch
 changed and no `*-classic-*` golden was re-blessed. Measurements are on Dozen (RTX 3090) unless
-stated; images are `--frames` exports (never dithered). "Before" is the build the owner
-reviewed (`~/.cache/srr-scratch/round5/bin/remastered`).
+stated; images are `--frames` exports (never dithered). "Before" is the build the reviewer
+reviewed.
 
 ## ENDLOGO 3D: the fillet and the letters' highlights (`endlogo-3d`, ruling R5-E1)
 
@@ -38,7 +38,7 @@ A "band" is the width a blend `smax(a, b, k)` rounds between planes whose normal
 - The chamfer: `TOP_RADIUS` 0.900 (`effects/logos/src/nuts.rs:27` before) came from a fit to
   the silhouette alone, which cannot see where the chamfer meets a side face. On the painting
   the light E W face meets the dark chamfer along an arc that hardly dips at the face's middle.
-  That is the large rounding the owner saw: in the render the chamfer read as a wide sloped band
+  That is the large rounding the reviewer saw: in the render the chamfer read as a wide sloped band
   between each side face and the end face.
 - The fillets: `R_CORNER` 0.02, `R_CHAMFER` 0.012 and `R_BORE` 0.008 (`nuts.wgsl:28–31` before)
   rounded each edge over 0.02–0.046 apothems (2–4.6 picture pixels). The painted edges are sharp
@@ -47,7 +47,7 @@ A "band" is the width a blend `smax(a, b, k)` rounds between planes whose normal
 
 ### Changed: the fillet (commit 602c20d)
 
-- **Refit** (`round5/endlogo-3d/tools/fit7.py`, from round 4's `fit2_8_0.0005`):
+- **Refit** (`fit7.py`, from round 4's `fit2_8_0.0005`):
   - Objective: round 4's (silhouette, three corner edges, the bore's rim) plus the painted arc on
     E W (points where the face's luma first stays under 3/4 of the face's, `arcpts.py`), with the
     end-face radius free.
@@ -153,7 +153,7 @@ Sparks (luma more than 12/255 above all eight neighbours, tick 350): 23 at 1920�
 - **The face lighting.** The painting's chamfer and end face are dark navy. Ours are lit almost
   like the side faces, so the smaller chamfer still reads less than it does in the painting.
   The E W face and the CREW end face are lighter than painted. Both are round 4's light
-  placement (R4-E1, "left to the owner's eye").
+  placement (R4-E1, "left to the reviewer's eye").
 - **No lamp for R E.** Its fit explained under 10 % of the variance. Its p98 is already near
   the painting's from the key's highlight.
 - **The letter outlines and the engraving depth.** Placement IoU stays a placement check
@@ -186,9 +186,9 @@ Re-blessed, the experiment only:
 - `endlogo-3d-{96,300,576}-smooth-{320x180,180x320}`, in both commits.
 - No other golden changed.
 
-### Left to the owner's eye
+### Left to the reviewer's eye
 
-Evidence is in `~/.cache/srr-scratch/round5/endlogo-3d/`:
+Evidence is in a scratch folder:
 
 - `sheet_169.png` and `sheet_916.png`: painting | before | after at tick 358.
 - `letters_sheet_a.png` (C R, E W, T U) and `letters_sheet_b.png` (F U, R E): letter by letter
@@ -218,7 +218,7 @@ letter floors read as marble (round 4's mint veins), the highlights were dim, br
 blobs where the painting has crisp near-white streaks, and the CREW nut's end face and chamfer
 were lit almost like the side faces where the painting has them dark navy.
 
-Measured on the painting (`round5/endlogo-polish/tools/streaks.py`, the painted letter pixels
+Measured on the painting (`streaks.py`, the painted letter pixels
 unprojected onto each face):
 
 - **The floors.** Violet-grey metal, mean (44, 47, 63), luma p10 29 to p90 73–92 within a face:
@@ -337,7 +337,7 @@ classic shader branch touched.
 Not changed: the geometry and the small fillets, the experiment switch, the fades, the framing
 and the 9:16 rule, the sweep (±15°) and the lamps' share of it (`LAMP_TURN`).
 
-Left to the owner's eye (`~/.cache/srr-scratch/round5/endlogo-polish/`):
+Left to the reviewer's eye (a scratch folder):
 
 - `sheet_169.png` (painting / previous / after, 16:9, tick 358) and `sheet_916.png` (9:16).
 - `letters_sheet_a.png` (C R, E W, T U) and `letters_sheet_b.png` (F U, R E): 4K crops,
@@ -359,7 +359,7 @@ Left to the owner's eye (`~/.cache/srr-scratch/round5/endlogo-polish/`):
 "I like the new effect in the lens scene. :)"
 
 The new effect is round 4's experiment `lnszoom-tilt` (R4-X2): the smooth rotozoomer's plane
-tilting into a floor with a horizon and depth fog over k 264–1816. The owner approved the look
+tilting into a floor with a horizon and depth fog over k 264–1816. The reviewer approved the look
 on 2026-11-26; this makes it the default.
 
 ### Found
@@ -405,16 +405,16 @@ the shader's `u.s.tilt` lanes; `smooth_uniforms`, the default, passed `false`. T
 ### Not changed
 
 - The look itself: the angle schedule, horizon placement, fog (0.35), Z_MAX and sampling are
-  round 4's exactly. The default export now equals the owner's build run with
+  round 4's exactly. The default export now equals the reviewed build run with
   `--experiment lnszoom-tilt` byte for byte, at ticks 1500, 1896, 2448, 2796 and 3100 in
   1920×1080 and 1080×1920, and at 2448 in 3840×2160 and 2160×3840; flat ticks (3100) are the
-  owner's build's default frames byte for byte.
-- Classic: byte-identical to the owner's build at all five ticks in both shapes.
+  reviewed build's default frames byte for byte.
+- Classic: byte-identical to the reviewed build at all five ticks in both shapes.
 
-### Left to the owner's eye
+### Left to the reviewer's eye
 
-Evidence in `~/.cache/srr-scratch/round5/lnszoom-default/`: `sheet-16x9-before-after.png` and
-`sheet-9x16-before-after.png` (owner's build default | this build, ticks 1500, 1896, 2448,
+Evidence in a scratch folder: `sheet-16x9-before-after.png` and
+`sheet-9x16-before-after.png` (reviewed build default | this build, ticks 1500, 1896, 2448,
 2796), `sheet-aspects-after.png` (4:3, 1:1, 21:9 at 1896 and 2448), frames under `frames/`.
 
 - In 21:9 the near floor's sides stretch more (a wide view of the same plane); unchanged from
@@ -486,11 +486,11 @@ Evidence in `~/.cache/srr-scratch/round5/lnszoom-default/`: `sheet-16x9-before-a
 - Whether to letterbox follows the command line (`--fullscreen`), not the window's reported
   state.
 
-### Left to the owner's eye
+### Left to the reviewer's eye
 
 A real fullscreen window cannot be opened here (WSLg). The logic is tested headlessly as above;
-`~/.cache/srr-scratch/round5/aspect-fullscreen/` has `sheet-{glenz,tunneli}-3840x2160-before-after.png`:
-the owner's build in fullscreen on a 3840×2160 display (the display's shape, whatever
+a scratch folder has `sheet-{glenz,tunneli}-3840x2160-before-after.png`:
+the reviewed build in fullscreen on a 3840×2160 display (the display's shape, whatever
 `--aspect` said) next to this build's `--fullscreen --aspect 9:16` and `--aspect 4:3`. The
 "after" panels are `--frames` exports at the rectangle's size (1215×2160, 2880×2160) placed
 into a black 3840×2160 frame, which the tests show is what the presented frame holds; and
@@ -568,19 +568,19 @@ middle, black sides), the same from the menu, and Alt-Tab or a move to another m
 - **The end:** in 4:3 and 21:9 the blue solid rises out through the top (`oyp −= b²/2` from
   F 1800) while it shrinks; in 9:16 and 1:1 it stays in view and shrinks to nothing (off at
   F 2120): no pop, but in a tall frame it does not leave through the top. Left as the source
-  moves it; the owner may prefer otherwise.
+  moves it; the reviewer may prefer otherwise.
 - **The sides:** a frame narrower than 4:3 keeps 4:3's width in units, so the red solid's wide
   swings (F 1800 on) are cut at the left and right as in 4:3; 21:9 shows more at the sides and
   nothing new enters there. No pops at any edge at 9:16, 1:1 or 21:9 (exports at 7 fps from
   tick 2900 to the end).
 - Classic, 4:3 and wider: unchanged (tested state for state; no classic golden changed).
 
-### Left to the owner's eye
+### Left to the reviewer's eye
 
 - Whether the gentler fall (9:16: 0.48 against 0.775, 240 frames, 3.4 s, from rest above the edge to
   the landing, against the source's 150 frames, 2.1 s) reads as a natural drop.
 - The end in a tall frame (above).
-- Evidence in `~/.cache/srr-scratch/round5/glenz/`: `glenz-9x16-4k-entry-before-after.png`
+- Evidence in a scratch folder: `glenz-9x16-4k-entry-before-after.png`
   (2160×3840, ticks 1100–1240), `glenz-9x16-entry-before-after.png` (540×960, ticks
   1050–1246), `glenz-1x1-entry-before-after.png`, `end-p-sheet.png` (9:16 end) and
   `end-w-sheet.png` (21:9 end).
@@ -610,13 +610,13 @@ middle, black sides), the same from the menu, and Alt-Tab or a move to another m
   is lit there while the projection is above the frame. (The lowest corner may rise a little
   while the solid spins, so the drawn bottom is not required to be monotone; the centre's
   fall is `fall_in.rs`'s.)
-- **Measured** (1080×1920, 70 fps, from tick 1040; `remastered` export, the owner's build
+- **Measured** (1080×1920, 70 fps, from tick 1040; `remastered` export, the reviewed build
   against this one): before, the top 700 rows are black until tick 1159 and the solid appears
   at 1160 reaching row 457. After, the tip enters at tick 1097 at row 2 (12 lit pixels), grows
   smoothly (lit area +1.4–1.9 k pixels a tick around 1160, centroid 62.3 → 64.1 from 1159 to
   1160, the same step as its neighbours). At 1:1 the tip enters at tick 1167, row 1, and moves
   3–7 pixels a tick.
-- **Evidence:** `~/.cache/srr-scratch/round5/fix/glenz-916-fall-before-after.png` (top 700 rows
+- **Evidence:** `glenz-916-fall-before-after.png` (top 700 rows
   of 9:16 frames at ticks 1100, 1130, 1159, 1160, 1170; before above, after below), with
   per-frame data in `gz-before-top.txt` and `gz-after-top.txt` (tick, lowest lit row, lit
   pixels).
@@ -637,7 +637,7 @@ middle, black sides), the same from the menu, and Alt-Tab or a move to another m
   (`fit_inside`), so nothing was ever stretched.
 - **The cause** was the portrait quarter turn: `view_transform` (`effects/tunneli/src/pass.rs:46–55`
   before) turned the tunnel 90° clockwise in any frame taller than wide (`rotate: true`), so
-  in 9:16 the rings stood 1.417 times *taller* than wide. The owner's display change (or
+  in 9:16 the rings stood 1.417 times *taller* than wide. The reviewer's display change (or
   `--aspect 9:16`) flipped the ring's shape.
 - Measured ring width:height before (each ring's 64 dot centres, second moments; far ring from
   `--frames` exports at tick 20, where it is the only ring; near rings from the projected dots
@@ -677,7 +677,7 @@ middle, black sides), the same from the menu, and Alt-Tab or a move to another m
   frame as at 1:1, and the sides are cropped: when the path bends far, the mouth runs partly
   off the left or right edge (tick 700).
 - **Landscape and square frames** (4:3, 16:9, 1:1, 21:9) are unchanged in both styles:
-  `--frames` exports at ticks 20, 300 and 700 are byte-identical to the owner's build, and two
+  `--frames` exports at ticks 20, 300 and 700 are byte-identical to the reviewed build, and two
   new goldens (`tunneli-{300,700}-smooth-320x240.png`, blessed before the change) pass.
 - **Tests:** `effects/tunneli/tests/ring_aspect.rs` (failed before: 9:16 measured 0.7059); unit
   tests in `pass.rs` pin landscape for both styles and smooth portrait's extent and square
@@ -689,19 +689,19 @@ middle, black sides), the same from the menu, and Alt-Tab or a move to another m
 ### Deliberately not changed
 
 - **Classic portrait** keeps its quarter turn (rings 1.417 tall in 9:16): classic stays
-  byte-identical, as required. The owner's note applies to it too; a classic fix would need
-  the owner's go-ahead.
+  byte-identical, as required. The reviewer's note applies to it too; a classic fix would need
+  the reviewer's go-ahead.
 - **TECHNO's and U2E's portrait transitions** still turn their strip layouts a quarter turn;
   they only cited TUNNELI as the model. They are not rings.
 - 21:9 keeps its wide black sides beyond the near rings (it always had them).
 
-### Left to the owner's eye
+### Left to the reviewer's eye
 
 - The crop in 9:16: the tunnel is larger on screen than before (12 against 9 pixels a unit) and
-  the mouth leaves the side edge on far bends. If the owner prefers seeing more of the bend at
+  the mouth leaves the side edge on far bends. If the reviewer prefers seeing more of the bend at
   the cost of dark bands at the top and bottom, the 205- or 240-unit extents above are a
   one-line change in smooth's portrait arm of `view_transform`.
-- Evidence in `~/.cache/srr-scratch/round5/tunneli/`: `sheet-9x16-t{20,300,700}-before-after.png`
+- Evidence in a scratch folder: `sheet-9x16-t{20,300,700}-before-after.png`
   (2160×3840), `shapes-after-t300.png` (16:9, 4:3, 1:1, 21:9, 9:16 side by side),
   `golden/goldens-before-top-after-bottom.png`, `cand/cand-{300,700,900}.png` (the three
   extents), and the frames in `before/` and `after/`.
@@ -713,7 +713,7 @@ middle, black sides), the same from the menu, and Alt-Tab or a move to another m
 
 ### What was found
 
-- **The owner has only seen the filtered sword.** Review round 3 (commit 10b48e4) drew the strip
+- **The reviewer has only seen the filtered sword.** Review round 3 (commit 10b48e4) drew the strip
   (`MIEKKA.SCI`, 400×34) as sharp pixels through `picture_pixels`. Round 4 (commits 3cd5523 and
   9bf7f7e, ruling R4-A1) shipped `assets/art/sword.png` (the strip xBRZ'd 4x, 1600×136 RGBA) and
   drew that instead.
@@ -759,7 +759,7 @@ middle, black sides), the same from the menu, and Alt-Tab or a move to another m
   - picture-enhancer §5 and sharp-pixels §5 updates.
   - A pointer under R4-A1 in round 4's ruling.
 - **Executable** (`target/release/remastered`):
-  - 28,923,096 bytes for the owner's build;
+  - 28,923,096 bytes for the reviewed build;
   - 28,934,064 at the previous commit on this branch;
   - 28,870,168 now (−63,896; the PNG was 59,382).
 - **Frame time at 4K** (Dozen, `frame_time_at_4k`): smooth 3.81 ms at 16:9 and 3.56 ms at 9:16;
@@ -774,7 +774,7 @@ middle, black sides), the same from the menu, and Alt-Tab or a move to another m
   - the level taken from the larger axis of the footprint;
   - the 4-sample rotated grid.
 
-### Left to the owner's eye
+### Left to the reviewer's eye
 
 - **Near sword** (4K 16:9 and 2160×3840): every texel is a flat block with a one-pixel edge, no
   blur. Because the strip is tilted in perspective, the blocks are skewed quads on screen, not
@@ -791,7 +791,7 @@ middle, black sides), the same from the menu, and Alt-Tab or a move to another m
     `sheet-far-16x9.png`.
   - Pixels that are smaller than a texel cannot be blocks. Anisotropic sampling would sharpen the
     uncompressed axis; it is a change to the shared sharp rule and was not made.
-- **Evidence** in `~/.cache/srr-scratch/round5/rayscrl/`, labelled before (owner's build) | after,
+- **Evidence** in a scratch folder, labelled before (the reviewed build) | after,
   4K crops at 1:1 or nearest-neighbour enlarged:
   - `sheet-near-16x9.png` and `sheet-near-16x9-zoom.png` (tick 1540);
   - `sheet-sphere-16x9.png`, `sheet-water-16x9.png` and `sheet-far-16x9.png`;
@@ -861,7 +861,7 @@ in srr-picture is untouched.
   past 3/255, worst 28: the flame's reflections in the spheres keep their texels); the other 20
   are byte-identical.
 
-#### Left to the owner's eye
+#### Left to the reviewer's eye
 
 - The upper sphere's reflection (`sheet-small-3.png`, ticks 1400, 1540, 1610, 3x): the pommel's
   end and the blade's far end are blocks instead of a smear, the grip's twist reads.
@@ -871,7 +871,7 @@ in srr-picture is untouched.
 - The water reflection's thin waist (`sheet-farwater-1540.png`, lower half) is unchanged and
   still soft: the ripples bend the four samples' map so much that the fit's minor extent passes a
   texel, and it stays on the mips.
-- Evidence in `~/.cache/srr-scratch/round5/rayscrl-aniso/`: `sheet-sphere-1540.png`,
+- Evidence in a scratch folder: `sheet-sphere-1540.png`,
   `sheet-small-{1400,1540,1610}.png`, `sheet-small-3.png`, `sheet-far-{1400,1540,1610}.png`,
   `sheet-water-{1400,1540,1610}.png`, `sheet-farwater-1540.png`, `sheet-rim-916-1540.png`,
   `golden-1000-cmp.png`, `golden-1500-cmp.png`, `sheet-cred-15.png`, `diffs.png` (where previous
@@ -915,10 +915,10 @@ back to the branch head's bytes.
     filter is an average, so sharp taps there would only add sparkle.
   - Capping W by the smaller per-axis box changes nothing where the fit holds: each per-axis
     extent is at least about 0.94 W there.
-- **What the owner sees:** the 4K water waist is unchanged and already as sharp as the strip's
+- **What the reviewer sees:** the 4K water waist is unchanged and already as sharp as the strip's
   texels are drawn anywhere; its softness is the stretched texels' own shading. The small
   reflections-of-reflections soften only where a pixel spans more than a texel both ways.
-- **Evidence** in `~/.cache/srr-scratch/round5/polish-fix/`:
+- **Evidence** in a scratch folder:
   - `sheet-water-kmap-1540.png`: the frame | where k > 0 (red) or k = 0 (blue), 1:1.
   - `sheet-waist-4x-1540.png`: the waist, 4x nearest.
   - `sheet-inner-kmap-1540.png`: the inner sphere at 2x | its k map.
@@ -927,7 +927,7 @@ back to the branch head's bytes.
 
 ## The credit stills, refreshed for this round's smooth looks (ruling R5-C1)
 
-Not an owner's note: a consequence of the others. The credits' 21 pictures are stills of the
+Not a reviewer's note: a consequence of the others. The credits' 21 pictures are stills of the
 remaster (`tools/cred-stills`, ruling R4-C1), snapshots that go stale when a part's smooth look
 changes. This round changed LNS&ZOOM's rotozoomer (R5-L1, slot 11), TUNNELI's portrait rings
 (R5-T1, slot 05), RAYSCRL's sword (R5-R1, slot 15) and GLENZ's fall-in in tall frames (R5-G1,
@@ -962,8 +962,8 @@ the 21 files byte for byte; only two differ:
 - No CRED golden changed: the smooth goldens (ticks 50, 200, 330, 3417) show screens 0 and 9
   only; `cargo test -p credscrl` passes without a bless.
 
-### Left to the owner's eye
+### Left to the reviewer's eye
 
 - Slot 11's moment: 2667 against 2702 (the same floor 0.5 s later, faces a little smaller) is
-  taste. Contact sheets in `~/.cache/srr-scratch/round5/cred-refresh/` (`cand.png`,
+  taste. Contact sheets in a scratch folder (`cand.png`,
   `cand-stills.png`, `cred-11-in-cred.png`, `sheet-11.png`, `sheet-15.png`, `contact-after.png`).

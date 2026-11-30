@@ -1,6 +1,5 @@
 # Remastered RAYSCRL Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add RAYSCRL to the player, live and exported, at any shape and refresh rate, in
 `smooth` and `classic` styles, on the original's music cues. RAYSCRL is the raytraced pool with
@@ -28,7 +27,7 @@ dev-dependency (TECHNO ruling TC3). No new dependencies.
 **Spec:** `docs/superpowers/specs/2026-11-02-remastered-rayscrl-design.md` (drafted in
 `.superpowers/drafts/`). §3 holds every tick and §4 every formula. Read it with this plan.
 
-**Reference implementation:** the faithful port at `/home/ew/workplace/reality/SecondRealityRust`:
+**Reference implementation:** the faithful port (https://github.com/waffleking32/SecondRealityRust):
 - `bins/secondreality/src/parts/rayscrl.rs` (`scr`, `shift_and_fill`, `ramp`, `pos_list`, the
   phase machine, `GATE_CONFIRM_TICKS`, `MUSIC_PRE_ROLL`);
 - `wiki/RAYSCRL.md`, `docs/fidelity/rayscrl.md`;
@@ -43,14 +42,14 @@ wins. Fix the test, and say so in the commit message. Every value below was meas
 --positions …`, plus a `--block 3` run), or from pure-Python models: the closed form of spec §4.2
 reproduces 24 dumped frames with 0 differing indices; the palette formulas of §4.3 match every
 displayed entry at 13 ticks; the scene and strip figures of §4.4–4.5 come from a pure-Python ray
-tracer of the same definitions. The scripts are at `/home/ew/.cache/srr-scratch/rayscrl/py/`
+tracer of the same definitions. The scripts are in a scratch folder
 (`lists.py`, `geo.py`, `fog.py`, `calib.py`, `dgen.py`, `kk.py`, `classic.py`, `ext.py`); they
 are scratch, not part of the repo.
 
 ## Global Constraints
 
-- **Repo:** `/home/ew/workplace/reality/SecondRealityRemastered`, on branch `main`, remote
-  `origin` (private). Push, merge and tag only with the user's explicit go-ahead.
+- **Repo:** this repository, on branch `main`, remote
+  `origin`. Push, merge and tag only with the maintainer's explicit go-ahead.
 - **Git dependencies:** `{ git = "https://github.com/waffleking32/SecondRealityRust", tag = "v2026-10-31.0" }`
   for `sr-audio`, `sr-assets` and `sr-engine`. Use HTTPS, so CI needs no SSH key.
 - **Versions:** pin every direct dependency with `=x.y.z` in `[workspace.dependencies]`, and
@@ -220,7 +219,7 @@ const RAYSCRL_ANCHORS: [(i64, (u8, u8)); 11] = [
   `n = (T − 654 − m).div_euclid(3)`, `v = texel(band, col, n)`, write `v` where non-zero.
 - [ ] **Step 4:** Run `cargo test -p rayscrl`, then the gate. Expected: all pass. If a hash
   differs, dump the port's frame (`--part rayscrl --headless --no-audio --dump-dir
-  /home/ew/.cache/srr-scratch/rayscrl/… --dump-frames <T>`) and diff; the port wins.
+  DIR --dump-frames <T>`) and diff; the port wins.
 - [ ] **Step 5: Commit:** "rayscrl: the assets and classic's closed form, hashed against the port".
 
 ### Task 3: the scene model, the strip fit, classic's grid and the `Timeline`
@@ -361,7 +360,7 @@ Spec points to implement exactly:
 - [ ] **Step 2:** Run `cargo test -p rayscrl --test rayscrl_golden`. Expected: FAIL.
 - [ ] **Step 3: Implement.** Bless with `SRR_BLESS=1`, then look at every PNG and compare it by
   eye with the port's frame at the same tick (`--part rayscrl --headless --no-audio
-  --dump-dir /home/ew/.cache/srr-scratch/rayscrl/… --dump-frames …`; convert the `.rgb` to PNG
+  --dump-dir DIR --dump-frames …`; convert the `.rgb` to PNG
   for viewing). Smooth at 16:9 should show both spheres whole on the right; at 9:16, the near
   water with a large ring highlight below the original's frame and the fogged water fading to
   black above it; at 1000 the flame and at 1500 the sword, each reflected in both spheres and
@@ -424,5 +423,5 @@ Spec points to implement exactly:
     1.90 s (133); the still scene until the scroll at 9.33 s (654), first ink at 9.69 s (679);
     the flame, then the sword; the fade-out at 28.37 s (1988), black at 29.28 s (2052); the end
     at 29.29 s.
-  - Note in the report that smoothness at 120 Hz is checked by the user on a native desktop.
+  - Note in the report that smoothness at 120 Hz is checked by the reviewer on a native desktop.
 - [ ] **Step 5: Commit:** "rayscrl: the Rayscrl effect, its registry entry and the README".

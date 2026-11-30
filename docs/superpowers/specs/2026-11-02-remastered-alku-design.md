@@ -1,6 +1,6 @@
 # Second Reality Remastered: ALKU
 
-Date: 2026-11-02. Status: approved by controller under the user's autonomy grant. Builds on the foundation spec
+Date: 2026-11-02. Status: implemented. Builds on the foundation spec
 `docs/superpowers/specs/2026-11-01-remastered-plzpart-design.md` (§1 intent and decisions, §2 the
 `Effect` interface as amended, §3 time, music and output, §5 testing, §6 rules). Nothing here
 changes the foundation. Outside the new effect, this adds `srr_music::ALKU_START` and two new
@@ -602,7 +602,7 @@ At most 4 text lines of about 17 glyphs each: the cost is negligible at 4K and �
   bitmaps are weighted by the text palette's brightness and (since round 3, R3-T1) traced to
   vector outlines: area 99.9%, 99.1% of cells within 1/3 (it was: upsampled 8× with Catmull–Rom
   and cut at 0.5, area 98.6%, every cell within 1/3, but the edges waved). The font keeps the original's proportions (a pixel is
-  1 × 0.6). The builder is the shared `crates/srr-text` (controller ruling, superseding
+  1 × 0.6). The builder is the shared `crates/srr-text` (ruling, superseding
   CRED/ENDSCRL's CS3). Cost if wrong: the glyph shapes are reinterpretations at their edges;
   serifs and the logo's 1-pixel strokes are the risk, which the round-trip test bounds.
 - **AK7 — ALKU ends on the landscape at pan 320**, held for ticks 5549–5551. The closing
@@ -615,18 +615,18 @@ At most 4 text lines of about 17 glyphs each: the cost is negligible at 4K and �
 - **AK-M1 — the mirror test uses 1280 − X** (Task 5). X is a position (column c spans
   [c, c + 1)), so mirroring past column 640 takes X to 1280 − X; the plan's 1279 − X was off by
   one. Cost if wrong: none (a test's formula).
-- **AK-M2 — the ground below the band (controller ruling, Task 6).** Smooth continues the painted
+- **AK-M2 — the ground below the band (ruling, Task 6).** Smooth continues the painted
   ice toward the viewer in perspective (§4.2), at the band's last row's brightness, blurring
   with nearness, instead of a per-column constant. Shared, so U2A gets it. Cost if wrong: look
   only.
-- **AK-M2a — the ground's source rows and parallax** (controller ruling, Task 6). The ground
+- **AK-M2a — the ground's source rows and parallax** (ruling, Task 6). The ground
   below the band repeats band rows 122–149 (clean ice), brightness-matched to row 149.
   `landscape_smooth` takes a `centre` argument, the panorama column at the view's centre that the
   ground is magnified about: ALKU 160 + o, U2A 480. The near ground's parallax reaches 3.7× the
   band's at the bottom of 9:16, as a translating viewer would see it. Cost if wrong: the ground's
-  motion reads too fast. Pending the user's motion check of
-  `/home/ew/.cache/srr-scratch/alku-export/alku-smooth-2160x3840-t3000-3100.mp4`.
-- **AK-M2b — the mirror-turn chevron** (controller ruling, Task 6). Where the mirror-repeated
+  motion reads too fast. Pending the reviewer's motion check of
+  `alku-smooth-2160x3840-t3000-3100.mp4`.
+- **AK-M2b — the mirror-turn chevron** (ruling, Task 6). Where the mirror-repeated
   source rows turn (ground rows g = 28 and 56), the ground shows a chevron; it reads as a path
   curving away and is accepted. Cost if wrong: a visible symmetry artefact in 9:16.
 - **AK-S1 — the glyph AA ramp uses the view's pixel scale** (Task 6): α = clamp(0.5 − d/s, 0, 1)

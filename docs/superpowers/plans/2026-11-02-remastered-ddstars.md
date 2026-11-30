@@ -1,6 +1,5 @@
 # Remastered DDSTARS Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add DDSTARS, the hidden starfield, to the player. It plays live and exports, at any
 shape and refresh rate, in `smooth` and `classic` styles, with MUSIC0 from order 70. DDSTARS is a
@@ -33,7 +32,7 @@ port-hash test (the TECHNO ruling; reuse its workspace entry). One new asset.
 **Spec:** `docs/superpowers/specs/2026-11-02-remastered-ddstars-design.md` (drafted in
 `.superpowers/drafts/`). §3 holds every tick and §4 every formula. Read it with this plan.
 
-**Reference implementation:** the faithful port at `/home/ew/workplace/reality/SecondRealityRust`:
+**Reference implementation:** the faithful port (https://github.com/waffleking32/SecondRealityRust):
 - `bins/secondreality/src/parts/ddstars.rs`:
   - `Lcg`, `muldiv_tables`, `project`, `star_planes`, `fade_palette`;
   - `Ddstars::{initial_stars, star_pass, risetext, blit, advance}`;
@@ -53,8 +52,8 @@ wins. Fix the test, and say so in the commit message. Every value below was meas
 
 ## Global Constraints
 
-- **Repo:** `/home/ew/workplace/reality/SecondRealityRemastered`, on branch `main`, remote
-  `origin` (private). Push, merge and tag only with the user's explicit go-ahead.
+- **Repo:** this repository, on branch `main`, remote
+  `origin`. Push, merge and tag only with the maintainer's explicit go-ahead.
 - **Git dependencies:** `{ git = "https://github.com/waffleking32/SecondRealityRust", tag = "v2026-10-31.0" }`
   for `sr-audio`, `sr-assets` and `sr-engine`. Use HTTPS, so CI needs no SSH key.
 - **Versions:** pin every direct dependency with `=x.y.z` in `[workspace.dependencies]`, and
@@ -474,6 +473,6 @@ What the shaders do (spec §4.7, §4.8):
     for each. If any is above 8.33 ms (under 120 fps) on this host, say so in the report, with
     the compute and draw split if you can get it.
   - The fade should be done by 0.5 s, the first text line should rise out of the slot at about 21 s (tick 1469), and the end should
-    come at 73.77 s, on the music's loop seam. Smoothness at 120 Hz is checked by the user on a
+    come at 73.77 s, on the music's loop seam. Smoothness at 120 Hz is checked by the reviewer on a
     native desktop; note that in the report.
 - [ ] **Step 5: Commit:** "ddstars: the Ddstars effect, MUSIC0 and its registry entry".

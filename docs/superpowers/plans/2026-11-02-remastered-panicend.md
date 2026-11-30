@@ -1,6 +1,5 @@
 # Remastered PANICEND Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add PANICEND, the fake ending, to the player, live and exported, at any shape and refresh
 rate, in `smooth` and `classic` styles, with the demo's music. TECHNO's troll collapses into a
@@ -24,7 +23,7 @@ dev-dependency.
 **Spec:** `docs/superpowers/specs/2026-11-02-remastered-panicend-design.md` (drafted in
 `.superpowers/drafts/`). §3 holds every tick and §4 every formula. Read it with this plan.
 
-**Reference implementation:** the faithful port at `/home/ew/workplace/reality/SecondRealityRust`:
+**Reference implementation:** the faithful port (https://github.com/waffleking32/SecondRealityRust):
 - `bins/secondreality/src/parts/panicend.rs`;
 - `shell/idle.rs` (`CueWait`);
 - `docs/fidelity/panicend.md`.
@@ -45,8 +44,8 @@ PANICEND's tick k is block index 8770 + k. A Python model of the port's loops, s
 
 ## Global Constraints
 
-- **Repo:** `/home/ew/workplace/reality/SecondRealityRemastered`, on branch `main`, remote
-  `origin` (private). Push, merge and tag only with the user's explicit go-ahead.
+- **Repo:** this repository, on branch `main`, remote
+  `origin`. Push, merge and tag only with the maintainer's explicit go-ahead.
 - **Git dependencies:** `{ git = "https://github.com/waffleking32/SecondRealityRust", tag = "v2026-10-31.0" }`
   for `sr-audio`, `sr-assets` and `sr-engine`, over HTTPS.
 - **Versions:** pin every direct dependency with `=x.y.z` in `[workspace.dependencies]`, and
@@ -363,7 +362,7 @@ times as possible:
   Expected: FAIL.
 - [ ] **Step 3: Implement.** Bless with `SRR_BLESS=1`.
   - Read every PNG. Compare each by eye with the port's block-2 frame at that tick
-    (`--dump-frames 8771,8774,8800,8831` into `/home/ew/.cache/srr-scratch/panicend`, never
+    (`--dump-frames 8771,8774,8800,8831` into a scratch folder, never
     `/tmp`).
   - Tune the glow constants at most once. Put the final values in the commit message.
 - [ ] **Step 4:** Update `README.md`:
@@ -380,7 +379,7 @@ times as possible:
     - Check with `ffprobe` that the duration is about 6.45 s (452 ticks).
     - Extract frames at 0.10 s and 0.95 s with ffmpeg and read them.
   - Determinism: run `--frames` twice into two directories under
-    `/home/ew/.cache/srr-scratch/panicend`, with `SRR_EXPORT_LIMIT=1 … --size 320x180 --fps 120`.
+    a scratch folder, with `SRR_EXPORT_LIMIT=1 … --size 320x180 --fps 120`.
     The PNGs must be byte-equal.
   - These should be seen landing:
     - the collapse to a line by 0.19 s (tick 13);
@@ -388,5 +387,5 @@ times as possible:
     - the dot at 0.87 s (61);
     - the pulse's end at 1.71 s (120);
     - the end at 6.45 s (452), in the full export.
-  - Note in the report that smoothness at 120 Hz is checked by the user on a native desktop.
+  - Note in the report that smoothness at 120 Hz is checked by the reviewer on a native desktop.
 - [ ] **Step 6: Commit:** "panicend: the pass, the Panicend effect, its registry entry and the README".

@@ -1,6 +1,5 @@
 # Remastered 3DSINFLD Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add 3DSINFLD to the player, live and exported, at any shape and refresh rate, in
 `smooth` and `classic` styles, on the original's music cues. 3DSINFLD is a low flight over a
@@ -29,7 +28,7 @@ port-hash test (the TECHNO ruling; reuse its workspace entry). Two new assets.
 **Spec:** `docs/superpowers/specs/2026-11-02-remastered-3dsinfld-design.md` (drafted in
 `.superpowers/drafts/`). §3 holds every tick and §4 every formula. Read it with this plan.
 
-**Reference implementation:** the faithful port at `/home/ew/workplace/reality/SecondRealityRust`:
+**Reference implementation:** the faithful port (https://github.com/waffleking32/SecondRealityRust):
 - `bins/secondreality/src/parts/coman.rs` (`wflip`, `zwave`, `labels`, `palette`, `wave_word`,
   `add32`, `adc_ax`, `adc_ecx`, `theloop`, `docol`, `Coman::render`, `Coman::iteration`, and the
   tests);
@@ -46,8 +45,8 @@ wins. Fix the test, and say so in the commit message. Every value below was meas
 
 ## Global Constraints
 
-- **Repo:** `/home/ew/workplace/reality/SecondRealityRemastered`, on branch `main`, remote
-  `origin` (private). Push, merge and tag only with the user's explicit go-ahead.
+- **Repo:** this repository, on branch `main`, remote
+  `origin`. Push, merge and tag only with the maintainer's explicit go-ahead.
 - **Git dependencies:** `{ git = "https://github.com/waffleking32/SecondRealityRust", tag = "v2026-10-31.0" }`
   for `sr-audio`, `sr-assets` and `sr-engine`. Use HTTPS, so CI needs no SSH key.
 - **Versions:** pin every direct dependency with `=x.y.z` in `[workspace.dependencies]`, and
@@ -429,6 +428,6 @@ What the shaders do (spec §4.3, §4.6, §4.8):
   - `SRR_EXPORT_LIMIT=5 cargo run --release -p remastered -- --part 3dsinfld --export out/3dsinfld.mp4 --size 3840x2160 --fps 120`,
     and a 2160x3840 one; extract one frame of each with ffmpeg and read it.
   - The terrain should be fully up at 2.34 s, start sinking at 26.2 s and be gone by 27.8 s,
-    with the music's order-96 tail. Smoothness at 120 Hz is checked by the user on a native
+    with the music's order-96 tail. Smoothness at 120 Hz is checked by the reviewer on a native
     desktop; note that in the report.
 - [ ] **Step 5: Commit:** "sinfld: the Sinfld effect and its registry entry".

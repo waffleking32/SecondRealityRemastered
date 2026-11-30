@@ -1,6 +1,5 @@
 # Remastered TECHNO Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add TECHNO to the player, live and exported, at any shape and refresh rate, in `smooth`
 and `classic` styles, on the original's music cues. TECHNO is the interference rings, the white
@@ -26,7 +25,7 @@ The effect stays a pure function of `Time` and `Framing`. Every replay runs once
 **Spec:** `docs/superpowers/specs/2026-11-02-remastered-techno-design.md` (drafted in
 `.superpowers/drafts/`). §3 holds every tick and §4 every formula. Read it with this plan.
 
-**Reference implementation:** the faithful port at `/home/ew/workplace/reality/SecondRealityRust`:
+**Reference implementation:** the faithful port (https://github.com/waffleking32/SecondRealityRust):
 - `bins/secondreality/src/parts/techno/`: `mod.rs`, `interference.rs`, `bars.rs`, `boxes.rs`,
   `tables.rs`, `troll.rs`;
 - `parts/sin1024.rs`.
@@ -42,8 +41,8 @@ ring indices match with 0 differing pixels, and the troll's shift at all 103 tic
 
 ## Global Constraints
 
-- **Repo:** `/home/ew/workplace/reality/SecondRealityRemastered`, on branch `main`, remote
-  `origin` (private). Push, merge and tag only with the user's explicit go-ahead.
+- **Repo:** this repository, on branch `main`, remote
+  `origin`. Push, merge and tag only with the maintainer's explicit go-ahead.
 - **Git dependencies:** `{ git = "https://github.com/waffleking32/SecondRealityRust", tag = "v2026-10-31.0" }`
   for `sr-audio`, `sr-assets` and `sr-engine`. Use HTTPS, so CI needs no SSH key.
 - **Versions:** pin every direct dependency with `=x.y.z` in `[workspace.dependencies]`, and
@@ -527,5 +526,5 @@ branch:
     - the bars' first pink pulse at 20.9 s (1465);
     - the troll's slide at 49.2 s (3445);
     - the end at 56.62 s.
-  - Note in the report that smoothness at 120 Hz is checked by the user on a native desktop.
+  - Note in the report that smoothness at 120 Hz is checked by the reviewer on a native desktop.
 - [ ] **Step 5: Commit:** "techno: the Techno effect and its registry entry".

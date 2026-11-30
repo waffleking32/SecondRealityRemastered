@@ -1,6 +1,6 @@
 # Second Reality Remastered: foundation and PLZPART
 
-Date: 2026-11-01. Status: approved in brainstorming, awaiting spec review.
+Date: 2026-11-01. Status: implemented.
 
 ## 1. Intent
 
@@ -9,7 +9,7 @@ natively at up to 4K and at the display's refresh rate (≥ 120 fps), in widescr
 portrait (9:16, for Shorts) shapes, on Windows, Linux and macOS. The music is the 48 kHz
 "enhanced" renderer of the faithful port, unchanged.
 
-What the user said:
+What the reviewer said:
 
 - New git repository; any libraries allowed; all three platforms.
 - Start with the algorithmic effects; skip the artwork-heavy parts for now.
@@ -51,7 +51,7 @@ and audio changes. Each later effect gets its own short spec built on this found
 
 ## 2. Architecture
 
-A Cargo workspace at `/home/ew/workplace/reality/SecondRealityRemastered`.
+A Cargo workspace (this repository).
 
 | unit | purpose | depends on |
 |---|---|---|
@@ -62,7 +62,7 @@ A Cargo workspace at `/home/ew/workplace/reality/SecondRealityRemastered`.
 | `bins/remastered` | the player: menu, CLI, window loop, export to ffmpeg, embedded assets | all of the above, winit |
 
 Pinned versions (exact in `Cargo.lock`): wgpu 30.0.x, winit 0.30.13, cpal 0.18.x, pollster;
-`sr-audio`/`sr-assets`/`sr-engine` from `git@github.com:waffleking32/SecondRealityRust.git` at tag
+`sr-audio`/`sr-assets`/`sr-engine` from `https://github.com/waffleking32/SecondRealityRust` at tag
 `v2026-10-31.0`. Other crates (clap, anyhow, etc.) are allowed as needed.
 
 ### The `Effect` interface
@@ -348,5 +348,5 @@ Reference: the port's `bins/secondreality/src/parts/plzpart/`, `wiki/PLZPART.md`
   headless GPU rendering and export. If Dozen proves unusable, a Windows toolchain is the
   fallback.
 - **CLAUDE.md** records the gate (tests, clippy in debug and release, goldens), no spin-waits,
-  one build at a time, and that merges, pushes and tags need the user's explicit go-ahead.
+  one build at a time, and that merges, pushes and tags need the maintainer's explicit go-ahead.
 - **GitHub:** `waffleking32/SecondRealityRemastered`, private.

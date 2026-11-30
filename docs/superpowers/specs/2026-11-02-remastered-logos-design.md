@@ -1,6 +1,6 @@
 # Second Reality Remastered: BEGLOGO, JPLOGO and ENDLOGO
 
-Date: 2026-11-02. Status: implemented (branch `remaster-logos`, 2026-11-02; approved by controller under the user's autonomy grant). Builds on the foundation spec
+Date: 2026-11-02. Status: implemented (branch `remaster-logos`, 2026-11-02). Builds on the foundation spec
 `docs/superpowers/specs/2026-11-01-remastered-plzpart-design.md` (§1 intent and decisions, §2 the
 `Effect` interface and lifecycle amendment, §3 time, music and output, §5 testing, §6 rules).
 Nothing here changes the foundation. Outside the new crate the changes are three
@@ -94,7 +94,7 @@ All rows were **measured on 2026-11-02** from the port's release binary:
 
 ```
 secondreality --part <name> | --block <n>  --headless --no-audio \
-    --dump-dir ~/.cache/srr-scratch/logos/… --dump-frames … --positions …
+    --dump-dir DIR --dump-frames … --positions …
 ```
 
 from the per-tick CSV and the dumped `.idx`/`.rgb` frames, with Python models of the source's
@@ -267,7 +267,7 @@ ticks 109–444, at most 925 pixels (tick 210). The hold is unaffected.
   pictures, reproduce the port's `.rgb` dumps byte for byte at every tick listed in §3.1 and §3.2.
 - `jpcheck.py`: the spring, interpolation, entry and `doit` with the guard and `zoom_row`
   reproduce all 31 dumped `.idx` frames (ticks 0–786).
-- Scripts and dumps: `~/.cache/srr-scratch/logos/{py,beg,begk,b1,b1k,b4k,b3,b3e,jp,end}`.
+- Scripts and dumps: a scratch folder.
 
 ## 4. The remaster
 
@@ -351,7 +351,7 @@ All three originals are 320×400 screens at 4:3, so a row is 0.6 units and the s
 
 Smooth ENDLOGO draws its two hex nuts as geometry instead of the picture (`nuts.rs`,
 `nuts_pass.rs`, `nuts.wgsl`). Review round 4 built them behind `--experiment endlogo-3d`
-(ruling R4-E1); rounds 5 and 6 refined them (R5-E1, R6-E1); the owner approved them on
+(ruling R4-E1); rounds 5 and 6 refined them (R5-E1, R6-E1); the reviewer approved them on
 2026-11-28 ("Looks good! Let's use the new 3d nut scene."), and ruling R7-E1 made them smooth's
 ENDLOGO and retired the switch. `Logo::endlogo(Style::Smooth)` builds only the nuts' pass (no
 picture, no timeline, no enhancer); classic builds only the picture pass and is the picture
@@ -654,7 +654,7 @@ has its own resources, §4.4.1).
   mapping, at 0.7 saturation and 0.2 display brightness, in every shape, because the black
   stage (43.8% of the height in 9:16 for 4.6 s, 28% each side in 16:9) is a bar under the
   binding no-bars rule. **Classic keeps the original's black stage** (the TC6 precedent),
-  **flagged for the user's look check**. Cost if wrong: smooth no longer shows the original's
+  **flagged for the reviewer's look check**. Cost if wrong: smooth no longer shows the original's
   black stage.
 - **JL-M3 — in 16:9 the jelly's flight above row 0 leaves the output** (§4.1): the original
   frame's own composition, not a crop of it. Cost: look only.

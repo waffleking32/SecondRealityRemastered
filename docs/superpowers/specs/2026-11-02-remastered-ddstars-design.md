@@ -1,6 +1,6 @@
 # Second Reality Remastered: DDSTARS
 
-Date: 2026-11-02. Status: implemented (branch `remaster-ddstars`, 2026-11-02; approved by controller under the user's autonomy grant). Builds on the foundation spec
+Date: 2026-11-02. Status: implemented (branch `remaster-ddstars`, 2026-11-02). Builds on the foundation spec
 `docs/superpowers/specs/2026-11-01-remastered-plzpart-design.md` (§1 intent and decisions, §2 the
 `Effect` interface and its amended lifecycle, §3 time, music and output, §5 testing, §6 rules).
 Nothing here changes the foundation.

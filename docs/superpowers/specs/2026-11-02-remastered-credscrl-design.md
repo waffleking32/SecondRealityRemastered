@@ -1,6 +1,6 @@
 # Second Reality Remastered: CRED and ENDSCRL
 
-Date: 2026-11-02. Status: implemented (branch `remaster-credscrl`), approved by controller under the user's autonomy grant. Builds on the foundation spec
+Date: 2026-11-02. Status: implemented (branch `remaster-credscrl`). Builds on the foundation spec
 `docs/superpowers/specs/2026-11-01-remastered-plzpart-design.md` (§1 intent and decisions, §2 the
 `Effect` interface and lifecycle amendment, §3 time, music and output, §5 testing, §6 rules).
 The new crate depends on `crates/srr-text`, the shared glyph distance-field builder that ALKU
@@ -128,7 +128,7 @@ The port is the reference for the maths, timing and data, and it wins over any n
 All rows were **measured on 2026-11-02** from the port's release binary:
 
 ```
-secondreality --block 4 --headless --dump-dir ~/.cache/srr-scratch/credscrl/b4 \
+secondreality --block 4 --headless --dump-dir DIR \
     --dump-frames … --positions …/pos.csv --sound-quality enhanced --audio-dump …/audio.wav
 ```
 
@@ -382,7 +382,7 @@ part needs it:
   640×400 `.idx` frames at every tick of the §3.2 table. Ticks 0 and 1 are the 320×200 black
   frames.
 - `sdfcheck.py` measures §4.4's distance-field masks.
-- The scripts and dumps are in `~/.cache/srr-scratch/credscrl/{py,b4,b4x,b5}`.
+- The scripts and dumps are in a scratch folder.
 
 ## 4. The remaster
 
@@ -402,7 +402,7 @@ part needs it:
 - `pass` and `credscrl.wgsl`: the composite pass, the glyph pass and their resources.
 - `effect`: `Cred` and `Endscrl`, each `impl Effect<Gpu>`.
 
-The distance fields are built by `crates/srr-text` (ruling CS3, the controller's): ALKU creates
+The distance fields are built by `crates/srr-text` (ruling CS3): ALKU creates
 it and `credscrl` consumes it unchanged. It is GPU-free; `credscrl` does the upload and the
 pass.
 
@@ -768,7 +768,7 @@ Resources:
 - **CS2 — the port's timing:** 363-tick screens (the release's are 3–4 frames longer, A11). Cost if
   wrong: CRED ends about 80 ticks earlier than the release's, and ENDSCRL's music is the port's
   chain's, not the release's.
-- **CS3 (controller's ruling) — the glyph distance fields come from the shared
+- **CS3 (ruling) — the glyph distance fields come from the shared
   `crates/srr-text`**, created by ALKU (implemented first) with its AK6 method; `credscrl`
   supplies the coverage and pixel size and consumes the atlas unchanged. Cost if wrong: ALKU's
   and these fonts' needs are coupled through one API.
@@ -791,7 +791,7 @@ Resources:
   - Confirmed at implementation: the black is the scroller's own text field, not bars. The
     original 4:3 frame's own row bands (paragraph gaps, up to 71%) and side margins (15.6% mean)
     match the remaster's; 16:9 adds about 15% black at each side; 9:16 has fewer bands than the
-    original. Nothing is added. Cost if wrong: 16:9 shows about 15% side black (the user's look
+    original. Nothing is added. Cost if wrong: 16:9 shows about 15% side black (the reviewer's look
     check).
 - **CR-M1 — smooth CRED gets the ambient backdrop** (§4.2; JPLOGO's JL-M2: σ 14 blur, cover,
   70% saturation, gain 0.2 up to 0.5 for the night screens 0 and 12, faded with the picture's

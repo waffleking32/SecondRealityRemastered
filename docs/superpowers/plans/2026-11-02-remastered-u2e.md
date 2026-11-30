@@ -1,6 +1,5 @@
 # Remastered U2E Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add U2E, the city flight, to the player, live and exported, at any shape and refresh
 rate, in `smooth` and `classic` styles, on the original's music cues. The part has four stages:
@@ -32,7 +31,7 @@ The effect stays a pure function of `Time` and `Framing`. The replay runs once, 
 `.superpowers/drafts/`). §3 holds every tick, §4 every rule, §5 the oracle hashes. Read it with
 this plan.
 
-**Reference implementation:** the faithful port at `/home/ew/workplace/reality/SecondRealityRust`:
+**Reference implementation:** the faithful port (https://github.com/waffleking32/SecondRealityRust):
 - `bins/secondreality/src/parts/u2e.rs`;
 - `parts/visu/{mod.rs,math.rs,draw.rs}`;
 - `crates/sr-assets/src/visu.rs`.
@@ -50,8 +49,8 @@ wins. Fix the test, and say so in the commit message. Every value below was meas
 
 ## Global Constraints
 
-- **Repo:** `/home/ew/workplace/reality/SecondRealityRemastered`, on branch `main`, remote
-  `origin` (private). Push, merge and tag only with the user's explicit go-ahead.
+- **Repo:** this repository, on branch `main`, remote
+  `origin`. Push, merge and tag only with the maintainer's explicit go-ahead.
 - **Git dependencies:** `{ git = "https://github.com/waffleking32/SecondRealityRust", tag = "v2026-10-31.0" }`
   for `sr-audio`, `sr-assets` and `sr-engine`. Use HTTPS, so CI needs no SSH key.
 - **Versions:** pin every direct dependency with `=x.y.z` in `[workspace.dependencies]`, and
@@ -490,7 +489,7 @@ const U2E_ANCHORS: [(i64, (u8, u8)); 13] = [
     and a 2160x3840 one, with `SRR_EXPORT_LIMIT=60` for the end. Extract and read a frame near
     5 s and one near 53 s from each with ffmpeg.
   - These should be heard on their cues: the music gate and the first wall (4.0 s), and the fade
-    to white (55.4–55.6 s). Smoothness at 120 Hz is checked by the user on a native desktop;
+    to white (55.4–55.6 s). Smoothness at 120 Hz is checked by the reviewer on a native desktop;
     note that in the report.
 - [ ] **Step 5: Commit:** "u2e: the U2e effect and its registry entry".
 

@@ -1,6 +1,6 @@
 # Second Reality Remastered: 3DSINFLD
 
-Date: 2026-11-02. Status: implemented (branch `remaster-3dsinfld`, 2026-11-02; approved by controller under the user's autonomy grant); smooth's palette (§4.7) and the light's slope (§4.6) revised 2026-11-19, review round 3. Builds on the foundation spec
+Date: 2026-11-02. Status: implemented (branch `remaster-3dsinfld`, 2026-11-02); smooth's palette (§4.7) and the light's slope (§4.6) revised 2026-11-19, review round 3. Builds on the foundation spec
 `docs/superpowers/specs/2026-11-01-remastered-plzpart-design.md` (§1 intent and decisions, §2 the
 `Effect` interface, §3 time, music and output, §5 testing, §6 rules). Nothing here changes the
 foundation. The only change outside the new effect is a new constant, `srr_music::SINFLD_START`.
@@ -370,7 +370,7 @@ entries 0–127; review round 3). The integer formula has five truncating divisi
 its ramps as stairs: over entries 14–127, 91, 84 and 73 of the 113 neighbouring pairs (R, G, B)
 are equal, and the others step by up to 2, 3 and 2. Smooth interpolates between entries, so a
 stair is drawn as a flat band and then a steep one: the contour bands of the first smooth build
-(the user: "the same color banding issues that were fixed in PLZPART"). As PLZPART's `ease` does,
+(the request: "the same color banding issues that were fixed in PLZPART"). As PLZPART's `ease` does,
 each division is made real and centred on what its truncation dropped on average, so the entries
 stay on the original's:
 

@@ -1,6 +1,5 @@
 # Picture Enhancer Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Every smooth-style picture (BEGLOGO, ENDLOGO, JPLOGO, the troll, the LENS face, HOI, the
 21 CRED screens, HILLBACK, the PAM frames) goes through one shared GPU enhancer that traces real
@@ -22,7 +21,7 @@ No new dependencies.
 **Spec:** `docs/superpowers/specs/2026-11-09-picture-enhancer-design.md`. Read it with this plan;
 §3 holds the algorithm, §4 the API and each effect's adoption, §5 the art convention, §7 the
 tests. The xBR level-2 reference (MIT, Hyllian) is at
-`/home/ew/.cache/srr-scratch/lic/xbr-lv2-standalone.slang` (fetched 2026-11-09 from libretro's
+`xbr-lv2-standalone.slang` (fetched 2026-11-09 from libretro's
 `slang-shaders`, `edge-smoothing/xbr/shaders/xbr-lv2-standalone.slang`).
 
 **Spec amendments.** Surveying the seven crates (2026-11-09) found facts the spec did not have.
@@ -66,9 +65,9 @@ Task 1 writes these into the spec as §9 "Amendments" (A1–A9); every later tas
 
 ## Global Constraints
 
-- **Repo:** `/home/ew/workplace/reality/SecondRealityRemastered`, work on branch
+- **Repo:** this repository, work on branch
   `picture-enhancer` (off `main`; `menu-fit` is a separate unmerged branch). Push, merge and tag
-  only with the user's explicit go-ahead.
+  only with the maintainer's explicit go-ahead.
 - **Versions:** pin every direct dependency with `=x.y.z` in `[workspace.dependencies]`; commit
   `Cargo.lock`. This plan adds no new dependency.
 - **Never spin-wait.** Block on vsync, channels, condvars or `device.poll(Wait)`.
@@ -76,10 +75,7 @@ Task 1 writes these into the spec as §9 "Amendments" (A1–A9); every later tas
 - **Gate before each code commit:** `cargo test --workspace` (0 failures, 0 warnings);
   `cargo clippy --workspace --all-targets -- -D warnings`, and again with `--release`;
   `cargo fmt`.
-- **Commit trailer:** the session's attribution lines, currently
-  `Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>` and
-  `Claude-Session: https://claude.ai/code/session_015XMfwA3GnCpjTTBnuWNyhd` (CLAUDE.md still
-  names Opus 5.5; tell the user rather than edit it).
+- **Commit trailer:** the session's attribution lines.
 - **GPU tests:** `srr_gpu::require_adapter()`; with none, print `skipped: no adapter` and return
   unless `SRR_REQUIRE_GPU=1`. Locally Mesa Dozen on the RTX 3090; CI lavapipe 26.2.6.
 - **Goldens:** PNGs under `tests/golden/`; `SRR_BLESS=1` rewrites; pass when ≤ 0.5 % of pixels
@@ -87,7 +83,7 @@ Task 1 writes these into the spec as §9 "Amendments" (A1–A9); every later tas
   one commit per effect, **after Task 6's tuning pass**; classic goldens never change.
 - **Classic byte-identity tests** (listed per task) pass unchanged. `git diff` on classic-only
   code is empty apart from shared-function renames.
-- **Scratch:** big dumps go to `/home/ew/.cache/srr-scratch/picture-enhancer/`, never `/tmp`.
+- **Scratch:** big dumps go to a scratch folder, never `/tmp`.
 - **Licences:** our WGSL credits Hyllian's xBR-lv2 (MIT) in `enhance.wgsl`'s header; nothing from
   `xbrz-rs`/`xbrz-cli` (GPL-3) is linked or copied.
 
@@ -487,15 +483,14 @@ pub mod art {
 
 - [ ] **Step 1: Write the tool** (no tests beyond `cargo clippy`; it is a dev tool). Its exit
   code is non-zero without an adapter.
-- [ ] **Step 2: Run it** to `/home/ew/.cache/srr-scratch/picture-enhancer/review-1/`. Make
+- [ ] **Step 2: Run it** to a scratch folder. Make
   1:1 crops (600×600) of: BEGLOGO's lettering and a shaded area, the troll's face, the LENS face's
   cheek, HOI's trees, CRED-01 (the dithered one), the cube (JPLOGO), HILLBACK's leaves, PAM-20.
   Controller reviews before/after pairs for: contour rings on shading (T_LO too low), blurred
   lettering (T_HI too high), surviving terraces (SIGMA_C too small), smeared contours (SIGMA_C
   too large), checker residue.
-- [ ] **Step 3: Send the user the pairs** (SendUserFile, one montage per picture, before left,
-  after right) with the chosen constants; proceed on the controller's judgment (the user is on
-  the Windows build later, §7.5). Any change to `tuning` re-runs Task 4's tests.
+- [ ] **Step 3: Send the reviewer the pairs** (SendUserFile, one montage per picture, before left,
+  after right) with the chosen constants; proceed (the Windows build is checked later, §7.5). Any change to `tuning` re-runs Task 4's tests.
 - [ ] **Step 4: Freeze** the constants: write the final values into spec §3.5 and commit
   `picture-review tool; tuning pass: T_LO=…, T_HI=…, SIGMA_C=…, SIGMA_S=…` (values in the
   message). From here on the goldens may be re-blessed.
@@ -574,7 +569,7 @@ Decisions:
 - [ ] **Step 4: Run `cargo test -p logos`**: the smooth goldens fail by design; everything else
   passes (classic: `classic_cells_are_the_cpu_model`, `*-classic-*`, `fade.rs` and `jelly.rs`
   hashes). `golden::check` writes each failing frame to `std::env::temp_dir()` as
-  `srr-<name>.actual.png`; copy the 22 to `/home/ew/.cache/srr-scratch/picture-enhancer/logos/`
+  `srr-<name>.actual.png`; copy the 22 to a scratch folder
   and look at BEGLOGO-171 and JPLOGO-235 at 320×180 for the outside colour and the border.
 - [ ] **Step 5: Gate and commit the code**: `logos: smooth pictures through srr-picture`.
 - [ ] **Step 6: Re-bless** `SRR_BLESS=1 cargo test -p logos --test logos_golden
@@ -883,7 +878,7 @@ Decisions:
 
 - [ ] **Step 1: Performance (§7.4).** Build `main`'s player first: `git switch main`,
   `cargo build --release -p remastered`, copy `target/release/remastered` to
-  `/home/ew/.cache/srr-scratch/picture-enhancer/main-bin/`, `git switch picture-enhancer`, build
+  a scratch folder, `git switch picture-enhancer`, build
   again (no worktrees; one build at a time). With each binary export MNTSCRL and PAM smooth at
   3840×2160, 120 fps, `SRR_EXPORT_LIMIT=10`, `--frames` into the scratch dir, and record the
   frames per second each reports. The branch must be within 5 % of `main`; record both numbers
@@ -895,6 +890,6 @@ Decisions:
   reported with their share, not re-blessed on lavapipe.
 - [ ] **Step 4: Docs and gate.** README, rulings, memory. Gate. Commit
   `picture enhancer: README, rulings, performance record`.
-- [ ] **Step 5: Hand-off.** Report to the user: the branch is ready for the Windows hand check
+- [ ] **Step 5: Hand-off.** Report to the request: the branch is ready for the Windows hand check
   (§7.5), with the before/after montages from Task 6 and the performance numbers; wait for the
   go-ahead before merging to `main` or pushing.

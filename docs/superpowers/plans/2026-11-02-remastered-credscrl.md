@@ -1,6 +1,5 @@
 # Remastered CRED and ENDSCRL Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add the demo's last two parts to the player, live and exported, at any shape and refresh
 rate, in `smooth` and `classic`, on the demo's music:
@@ -48,7 +47,7 @@ No new external dependencies. `credscrl` depends on `crates/srr-text`, which ALK
 
 Read it with this plan.
 
-**Reference implementation:** the faithful port at `/home/ew/workplace/reality/SecondRealityRust`.
+**Reference implementation:** the faithful port (https://github.com/waffleking32/SecondRealityRust).
 
 - `bins/secondreality/src/parts/cred.rs` and `endscrl.rs`;
 - `shell/sequence.rs` (`EXIT_FADE_TICKS`, `EXIT_BLANK_TICKS`, `music_after_tick`);
@@ -65,13 +64,12 @@ Every value below was measured on 2026-11-02 in one of two ways:
 - from the port's release binary: `--block 4` and `--block 5`, `--headless --dump-frames …
   --positions … --sound-quality enhanced --audio-dump …`;
 - from Python models that reproduce its dumps byte for byte:
-  `~/.cache/srr-scratch/credscrl/py/{credmodel,scrlmodel,sdfcheck}.py`. They read
+  a scratch folder. They read
   `SecondRealityRust/out/release-images/{CRED,ENDSCRL}.img`.
 
 ## Global Constraints
 
-- **Repo:** `/home/ew/workplace/reality/SecondRealityRemastered`, branch `main`, remote `origin`
-  (private). Push, merge and tag only with the user's explicit go-ahead.
+- **Repo:** this repository, branch `main`, remote `origin`. Push, merge and tag only with the maintainer's explicit go-ahead.
 - **Git dependencies:** `{ git = "https://github.com/waffleking32/SecondRealityRust", tag = "v2026-10-31.0" }`
   for `sr-audio`, `sr-assets`, `sr-engine` (HTTPS).
 - **Versions:** pin every direct dependency with `=x.y.z` in `[workspace.dependencies]`; commit
@@ -560,7 +558,7 @@ fn only_endscrl_fades() {
       103–303); screen 2 from 5.18 s (363); end 108.77 s.
     - ENDSCRL: the first line enters at 0.04 s (tick 3); "Second Reality" leaves the top at
       318.91 s (22,351); the `%` at 327.70 s; end 328.91 s.
-  - Note in the report that smoothness at 120 Hz is checked by the user on a native desktop.
+  - Note in the report that smoothness at 120 Hz is checked by the reviewer on a native desktop.
 - [ ] **Step 5: Commit:** "credscrl: the CRED and ENDSCRL effects and their registry entries".
 
 ### Task 8: README, spec and rulings

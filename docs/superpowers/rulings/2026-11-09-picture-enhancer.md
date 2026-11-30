@@ -31,7 +31,7 @@
 - Ruling: stair test ideal crossings are 12.5 (row 14) and 20.5 (row 22), the staircase midline y = x + ½, not the plan's 14.5/22.5; corner check (12,15) added — cost if wrong: none (geometry, verified by nearest-neighbour bound).
 - Ruling: perf unit gate is 3 ms release / 6 ms debug on non-llvmpipe, 50/100 ms on llvmpipe (wall-clock including CPU encoding of 12 passes on WSL2 Dozen; measured 2.05 ms release, 3.71 ms debug); spec §7.4's "2 ms" is superseded by this; the export-fps-within-5 % check below is the binding gate — cost if wrong: a slower-than-spec run passes the unit gate; the fps check catches it.
 - Ruling: production tuning stays constants; `Enhancer::with_tuning(&Tuning)` added so the review tool can compare variants (σ_S 1.4 vs 1.0, σ_C 0.05 vs 0.035) — cost if wrong: one small public API surface nobody else uses.
-- Ruling: tuning frozen (below) — cost if wrong: gradients with 3 colours per 5×5 keep their steps; stars/stipple crispness is a look the user may reject (would need a speckle rule, a follow-up).
+- Ruling: tuning frozen (below) — cost if wrong: gradients with 3 colours per 5×5 keep their steps; stars/stipple crispness is a look the reviewer may reject (would need a speckle rule, a follow-up).
 - Ruling: Task 15 — PANICEND adopts the enhancer for the un-squeezed troll with its per-tick faded palette (entry 0 → flash white), squeeze box averages untouched, art fade per PE1 without the index-0 flash — cost if wrong: one more per-tick re-run effect; if the hand-off still differs beyond 0.5 %, the LOD/clamp conventions of the two shaders differ and must be aligned.
 - Ruling: the plan double-counted the canvas scale (`canvas_lod` already returns 2× levels and `landscape_canvas_at` added +1); the LOD passes through unchanged — cost if wrong: none (A8: the uniform carries the texture's own levels).
 - Ruling: the AK-M2 ground blur floor (`LANDSCAPE_GROUND_BLUR·magnified`) now counts 2× levels, so the near ground is one 1× level sharper — accepted as "the enhancement reaches the ground" — cost if wrong: slightly crisper near ice than the original tuning.
@@ -55,11 +55,11 @@
 - Workspace tests on Dozen: 891 passed, 0 failed; the no-bars tests `smooth_cred_has_no_bars`, `smooth_portrait_has_sky_not_bars` and `portrait_recomposes` ran and passed.
 - Lavapipe pass (`VK_ICD_FILENAMES=…lvp_icd.json SRR_REQUIRE_GPU=1 cargo test --workspace`): 891 passed, 0 failed with `SRR_REQUIRE_GPU=1`; every golden holds within 0.5 % on lavapipe, none re-blessed.
 
-## Looks left to the user's judgement
+## Looks left to the reviewer's judgement
 
 - Stars become crisp dots (single-pixel dots are kept sharp, not blurred).
 - BEGLOGO's stippled airbrush shading reads harder.
 
 ## Minors deferred
 
-- Minor: the Windows hand check (§7.5) is the user's, with the Task 6 before/after montages.
+- Minor: the Windows hand check (§7.5) is the reviewer's, with the Task 6 before/after montages.

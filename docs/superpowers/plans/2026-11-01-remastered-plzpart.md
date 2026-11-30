@@ -1,6 +1,5 @@
 # Remastered Foundation and PLZPART Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** A cross-platform player that renders a remastered PLZPART live, at any refresh rate and screen
 shape, and exports it to 4K/120 fps video with the original music.
@@ -24,7 +23,7 @@ Effects are pure functions of `Time` and `Framing`.
 **Spec:** `docs/superpowers/specs/2026-11-01-remastered-plzpart-design.md`. Read it with this plan: §4
 holds every PLZPART number.
 
-**Reference implementation:** the faithful port at `/home/ew/workplace/reality/SecondRealityRust`,
+**Reference implementation:** the faithful port (https://github.com/waffleking32/SecondRealityRust),
 under `bins/secondreality/src/parts/plzpart/` (`tables.rs`, `plasma.rs`, `copper.rs`, `cube.rs`,
 `raster.rs`, `release.rs`). The port is MIT-licensed and by the same author, so CPU-side code and
 unit tests may be adapted from it. Note in each file which port file it comes from.
@@ -35,8 +34,8 @@ commit message.
 
 ## Global Constraints
 
-- **Repo:** `/home/ew/workplace/reality/SecondRealityRemastered`, on branch `main`, remote
-  `origin` (private). Push, merge and tag only with the user's explicit go-ahead.
+- **Repo:** this repository, on branch `main`, remote
+  `origin`. Push, merge and tag only with the maintainer's explicit go-ahead.
 - **Git dependencies:** `{ git = "https://github.com/waffleking32/SecondRealityRust", tag = "v2026-10-31.0" }`
   for `sr-audio`, `sr-assets` and `sr-engine`. Use HTTPS, so CI needs no SSH key.
 - **Versions:** pin every direct dependency with `=x.y.z` in `[workspace.dependencies]`, and
@@ -608,7 +607,7 @@ How the player behaves:
 - [ ] **Step 4:** Run the tests and the gate. Then run
   `cargo run --release -p remastered -- --part plzpart`. On WSLg a window should open, play the
   plasma with music, and close on ESC. Also try `--aspect 9:16`. Smoothness at 120 Hz is checked
-  by the user on a native desktop; note that in the report.
+  by the reviewer on a native desktop; note that in the report.
 - [ ] **Step 5: Commit:** "remastered: live player, menu and CLI".
 
 ### Task 10: Export
@@ -699,7 +698,7 @@ README sections:
   `python3 -c "import yaml,sys; yaml.safe_load(open('.github/workflows/build.yml'))"`. Expected:
   no error.
 - [ ] **Step 3:** Run the full gate, then commit: "CI on three platforms and README".
-- [ ] **Step 4:** **Ask the user before pushing.** After the push, watch the run with
+- [ ] **Step 4:** **Ask the reviewer before pushing.** After the push, watch the run with
   `gh run watch`. If lavapipe's golden images differ beyond tolerance, raise the tolerance for
   the software adapter only (keyed on `adapter_info.device_type == Cpu`), document why in
   CLAUDE.md, and commit. Never re-bless the goldens from CI.

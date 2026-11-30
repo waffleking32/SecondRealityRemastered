@@ -1,6 +1,6 @@
 # Second Reality Remastered: PAM
 
-Date: 2026-11-02. Status: approved by controller under the user's autonomy grant. Builds on the foundation spec
+Date: 2026-11-02. Status: implemented. Builds on the foundation spec
 `docs/superpowers/specs/2026-11-01-remastered-plzpart-design.md` (§1 intent and decisions, §2 the
 `Effect` interface as amended, §3 time, music and output, §5 testing, §6 rules). Nothing here
 changes the foundation. Outside the new effect, this adds `srr_music::PAM_START`; it uses the
@@ -67,7 +67,7 @@ The binding decisions of the foundation apply unchanged:
 
 ## 2. Reference
 
-The faithful port at `/home/ew/workplace/reality/SecondRealityRust`:
+The faithful port (https://github.com/waffleking32/SecondRealityRust):
 
 - `bins/secondreality/src/parts/pam.rs` (`Pam`: `washes`, `WFADE`, `step`, `CopperState`);
 - `crates/sr-assets/src/anim.rs` (`decode_ani`; frame n is a delta on frame n − 2);

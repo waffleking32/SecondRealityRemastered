@@ -1,6 +1,6 @@
 # Second Reality Remastered: TECHNO
 
-Date: 2026-11-02. Status: implemented (branch `remaster-techno`, 2026-11-02; approved by controller under the user's autonomy grant). Builds on the foundation spec
+Date: 2026-11-02. Status: implemented (branch `remaster-techno`, 2026-11-02). Builds on the foundation spec
 `docs/superpowers/specs/2026-11-01-remastered-plzpart-design.md` (§1 intent and decisions, §2 the
 `Effect` interface, §3 time, music and output, §5 testing, §6 rules). Nothing here changes the
 foundation. The only change outside the new effect is a new constant, `srr_music::TECHNO_START`.
@@ -459,7 +459,7 @@ four columns in every shape. U2E's intro uses the same layout (its spec §4.2).
   the nearest edge texel (clamp to edge), so 9:16 repeats the top and bottom rows and 16:9
   shows black beyond the border (grey under the fade).
 - **Outside the painting, `smooth`: the stage** (review round 3, 2026-11-19; it replaces the
-  edge extension of rulings TC4 and TC6 for smooth). The user: "Leave the black border on the
+  edge extension of rulings TC4 and TC6 for smooth). The request: "Leave the black border on the
   image. Same for all static images", and of JPLOGO: "The way the black border is handled in
   this section is excellent! Please use this method when black boarders are needed."
   - The painting, columns 44–276 of every row, is drawn whole, its own pixels. Its edge is

@@ -1,7 +1,7 @@
 # Rulings of the learned-art round (2026-11-28)
 
-The owner chose, by eye, from comparison sheets of two learned upscalers (Real-CUGAN and
-Real-ESRGAN; trial notes in `~/.cache/srr-scratch/round8/NOTES.md` and `round9/NOTES.md`):
+The reviewer chose, by eye, from comparison sheets of two learned upscalers (Real-CUGAN and
+Real-ESRGAN):
 
 > "Nice! Here's what I like.
 > TROLL: LIGHT DE-DITHER > CUGAN se 4x no-den
@@ -12,8 +12,7 @@ Real-ESRGAN; trial notes in `~/.cache/srr-scratch/round8/NOTES.md` and `round9/N
 
 One section per picture. Classic is byte-identical throughout (classic never reads art; no
 `*-classic-*` golden changed). Measurements are on Dozen (RTX 3090) unless stated; frames are
-`--frames` exports (never dithered). "Before" is the build the owner reviewed
-(`~/.cache/srr-scratch/round10/bin/remastered`). Only the upscalers' output images ship; none of
+`--frames` exports (never dithered). "Before" is the build the reviewer reviewed. Only the upscalers' output images ship; none of
 their code or weights is in the repository (`assets/art/README.md`).
 
 ## TROLL (TECHNO, PANICEND): light de-dither, then Real-CUGAN se 4x, no denoise
@@ -33,8 +32,8 @@ bytes):
 4. The result's border columns (0-175 and 1108-1279) take each row's edge texel again (columns 176
    and 1107).
 
-Steps 2 and 3 alone, on the source with its black border, reproduce the owner's trial file
-(`round10/chosen/troll-trial.png`) byte for byte. Steps 1 and 4 are the one deviation, at the
+Steps 2 and 3 alone, on the source with its black border, reproduce the reviewer's trial file
+(`troll-trial.png`) byte for byte. Steps 1 and 4 are the one deviation, at the
 painting's edge:
 
 - The model saw the black border as part of the picture. In the trial file the painting's first
@@ -45,7 +44,7 @@ painting's edge:
   edge averaged 76.4 luma with the trial file against 85.1 for the pixel picture.
 - With the border filled first, the edge columns match the source (column 176: 74/85/127) and the
   seam is gone (85.4 against 85.1 on the left, 95.9 against 95.6 on the right; 9:16 the same).
-- The rest of the painting is the owner's look: away from the edges (art columns 240-1043) the
+- The rest of the painting is the reviewer's look: away from the edges (art columns 240-1043) the
   file differs from the trial by 0.77/255 on average, 0.075 % of pixels by more than 8, worst 22.
   (The `se` models' squeeze-excitation layers pool over the whole picture, so the border's
   change reaches every pixel a little.) Over all painted columns: mean 1.0, 1.05 % by more than 8,
@@ -122,18 +121,18 @@ classic golden changed, and no other part's.
 remaster, so it was taken again with `cred-stills --only 8` (215,470 to 792,121 bytes: the
 smooth art compresses less than blocks). The CRED goldens stay within tolerance.
 
-### Left to the owner's eye
+### Left to the reviewer's eye
 
-- The look itself, at 1:1 in the player (sheets in `~/.cache/srr-scratch/round10/troll/sheets/`):
+- The look itself, at 1:1 in the player (sheets in a scratch folder):
   the face, chest pattern and emblem as the trial sheet showed them, with the 5:3 stretch of the
   un-corrected recipe.
 - The painting's edges, now clean on the stage (`techno-hold-edge-1to1.png`).
 
 ## LENS (LNS&ZOOM's face): aspect correction, then Real-ESRGAN realesr-animevideov3 4x
 
-The owner wrote "ESRGAN alt: asp > animevideov4 x4". There is no animevideov4: the sheet's cell
-was "ESRGAN alt: asp > animevideov3 x4" (`round9/cand/lens/esr-asp-av3x4.png`, the same bytes as
-`round10/chosen/lens-trial.png`), so that is what ships.
+The reviewer wrote "ESRGAN alt: asp > animevideov4 x4". There is no animevideov4: the sheet's cell
+was "ESRGAN alt: asp > animevideov3 x4" (`esr-asp-av3x4.png`, the same bytes as
+`lens-trial.png`), so that is what ships.
 
 ### The recipe
 
@@ -149,7 +148,7 @@ same bytes as the trial's input, md5 29d42e34...):
 4. Everything outside the painted area (picture x 47-282, y 6-189; art x 188-1131, y 24-759)
    black: `crop=944:736:188:24,pad=1280:800:188:24:black`.
 
-Steps 1-3 reproduce the owner's trial file byte for byte (the model's output too: re-runs on the
+Steps 1-3 reproduce the reviewer's trial file byte for byte (the model's output too: re-runs on the
 RTX 3090 write the same bytes). Step 4 is the one deviation. Round 3's border policy is that the
 face keeps its black border with black beyond; the model and the lanczos step left a faint rim
 around the stones at the painted area's edge, up to 6 art texels (1.5 picture pixels) out and up
@@ -185,7 +184,7 @@ retaken credit stills below).
 ### Shimmer on the tilted floor
 
 120 fps, half a second from tick 2766 (the far zoom-out), 3840x2160 and 2160x3840, before and
-after, frame-to-frame change per depth band (`round10/lens/tools/flicker.sh`): the change of
+after, frame-to-frame change per depth band (`flicker.sh`): the change of
 4-row strip means relative to their level, far / middle / near:
 
 | | 16:9 | 9:16 |
@@ -223,16 +222,16 @@ LNS&ZOOM goldens; 6.7 % to 64 % of pixels moved). No classic golden changed.
 `cred-10.png` (lnszoom 597, the ball) and `cred-11.png` (lnszoom 2667, the tilted floor) are
 stills of the remaster, so they were taken again with `cred-stills --only 10,11`.
 
-### Left to the owner's eye
+### Left to the reviewer's eye
 
-- The face in the player at 1:1 (sheets in `~/.cache/srr-scratch/round10/lens/sheets/`): the
+- The face in the player at 1:1 (sheets in a scratch folder): the
   airbrushed skin and soft cracks of the trial cell, now also on the rotozoomer and the floor.
 - The ball over the art (`wide-1000-rim-1to1.png`) and the far floor in motion.
 
 ## HOI (the landscape band behind ALKU, U2A and PAM): aspect correction, Real-ESRGAN x4plus, kept at 2x
 
-The owner's cell "ESRGAN asp > x4plus > 2x (photo model)" is `round9/cand/hoi/esr-asp-x4plus.png`,
-the same bytes as `round10/chosen/hoi-trial.png`. This path had never carried real art (only
+The reviewer's cell "ESRGAN asp > x4plus > 2x (photo model)" is `esr-asp-x4plus.png`,
+the same bytes as `hoi-trial.png`. This path had never carried real art (only
 test art): it is now checked end to end.
 
 ### The recipe
@@ -240,7 +239,7 @@ test art): it is now checked end to end.
 `assets/art/hoi.png`, 1280x300 RGB (2x, the level the canvas reads: `canvas::ART_SCALE`), made by
 the optional learned stage of `scripts/art/make.sh` from picture-review's new `art-src/hoi.png`:
 the band without its stars, written from `landscape::canvas::build(..).smooth.band()` (the same
-bytes as the trial's star-free input, which `round8/tools/destar.py` made by the same rule).
+bytes as the trial's star-free input, which `destar.py` made by the same rule).
 
 1. Aspect correction (a band texel is 1:2.4 on screen): ffmpeg 8.0.1
    `scale=iw:ih*12:flags=neighbor,format=gbrp,scale=640:360:flags=area+accurate_rnd,format=rgb24`
@@ -295,14 +294,14 @@ dark (20, 20, 28). The model's output has continuous colours between those 28, s
 mapping would be an invented interpolation. Instead `assets/art/hoi-pam.png` is made by the same
 recipe from picture-review's `art-src/hoi-pam.png` (the same star-free pixels through the graded
 palette), its sky restored the same way with HOI's sky mask (the pixels are the same). The
-model draws the same mountains in PAM's colours (`round10/hoi/look/pam-vs-hoi.png`).
+model draws the same mountains in PAM's colours (`pam-vs-hoi.png`).
 
 - New slot `hoi-pam` (`crates/srr-picture/src/art.rs`: 640x150, 2x/4x/8x, no alpha).
 - `LandscapeGpu::with_art` (`effects/landscape/src/gpu.rs`) takes the band's PNG or `None`;
   `new` passes the bundled `hoi`. `PamPass::with_art` (`effects/pam/src/pass.rs`) takes both;
   `new` passes `hoi` for the hold and `pam::pass::GRADE_ART` (`hoi-pam`) for the grade.
 
-### The owner's question about PAM
+### The reviewer's question about PAM
 
 "PAM explosion: Keep the filter we use today. This filter only applies to the explosion right?
 Not the background." Before this round the soft filter (`picture_sample`, de-ringed Catmull-Rom)
@@ -326,8 +325,8 @@ A reviewer found the background art printed onto the explosion. The shader compo
 filtered from the original 1x pictures. Under opaque cloud that is `cloud + (art − filtered
 page)`: the art's detail beyond the filtered page came through at full strength, however dense the
 cloud. At PAM 300 crisp diagonal rock edges cut through the thick cloud over the right-hand rock
-where today's build shows soft cloud (`round10/review-hoi-sky/c/pam300-rock.png`). That broke the
-owner's ask that the filter stay on the explosion and the explosion keep today's look.
+where today's build shows soft cloud (`pam300-rock.png`). That broke the
+reviewer's ask that the filter stay on the explosion and the explosion keep today's look.
 
 The fix (`effects/pam/src/pam.wgsl`, `pam_cover` and its use in `pam_smooth`): under the
 explosion the landscape is the graded canvas without art, the filtered picture the frames were
@@ -347,7 +346,7 @@ drawn on, mixed in by how much the explosion covers it:
 
 The thresholds were chosen in the player: 0.02-0.08 still left faint rock lines in the cloud at
 PAM 300, and 0.005-0.04 matches today's cloud there in 16:9 and 9:16. Sheets (before = no art,
-round8 head, fix) are in `~/.cache/srr-scratch/round10/fix/sheets/`: `pam300-rock.png`,
+round8 head, fix) are in a scratch folder: `pam300-rock.png`,
 `pam300-rock-1to1.png`, `pam300-rock-1to1-b.png`, `pam300-tall-rock-1to1.png`, `pam330-diff.png`
 and `pam330-ground-1to1.png`. On the ground outside the cloud the art is unchanged.
 
@@ -360,13 +359,13 @@ round, where the frame is at least 0.12 from the page on average. Each such pixe
 Re-blessed (smooth only, the explosion's ticks): `pam-{214,262,300,330,352}-smooth-{320x180,180x320}`.
 The hold (100, 198), the white (370) and every classic golden are unchanged. `cred-02.png` (pam
 324) was taken again with `cred-stills --only 2` (468,338 to 467,520 bytes): the rock pattern in its
-cloud is gone (`round10/fix/sheets/cred-02.png`).
+cloud is gone (`cred-02.png`).
 
 ### ALKU and U2A in the player
 
 The before and after players were compared on 4K exports, 16:9 and 9:16: ALKU at 2700 (fading in),
 2800, 3000, 3500 (text), 4200, 5000 (the pan) and 5540; U2A at 0, 400, 800, 1200 and 1551 (ships);
-PAM at 100, 198, 214, 262, 300, 330 and 352. Sheets are in `~/.cache/srr-scratch/round10/hoi/sheets/`.
+PAM at 100, 198, 214, 262, 300, 330 and 352. Sheets are in a scratch folder.
 The fade from black, the text and ships in front, and the stars on top are unchanged. The ground
 below the band continues the band's own art rows with no line in 9:16, where most of it shows
 (`u2a-tall-ground-*.png`). The hand-overs hold: the mean luma of ALKU 5540 is the same as U2A 0
@@ -418,10 +417,10 @@ No classic golden changed.
 `cred-00.png` (alku 4656), `cred-01.png` (u2a 1330) and `cred-02.png` (pam 324) are stills of the
 remaster, so they were taken again with `cred-stills --only 0,1,2`.
 
-### Left to the owner's eye
+### Left to the reviewer's eye
 
 - The x4plus look over the whole band at 1:1: the striations on the ice and the carved rock.
-  The judges called these "fishbone/grass" and "carved", and the owner chose them. See
+  The judges called these "fishbone/grass" and "carved", and the reviewer chose them. See
   `u2a-tall-ground-1to1.png` and `u2a-ridge-628.png`.
 - The restored glow, which is the source's stepped bands as today. The model had smoothed it
   but also shifted its colours.
@@ -430,8 +429,8 @@ remaster, so they were taken again with `cred-stills --only 0,1,2`.
 
 ## MNTSCRL sky: aspect correction, then Real-ESRGAN realesr-animevideov3 4x
 
-The owner's cell "ESRGAN BEST" for the sky is `round9/ship/hillback-sky.png` ("asp > animevideov3
-x4 > lanczos"), the same bytes as `round10/chosen/hillback-sky-trial.png`. It replaces round 4's
+The reviewer's cell "ESRGAN BEST" for the sky is `hillback-sky.png` ("asp > animevideov3
+x4 > lanczos"), the same bytes as `hillback-sky-trial.png`. It replaces round 4's
 rule-based sky; the leaves (`hillback-leaves.png`, xBRZ 4x) stay as they are.
 
 ### The recipe
@@ -479,7 +478,7 @@ crop shows no line (`sheets/port-join-681.png`).
 The before and after players were compared on 4K exports, 16:9 and 9:16, at ticks 60 (the leaves
 alone, before the sky), 150 and 175 (the sky fading in from 137), 200, 681, 1281 and 1881 (the
 lettering and the scroll), 2010 and 2040 (the fade-out). Sheets are in
-`~/.cache/srr-scratch/round10/sky/sheets/`.
+a scratch folder.
 
 - The fades are unchanged: the frames' mean colour agrees within 1 level at every tick (for
   example 681: 40.7/53.2/69.8 before, 40.7/54.0/69.8 after); tick 60 is identical.
@@ -518,7 +517,7 @@ No classic golden changed.
 `cred-09.png` (mntscrl 409, "the tree and the sky") is a still of the remaster, so it was taken
 again with `cred-stills --only 9`.
 
-### Left to the owner's eye
+### Left to the reviewer's eye
 
 - The softer sky at 1:1: the dither's fine texture is gone along with the stair-steps, as on
   the sheet.
@@ -539,16 +538,16 @@ RTX 3090):
   are byte-identical to `main`.
 - Every slot keeps its moment: on contact sheets (still against `main`'s, over a backdrop
   colour so the alpha shows) and in the player (CRED at screen N's tick N·363+169, 16:9 and
-  9:16, against the build the owner reviewed) each new look makes as good a still as the old.
+  9:16, against the build the reviewer reviewed) each new look makes as good a still as the old.
   PAM's slot 2 keeps the explosion as today's filter draws it; only the landscape behind it is
   new.
 - Masks and transparent shares pass unchanged: slot 08 27.2 % (original background 26.9 %),
   slot 10 59.7 % (58.8 %), slot 11 55.2 % (52.0 %); the opaque slots stay at 0 %.
 - The 21 stills total 9,205,794 bytes (7,852,161 on `main`). `assets/art` totals 12,602,146
   bytes in git at the round's head (8,900,903 on `main`), and the release `remastered` grew from
-  29,397,424 to 33,103,608 bytes against the build the owner reviewed.
+  29,397,424 to 33,103,608 bytes against the build the reviewer reviewed.
 
-### Left to the owner's eye
+### Left to the reviewer's eye
 
 - Slot 10 at full size: the face's own black outline, sharpened by the model, now reads as a
   thin dark rim on CRED's backdrop where the old still's edge was stair-stepped.
