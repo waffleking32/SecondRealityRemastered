@@ -24,20 +24,6 @@ fn render(gpu: &Gpu, effect: &mut dyn Effect<Gpu>, ticks: f64, w: u32, h: u32) -
     render_at(gpu, effect, Time::from_ticks(ticks), w, h)
 }
 
-/// Pixels of two RGBA frames whose RGB differs by more than `tol`.
-fn differing(a: &[u8], b: &[u8], tol: u8) -> usize {
-    assert_eq!(a.len(), b.len());
-    a.chunks(4)
-        .zip(b.chunks(4))
-        .filter(|(p, q)| {
-            p[..3]
-                .iter()
-                .zip(&q[..3])
-                .any(|(x, y)| x.abs_diff(*y) > tol)
-        })
-        .count()
-}
-
 #[test]
 fn the_effect_is_u2a_and_lasts_1552_ticks() {
     let effect = U2a::new(Style::Smooth);
@@ -162,7 +148,7 @@ fn the_handover_is_seamless() {
                 u2a.chunks(4).any(|p| p[..3] != u2a[..3]),
                 "{style:?} {w}x{h}: a flat frame"
             );
-            let off = differing(&alku, &u2a, 3);
+            let off = golden::differing_pixels(&alku, &u2a);
             let share = off as f64 / f64::from(w * h);
             eprintln!("{style:?} {w}x{h}: {off} pixels differ by more than 3/255");
             if style == Style::Classic {

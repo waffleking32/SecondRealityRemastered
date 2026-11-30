@@ -62,6 +62,18 @@ pub const FULL_GRID: [f32; 4] = [2.0 / 320.0, -2.0 / 240.0, -1.0, 0.75];
 /// canvas's level of detail and one unused float.
 const PARAMS_BYTES: u64 = 2 * 16;
 
+/// What one frame draws: the state, the instances' poses (normally the
+/// timeline's) and the view's transform.
+#[derive(Clone, Copy)]
+pub struct Frame<'a> {
+    pub tl: &'a Timeline,
+    pub poses: &'a dyn PoseSource,
+    pub state: &'a U2aState,
+    /// Reference units to NDC: [`landscape::band_transform`],
+    /// [`ORIGINAL_GRID`] or [`FULL_GRID`].
+    pub xform: [f32; 4],
+}
+
 /// The landscape pipelines and their uniforms, the landscape's textures, and
 /// the object pass with the merged palette.
 pub struct U2aPass {
@@ -199,7 +211,7 @@ impl U2aPass {
         let smooth_scene = crate::decals::flattened(tl.scene().clone());
         let smooth_layers = Layers::new(&smooth_scene);
         let objects = ObjectPass::new(gpu);
-        objects.set_palette(gpu, &crate::scene::palette());
+        objects.set_palette(gpu, &crate::scene::palette_with(&p));
         U2aPass {
             params,
             bind,
@@ -232,7 +244,13 @@ impl U2aPass {
         state: &U2aState,
         xform: [f32; 4],
     ) {
-        self.draw_with(gpu, enc, target, tl, tl.poses(), state, xform);
+        let frame = Frame {
+            tl,
+            poses: tl.poses(),
+            state,
+            xform,
+        };
+        self.draw_frame(gpu, enc, target, &frame);
     }
 
     /// Replaces the palette the objects read (6-bit entries); [`U2aPass::new`]
@@ -243,21 +261,18 @@ impl U2aPass {
         self.objects.set_palette(gpu, palette);
     }
 
-    /// [`U2aPass::draw`] with the instances' poses from `poses` instead of
-    /// `tl`'s. For tests: they compare the stream's own set with the
+    /// [`U2aPass::draw`] of `frame`, whose poses may be other than the
+    /// timeline's. For tests: they compare the stream's own set with the
     /// lead-ins.
     #[doc(hidden)]
-    #[allow(clippy::too_many_arguments)]
-    pub fn draw_with(
+    pub fn draw_frame(
         &mut self,
         gpu: &Gpu,
         enc: &mut wgpu::CommandEncoder,
         target: &Target,
-        tl: &Timeline,
-        poses: &dyn PoseSource,
-        state: &U2aState,
-        xform: [f32; 4],
+        frame: &Frame,
     ) {
+        let (state, xform) = (frame.state, frame.xform);
         let (w, h) = (target.width(), target.height());
         if w == 0 || h == 0 {
             return;
@@ -270,21 +285,17 @@ impl U2aPass {
             .write_buffer(&self.params, 0, bytemuck::cast_slice(&params));
         self.landscape.set_clock(gpu, state.clock);
         match state.style {
-            Style::Classic => self.draw_classic(gpu, enc, target, tl, poses, state, xform),
-            Style::Smooth => self.draw_smooth(gpu, enc, target, tl, poses, state, xform),
+            Style::Classic => self.draw_classic(gpu, enc, target, frame),
+            Style::Smooth => self.draw_smooth(gpu, enc, target, frame),
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn draw_classic(
         &mut self,
         gpu: &Gpu,
         enc: &mut wgpu::CommandEncoder,
         target: &Target,
-        tl: &Timeline,
-        poses: &dyn PoseSource,
-        state: &U2aState,
-        xform: [f32; 4],
+        frame: &Frame,
     ) {
         {
             // The pass covers every pixel, so the clear is only a default.
@@ -309,22 +320,19 @@ impl U2aPass {
             pass.set_bind_group(LANDSCAPE_GROUP, self.landscape.bind_group(), &[]);
             pass.draw(0..3, 0..1);
         }
-        if state.phase == Phase::Flight {
-            self.draw_objects(gpu, enc, target, tl, poses, state, xform);
+        if frame.state.phase == Phase::Flight {
+            self.draw_objects(gpu, enc, target, frame);
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn draw_smooth(
         &mut self,
         gpu: &Gpu,
         enc: &mut wgpu::CommandEncoder,
         target: &Target,
-        tl: &Timeline,
-        poses: &dyn PoseSource,
-        state: &U2aState,
-        xform: [f32; 4],
+        frame: &Frame,
     ) {
+        let state = frame.state;
         let flight = state.phase == Phase::Flight;
         {
             // In Flight the object pass loads the colour and depth and
@@ -370,7 +378,7 @@ impl U2aPass {
         if !flight {
             return;
         }
-        self.draw_objects(gpu, enc, target, tl, poses, state, xform);
+        self.draw_objects(gpu, enc, target, frame);
         if state.overlay > 0.0 {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("u2a end overlay"),
@@ -405,17 +413,16 @@ impl U2aPass {
     /// The instances at `state`: the mesh of whole state ⌊s⌋'s draw list at
     /// the poses of s, through visu's object pass in `state.style` (smooth
     /// with its decals at their base's depth).
-    #[allow(clippy::too_many_arguments)]
     fn draw_objects(
         &mut self,
         gpu: &Gpu,
         enc: &mut wgpu::CommandEncoder,
         target: &Target,
-        tl: &Timeline,
-        poses: &dyn PoseSource,
-        state: &U2aState,
-        xform: [f32; 4],
+        frame: &Frame,
     ) {
+        let Frame {
+            tl, poses, state, ..
+        } = *frame;
         let cfg = DrawConfig::at(tl.replay(), state.whole, OrderHacks::None);
         let mut mesh =
             visu::mesh::build(tl.scene(), poses, state.s, state.whole, &cfg, &self.layers);
@@ -432,7 +439,7 @@ impl U2aPass {
                 mesh = flat;
             }
         }
-        let uniforms = ObjectUniforms::new(xform, &cfg.projection, 0.0);
+        let uniforms = ObjectUniforms::new(frame.xform, &cfg.projection, 0.0);
         self.objects
             .draw(gpu, enc, target, &mesh, &uniforms, state.style);
     }
@@ -441,17 +448,6 @@ impl U2aPass {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// The projection at every state is fov 0x22's: x′ = 360·X/Z + 159,
-    /// y′ = 316·Y/Z + 99 (spec §4.1).
-    #[test]
-    fn the_projection_is_fov_0x22s() {
-        let tl = Timeline::new();
-        for n in [0, 1, 17, 260, 503, 521] {
-            let p = DrawConfig::at(tl.replay(), n, OrderHacks::None).projection;
-            assert_eq!((p.mul_x, p.mul_y, p.add_x, p.add_y), (360, 316, 159, 99));
-        }
-    }
 
     /// On the full grid every pixel centre is its page pixel's centre:
     /// u = x + ½, and v/1.2 = (row − 25) + ½, so band row = page row − 25.

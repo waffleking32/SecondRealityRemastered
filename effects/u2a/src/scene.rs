@@ -11,25 +11,11 @@ use landscape::Panorama;
 use sr_assets::visu::read_master;
 use visu::scene::{Scene, file};
 
-macro_rules! scene_file {
-    ($name:literal) => {
-        (
-            $name,
-            include_bytes!(concat!("../../../assets/VISU/C/SCENE/", $name)) as &[u8],
-        )
-    };
-}
-
 /// The six scene files, byte for byte the port's `assets/VISU/C/SCENE/U2A.*`
 /// (spec §2; SHA-256 in `assets/PROVENANCE.md`).
-pub static FILES: [(&str, &[u8]); 6] = [
-    scene_file!("U2A.00M"),
-    scene_file!("U2A.0AA"),
-    scene_file!("U2A.0AB"),
-    scene_file!("U2A.001"),
-    scene_file!("U2A.002"),
-    scene_file!("U2A.003"),
-];
+pub static FILES: [(&str, &[u8]); 6] = visu::scene_files!(
+    "U2A.00M", "U2A.0AA", "U2A.0AB", "U2A.001", "U2A.002", "U2A.003",
+);
 
 /// The packed scene's name (`U2A.C:148`).
 pub const NAME: &str = "U2A";
@@ -41,9 +27,6 @@ pub const BAND_BOTTOM: usize = 174;
 /// The panorama column U2A's page starts at: `U2ABG.UH` is `HOI.U` cut at
 /// column 320 (spec §4.2).
 pub const COLUMN: usize = 320;
-/// `landscape_smooth`'s `centre` for U2A: the view's centre column 160, at
-/// panorama column 160 + 320.
-pub const CENTRE: f32 = 480.0;
 
 /// The merged palette's first landscape entry (`U2A.C:152`,
 /// `memcpy(scene0+16+192*3, bg+16, 64*3)`; the port's `MERGE_FIRST`).
@@ -58,11 +41,15 @@ pub fn load() -> Result<Scene> {
 /// entries 0–191, then the picture's 0–63 at 192–255. The picture's palette
 /// is the panorama's, which equals `U2ABG.UH`'s.
 pub fn palette() -> [[u8; 3]; 256] {
+    palette_with(&Panorama::decode().expect("HOI.U decodes"))
+}
+
+/// [`palette`] with the panorama already decoded.
+pub fn palette_with(panorama: &Panorama) -> [[u8; 3]; 256] {
     let master = read_master(file(&FILES, "U2A.00M").expect("U2A.00M is embedded"))
         .expect("the embedded U2A.00M decodes");
-    let picture = Panorama::decode().expect("HOI.U decodes").palette;
     std::array::from_fn(|index| match index.checked_sub(MERGE_FIRST) {
-        Some(entry) => picture[entry],
+        Some(entry) => panorama.palette[entry],
         None => master.palette.entry(index as u8),
     })
 }
@@ -114,6 +101,9 @@ mod tests {
         assert_eq!(replay.last_state(), 521);
         assert_eq!(replay.fov.len(), 522);
         assert!(replay.fov.iter().all(|&fov| fov == 0x22));
+        // Fov 0x22's projection: x′ = 360·X/Z + 159, y′ = 316·Y/Z + 99.
+        let p = visu::fixed::projection(0x22);
+        assert_eq!((p.mul_x, p.mul_y, p.add_x, p.add_y), (360, 316, 159, 99));
     }
 
     #[test]

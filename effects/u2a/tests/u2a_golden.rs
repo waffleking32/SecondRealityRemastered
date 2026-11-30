@@ -5,9 +5,11 @@
 //! (classic draws into its resolved 1-sample `view`, smooth into the
 //! multisampled one).
 
+use std::sync::OnceLock;
+
 use srr_core::{Framing, Style};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
-use u2a::pass::{FULL_GRID, ORIGINAL_GRID, U2aPass};
+use u2a::pass::{FULL_GRID, Frame, ORIGINAL_GRID, U2aPass};
 use u2a::scene::{background, palette};
 use u2a::timeline::{Phase, Timeline, U2aState};
 use visu::fixed::{DrawConfig, OrderHacks};
@@ -53,19 +55,23 @@ fn whole_state(s: u32) -> U2aState {
     }
 }
 
-/// `state` into a `w`×`h` target through `xform`, with `poses`, as RGBA8.
-#[allow(clippy::too_many_arguments)]
-fn draw_with(
+/// `state` on the original grid (320 × 150, [`ORIGINAL_GRID`]) with
+/// `poses`, as RGBA8.
+fn on_grid(
     gpu: &Gpu,
     pass: &mut U2aPass,
     tl: &Timeline,
     poses: &dyn PoseSource,
     state: &U2aState,
-    (w, h): (u32, u32),
-    xform: [f32; 4],
 ) -> Vec<u8> {
-    render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
-        pass.draw_with(gpu, enc, target, tl, poses, state, xform)
+    let frame = Frame {
+        tl,
+        poses,
+        state,
+        xform: ORIGINAL_GRID,
+    };
+    render_to_rgba_samples(gpu, 320, 150, SAMPLES, |enc, target| {
+        pass.draw_frame(gpu, enc, target, &frame)
     })
 }
 
@@ -118,20 +124,6 @@ fn smooth_at_clock(
 
 /// The landscape clock at U2A's tick 500 (the hold).
 const HOLD_CLOCK: f64 = landscape::stars::U2A_CLOCK + 500.0;
-
-/// Pixels of two RGBA frames whose RGB differs by more than `tol`.
-fn differing(a: &[u8], b: &[u8], tol: u8) -> usize {
-    assert_eq!(a.len(), b.len());
-    a.chunks(4)
-        .zip(b.chunks(4))
-        .filter(|(p, q)| {
-            p[..3]
-                .iter()
-                .zip(&q[..3])
-                .any(|(x, y)| x.abs_diff(*y) > tol)
-        })
-        .count()
-}
 
 /// An index palette for measuring the objects: entry i shows
 /// (i mod 64, i / 64, `blue`), so the readback names the index. The
@@ -207,9 +199,7 @@ fn oracle_frames(gpu: &Gpu, tl: &Timeline, pass: &mut U2aPass) -> Vec<OracleFram
         .iter()
         .map(|&s| {
             let state = whole_state(s);
-            let draw = |pass: &mut U2aPass| {
-                draw_with(gpu, pass, tl, &stream, &state, (320, 150), ORIGINAL_GRID)
-            };
+            let draw = |pass: &mut U2aPass| on_grid(gpu, pass, tl, &stream, &state);
             let rgba = draw(pass);
             pass.set_object_palette(gpu, &index_palette(63));
             let indices = draw(pass);
@@ -243,6 +233,18 @@ fn oracle_frames(gpu: &Gpu, tl: &Timeline, pass: &mut U2aPass) -> Vec<OracleFram
         .collect()
 }
 
+/// [`oracle_frames`], drawn once for the three tests that read them; `None`
+/// without an adapter.
+fn oracle() -> Option<&'static [OracleFrame]> {
+    static FRAMES: OnceLock<Option<Vec<OracleFrame>>> = OnceLock::new();
+    FRAMES
+        .get_or_init(|| {
+            let (gpu, tl, mut pass) = setup()?;
+            Some(oracle_frames(&gpu, &tl, &mut pass))
+        })
+        .as_deref()
+}
+
 /// Spec §4.5, §5: classic on the original's grid against the CPU reference
 /// at the twelve oracle states (whole states, the stream's set), rows 25–174
 /// through the merged palette, within 3/255 (the colour share), and through
@@ -257,13 +259,11 @@ fn oracle_frames(gpu: &Gpu, tl: &Timeline, pass: &mut U2aPass) -> Vec<OracleFram
 /// [`classic_objects_are_not_shifted`] and [`classic_object_indices_are_unbiased`].
 #[test]
 fn classic_matches_the_reference_on_the_original_grid() {
-    let Some((gpu, tl, mut pass)) = setup() else {
-        return;
-    };
+    let Some(frames) = oracle() else { return };
     let pal = palette();
     let picture = background();
     let mut shares = Vec::new();
-    for f in oracle_frames(&gpu, &tl, &mut pass) {
+    for f in frames {
         let (mut colour, mut index) = (0, 0);
         for i in 0..48_000 {
             let reference = f.theirs[i];
@@ -334,12 +334,10 @@ const SHIFT_MIN_OBJECT_PIXELS: usize = 200;
 /// δx = ±1 moves the minimum off (0, 0) (checked by mutation).
 #[test]
 fn classic_objects_are_not_shifted() {
-    let Some((gpu, tl, mut pass)) = setup() else {
-        return;
-    };
+    let Some(frames) = oracle() else { return };
     let (w, h) = (320i32, 150i32);
     let (mut checked, mut bad) = (Vec::new(), Vec::new());
-    for f in oracle_frames(&gpu, &tl, &mut pass) {
+    for f in frames {
         let object = |x: i32, y: i32| f.theirs_object[(y * w + x) as usize];
         let objects = f.theirs_object.iter().filter(|&&o| o).count();
         let on_edge = (0..w).any(|x| object(x, 0) || object(x, h - 1))
@@ -402,11 +400,9 @@ const MAX_INDEX_BIAS: f64 = 0.25;
 /// −1.1 to +10. A Gouraud index + 1 fails here (checked by mutation).
 #[test]
 fn classic_object_indices_are_unbiased() {
-    let Some((gpu, tl, mut pass)) = setup() else {
-        return;
-    };
+    let Some(frames) = oracle() else { return };
     let (mut checked, mut bad) = (Vec::new(), Vec::new());
-    for f in oracle_frames(&gpu, &tl, &mut pass) {
+    for f in frames {
         let errors: Vec<i64> = (0..48_000)
             .filter(|&i| f.theirs_object[i])
             .filter_map(|i| Some(i64::from(f.ours[i]?) - i64::from(f.theirs[i])))
@@ -452,25 +448,9 @@ fn the_lead_ins_stay_out_of_the_band() {
     let stream = Stream(tl.replay());
     for s in [10, 257, 258, 259] {
         let state = whole_state(s);
-        let ours = draw_with(
-            &gpu,
-            &mut pass,
-            &tl,
-            tl.poses(),
-            &state,
-            (320, 150),
-            ORIGINAL_GRID,
-        );
-        let theirs = draw_with(
-            &gpu,
-            &mut pass,
-            &tl,
-            &stream,
-            &state,
-            (320, 150),
-            ORIGINAL_GRID,
-        );
-        let count = differing(&ours, &theirs, 3);
+        let ours = on_grid(&gpu, &mut pass, &tl, tl.poses(), &state);
+        let theirs = on_grid(&gpu, &mut pass, &tl, &stream, &state);
+        let count = golden::differing_pixels(&ours, &theirs);
         eprintln!("state {s}: {count} of 48000 pixels differ");
         assert!(count * 200 <= 48_000, "state {s}: {count} pixels differ");
     }
@@ -603,7 +583,11 @@ fn classic_cuts_the_last_ships() {
     };
     let hold = classic(&gpu, &mut pass, &tl, 500.0, 320, 180);
     let last = classic(&gpu, &mut pass, &tl, 1550.5, 320, 180);
-    let count = differing(&hold, &last, 0);
+    let count = hold
+        .chunks(4)
+        .zip(last.chunks(4))
+        .filter(|(a, b)| a[..3] != b[..3])
+        .count();
     assert!(count >= 5, "{count} pixels differ from the hold");
 }
 
@@ -680,7 +664,7 @@ fn the_sippi_slides_in_above_the_band() {
     let hold = smooth(&gpu, &mut pass, &tl, 500.0, w as u32, h as u32);
     let sippi = smooth_at_clock(&gpu, &mut pass, &tl, 1060.0, HOLD_CLOCK, w as u32, h as u32);
     let fifth = h / 5 * w * 4;
-    let top = differing(&hold[..fifth], &sippi[..fifth], 3);
+    let top = golden::differing_pixels(&hold[..fifth], &sippi[..fifth]);
     eprintln!("180x320 top fifth: {top} pixels differ");
     assert!(top > 0, "the top fifth is the hold's");
     for style in [Style::Classic, Style::Smooth] {
@@ -689,7 +673,7 @@ fn the_sippi_slides_in_above_the_band() {
             Style::Classic => render(&gpu, &mut pass, &tl, 1060.0, 320, 180, style),
             Style::Smooth => smooth_at_clock(&gpu, &mut pass, &tl, 1060.0, HOLD_CLOCK, 320, 180),
         };
-        let count = differing(&hold, &sippi, 3);
+        let count = golden::differing_pixels(&hold, &sippi);
         eprintln!(
             "{style:?} 320x180: {count} pixels ({:.3}%) differ",
             count as f64 / 576.0
@@ -709,7 +693,7 @@ fn smooth_fades_the_last_ships() {
     };
     let hold = smooth(&gpu, &mut pass, &tl, 500.0, 320, 180);
     let last = smooth_at_clock(&gpu, &mut pass, &tl, 1550.9, HOLD_CLOCK, 320, 180);
-    let count = differing(&hold, &last, 3);
+    let count = golden::differing_pixels(&hold, &last);
     eprintln!("{count} pixels differ by more than 3/255");
     assert!(
         count * 200 <= 320 * 180,
