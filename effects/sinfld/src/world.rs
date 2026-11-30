@@ -179,7 +179,7 @@ fn overlaps(tri: &[[f64; 2]; 3], lo: [f64; 2], hi: [f64; 2]) -> bool {
 /// The eye-relative origins of the 1,536-byte patches (origins multiples
 /// of 1,536 in world X and Y) that lie within one patch of the view wedge:
 /// the output's full width, out to `J_MAX` steps, into `out` (cleared first,
-/// so a frame loop reuses its list). At most [`MAX_PATCHES`]: beyond that
+/// so a frame loop reuses its list). At most `MAX_PATCHES`: beyond that
 /// (aspects past about 9:1) the nearest are kept and the truncation is logged
 /// once.
 pub fn patches_into(cam: &Camera, frame: &Framing, out: &mut Vec<[f32; 2]>) {

@@ -14,7 +14,7 @@
 //!   [`smooth_palette`]; classic's is the port's integers. Before the terrain,
 //!   in the same pass, a full-screen night sky, so the terrain's horizon
 //!   does not end against flat black: near-black at the top rising to a
-//!   faint deep-blue glow at the horizon row, scaled by [`sky_fade`] so it is
+//!   faint deep-blue glow at the horizon row, scaled by `sky_fade` so it is
 //!   black whenever the risen terrain is.
 //!
 //! Before tick 2 (`picture` is `None`) both styles clear to black; classic's

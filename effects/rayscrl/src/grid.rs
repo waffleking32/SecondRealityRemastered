@@ -47,7 +47,7 @@ const TOP_SEARCH: i32 = 1000;
 
 /// The highest reference row whose scene is still visibly non-black: going
 /// up from row 0, the last row in which some column's model colour (§4.4,
-/// φ = 0, at the cell's centre) reaches [`VISIBLE`]. Above it lies the
+/// φ = 0, at the cell's centre) reaches `VISIBLE`. Above it lies the
 /// fogged far water beyond the pool's edge (z = 500), black, so a tall view
 /// shows no more of it than a black bar would. Derived once from the model:
 /// row −66.
@@ -84,7 +84,7 @@ fn place(ew: f64, eh: f64) -> (f64, f64, f64, f64) {
 }
 
 /// The output's view, (left, top, right, bottom) in columns and rows:
-/// `Framing::fit_inside(320, 240)` placed by [`place`]. Both styles draw
+/// `Framing::fit_inside(320, 240)` placed by `place`. Both styles draw
 /// it (`pass::view_transform`).
 pub fn view_rect(frame: &Framing) -> (f64, f64, f64, f64) {
     let (ew, eh) = frame.fit_inside(REF_W, REF_H);

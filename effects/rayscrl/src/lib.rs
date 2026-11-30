@@ -1,5 +1,9 @@
 //! RAYSCRL remastered: the raytraced pool with two chrome spheres, a flame
-//! and then a jewelled sword scrolling past and reflected in both. Spec
+//! and then a jewelled sword scrolling past and reflected in both. The
+//! original is `WATER/DEMO.PAS` and `WATER/ROUTINES.ASM`, which blit the
+//! strip `MIEKKA.SCI` over the picture `BKG.CLX` through three position
+//! lists, `WAT1-3.DAT`; the port's `bins/secondreality/src/parts/rayscrl.rs`
+//! is the reference classic matches. Spec
 //! `docs/superpowers/specs/2026-11-02-remastered-rayscrl-design.md`; the
 //! design decisions taken on it, `docs/superpowers/rulings/2026-11-02-rayscrl.md`.
 //!

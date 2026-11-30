@@ -1,4 +1,9 @@
-//! DDSTARS remastered: the hidden starfield. The port's tables ([`tables`]);
+//! DDSTARS remastered: the hidden starfield. The original is
+//! `DDSTARS/STARS.ASM` with the text picture `TEXTS.16`; the port's
+//! `bins/secondreality/src/parts/ddstars.rs` is the reference classic
+//! matches.
+//!
+//! The port's tables ([`tables`]);
 //! the star model in closed form with its one-time lives replay ([`stars`],
 //! spec §4.1); a frame's pass families and the CPU classic composer, the port
 //! oracle ([`frame`], §4.2, §4.4); the text wipe ([`text`], §4.5); the grid
