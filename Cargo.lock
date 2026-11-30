@@ -2108,7 +2108,6 @@ dependencies = [
  "panicend",
  "plzpart",
  "png",
- "pollster",
  "rayscrl",
  "sha2",
  "sinfld",
