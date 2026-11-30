@@ -89,29 +89,31 @@ const TROLL_SCENE: f32 = 4.0;
 
 type Uniforms = [[f32; 4]; SLOTS];
 
-fn transform(frame: &Framing, fit_w: f64, cx: f64) -> [f32; 4] {
-    let (ew, eh) = frame.fit_inside(fit_w, REF_H);
-    frame.pixel_to_units((ew, eh), cx - ew / 2.0, REF_H / 2.0 - eh / 2.0)
-}
-
 /// `[kx, ky, cx, cy]`: an output pixel position (pixels, y down) to
 /// reference units `(x, 1.2·row)`, `ref = p · k + c`, through
 /// `fit_inside(320, 240)` centred on (160, 120).
 pub fn view_transform(frame: &Framing) -> [f32; 4] {
-    transform(frame, REF_W, REF_W / 2.0)
+    frame.pixel_to_reference(REF_W, REF_H)
 }
 
-/// The same for the troll, through `fit_inside(233, 240)`: units
+/// `[kx, ky, cx, cy]` for a frame that fits the columns `lo..hi` and the
+/// reference height, `fit_inside(hi − lo, 240)`: centred on (160, 120)
+/// wherever the output's width still covers those columns, and otherwise
+/// sliding toward their centre ([`slide_centre`]), so none is cropped.
+pub fn fitted(frame: &Framing, (lo, hi): (f64, f64)) -> [f32; 4] {
+    let (ew, eh) = frame.fit_inside(hi - lo, REF_H);
+    let cx = slide_centre(REF_W / 2.0, (lo, hi), ew);
+    frame.pixel_to_units((ew, eh), cx - ew / 2.0, REF_H / 2.0 - eh / 2.0)
+}
+
+/// The troll's transform, [`fitted`] to its painted columns 44–276: units
 /// `(x, 0.6·row)` of the 320×400 picture. It is centred on x 160, as the
 /// original, wherever the output's width still covers the painted columns;
-/// a narrower output slides toward their centre, 160.5, which 9:16 reaches
-/// (the painted columns span the width exactly).
+/// 9:16 reaches their centre, 160.5 (the painted columns span the width
+/// exactly).
 pub fn troll_transform(frame: &Framing) -> [f32; 4] {
-    let (ew, _) = frame.fit_inside(troll::FIT_W, REF_H);
     let left = troll::PAINTED.0 as f64;
-    let right = left + troll::FIT_W;
-    let cx = slide_centre(REF_W / 2.0, (left, right), ew);
-    transform(frame, troll::FIT_W, cx)
+    fitted(frame, (left, left + troll::FIT_W))
 }
 
 fn rgb(c: [f32; 3]) -> [f32; 4] {
@@ -401,58 +403,24 @@ impl TechnoPass {
             &Palette::from_6bit(&picture.palette),
         );
 
-        let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty,
-            count: None,
-        };
-        let buffer = |ty| wgpu::BindingType::Buffer {
-            ty,
-            has_dynamic_offset: false,
-            min_binding_size: None,
-        };
-        let texture = wgpu::BindingType::Texture {
-            sample_type: wgpu::TextureSampleType::Uint,
-            view_dimension: wgpu::TextureViewDimension::D2,
-            multisampled: false,
-        };
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("techno"),
-            entries: &[
-                entry(0, buffer(wgpu::BufferBindingType::Uniform)),
-                entry(
-                    1,
-                    buffer(wgpu::BufferBindingType::Storage { read_only: true }),
-                ),
-                entry(2, texture),
-                entry(3, texture),
-                entry(
-                    4,
-                    wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                ),
-                entry(
-                    5,
-                    wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                ),
-                entry(
-                    6,
-                    wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                ),
-                entry(
-                    7,
-                    wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                ),
+        let index = srr_gpu::texture_2d(wgpu::TextureSampleType::Uint);
+        let picture_tex = srr_gpu::texture_2d(wgpu::TextureSampleType::Float { filterable: true });
+        let sampler = wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering);
+        let layout = srr_gpu::bind_group_layout(
+            device,
+            "techno",
+            wgpu::ShaderStages::FRAGMENT,
+            &[
+                srr_gpu::buffer_binding(wgpu::BufferBindingType::Uniform),
+                srr_gpu::buffer_binding(wgpu::BufferBindingType::Storage { read_only: true }),
+                index,
+                index,
+                picture_tex,
+                sampler,
+                picture_tex,
+                sampler,
             ],
-        });
+        );
         let [troll_tex, troll_sampler, stage_tex, stage_sampler] = troll.resources();
         let bind_group = srr_gpu::bind_group(
             device,
@@ -529,27 +497,8 @@ impl TechnoPass {
 
 /// A `w`×`h` `R8Uint` texture of `data`, row-major.
 fn upload_u8(gpu: &Gpu, label: &str, w: u32, h: u32, data: &[u8]) -> wgpu::TextureView {
-    assert_eq!(data.len(), (w * h) as usize, "{label}");
-    let texture = gpu.device.create_texture_with_data(
-        &gpu.queue,
-        &wgpu::TextureDescriptor {
-            label: Some(label),
-            size: wgpu::Extent3d {
-                width: w,
-                height: h,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::R8Uint,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        },
-        wgpu::util::TextureDataOrder::LayerMajor,
-        data,
-    );
-    texture.create_view(&Default::default())
+    srr_gpu::texture_with_data(gpu, label, wgpu::TextureFormat::R8Uint, (w, h, 1), data)
+        .create_view(&Default::default())
 }
 
 #[cfg(test)]
@@ -562,24 +511,6 @@ mod tests {
 
     fn near(a: f32, b: f32) -> bool {
         (a - b).abs() < 1e-4
-    }
-
-    #[test]
-    fn the_view_is_the_4_3_frame_centred() {
-        let k = view_transform(&Framing::new(1600, 1200));
-        assert_eq!(apply(k, 0.0, 0.0), (0.0, 0.0));
-        let (x, y) = apply(k, 1600.0, 1200.0);
-        assert!(near(x, 320.0) && near(y, 240.0));
-        // 16:9 gains the sides, 9:16 rows −137 to 337.
-        let (l, _) = apply(view_transform(&Framing::new(320, 180)), 0.0, 0.0);
-        assert!(near(l, 160.0 - 240.0 * 16.0 / 9.0 / 2.0));
-        let tall = view_transform(&Framing::new(180, 320));
-        let (x0, top) = apply(tall, 0.0, 0.0);
-        let (x1, bottom) = apply(tall, 180.0, 320.0);
-        assert!(near(x0, 0.0) && near(x1, 320.0));
-        assert!((top / 1.2 + 137.0).abs() < 0.3, "{}", top / 1.2);
-        assert!((bottom / 1.2 - 337.0).abs() < 0.3, "{}", bottom / 1.2);
-        assert!(near((top + bottom) / 2.0, 120.0));
     }
 
     /// Spec §4.1: in 9:16 the troll's painted columns, 44–276 (units

@@ -8,10 +8,8 @@ use srr_gpu::{Gpu, Target};
 use crate::pass::TechnoPass;
 use crate::timeline::Timeline;
 
-/// The part's length in ticks.
-pub const DURATION_TICKS: f64 = 3968.0;
-/// The last whole tick, held after the end.
-const LAST_TICK: f64 = crate::timeline::LAST as f64;
+/// The part's length in ticks: up to the last frame, which holds after it.
+pub const DURATION_TICKS: f64 = (crate::timeline::LAST + 1) as f64;
 
 /// TECHNO remastered, in one style.
 pub struct Techno {
@@ -46,7 +44,7 @@ impl Effect<Gpu> for Techno {
     fn render(&mut self, gpu: &Gpu, target: &Target, t: &Time, frame: &Framing) {
         let style = self.style;
         let (timeline, pass) = self.ensure(gpu);
-        let scene = timeline.at(t.ticks().min(LAST_TICK), style);
+        let scene = timeline.at(t.ticks(), style);
         let mut enc = gpu
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {

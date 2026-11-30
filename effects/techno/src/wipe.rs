@@ -12,11 +12,11 @@ use srr_core::Style;
 use crate::knots::{self, Knot};
 
 /// Each band's first iteration tick.
-pub const WIPE_STARTS: [i64; 4] = [1303, 1339, 1371, 1404];
+const WIPE_STARTS: [i64; 4] = [1303, 1339, 1371, 1404];
 /// The beats whose row wait ends each band (their flashes follow).
-pub const WIPE_BEATS: [i64; 4] = [1335, 1367, 1400, 1432];
+const WIPE_BEATS: [i64; 4] = [1335, 1367, 1400, 1432];
 /// The white page's first tick, the rings' end.
-pub const WHITE_TICK: i64 = crate::rings::END_TICK;
+const WHITE_TICK: i64 = crate::rings::END_TICK;
 /// One past the wipes' last tick: doit1's first draw.
 pub const END_TICK: i64 = crate::bars::DOIT1_TICK;
 /// A band's iterations: `for(a=256;a>-400;a-=32)`.
@@ -42,11 +42,12 @@ const fn flash_knots() -> [Knot; 29] {
         let at = 1 + 7 * b;
         k[at] = (s + 1.0, 256.0);
         k[at + 1] = (s + 9.0, 0.0);
-        k[at + 2] = (w, 0.0);
-        k[at + 3] = (w + 1.0, 32.0);
-        k[at + 4] = (w + 2.0, 64.0);
-        k[at + 5] = (w + 3.0, 192.0);
-        k[at + 6] = (w + 4.0, 256.0);
+        let flash = knots::flash(w);
+        let mut j = 0;
+        while j < flash.len() {
+            k[at + 2 + j] = flash[j];
+            j += 1;
+        }
         b += 1;
     }
     k

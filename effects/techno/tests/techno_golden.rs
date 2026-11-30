@@ -124,8 +124,10 @@ fn classic_rings_are_the_cpu_model() {
 }
 
 /// In a 1:5 frame classic reaches virtual pixels about 850 from the mirror's
-/// centre, far past 512; every cell is still the CPU model's colour. Pixels whose centre lies within 0.05 of a cell edge are
-/// left out (the shader nudges ties, the test does not).
+/// centre, near the edge of the 1024-entry d² lookup (`rings::LUT_SIDE`);
+/// every cell is still the CPU model's colour. Pixels whose centre lies
+/// within 0.05 of a cell edge are left out (the shader nudges ties, the test
+/// does not).
 #[test]
 fn classic_rings_in_a_tall_frame_are_the_cpu_model() {
     let Some(mut rig) = Rig::new() else { return };
@@ -715,8 +717,7 @@ fn the_art_takes_the_palettes_fade_exactly() {
                 let got = pixel(&rgba, w, px, py);
                 let theirs = pixel(index, w, px, py);
                 for c in 0..3 {
-                    let v = (f64::from(entry[c]) + fade).min(63.0) / 63.0;
-                    let want = (255.0 * srgb::encode(srgb::decode(v as f32))).round();
+                    let want = display6((f64::from(entry[c]) + fade).min(63.0) as f32);
                     assert!(
                         (f32::from(got[c]) - want).abs() <= 1.0 && got[c].abs_diff(theirs[c]) <= 1,
                         "fade {fade} ({px}, {py}) source ({sx:.3}, {sy:.3}): art {got:?}, \
