@@ -109,6 +109,19 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args> {
     })
 }
 
+/// Fails on a crop naming no picture, which would otherwise write nothing and succeed.
+fn check_crop_names(crops: &[Crop], names: &[&str]) -> Result<()> {
+    for c in crops {
+        anyhow::ensure!(
+            names.contains(&c.name.as_str()),
+            "unknown picture {} in --crop (valid: {})",
+            c.name,
+            names.join(", ")
+        );
+    }
+    Ok(())
+}
+
 /// The output size of a `size` picture whose rows are `aspect` columns tall, at `mag` output
 /// pixels a column.
 fn output_size(size: (u32, u32), aspect: f32, mag: f32) -> (usize, usize) {
@@ -124,6 +137,9 @@ fn run() -> Result<()> {
     for dir in ["src", "art-src", "bicubic", "sharp", "pairs", "crops"] {
         std::fs::create_dir_all(out.join(dir))?;
     }
+    let sources = sources::all()?;
+    let names: Vec<&str> = sources.iter().map(|s| s.name.as_str()).collect();
+    check_crop_names(&crops, &names)?;
     if crops.is_empty() {
         art_sources(&out.join("art-src"))?;
     }
@@ -131,7 +147,7 @@ fn run() -> Result<()> {
     let review = Review::new(&gpu);
     let started = std::time::Instant::now();
     let mut failed = Vec::new();
-    for source in sources::all()? {
+    for source in sources {
         if !crops.is_empty() && !crops.iter().any(|c| c.name == source.name) {
             continue;
         }
@@ -471,6 +487,15 @@ mod tests {
         );
         assert!(parse(&["--crop", "troll:10,20,30:3", "out"]).is_err());
         assert!(parse(&["--crop", "troll:10,20,30,40:0", "out"]).is_err());
+    }
+
+    #[test]
+    fn a_crop_of_an_unknown_picture_is_an_error() {
+        let a = parse(&["--crop", "trol:10,20,30,40:3", "out"]).unwrap();
+        let err = check_crop_names(&a.crops, &["troll", "lens"]).unwrap_err();
+        assert!(err.to_string().contains("unknown picture trol"), "{err}");
+        let a = parse(&["--crop", "troll:10,20,30,40:3", "out"]).unwrap();
+        assert!(check_crop_names(&a.crops, &["troll", "lens"]).is_ok());
     }
 
     #[test]
