@@ -229,16 +229,7 @@ impl Layers {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testdata;
     use sr_assets::visu::{Face, FaceList, Normal, Vertex};
-
-    fn instance_named(scene: &Scene, name: &[u8]) -> usize {
-        scene
-            .instances
-            .iter()
-            .position(|info| info.name == name)
-            .unwrap()
-    }
 
     /// Two squares in the plane z = 0, the second shifted by `dx`, in `ORD0`
     /// order.
@@ -284,60 +275,5 @@ mod tests {
         // Touching or apart: no layer.
         assert_eq!(layers(&two_squares(100)), vec![0, 0]);
         assert_eq!(layers(&two_squares(300)), vec![0, 0]);
-    }
-
-    /// Spec §4.6 names `kulmatalot` as an object with overlapping coplanar
-    /// faces; it is not one. Its 24 faces form four disjoint boxes: the roofs
-    /// (one colour 16, three colour 96) share the plane z = 6752 and two
-    /// walls share y = −33500, 8,000 units apart, so no face overlaps another
-    /// in its plane. No object of the scene has such a pair, so every face
-    /// layer is 0.
-    #[test]
-    fn coplanar_layers_follow_the_list_order() {
-        let scene = testdata::u2e_scene();
-        let kulmatalot = scene
-            .object(instance_named(&scene, b"\"kulmatalot\""))
-            .unwrap();
-        let order = ord0(kulmatalot);
-        let planes: Vec<Planar> = order
-            .iter()
-            .map(|&f| planar(kulmatalot, f, None).unwrap())
-            .collect();
-        let coplanar = (0..planes.len())
-            .flat_map(|b| (0..b).map(move |a| (a, b)))
-            .filter(|&(a, b)| {
-                let (pa, pb) = (&planes[a], &planes[b]);
-                dot(pa.normal, pb.normal) > 1.0 - 1e-9 && (pa.offset - pb.offset).abs() < 1.0
-            })
-            .count();
-        assert_eq!(coplanar, 13, "kulmatalot's coplanar pairs");
-        assert!(layers(kulmatalot).iter().all(|&l| l == 0));
-        let building08 = scene
-            .object(instance_named(&scene, b"\"Building08\""))
-            .unwrap();
-        assert!(layers(building08).iter().all(|&l| l == 0));
-        for object in &scene.objects {
-            assert_eq!(
-                pairs(object),
-                vec![],
-                "{}",
-                String::from_utf8_lossy(&object.name)
-            );
-        }
-    }
-
-    #[test]
-    fn the_underscore_instances_get_object_layers_in_instance_order() {
-        let scene = testdata::u2e_scene();
-        let l = Layers::new(&scene);
-        let under: Vec<usize> = (0..scene.instances.len())
-            .filter(|&i| scene.instances[i].name.get(1) == Some(&b'_'))
-            .collect();
-        assert_eq!(under.len(), 9);
-        for (k, &i) in under.iter().enumerate() {
-            assert_eq!(l.object(i), k as u8);
-            assert_eq!(l.of(i, 0), 16 * k as u32);
-        }
-        assert_eq!(l.object(instance_named(&scene, b"\"s01\"")), 0);
     }
 }

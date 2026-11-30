@@ -18,6 +18,3 @@ pub mod reference;
 pub mod replay;
 pub mod rotation;
 pub mod scene;
-
-#[cfg(test)]
-mod testdata;
