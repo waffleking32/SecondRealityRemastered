@@ -712,11 +712,6 @@ fn at_rest(fade: f64) -> Scene {
     Scene::Troll { slide: 0.0, fade }
 }
 
-/// The troll's own picture as 4x replacement art (`troll::painted_rgba`).
-fn nearest_art(picture: &techno::troll::Picture) -> Vec<u8> {
-    srr_picture::art::nearest_png(320, 400, &techno::troll::painted_rgba(picture), 4)
-}
-
 /// The source position (column, row) of output pixel (px, py)'s centre in
 /// the `SQUARE` frame at rest.
 fn square_source(px: usize, py: usize) -> (f64, f64) {
@@ -748,7 +743,7 @@ fn the_art_takes_the_palettes_fade_exactly() {
         .iter()
         .map(|&f| rig.render_scene(&at_rest(f), w, h))
         .collect();
-    let art = nearest_art(&picture);
+    let art = techno::troll::nearest_art(&picture, 4);
     rig.use_art(Some(&art));
     for (&fade, index) in FADES.iter().zip(&index) {
         let rgba = rig.render_scene(&at_rest(fade), w, h);
@@ -822,7 +817,7 @@ fn the_art_path_is_the_index_path() {
         .iter()
         .map(|&f| rig.render_scene(&at_rest(f), w, h))
         .collect();
-    let art = nearest_art(&picture);
+    let art = techno::troll::nearest_art(&picture, 4);
     rig.use_art(Some(&art));
     let mut first = None;
     for (&fade, index) in FADES.iter().zip(&index) {
@@ -927,7 +922,7 @@ fn the_bundled_troll_sits_on_its_stage() {
 #[test]
 fn art_never_runs_the_decoder() {
     let Some(mut rig) = Rig::index() else { return };
-    let art = nearest_art(rig.timeline.picture());
+    let art = techno::troll::nearest_art(rig.timeline.picture(), 4);
     rig.use_art(Some(&art));
     for tick in [3000.0, 3500.0, 3500.5, 3600.0] {
         rig.render(tick, Style::Smooth, 320, 180);

@@ -257,7 +257,7 @@ fn the_seam_holds_with_and_without_art() {
     let techno = TechnoPass::with_art(&rig.gpu, tl.picture(), None);
     assert_the_seam(rig, techno, &tl, "index");
     let Some(mut rig) = Rig::index() else { return };
-    let art = nearest_art(&rig.picture);
+    let art = techno::troll::nearest_art(&rig.picture, 4);
     rig.use_art(Some(&art));
     let techno = TechnoPass::with_art(&rig.gpu, tl.picture(), Some(&art));
     assert_the_seam(rig, techno, &tl, "nearest art");
@@ -486,11 +486,6 @@ fn classic_draws_leave_the_decoder_alone() {
     assert_eq!(before, after);
 }
 
-/// The troll's own picture as 4x replacement art (`troll::painted_rgba`).
-fn nearest_art(picture: &Picture) -> Vec<u8> {
-    srr_picture::art::nearest_png(320, 400, &techno::troll::painted_rgba(picture), 4)
-}
-
 /// A square frame where a troll column is 10 output pixels and an
 /// unsqueezed row 6 (unit 40 at the left edge).
 const SQUARE: (u32, u32) = (2400, 2400);
@@ -539,7 +534,7 @@ fn the_art_path_is_the_index_path() {
         .iter()
         .map(|&t| rig.render(t, Style::Smooth, w, h))
         .collect();
-    let art = nearest_art(&rig.picture);
+    let art = techno::troll::nearest_art(&rig.picture, 4);
     rig.use_art(Some(&art));
     for (&t, index) in SQUEEZE.iter().zip(&index) {
         let rgba = rig.render(t, Style::Smooth, w, h);
@@ -580,7 +575,7 @@ fn the_art_takes_the_palettes_fade_exactly() {
         .iter()
         .map(|&t| rig.render(t, Style::Smooth, w, h))
         .collect();
-    let art = nearest_art(&rig.picture);
+    let art = techno::troll::nearest_art(&rig.picture, 4);
     rig.use_art(Some(&art));
     let frame = Framing {
         width: w,
@@ -633,7 +628,7 @@ fn the_art_takes_the_palettes_fade_exactly() {
 #[test]
 fn art_never_runs_the_decoder() {
     let Some(mut rig) = Rig::index() else { return };
-    let art = nearest_art(&rig.picture);
+    let art = techno::troll::nearest_art(&rig.picture, 4);
     rig.use_art(Some(&art));
     for t in [0.0, 1.5, 10.0, 61.0] {
         rig.render(t, Style::Smooth, 320, 180);
@@ -660,7 +655,7 @@ fn the_squeeze_reads_the_art_not_the_pixels() {
     };
     let mut turned = rig.picture.clone();
     turned.palette = turned.palette.map(|[r, g, b]| [b, r, g]);
-    let art = nearest_art(&turned);
+    let art = techno::troll::nearest_art(&turned, 4);
     let times = [2.0, 4.0, 8.0];
     let theirs: Vec<Vec<u8>> = {
         let mut pass = PanicendPass::with_art(&rig.gpu, &turned, None);

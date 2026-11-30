@@ -119,11 +119,6 @@ impl Timeline {
         Timeline { frames, slots }
     }
 
-    /// The main loop's replayed frames (entry F after frame F's body).
-    pub fn frames(&self) -> &[MainFrame] {
-        &self.frames
-    }
-
     /// The part at `ticks` (spec §3), as a 4:3 or wider frame shows it.
     /// From 3313 on it holds the state at 3312.999.
     pub fn at(&self, ticks: f64, style: Style) -> GlenzState {
@@ -138,7 +133,7 @@ impl Timeline {
     }
 
     /// Smooth's fall-in for `frame`, if it has one.
-    pub fn fall(&self, style: Style, frame: &Framing) -> Option<Fall> {
+    fn fall(&self, style: Style, frame: &Framing) -> Option<Fall> {
         if style != Style::Smooth {
             return None;
         }
@@ -505,7 +500,7 @@ mod tests {
     #[test]
     fn classic_bases_are_the_ports_at_whole_frames() {
         let t = Timeline::new();
-        let oracle = port_bases(t.frames());
+        let oracle = port_bases(&t.frames);
         let mut checked = 0;
         for (f, entry) in oracle
             .iter()

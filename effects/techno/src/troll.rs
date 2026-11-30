@@ -27,9 +27,6 @@ pub const FIT_W: f64 = (PAINTED.1 + 1 - PAINTED.0) as f64;
 
 /// The order wait ends (35:49): the pan's first tick.
 pub const PAN_TICK: i64 = 3445;
-/// The pan's last tick: `xpos` first reaches 320, and the picture is at
-/// rest.
-pub const REST_TICK: i64 = RIPPLE_TICK - 1;
 /// The ripple's first tick, the frame after the pan reaches 320.
 pub const RIPPLE_TICK: i64 = 3498;
 /// The ripple's 50 frames end; `xpos` holds at 320 from here.
@@ -162,9 +159,7 @@ pub fn painted_indices(p: &Picture) -> Vec<u8> {
 /// The smooth picture as 8-bit RGBA, row-major: [`painted_indices`] through
 /// the palette, each 6-bit value rounded to 8 bits. It is the form the
 /// troll's replacement art takes (its border holds each row's edge texels,
-/// as `assets/art/troll.png`'s does); enlarged by nearest neighbour
-/// (`srr_picture::art::nearest_png`) it is art that is the picture itself,
-/// for tests that compare the art path with the index path.
+/// as `assets/art/troll.png`'s does).
 pub fn painted_rgba(p: &Picture) -> Vec<[u8; 4]> {
     let to8 = |v: u8| (f32::from(v) / 63.0 * 255.0).round() as u8;
     painted_indices(p)
@@ -174,6 +169,12 @@ pub fn painted_rgba(p: &Picture) -> Vec<[u8; 4]> {
             [r, g, b, 255]
         })
         .collect()
+}
+
+/// [`painted_rgba`] enlarged `scale` times by nearest neighbour as a PNG:
+/// replacement art that is the picture itself.
+pub fn nearest_art(p: &Picture, scale: u32) -> Vec<u8> {
+    srr_picture::art::nearest_png(WIDTH as u32, HEIGHT as u32, &painted_rgba(p), scale)
 }
 
 /// The troll's stage (`srr_picture::stage`, as JPLOGO's): the painting, columns 44–276, in its own palette, blurred. It is

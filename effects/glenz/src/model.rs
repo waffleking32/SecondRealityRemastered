@@ -72,17 +72,6 @@ pub const WORDS1: [u16; 24] = {
     words
 };
 
-/// `epolysb`'s colour words: `0x4004`, `0x4002` alternating.
-pub const WORDS2: [u16; 24] = {
-    let mut words = [0u16; 24];
-    let mut i = 0;
-    while i < 24 {
-        words[i] = if i % 2 == 0 { 0x4004 } else { 0x4002 };
-        i += 1;
-    }
-    words
-};
-
 #[cfg(test)]
 mod tests {
     use super::*;
