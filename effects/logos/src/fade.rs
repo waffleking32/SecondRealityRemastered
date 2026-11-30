@@ -140,12 +140,6 @@ pub fn smooth_c(part: Part, t: f64) -> FadeC {
     FadeC { kind, c }
 }
 
-/// The port's dump widening of a 6-bit DAC value to 8 bits:
-/// `(v·259 + 33) >> 6`.
-pub fn widen(v: u8) -> u8 {
-    ((u32::from(v) * 259 + 33) >> 6) as u8
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -167,11 +161,11 @@ mod tests {
         }
     }
 
-    /// The picture through `widen(dac[index])`, as the port's `.rgb` dump.
+    /// The picture through `widen6(dac[index])`, as the port's `.rgb` dump.
     fn rgb_sha(pic: &Picture, dac: &[[u8; 3]; 256]) -> String {
         let mut rgb = Vec::with_capacity(WIDTH * HEIGHT * 3);
         for &i in &pic.pixels {
-            rgb.extend(dac[usize::from(i)].map(widen));
+            rgb.extend(dac[usize::from(i)].map(srr_gpu::srgb::widen6));
         }
         sha256_hex(&rgb)
     }

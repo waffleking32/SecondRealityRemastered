@@ -88,12 +88,11 @@ pub fn frame(
     pixels
 }
 
-/// `indices` through `dac` as RGB bytes: each 6-bit value v written as
-/// `round(v·255/63)`, i.e. `(v * 259 + 33) >> 6`.
+/// `indices` through `dac` as RGB bytes, each 6-bit value widened by `srgb::widen6`.
 pub fn rgb(indices: &[u8], dac: &[[u8; 3]; 256]) -> Vec<u8> {
     indices
         .iter()
-        .flat_map(|&index| dac[usize::from(index)].map(|v| ((u32::from(v) * 259 + 33) >> 6) as u8))
+        .flat_map(|&index| dac[usize::from(index)].map(srr_gpu::srgb::widen6))
         .collect()
 }
 

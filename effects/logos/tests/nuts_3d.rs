@@ -284,7 +284,7 @@ fn painted(pic: &picture::Picture, x: f64, y: f64) -> [u8; 3] {
         (x.floor().max(0.0) as usize).min(pic.width - 1),
         ((y / 0.6).floor().max(0.0) as usize).min(pic.height - 1),
     );
-    pic.palette[usize::from(pic.pixels[row * pic.width + col])].map(logos::fade::widen)
+    pic.palette[usize::from(pic.pixels[row * pic.width + col])].map(srr_gpu::srgb::widen6)
 }
 
 /// The render's colour at screen units `(x, y)`, two output pixels a unit (the painting's 4:3

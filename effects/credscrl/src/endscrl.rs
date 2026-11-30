@@ -339,7 +339,7 @@ mod tests {
         frame
             .iter()
             .flat_map(|&v| [GREYS[usize::from(v.min(3))]; 3])
-            .map(|v| ((u32::from(v) * 259 + 33) >> 6) as u8)
+            .map(srr_gpu::srgb::widen6)
             .collect()
     }
 

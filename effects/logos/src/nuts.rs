@@ -1157,7 +1157,7 @@ mod tests {
     /// colour, on the 8-bit widening of the 6-bit palette.
     fn painted_letter(pic: &crate::picture::Picture, x: usize, y: usize) -> bool {
         let e = pic.palette[usize::from(pic.pixels[y * pic.width + x])];
-        let [r, g, b] = e.map(|v| i32::from(crate::fade::widen(v)));
+        let [r, g, b] = e.map(|v| i32::from(srr_gpu::srgb::widen6(v)));
         if [r, g, b] == [0, 0, 0] {
             return false;
         }
@@ -1315,7 +1315,7 @@ mod tests {
         let col = (x.floor().max(0.0) as usize).min(pic.width - 1);
         let row = ((y / 0.6).floor().max(0.0) as usize).min(pic.height - 1);
         let [r, g, b] = pic.palette[usize::from(pic.pixels[row * pic.width + col])]
-            .map(|v| f64::from(crate::fade::widen(v)));
+            .map(|v| f64::from(srr_gpu::srgb::widen6(v)));
         0.299 * r + 0.587 * g + 0.114 * b
     }
 

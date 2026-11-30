@@ -394,12 +394,12 @@ mod tests {
     use crate::fixtures::credits;
     use srr_gpu::golden::sha256_hex;
 
-    /// The port's dump rule: 6-bit DAC values widened `(v·259 + 33) >> 6`, RGB per pixel.
+    /// The port's dump rule: 6-bit DAC values widened as `srgb::widen6`, RGB per pixel.
     fn rgb(frame: &[u8], dac: &[[u8; 3]; 256]) -> Vec<u8> {
         frame
             .iter()
             .flat_map(|&i| dac[usize::from(i)])
-            .map(|v| ((u32::from(v) * 259 + 33) >> 6) as u8)
+            .map(srr_gpu::srgb::widen6)
             .collect()
     }
 
