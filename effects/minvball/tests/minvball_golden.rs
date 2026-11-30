@@ -185,7 +185,7 @@ fn the_view_transform_centres_the_4_3_frame() {
     assert!((top / 1.2 + 137.0).abs() < 0.1);
 }
 
-/// Ruling M5: smooth's shadows are bounded. Two shadows over the same floor
+/// Smooth's shadows are bounded, as the original's sparse grey dots are. Two shadows over the same floor
 /// pixels darken no more than the darker one alone (max α), never toward
 /// black; one shadow still darkens.
 #[test]

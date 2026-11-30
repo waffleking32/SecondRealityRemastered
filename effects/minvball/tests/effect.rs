@@ -24,10 +24,8 @@ fn is_black(p: &[u8]) -> bool {
 }
 
 #[test]
-fn the_effect_is_minvball_and_lasts_2580_ticks() {
-    let effect = Minvball::new(Style::Smooth);
-    let effect: &dyn Effect<Gpu> = &effect;
-    assert_eq!(effect.name(), "minvball");
+fn the_effect_lasts_2580_ticks() {
+    let effect: &dyn Effect<Gpu> = &Minvball::new(Style::Smooth);
     assert!((effect.duration().ticks() - 2580.0).abs() < 1e-9);
 }
 

@@ -6,7 +6,7 @@
 //   centre, its palette entry (the fades already applied), /63, decoded.
 // - smooth, into an effect-owned 4-sample `Rgba16Float` texture holding raw 6-bit values / 63:
 //   `fs_floor` (the continuous ramp, black sky, α 0), the shadow quads (max α into the alpha,
-//   ruling M5), `fs_darken` (`dst·(1 − dst α)`, α back to 0), the sphere
+//   so overlaps never darken toward black), `fs_darken` (`dst·(1 − dst α)`, α back to 0), the sphere
 //   quads (premultiplied "over", sorted far to near); then `fs_composite` applies the palette
 //   effect per pixel, /63, decodes, into the target.
 
@@ -122,7 +122,7 @@ fn vs_shadow(
     return out;
 }
 
-// Blended into the alpha only, by max (ruling M5: overlaps never multiply toward black): α is the
+// Blended into the alpha only, by max (overlaps never multiply toward black): α is the
 // strength with a smoothstep falloff over the outer half.
 @fragment
 fn fs_shadow(in: ShadowOut) -> @location(0) vec4<f32> {

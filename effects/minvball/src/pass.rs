@@ -6,7 +6,7 @@
 //!   drawn full-screen, single-sample, into the target's resolved `view`
 //!   through the 256 faded palette entries;
 //! - smooth: the floor, the shadow quads (max α, then one darkening step,
-//!   ruling M5) and the sorted sphere quads into an
+//!   so overlaps never darken toward black) and the sorted sphere quads into an
 //!   effect-owned 4-sample `Rgba16Float` texture of raw 6-bit values / 63,
 //!   resolved, then the composite (the palette effect, the decode) into the
 //!   target's `view`.
@@ -281,7 +281,7 @@ impl MinvballPass {
             operation: wgpu::BlendOperation::Add,
         };
         let over = component(One, OneMinusSrcAlpha);
-        // Ruling M5, bounded shadows in two steps. Each shadow leaves the
+        // Bounded shadows in two steps. Each shadow leaves the
         // colour and keeps the largest α at the pixel (the floor's is 0)...
         let shadow_max = wgpu::BlendState {
             color: component(Zero, One),

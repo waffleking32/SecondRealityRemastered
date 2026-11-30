@@ -393,15 +393,16 @@ impl Replay {
     }
 }
 
+/// The replay, built once for the crate's tests.
+#[cfg(test)]
+pub(crate) fn replay() -> &'static Replay {
+    static R: std::sync::OnceLock<Replay> = std::sync::OnceLock::new();
+    R.get_or_init(Replay::new)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::OnceLock;
-
-    fn replay() -> &'static Replay {
-        static R: OnceLock<Replay> = OnceLock::new();
-        R.get_or_init(Replay::new)
-    }
 
     fn xyz(d: &Dot) -> (i16, i16, i16) {
         (d.x, d.y, d.z)
@@ -577,6 +578,5 @@ mod tests {
         };
         integrate(&mut dot, 0);
         assert_eq!((dot.yadd, dot.y), (-9, 8101));
-        let _ = (FLOOR_Y, GRAVITY_BOTTOM);
     }
 }

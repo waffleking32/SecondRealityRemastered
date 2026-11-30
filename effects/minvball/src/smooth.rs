@@ -5,7 +5,7 @@
 //! `SecondRealityRust/bins/secondreality/src/parts/minvball.rs`'s
 //! `project_xz`/`project_y`) in continuous form.
 
-use crate::replay::{Dot, GRAVITY_BOTTOM, LAST_FRAME, Replay};
+use crate::replay::{self, Dot, GRAVITY_BOTTOM, LAST_FRAME, Replay};
 
 /// A sphere's radius in world units, horizontally: 4 reference units across
 /// at w 36,000, the sprite's width at the scene's centre.
@@ -28,10 +28,10 @@ const CENTRE_X: f64 = 160.0;
 const HORIZON_ROW: f64 = 100.0;
 /// A 320×200 row is 1.2 reference units.
 const ROW_UNITS: f64 = 1.2;
-/// The floor plane shadows lie on (`ASM.ASM:98-105`).
-const FLOOR_Y: f64 = 8192.0;
+const FLOOR_Y: f64 = replay::FLOOR_Y as f64;
 /// A ball is hidden while its `y` is below this, and a jump in `y` larger
-/// than it is not interpolated (the five 16-bit wraps, ruling M2).
+/// than it is not interpolated: the five one-frame 16-bit wraps, which
+/// classic keeps.
 const WRAP_LIMIT: f64 = 16384.0;
 /// `rot` steps a full circle in 1,024.
 const ROT_STEPS: f64 = 1024.0;
@@ -197,13 +197,7 @@ fn shadow(cam: Camera, dot: u16, pos: [f64; 3], grow: f64) -> Option<Shadow> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::replay::{DOTS, project_xz, project_y};
-    use std::sync::OnceLock;
-
-    fn replay() -> &'static Replay {
-        static R: OnceLock<Replay> = OnceLock::new();
-        R.get_or_init(Replay::new)
-    }
+    use crate::replay::{DOTS, project_xz, project_y, replay};
 
     fn ball(balls: &[Ball], dot: usize) -> Option<Ball> {
         balls.iter().copied().find(|b| b.dot as usize == dot)

@@ -149,8 +149,8 @@ fn place(dot: &Dot, rot: i32) -> (i32, i32, i32, usize) {
 
 /// Extended mode (spec §4.3 steps 1–4): per ball in array order, restore the
 /// background under its frame-`f − 1` shadow, draw its shadow, restore under
-/// its frame-`f − 1` sprite box, draw its sprite; every ball, frozen or not
-/// (ruling M1). Frame 1 erases nothing.
+/// its frame-`f − 1` sprite box, draw its sprite; every ball, frozen or not,
+/// even one the original hides off its screen. Frame 1 erases nothing.
 fn extended(replay: &Replay, f: usize, grid: &Grid) -> Vec<u8> {
     let (prev, now) = (replay.frame(f - 1), replay.frame(f));
     let mut idx = backdrop(grid);
@@ -195,15 +195,9 @@ fn extended(replay: &Replay, f: usize, grid: &Grid) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::replay::LAST_FRAME;
+    use crate::replay::{LAST_FRAME, replay};
     use sha2::{Digest, Sha256};
     use srr_core::Framing;
-    use std::sync::OnceLock;
-
-    fn replay() -> &'static Replay {
-        static R: OnceLock<Replay> = OnceLock::new();
-        R.get_or_init(Replay::new)
-    }
 
     /// The frame shown at tick `t`: the background before 130.
     fn frame_at(t: usize) -> usize {
@@ -307,8 +301,8 @@ mod tests {
     /// An extended grid's core equals the original mode only at the measured
     /// ticks 532, 832 and 1432, not at every frame before the scatter: the
     /// extended mode also draws a ball entering from above whose cells fall
-    /// inside the core while its sprite box starts above row 0 (ruling M1:
-    /// every ball is drawn wherever its cells fall), and it erases each ball's
+    /// inside the core while its sprite box starts above row 0 (every ball
+    /// is drawn wherever its cells fall), and it erases each ball's
     /// projected frame-`f − 1` cells instead of the original's stale `old2`
     /// and garbage `old1` restores, which it does not reproduce. From the
     /// scatter on the frozen balls differ too: exactly 29 core cells at tick
