@@ -30,7 +30,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
 use anyhow::Context;
-use remastered::preload::{self, BoxedEffect, Preloader, Ready, Request};
+use remastered::preload::{self, Preloader, Ready, Request};
+use remastered::registry::{self, BoxedEffect, EFFECTS, EffectEntry};
 use remastered::sequence::Sequence;
 use srr_core::{Effect, Framing, Style, Time, tick_seconds};
 use srr_gpu::{Gpu, SAMPLES, Target, Tonemap};
@@ -46,7 +47,6 @@ use crate::assets;
 use crate::cli::{BitDepth, DitherMode};
 use crate::flow::{Command, Flow};
 use crate::menu::{self, MenuBlit, MenuState};
-use crate::registry::{self, EFFECTS, EffectEntry};
 
 /// What the player was asked to do.
 pub struct Options {
@@ -339,6 +339,37 @@ struct Demo {
 }
 
 impl Demo {
+    /// The preload request for `segment` of this run.
+    fn request(
+        &self,
+        segment: usize,
+        style: Style,
+        size: (u32, u32),
+        spare: Option<Target>,
+    ) -> Request {
+        Request {
+            run: self.run,
+            segment,
+            entry: registry::find(self.seq.segments[segment].name).expect("a registered part"),
+            style,
+            size,
+            spare,
+        }
+    }
+
+    /// Asks the worker for `segment` at `size`; what comes back for an earlier ask is dropped.
+    fn ask(
+        &mut self,
+        preloader: &Preloader,
+        segment: usize,
+        style: Style,
+        size: (u32, u32),
+        spare: Option<Target>,
+    ) {
+        preloader.request(self.request(segment, style, size, spare));
+        self.asked = Some((segment, size));
+    }
+
     /// Keeps a finished part if it is the one asked for, at the size asked; anything else (a
     /// run left for the menu, a part asked again at another size) goes to the worker to drop.
     fn receive(&mut self, ready: Ready, preloader: &Preloader) {
@@ -382,6 +413,27 @@ impl Pacing {
 }
 
 impl Playing {
+    /// A run that starts now: the clock for its report starts here.
+    fn new(
+        effect: BoxedEffect,
+        live: Live,
+        target: Target,
+        demo: Option<Demo>,
+        name: String,
+    ) -> Playing {
+        Playing {
+            effect,
+            live,
+            target,
+            demo,
+            name,
+            frames: 0,
+            started: Instant::now(),
+            reported: false,
+            pacing: Pacing::default(),
+        }
+    }
+
     /// One stderr line: frames presented, their mean rate (a quick check of vsync pacing) and
     /// the longest interval between two, overall and at part changes.
     fn report(&mut self, how: &str) {
@@ -499,31 +551,13 @@ impl App {
         let target = Target::new(&gfx.gpu, w, h, SAMPLES);
         // Start the clock last, so the time spent building pipelines does not count.
         let duration = effect.duration().seconds;
-        let live = if self.options.no_audio {
-            Live::silent(duration)
-        } else {
-            let music = assets::module(entry.music.song)
-                .with_context(|| format!("no module {}", entry.music.song))
-                .and_then(|bytes| Music::new(bytes, &entry.music));
-            match music {
-                Ok(music) => Live::start(music, duration),
-                Err(e) => {
-                    eprintln!("audio: {e:#}; running silent");
-                    Live::silent(duration)
-                }
-            }
-        };
-        self.scene = Some(Scene::Playing(Box::new(Playing {
-            effect,
-            live,
-            target,
-            demo: None,
-            name: entry.name.to_string(),
-            frames: 0,
-            started: Instant::now(),
-            reported: false,
-            pacing: Pacing::default(),
-        })));
+        let live = live(self.options.no_audio, duration, || {
+            let bytes = assets::module(entry.music.song)
+                .with_context(|| format!("no module {}", entry.music.song))?;
+            Ok(Live::start(Music::new(bytes, &entry.music)?, duration))
+        });
+        let playing = Playing::new(effect, live, target, None, entry.name.to_string());
+        self.scene = Some(Scene::Playing(Box::new(playing)));
         gfx.window.request_redraw();
     }
 
@@ -534,58 +568,32 @@ impl App {
         let seq = Sequence::from_start(EFFECTS[from].name).expect("every item starts a run");
         let first = seq.segments[0].name;
         self.runs += 1;
-        let size = self.picture_size(gfx);
-        let request = |segment: usize, spare| Request {
-            run: self.runs,
-            segment,
-            entry: crate::registry::find(seq.segments[segment].name).expect("registered"),
-            style: self.options.style,
-            size,
-            first: Time { seconds: 0.0 },
-            spare,
-        };
-        let (effect, target) = preload::make_ready(&gfx.gpu, request(0, None));
-        // The second target, made here before the clock starts; the run's parts pass the two
-        // back and forth (`Request::spare`).
-        let asked = (seq.segments.len() > 1).then(|| {
-            let spare = Target::new(&gfx.gpu, size.0, size.1, SAMPLES);
-            gfx.preloader.request(request(1, Some(spare)));
-            (1, size)
-        });
-        // Every run's song is made before the stream starts (spec §6.2); the clock starts last.
-        let duration = seq.seconds();
-        let live = if self.options.no_audio {
-            Live::silent(duration)
-        } else {
-            match demo_playlist(&seq) {
-                Ok(playlist) => Live::start_runs(playlist, duration),
-                Err(e) => {
-                    eprintln!("audio: {e:#}; running silent");
-                    Live::silent(duration)
-                }
-            }
-        };
+        let (style, size) = (self.options.style, self.picture_size(gfx));
         let name = match seq.segments.len() {
             1 => first.to_string(),
             _ => format!("the demo from {first}"),
         };
-        self.scene = Some(Scene::Playing(Box::new(Playing {
-            effect,
-            live,
-            target,
-            demo: Some(Demo {
-                run: self.runs,
-                seq,
-                segment: 0,
-                asked,
-                next: None,
-            }),
-            name,
-            frames: 0,
-            started: Instant::now(),
-            reported: false,
-            pacing: Pacing::default(),
-        })));
+        let mut demo = Demo {
+            run: self.runs,
+            seq,
+            segment: 0,
+            asked: None,
+            next: None,
+        };
+        let (effect, target) = preload::make_ready(&gfx.gpu, demo.request(0, style, size, None));
+        // The second target, made here before the clock starts; the run's parts pass the two
+        // back and forth (`Request::spare`).
+        if demo.seq.segments.len() > 1 {
+            let spare = Target::new(&gfx.gpu, size.0, size.1, SAMPLES);
+            demo.ask(&gfx.preloader, 1, style, size, Some(spare));
+        }
+        // Every run's song is made before the stream starts (spec §6.2); the clock starts last.
+        let duration = demo.seq.seconds();
+        let live = live(self.options.no_audio, duration, || {
+            Ok(Live::start_runs(demo_playlist(&demo.seq)?, duration))
+        });
+        let playing = Playing::new(effect, live, target, Some(demo), name);
+        self.scene = Some(Scene::Playing(Box::new(playing)));
         gfx.window.request_redraw();
     }
 
@@ -849,6 +857,18 @@ impl Gfx {
     }
 }
 
+/// A run's audio from `start`, or silence for `duration` seconds with `--no-audio` or when the
+/// music cannot start (the run then keeps time by the system clock).
+fn live(no_audio: bool, duration: f64, start: impl FnOnce() -> anyhow::Result<Live>) -> Live {
+    if no_audio {
+        return Live::silent(duration);
+    }
+    start().unwrap_or_else(|e| {
+        eprintln!("audio: {e:#}; running silent");
+        Live::silent(duration)
+    })
+}
+
 /// The music of a demo run as one playlist: its runs back to back, each for the frames the
 /// export gives it and dropping its lead where the export does, the last playing on (spec §6.2,
 /// §8.1).
@@ -914,17 +934,7 @@ fn advance_demo(
 ) -> Step {
     let d = p.demo.as_mut().expect("a demo run");
     let ask = |d: &mut Demo, segment: usize, spare: Option<Target>| {
-        let entry = crate::registry::find(d.seq.segments[segment].name).expect("registered");
-        preloader.request(Request {
-            run: d.run,
-            segment,
-            entry,
-            style,
-            size,
-            first: Time { seconds: 0.0 },
-            spare,
-        });
-        d.asked = Some((segment, size));
+        d.ask(preloader, segment, style, size, spare);
     };
     if let Some(next) = d
         .next
@@ -1461,7 +1471,7 @@ mod tests {
         let Some(gpu) = srr_gpu::require_adapter() else {
             return;
         };
-        let find = |name| crate::registry::find(name).unwrap();
+        let find = |name| registry::find(name).unwrap();
         // (part, style, seconds): smooth and classic, a 3D part and a pixel-art one.
         let parts = [
             (find("glenz"), Style::Smooth, 20.0),
@@ -1639,31 +1649,22 @@ mod tests {
         let request = |run, segment: usize, size| Request {
             run,
             segment,
-            entry: crate::registry::find(names[segment]).unwrap(),
+            entry: registry::find(names[segment]).unwrap(),
             style: Style::Classic,
             size,
-            first: Time { seconds: 0.0 },
             spare: None,
         };
         let (effect, target) = preload::make_ready(&gpu, request(1, 0, small));
         preloader.request(request(1, 1, small));
-        let mut p = Playing {
-            effect,
-            live: Live::silent(1.0),
-            target,
-            demo: Some(Demo {
-                run: 1,
-                seq,
-                segment: 0,
-                asked: Some((1, small)),
-                next: None,
-            }),
-            name: "test".into(),
-            frames: 0,
-            started: Instant::now(),
-            reported: true,
-            pacing: Pacing::default(),
+        let demo = Demo {
+            run: 1,
+            seq,
+            segment: 0,
+            asked: Some((1, small)),
+            next: None,
         };
+        let mut p = Playing::new(effect, Live::silent(1.0), target, Some(demo), "test".into());
+        p.reported = true;
         let take = |p: &mut Playing| {
             let ready = preloader
                 .wait(std::time::Duration::from_secs(120))

@@ -53,7 +53,6 @@ fn a_preloaded_part_renders_as_a_fresh_one() {
                 entry,
                 style,
                 size: SIZE,
-                first: times[0],
                 spare: spare.take(),
             });
             let mut ready = preloader
@@ -94,7 +93,6 @@ fn a_dead_worker_is_reported() {
         name: "broken",
         title: "BROKEN",
         music: srr_music::ALKU_START,
-        in_run: false,
         make: |_| panic!("this effect cannot be made"),
     };
     let preloader = Preloader::new(Arc::new(gpu)).unwrap();
@@ -104,7 +102,6 @@ fn a_dead_worker_is_reported() {
         entry: &BROKEN,
         style: Style::Smooth,
         size: SIZE,
-        first: Time { seconds: 0.0 },
         spare: None,
     });
     // Returns as soon as the dead worker's channel closes.

@@ -270,15 +270,14 @@ mod tests {
     use super::*;
     use srr_core::{Style, TICK_HZ};
 
+    /// The run is the registry in its order, without the hidden part, which comes last.
     #[test]
     fn the_run_is_the_registrys_run_in_order() {
         let run: Vec<_> = RUN.iter().map(|s| s.name).collect();
-        let registered: Vec<_> = registry::EFFECTS
-            .iter()
-            .filter(|e| e.in_run)
-            .map(|e| e.name)
-            .collect();
+        let (hidden, registered) = registry::EFFECTS.split_last().unwrap();
+        let registered: Vec<_> = registered.iter().map(|e| e.name).collect();
         assert_eq!(run, registered);
+        assert_eq!(hidden.name, "ddstars");
     }
 
     #[test]
