@@ -37,9 +37,9 @@ fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
     return vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
 }
 
-// The text colours T1, T2, T3 (D24's grey entries 1-3), 6-bit.
+// The text colours T1, T2, T3, 6-bit (`reference::TEXT_LEVELS`, prepended by `AlkuPass`).
 fn text_level(level: u32) -> i32 {
-    return select(select(63, 30, level == 2u), 10, level == 1u);
+    return select(select(ALKU_T3, ALKU_T2, level == 2u), ALKU_T1, level == 1u);
 }
 
 // A 6-bit value per channel, displayed.

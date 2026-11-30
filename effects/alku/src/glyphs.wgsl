@@ -48,7 +48,7 @@ fn vs(
 }
 
 // The field at `uv`: one bilinear sample. The atlas is the exact distance to the traced
-// outline (`srr_text`, round-3 ruling R3-T1), so it needs no smoothing: within a texel of
+// outline (`srr_text`'s traced outlines), so it needs no smoothing: within a texel of
 // a straight edge it is linear, and bilinear is exact there.
 fn field(uv: vec2<f32>) -> f32 {
     return textureSample(atlas, atlas_sampler, uv).r;

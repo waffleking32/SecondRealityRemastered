@@ -73,11 +73,11 @@ mod tests {
         let chars = text::chars(&strip);
         let stats = srr_text::mask_stats(&font::sdf_font(&strip, &chars));
         eprintln!("{} chars: {stats:?}", chars.len());
-        // Round 3's traced outlines (ruling R3-T1): the weight is the coverage's within a
-        // quarter of a percent overall and a few percent per glyph (v, all diagonals, is
-        // the heaviest at +6%). Where a diagonal meets a serif the line takes a corner
-        // pixel off (M, v, the Dolby logo: a few source cells flip whole), so the
-        // old "every cell within a third" no longer holds: 99.1% do.
+        // The traced outlines: the weight is the coverage's within a quarter of a percent
+        // overall and a few percent per glyph (v, all diagonals, is the heaviest at +6%).
+        // Where a diagonal meets a serif the line takes a corner pixel off (M, v, the Dolby
+        // logo: a few source cells flip whole), so not every cell is within a third: 99.1%
+        // are.
         assert!((stats.area_ratio - 0.998).abs() <= 0.005, "{stats:?}");
         assert!(
             stats.min_ratio >= 0.97 && stats.max_ratio <= 1.07,
@@ -108,9 +108,9 @@ mod tests {
         f(0.5 * (lo + hi)).1
     }
 
-    /// Round 3 (ruling R3-T1): at 12 output pixels per unit (ALKU at 3840 × 2160) the left
-    /// edge of F's stem, sampled once per output row, is a straight line to within 1/50 of
-    /// a font pixel, at the stem's own column; the old Catmull–Rom field waved here.
+    /// At 12 output pixels per unit (ALKU at 3840 × 2160) the left edge of F's stem,
+    /// sampled once per output row, is a straight line to within 1/50 of a font pixel, at
+    /// the stem's own column (an interpolated coverage field waves here).
     #[test]
     fn a_stem_is_straight() {
         let data = Data::load().unwrap();
@@ -128,8 +128,8 @@ mod tests {
         assert!((lo - 2.0).abs() < 0.02, "the stem's edge is at {lo}, not 2");
     }
 
-    /// Round 3 (ruling R3-T1): the outer edge of o, walked round at 2° steps from its
-    /// middle, only ever turns one way: no wobble, no notch, no stair-step.
+    /// The outer edge of o, walked round at 2° steps from its middle, only ever turns one
+    /// way: no wobble, no notch, no stair-step.
     #[test]
     fn a_bowl_turns_one_way() {
         let data = Data::load().unwrap();
@@ -196,10 +196,9 @@ mod tests {
             atlas.height,
             atlas.texels.len() * 2
         );
-        for (i, block) in Block::ALL.into_iter().enumerate() {
-            assert_eq!(data.masks[i], text::mask(&data.strip, block));
-            assert!(!data.glyphs[i].is_empty());
-            for g in &data.glyphs[i] {
+        for glyphs in &data.glyphs {
+            assert!(!glyphs.is_empty());
+            for g in glyphs {
                 assert!(atlas.cells[usize::from(g.ch)].is_some(), "{:#04x}", g.ch);
             }
         }

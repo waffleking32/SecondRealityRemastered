@@ -19,17 +19,18 @@ use landscape::LandscapeGpu;
 use landscape::gpu::LANDSCAPE_GROUP;
 use srr_core::Style;
 use srr_gpu::{COLOR_FORMAT, Gpu, Target};
+use wgpu::util::DeviceExt;
 
 use crate::Data;
+use crate::reference::TEXT_LEVELS;
 use crate::text::{Block, HEIGHT, WIDTH};
 use crate::timeline::AlkuState;
 
 /// Maps the original screen, u ∈ [0, 320) and v ∈ [−30, 210) (lines 0–399),
-/// onto a whole 320 × 400 target: one target pixel per original pixel.
+/// onto a whole 320 × 400 target: one target pixel per original pixel. On a
+/// 320 × 200 target one pixel is one row of U2A's page, which holds band row 0
+/// in its row 25.
 pub const ORIGINAL_GRID: [f32; 4] = [2.0 / 320.0, -2.0 / 240.0, -1.0, 0.75];
-/// The same screen onto a 320 × 200 target: one target pixel per row of
-/// U2A's page, which holds band row 0 in its row 25.
-pub const HOLD_GRID: [f32; 4] = ORIGINAL_GRID;
 
 /// Screen line l's v (spec §4.1): v = 0.6·(l − 50).
 const LINE_UNITS: f32 = 0.6;
@@ -219,7 +220,11 @@ impl AlkuPass {
     pub fn new(gpu: &Gpu, data: &Data) -> AlkuPass {
         let device = &gpu.device;
         let landscape = LandscapeGpu::new(gpu, &data.panorama, &data.canvas);
-        let source = landscape::shader(include_str!("alku.wgsl"));
+        let [t1, t2, t3] = TEXT_LEVELS;
+        let source = landscape::shader(&format!(
+            "const ALKU_T1: i32 = {t1};\nconst ALKU_T2: i32 = {t2};\nconst ALKU_T3: i32 = {t3};\n{}",
+            include_str!("alku.wgsl")
+        ));
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("alku"),
             source: wgpu::ShaderSource::Wgsl(source.into()),
@@ -231,38 +236,26 @@ impl AlkuPass {
             mapped_at_creation: false,
         });
 
-        let layers = data.masks.len() as u32;
-        let size = wgpu::Extent3d {
-            width: WIDTH as u32,
-            height: HEIGHT as u32,
-            depth_or_array_layers: layers,
-        };
-        let masks = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("alku masks"),
-            size,
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::R8Uint,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        let bytes: Vec<u8> = data.masks.iter().flatten().copied().collect();
-        assert_eq!(bytes.len(), WIDTH * HEIGHT * layers as usize, "mask sizes");
-        gpu.queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: &masks,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
+        let bytes: Vec<u8> = data.masks.concat();
+        assert_eq!(bytes.len(), WIDTH * HEIGHT * data.masks.len(), "mask sizes");
+        let masks = device.create_texture_with_data(
+            &gpu.queue,
+            &wgpu::TextureDescriptor {
+                label: Some("alku masks"),
+                size: wgpu::Extent3d {
+                    width: WIDTH as u32,
+                    height: HEIGHT as u32,
+                    depth_or_array_layers: data.masks.len() as u32,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::R8Uint,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
             },
+            wgpu::util::TextureDataOrder::LayerMajor,
             &bytes,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(WIDTH as u32),
-                rows_per_image: Some(HEIGHT as u32),
-            },
-            size,
         );
         let masks_view = masks.create_view(&wgpu::TextureViewDescriptor {
             dimension: Some(wgpu::TextureViewDimension::D2Array),
@@ -360,14 +353,11 @@ impl AlkuPass {
 
         let (glyph_pipeline, glyph_bind) = glyph_pipeline(gpu, data, &params, &landscape);
         let (all, ranges) = glyph_instances(data);
-        let instances = device.create_buffer(&wgpu::BufferDescriptor {
+        let instances = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("alku glyphs"),
-            size: (std::mem::size_of_val(all.as_slice()) as u64).max(16),
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
+            contents: bytemuck::cast_slice(&all),
+            usage: wgpu::BufferUsages::VERTEX,
         });
-        gpu.queue
-            .write_buffer(&instances, 0, bytemuck::cast_slice(&all));
 
         AlkuPass {
             pipeline,
@@ -449,61 +439,19 @@ impl AlkuPass {
             .write_buffer(&self.params, 0, bytemuck::bytes_of(&p));
         self.ensure_coverage(gpu, size);
         let coverage = self.coverage.as_ref().expect("made");
-        let row = (w * 2).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
-            * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-        let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("alku coverage readback"),
-            size: u64::from(row * h),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
         let mut enc = gpu
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("alku coverage"),
             });
         self.record_glyphs(&mut enc, &coverage.view, block);
-        enc.copy_texture_to_buffer(
-            coverage.texture.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buffer,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(row),
-                    rows_per_image: Some(h),
-                },
-            },
-            wgpu::Extent3d {
-                width: w,
-                height: h,
-                depth_or_array_layers: 1,
-            },
-        );
-        let submission = gpu.queue.submit([enc.finish()]);
-        buffer.slice(..).map_async(wgpu::MapMode::Read, |r| {
-            r.expect("map coverage readback");
-        });
-        gpu.device
-            .poll(wgpu::PollType::Wait {
-                submission_index: Some(submission),
-                timeout: None,
-            })
-            .expect("device poll failed");
-        let bytes = buffer.get_mapped_range(..).expect("mapped range");
-        let mut out = Vec::with_capacity((w * h) as usize);
-        for r in 0..h as usize {
-            let line = &bytes[r * row as usize..][..w as usize * 2];
-            out.extend(
-                line.chunks(2)
-                    .map(|b| srr_gpu::f16::f16_to_f32(u16::from_le_bytes([b[0], b[1]]))),
-            );
-        }
-        out
+        gpu.queue.submit([enc.finish()]);
+        srr_gpu::read_f16(gpu, &coverage.texture, 0).2
     }
 
     /// Draws `state` over the whole of `target.view` (single-sample), with
-    /// `xform` from reference units to NDC ([`landscape::band_transform`],
-    /// [`ORIGINAL_GRID`] or [`HOLD_GRID`]). A target with no pixels records
+    /// `xform` from reference units to NDC ([`landscape::band_transform`] or
+    /// [`ORIGINAL_GRID`]). A target with no pixels records
     /// nothing.
     ///
     /// The uniforms are written with the queue, so draw at most once per
@@ -587,33 +535,25 @@ fn glyph_pipeline(
 ) -> (wgpu::RenderPipeline, wgpu::BindGroup) {
     let device = &gpu.device;
     let atlas = &data.atlas;
-    let size = wgpu::Extent3d {
-        width: atlas.width.max(1),
-        height: atlas.height.max(1),
-        depth_or_array_layers: 1,
-    };
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("alku atlas"),
-        size,
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::R16Float,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-    });
-    if atlas.width > 0 && atlas.height > 0 {
-        gpu.queue.write_texture(
-            texture.as_image_copy(),
-            bytemuck::cast_slice(&atlas.texels),
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(atlas.width * 2),
-                rows_per_image: Some(atlas.height),
+    let texture = device.create_texture_with_data(
+        &gpu.queue,
+        &wgpu::TextureDescriptor {
+            label: Some("alku atlas"),
+            size: wgpu::Extent3d {
+                width: atlas.width,
+                height: atlas.height,
+                depth_or_array_layers: 1,
             },
-            size,
-        );
-    }
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::R16Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        },
+        wgpu::util::TextureDataOrder::LayerMajor,
+        bytemuck::cast_slice(&atlas.texels),
+    );
     let view = texture.create_view(&Default::default());
     let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("alku glyphs"),
@@ -722,7 +662,7 @@ mod tests {
     use crate::timeline;
 
     /// On the original grid every pixel centre lands inside its own line and
-    /// column, with the margins the shader's floors need (review focus 4): l
+    /// column, with the margins the shader's floors need: l
     /// is the target row + ½, Y the band row + ¼ or ¾, u the column + ½.
     #[test]
     fn the_original_grid_lands_on_whole_lines() {
@@ -745,7 +685,7 @@ mod tests {
         // The hold page: row r is band row r − 25, Y = r − 24.5.
         for r in 0..200 {
             let ndc_y = 1.0 - (r as f32 + 0.5) / 200.0 * 2.0;
-            let y = (ndc_y - HOLD_GRID[3]) / HOLD_GRID[1] / 1.2;
+            let y = (ndc_y - oy) / sy / 1.2;
             assert!((y - (r as f32 - 24.5)).abs() < 0.01, "page row {r}: {y}");
         }
     }

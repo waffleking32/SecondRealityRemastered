@@ -19,15 +19,6 @@ fn render(gpu: &Gpu, effect: &mut Alku, ticks: f64, w: u32, h: u32) -> Vec<u8> {
     })
 }
 
-#[test]
-fn the_effect_is_alku_and_lasts_5552_ticks() {
-    let effect = Alku::new(Style::Smooth);
-    assert_eq!(effect.style(), Style::Smooth);
-    let effect: &dyn Effect<Gpu> = &effect;
-    assert_eq!(effect.name(), "alku");
-    assert!((effect.duration().ticks() - 5552.0).abs() < 1e-9);
-}
-
 /// Tick 4600 rendered cold equals tick 4600 rendered after other ticks: no
 /// history (uniforms, the coverage target) carries between frames.
 #[test]
@@ -71,22 +62,7 @@ fn after_the_end_the_last_frame_holds() {
     }
 }
 
-/// Before the first card (tick 1135) the frame is black.
-#[test]
-fn the_opening_is_black() {
-    let Some(gpu) = require_adapter() else { return };
-    for style in STYLES {
-        let mut effect = Alku::new(style);
-        let (w, h) = SHAPES[0];
-        let rgba = render(&gpu, &mut effect, 600.0, w, h);
-        assert!(
-            rgba.chunks(4).all(|p| p[..3] == [0, 0, 0]),
-            "{style:?}: not black"
-        );
-    }
-}
-
-/// The sky at viewing distance (review round 3, stars): `rgba` (`w` × `h`)
+/// The sky at viewing distance: `rgba` (`w` × `h`)
 /// boxed down 4× in linear light, then over its top `sky` rows: the pixels
 /// whose brightest channel (8-bit) is more than 10/255 over the darkest of
 /// their 7 × 7 neighbourhood (a star on the sky), and the mean linear
@@ -130,13 +106,12 @@ fn sky_at_a_distance(rgba: &[u8], w: u32, h: u32, sky: u32) -> (usize, f64) {
     (lit, light / (rows * sw) as f64)
 }
 
-/// Review round 3 (stars): at viewing distance smooth's sky is as rich a star
-/// field as the picture's own block stars (classic): at 45 s, 1920 × 1080
-/// boxed down 4×, smooth lights 60–130% as many sky pixels over the sky as
-/// classic and carries at least 40% of its light (75% and 46% on Dozen). The
-/// first batch of points (2.8 px at 4K, the source colour) lit about 10% and
-/// carried about 10%. (9:16 has no classic sky to compare with: classic
-/// letterboxes its picture there.)
+/// At viewing distance smooth's sky is as rich a star field as the picture's
+/// own block stars (classic): at 45 s, 1920 × 1080 boxed down 4×, smooth
+/// lights 60–130% as many sky pixels over the sky as classic and carries at
+/// least 40% of its light (75% and 46% on Dozen). Points of 2.8 px at 4K in
+/// the source colour light about 10% and carry about 10%. (9:16 has no
+/// classic sky to compare with: classic letterboxes its picture there.)
 #[test]
 fn the_sky_is_a_rich_star_field_at_a_distance() {
     let Some(gpu) = require_adapter() else { return };

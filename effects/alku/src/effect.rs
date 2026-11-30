@@ -22,10 +22,6 @@ impl Alku {
         Alku { style, pass: None }
     }
 
-    pub fn style(&self) -> Style {
-        self.style
-    }
-
     /// Decodes the assets, builds the masks, atlas and canvas ([`Data::load`])
     /// and uploads them into the pass, once. The pass holds everything it
     /// needs, so the CPU data is dropped.
