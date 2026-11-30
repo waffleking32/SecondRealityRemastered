@@ -3,12 +3,13 @@ name = "mntscrl"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 publish.workspace = true
 rust-version.workspace = true
 
 [dependencies]
 anyhow.workspace = true
-bytemuck = { workspace = true, features = ["derive"] }
+bytemuck.workspace = true
 sr-assets.workspace = true
 srr-core.workspace = true
 srr-gpu.workspace = true
