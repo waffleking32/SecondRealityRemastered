@@ -141,7 +141,7 @@ impl Strip {
 
 /// The text palette's brightness per level, T_k/63 (spec §4.7 step 1).
 pub const COVERAGE: [f32; 4] = {
-    let t = crate::reference::TEXT_LEVELS;
+    let t = crate::text::TEXT_LEVELS;
     [
         0.0,
         t[0] as f32 / 63.0,
@@ -149,8 +149,8 @@ pub const COVERAGE: [f32; 4] = {
         t[2] as f32 / 63.0,
     ]
 };
-/// One font pixel in reference units: 1 wide, a 400-line screen line (0.6) tall.
-pub const PIXEL: [f32; 2] = [1.0, 0.6];
+/// One font pixel in reference units: 1 wide, a 400-line screen line tall.
+pub const PIXEL: [f32; 2] = [1.0, crate::text::LINE_UNITS];
 
 /// The coverage `srr_text` builds the distance fields from: per character of `chars` that
 /// has a glyph, its width × [`CONVERTED_ROWS`] rows of [`COVERAGE`]. Repeats and characters

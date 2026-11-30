@@ -6,19 +6,10 @@
 //! `CopperState::slot0`'s 8.8 picture fade; `dofade_step`'s 8.8 add of a signed delta).
 
 use crate::Data;
-use crate::text::{HEIGHT, WIDTH};
+use crate::text::{BAND_TOP_LINE as BAND_TOP, HEIGHT, TEXT_LEVELS, WIDTH};
 use crate::timeline::{self, AlkuState};
-use landscape::panorama::{BAND_ROWS, SHIPPED_PALETTE_ENTRIES, WIDTH as PANORAMA_WIDTH, to_8bit};
+use landscape::panorama::{BAND_ROWS, WIDTH as PANORAMA_WIDTH, to_8bit};
 use srr_core::Style;
-
-/// The text colours T₁, T₂, T₃ per channel, 6-bit: the release's grey palette
-/// entries 1–3 ([`SHIPPED_PALETTE_ENTRIES`]).
-pub const TEXT_LEVELS: [i32; 3] = {
-    let e = SHIPPED_PALETTE_ENTRIES;
-    [e[0].1[0] as i32, e[1].1[0] as i32, e[2].1[0] as i32]
-};
-/// The band's first screen line; the band is lines 50–349, two lines per row.
-pub const BAND_TOP: usize = 50;
 
 /// A card's level-`level` value at classic step `a6` (spec §4.4): ⌊T·a/64⌋ fading in
 /// and holding, ⌊T·(64 − a)/64⌋ fading out (so its a = 0 is the full T, the flash).

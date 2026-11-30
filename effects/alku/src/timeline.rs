@@ -20,8 +20,8 @@ pub const PICTURE: i64 = 2669;
 pub const PICTURE_STEPS: i64 = 128;
 /// The pan moves one whole pixel every 9 ticks.
 pub const PAN_TICKS: i64 = 9;
-/// The pan's last column offset.
-pub const PAN_MAX: i64 = 320;
+/// The pan's last column offset: U2A's page, where ALKU hands over.
+pub const PAN_MAX: i64 = landscape::panorama::U2A_COLUMN as i64;
 /// Batch n's text fade-in, step j = t − S_in (0–64).
 pub const S_IN: [i64; 4] = [3398, 3956, 4514, 5072];
 /// How long a batch is held before its fade-out.

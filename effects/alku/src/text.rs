@@ -5,11 +5,24 @@
 //! written into `tbuf` by `text_into_tbuf` and shown by `fmaketext`'s XOR, at screen line
 //! `TEXT_BASE_ROW + ty` and two pixels right.
 
+use landscape::panorama::SHIPPED_PALETTE_ENTRIES;
+
 use crate::font::{ADVANCE_GAP, CONVERTED_ROWS, Strip};
 
 /// The original screen.
 pub const WIDTH: usize = 320;
 pub const HEIGHT: usize = 400;
+/// The band's first screen line; the band is lines 50–349, two lines per row.
+pub const BAND_TOP_LINE: usize = 50;
+/// A screen line's height in reference units (spec §4.1): line l is at
+/// v = 0.6·(l − 50).
+pub const LINE_UNITS: f32 = 0.6;
+/// The text colours T₁, T₂, T₃ per channel, 6-bit: the release's grey palette
+/// entries 1–3 ([`SHIPPED_PALETTE_ENTRIES`]).
+pub const TEXT_LEVELS: [i32; 3] = {
+    let e = SHIPPED_PALETTE_ENTRIES;
+    [e[0].1[0] as i32, e[1].1[0] as i32, e[2].1[0] as i32]
+};
 /// Every string is centred on this column.
 pub const CENTRE: u16 = 160;
 

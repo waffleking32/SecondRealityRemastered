@@ -9,7 +9,7 @@ use srr_gpu::{Gpu, Target};
 
 use crate::Data;
 use crate::pass::AlkuPass;
-use crate::timeline::{self, DURATION_TICKS, END};
+use crate::timeline::{self, DURATION_TICKS};
 
 /// ALKU remastered, in one style.
 pub struct Alku {
@@ -42,7 +42,7 @@ impl Effect<Gpu> for Alku {
 
     fn render(&mut self, gpu: &Gpu, target: &Target, t: &Time, frame: &Framing) {
         let style = self.style;
-        let state = timeline::at(t.ticks().min(END as f64), style);
+        let state = timeline::at(t.ticks(), style);
         let xform = landscape::band_transform(frame);
         let pass = self.ensure(gpu);
         let mut enc = gpu
