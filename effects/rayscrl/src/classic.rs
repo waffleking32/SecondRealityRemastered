@@ -106,10 +106,10 @@ pub fn palette(data: &Data, tick: i64) -> [[u8; 3]; 256] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{data, hex};
+    use crate::testing::data;
+    use srr_gpu::golden::sha256_hex;
 
-    /// SHA-256 of the port's `--part rayscrl` `.idx` dumps (spec §4.2),
-    /// re-measured from a fresh dump of frames 0..=2060 on 2026-11-02.
+    /// SHA-256 of the port's `--part rayscrl` `.idx` dumps (spec §4.2).
     const BLACK: &str = "4f7988030a00d082fe445e00a2ac5dab502300ff1b80e8592dd569867b60ef74";
     const PICTURE: &str = "afda560cbf29fce267ec3e29e949bb4deeb47ea4a81e57992354d916ff03e660";
     const LAST: &str = "ca68d8b1b0edb70ad056b1b7198cc2baa14d55bddc6c5d40ed90cd40d508c65e";
@@ -169,12 +169,12 @@ mod tests {
     #[test]
     fn classic_frames_hash_to_the_ports() {
         let data = data();
-        assert_eq!(hex(&data.bg), PICTURE);
+        assert_eq!(sha256_hex(&data.bg), PICTURE);
         for (tick, sha) in PORT_IDX {
-            assert_eq!(hex(&index_frame(data, tick)), sha, "tick {tick}");
+            assert_eq!(sha256_hex(&index_frame(data, tick)), sha, "tick {tick}");
         }
         // Before 0 as 0.
-        assert_eq!(hex(&index_frame(data, -5)), BLACK);
+        assert_eq!(sha256_hex(&index_frame(data, -5)), BLACK);
         // 679's first ink is one pixel.
         let diff = |a: &[u8], b: &[u8]| a.iter().zip(b).filter(|(x, y)| x != y).count();
         assert_eq!(diff(&index_frame(data, 679), &data.bg), 1);

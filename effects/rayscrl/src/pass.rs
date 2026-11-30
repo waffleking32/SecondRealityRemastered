@@ -16,8 +16,9 @@
 //! with a linear clamping sampler, and the scene's constants in a uniform
 //! block, all from [`crate::scene`] and [`crate::strip`].
 //!
-//! Not adapted from the port: the port draws the original's blitter. The
-//! reference-to-output transform is TECHNO's (`effects/techno/src/pass.rs`).
+//! Not adapted from the port, which draws the original's blitter. The
+//! output-to-reference transform is `Framing::pixel_to_units` over
+//! [`grid::view_rect`].
 
 use srr_core::{Framing, Style};
 use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
@@ -37,13 +38,13 @@ pub const STRIP_FILTER_WGSL: &str = include_str!("strip_filter.wgsl");
 /// `rayscrl.wgsl`'s `Frame`, as `vec4` slots.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
-pub struct FrameUniforms {
-    pub view: [f32; 4],
-    pub time: [f32; 4],
-    pub fade_limit: [f32; 4],
-    pub fade_sub: [f32; 4],
-    pub classic: [i32; 4],
-    pub grid: [i32; 4],
+struct FrameUniforms {
+    view: [f32; 4],
+    time: [f32; 4],
+    fade_limit: [f32; 4],
+    fade_sub: [f32; 4],
+    classic: [i32; 4],
+    grid: [i32; 4],
 }
 
 /// `rayscrl.wgsl`'s `Scene`, as `vec4` slots.
@@ -54,14 +55,14 @@ type SceneUniforms = [[f32; 4]; 26];
 /// [`grid::view_rect`]: `fit_inside(320, 240)` centred on column 160, and
 /// on row 100 unless a tall shape's top would pass the top visible row.
 /// Both styles use it.
-pub fn view_transform(frame: &Framing) -> [f32; 4] {
+fn view_transform(frame: &Framing) -> [f32; 4] {
     let (l, t, r, b) = grid::view_rect(frame);
     let row = grid::ROW_UNITS;
     frame.pixel_to_units((r - l, (b - t) * row), l, t * row)
 }
 
 /// The per-frame uniforms for `state`.
-pub fn frame_uniforms(
+fn frame_uniforms(
     state: &RayscrlState,
     frame: &Framing,
     extent: Option<GridExtent>,
@@ -76,7 +77,7 @@ pub fn frame_uniforms(
     FrameUniforms {
         view: view_transform(frame),
         time: [
-            state.tick as f32,
+            0.0,
             state.n_s.unwrap_or(0.0) as f32,
             if state.n_s.is_some() { 1.0 } else { 0.0 },
             state.phase as f32,
@@ -109,7 +110,7 @@ fn coefficients(c: &[f64; 9]) -> [[f32; 4]; 3] {
 
 /// The scene's constants (spec §4.8): camera, box, fit, spheres, light,
 /// materials.
-pub fn scene_uniforms() -> SceneUniforms {
+fn scene_uniforms() -> SceneUniforms {
     let (ea, eb) = (*scene::BOX_EA, *scene::BOX_EB);
     let (aa, bb, ab) = (scene::dot(ea, ea), scene::dot(eb, eb), scene::dot(ea, eb));
     let det = aa * bb - ab * ab;
@@ -166,7 +167,8 @@ pub fn scene_uniforms() -> SceneUniforms {
     u.try_into().expect("the Scene block's slot count")
 }
 
-/// The classic grid's textures and the bind group that reads them.
+/// Classic's grid for one extent: the bind group over its `grid_texel` and
+/// `grid_bg` textures (which it keeps alive).
 struct GridResources {
     extent: GridExtent,
     bind_group: wgpu::BindGroup,
@@ -293,48 +295,23 @@ impl RayscrlPass {
         // Clamping: past the strip's edges the shader's own coverage is 0.
         let strip_sampler = srr_picture::picture_sampler(gpu, "rayscrl strip");
 
-        let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty,
-            count: None,
-        };
-        let buffer = |ty| wgpu::BindingType::Buffer {
-            ty,
-            has_dynamic_offset: false,
-            min_binding_size: None,
-        };
-        let texture = wgpu::BindingType::Texture {
-            sample_type: wgpu::TextureSampleType::Uint,
-            view_dimension: wgpu::TextureViewDimension::D2,
-            multisampled: false,
-        };
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("rayscrl"),
-            entries: &[
-                entry(0, buffer(wgpu::BufferBindingType::Uniform)),
-                entry(1, buffer(wgpu::BufferBindingType::Uniform)),
-                entry(
-                    2,
-                    buffer(wgpu::BufferBindingType::Storage { read_only: true }),
-                ),
-                entry(3, texture),
-                entry(4, texture),
-                entry(5, texture),
-                entry(
-                    6,
-                    wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                ),
-                entry(
-                    7,
-                    wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                ),
+        let uniform = srr_gpu::buffer_binding(wgpu::BufferBindingType::Uniform);
+        let texture = srr_gpu::texture_2d(wgpu::TextureSampleType::Uint);
+        let layout = srr_gpu::bind_group_layout(
+            device,
+            "rayscrl",
+            wgpu::ShaderStages::FRAGMENT,
+            &[
+                uniform,
+                uniform,
+                srr_gpu::buffer_binding(wgpu::BufferBindingType::Storage { read_only: true }),
+                texture,
+                texture,
+                texture,
+                srr_gpu::texture_2d(wgpu::TextureSampleType::Float { filterable: true }),
+                wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
             ],
-        });
+        );
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("rayscrl"),
             bind_group_layouts: &[Some(&layout)],
@@ -387,18 +364,13 @@ impl RayscrlPass {
         }
     }
 
-    /// Builds classic's grid for `frame` ahead of the first classic draw
-    /// (from `Effect::prepare`), so that frame does not wait for it.
-    pub fn prepare_classic(&mut self, gpu: &Gpu, timeline: &Timeline, frame: &Framing) {
-        self.ensure_grid(gpu, timeline, frame);
-    }
-
     /// Classic's grid for `frame`, built and uploaded when its extent is new.
-    /// A resize that changes the extent rebuilds it synchronously in `draw`
-    /// (measured at ≤ 0.03 s in release at the clamp limits), so export stays
-    /// deterministic; a live window drag rebuilds only when it crosses a
-    /// 16-cell step.
-    fn ensure_grid(&mut self, gpu: &Gpu, timeline: &Timeline, frame: &Framing) -> GridExtent {
+    /// `Effect::prepare` calls it so the first classic frame does not wait
+    /// for the build. A resize that changes the extent rebuilds it
+    /// synchronously in `draw` (measured at ≤ 0.03 s in release at the clamp
+    /// limits), so export stays deterministic; a live window drag rebuilds
+    /// only when it crosses a 16-cell step.
+    pub fn ensure_grid(&mut self, gpu: &Gpu, timeline: &Timeline, frame: &Framing) -> GridExtent {
         let extent = GridExtent::from(frame);
         if self.grid.as_ref().is_none_or(|g| g.extent != extent) {
             let Grid { texel, bg, .. } = grid::build(&timeline.data, extent);
@@ -465,7 +437,7 @@ impl RayscrlPass {
     }
 }
 
-/// A `w`×`h` texture of `format` from tightly packed `bytes`.
+/// A `w`×`h` texture of `format` from tightly packed `bytes`, as a view.
 fn upload(
     gpu: &Gpu,
     label: &str,
@@ -474,41 +446,8 @@ fn upload(
     h: u32,
     bytes: &[u8],
 ) -> wgpu::TextureView {
-    let texel_bytes = format
-        .block_copy_size(None)
-        .expect("an uncompressed format");
-    assert_eq!(bytes.len(), (w * h * texel_bytes) as usize, "{label}");
-    let size = wgpu::Extent3d {
-        width: w,
-        height: h,
-        depth_or_array_layers: 1,
-    };
-    let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some(label),
-        size,
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-    });
-    gpu.queue.write_texture(
-        wgpu::TexelCopyTextureInfo {
-            texture: &texture,
-            mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
-            aspect: wgpu::TextureAspect::All,
-        },
-        bytes,
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(w * texel_bytes),
-            rows_per_image: Some(h),
-        },
-        size,
-    );
-    texture.create_view(&Default::default())
+    srr_gpu::texture_with_data(gpu, label, format, (w, h, 1), bytes)
+        .create_view(&Default::default())
 }
 
 #[cfg(test)]

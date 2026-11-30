@@ -5,7 +5,7 @@
 
 use srr_core::TICK_HZ;
 
-use crate::classic::{FADE_OUT_TICK, LAST_TICK, SCROLL_TICK};
+use crate::classic::{FADE_IN_TICK, FADE_OUT_TICK, LAST_TICK, SCROLL_TICK};
 use crate::grid::STRIP_A_MAX;
 use crate::strip::{col_plus, row};
 
@@ -53,7 +53,7 @@ pub fn fade_terms(t: f64) -> ([f64; 3], [f64; 3]) {
         ([0.0; 3], [0.0; 3])
     } else if t < FADE_OUT_START {
         let r = (t - FADE_IN_START).max(0.0);
-        let gb = ((t - 9.0) / 2.0).max(0.0);
+        let gb = ((t - FADE_IN_TICK as f64) / 2.0).max(0.0);
         ([r, gb, gb], [0.0; 3])
     } else {
         let r = 2.0 * (t - FADE_OUT_START);

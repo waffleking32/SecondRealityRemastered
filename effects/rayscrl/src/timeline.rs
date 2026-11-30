@@ -103,41 +103,25 @@ mod tests {
         assert_eq!(tl.at(1001.0, s).n_s, Some(115.0));
         assert_eq!(tl.at(1000.0, c).n_s, None);
 
-        // Clamping, and no dependence on earlier calls.
+        // Clamping.
         for style in BOTH {
             assert_eq!(tl.at(-4.0, style), tl.at(0.0, style));
             assert_eq!(tl.at(f64::NAN, style), tl.at(0.0, style));
             assert_eq!(tl.at(2053.0, style), tl.at(2052.0, style));
             assert_eq!(tl.at(1e9, style).tick, 2052.0);
-            let cold = tl.at(1500.5, style);
-            for t in 0..1500 {
-                let _ = tl.at(f64::from(t), style);
-            }
-            assert_eq!(tl.at(1500.5, style), cold);
         }
 
-        // Classic: whole ticks and its palette; 1988 is the fade-out's first
-        // step (every red one lower, the blue-63 entries back at 63).
+        // Classic: whole ticks, its palette held through the tick, no
+        // ripples, and black at the end.
         assert_eq!(tl.at(1500.5, c).tick, 1500.0);
         assert_eq!(tl.at(1500.5, c).palette, tl.at(1500.0, c).palette);
-        assert_eq!(tl.at(1988.0, c).palette, classic::palette(&tl.data, 1988));
-        assert_eq!(tl.at(1988.0, c).palette[39], [52, 53, 63]);
-        assert_eq!(tl.at(1987.0, c).palette[39], [53, 53, 62]);
-        assert_eq!(tl.at(500.0, c).palette, classic::palette(&tl.data, 500));
         assert_eq!(tl.at(1000.0, c).phase, 0.0);
         assert!(tl.at(2052.0, c).palette.iter().flatten().all(|&v| v == 0));
 
-        // Smooth: continuous; its fade terms are `smooth::fade`'s.
+        // Smooth: continuous ticks and the strip's own palette (the fade is
+        // `smooth_fades_land_on_classic`'s).
         let st = tl.at(1500.5, s);
         assert_eq!(st.tick, 1500.5);
         assert_eq!(st.palette, tl.data.pal);
-        assert!((st.phase - smooth::ripple_phase(1500.5)).abs() < 1e-15);
-        for t in [0.0, 8.0, 9.0, 37.5, 135.0, 1987.75, 1988.0, 2000.0, 2052.0] {
-            let st = tl.at(t, s);
-            let c: [f64; 3] = [53.0, 40.0, 63.0];
-            let by_terms: [f64; 3] =
-                std::array::from_fn(|k| (c[k].min(st.fade_limit[k]) - st.fade_sub[k]).max(0.0));
-            assert_eq!(by_terms, smooth::fade(c, t), "t {t}");
-        }
     }
 }

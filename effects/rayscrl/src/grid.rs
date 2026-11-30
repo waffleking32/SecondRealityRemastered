@@ -12,7 +12,7 @@ use std::sync::OnceLock;
 
 use srr_core::Framing;
 
-use crate::data::{Data, HEIGHT, NO_LIST, WIDTH, WINDOW_COLUMNS};
+use crate::data::{BANDS, Data, HEIGHT, NO_LIST, WIDTH, WINDOW_COLUMNS};
 use crate::scene::{CAM_L, camera_ray, shade, strip_path};
 use crate::strip::{col_plus, fog_k, row};
 
@@ -22,11 +22,11 @@ pub const REF_H: f64 = 240.0;
 /// Units a reference row.
 pub const ROW_UNITS: f64 = 1.2;
 /// The extent is rounded outward to multiples of 16 cells.
-pub const CELL_STEP: i32 = 16;
+const CELL_STEP: i32 = 16;
 /// The output aspect is clamped to 1:4..4:1; outside it the edge cells
 /// repeat.
-pub const MIN_ASPECT: f64 = 0.25;
-pub const MAX_ASPECT: f64 = 4.0;
+const MIN_ASPECT: f64 = 0.25;
+const MAX_ASPECT: f64 = 4.0;
 /// The strip is defined for a ≤ 100 only (spec §4.5).
 pub const STRIP_A_MAX: f64 = 100.0;
 
@@ -41,7 +41,7 @@ pub struct GridExtent {
 
 /// A model colour counts as visibly non-black from 4/255 in some channel
 /// (display units).
-pub const VISIBLE: f64 = 4.0 / 255.0;
+const VISIBLE: f64 = 4.0 / 255.0;
 /// How far above row 0 [`top_row`] looks at most.
 const TOP_SEARCH: i32 = 1000;
 
@@ -94,7 +94,7 @@ pub fn view_rect(frame: &Framing) -> (f64, f64, f64, f64) {
 /// The grid's reference rectangle: [`view_rect`] at the output's aspect
 /// clamped to 1:4..4:1 (beyond it the grid's edge cells repeat). A
 /// degenerate frame counts as 4:3.
-pub fn reference_rect(frame: &Framing) -> (f64, f64, f64, f64) {
+fn reference_rect(frame: &Framing) -> (f64, f64, f64, f64) {
     let a = frame.aspect();
     if a.is_finite() && (MIN_ASPECT..=MAX_ASPECT).contains(&a) {
         return view_rect(frame);
@@ -134,10 +134,6 @@ impl From<&Framing> for GridExtent {
 }
 
 impl GridExtent {
-    pub fn cells(&self) -> usize {
-        self.w as usize * self.h as usize
-    }
-
     /// Whether cell (x, y) lies in the extent.
     pub fn contains(&self, x: i32, y: i32) -> bool {
         (self.x0..self.x0 + self.w as i32).contains(&x)
@@ -153,7 +149,7 @@ impl GridExtent {
 
 /// The picture's 190 indices, and the model colour's quantisation to them
 /// (6-bit RGB, Euclidean, the lowest index on a tie).
-pub struct Quantiser {
+pub(crate) struct Quantiser {
     entries: Vec<(u8, [f64; 3])>,
     /// Per edge (left, right, top, bottom), whether the darker entry of a
     /// checker pair sits on even `x + y` (see [`Quantiser::dithered`]).
@@ -165,14 +161,14 @@ pub struct Quantiser {
 
 /// Over how many outside columns the 16:9 sides blend from the picture's
 /// edge tone into the model.
-pub const SIDE_BLEND: i32 = 6;
+const SIDE_BLEND: i32 = 6;
 
 /// Per row 0..200, the picture's tone minus the model's (φ = 0, 6-bit
 /// units) at the (left, right) edge: the mean over the edge's two columns
 /// and the 2×2 block's two rows. The outside cells add it, fading out over
 /// [`SIDE_BLEND`] columns, so the picture's own darker edge column and the
 /// model's small offset there show no line.
-pub fn side_bias(data: &Data) -> Vec<[[f64; 3]; 2]> {
+fn side_bias(data: &Data) -> Vec<[[f64; 3]; 2]> {
     let mean = |cols: [usize; 2], y: usize| {
         let y0 = y & !1;
         let mut d = [0.0; 3];
@@ -191,10 +187,10 @@ pub fn side_bias(data: &Data) -> Vec<[[f64; 3]; 2]> {
 }
 
 /// How many of a colour's nearest entries [`Quantiser::dithered`] pairs.
-pub const DITHER_CANDIDATES: usize = 4;
+const DITHER_CANDIDATES: usize = 4;
 /// The band along each edge in which the picture's checker phase is
 /// measured, in cells.
-pub const PHASE_BAND: usize = 8;
+const PHASE_BAND: usize = 8;
 
 /// An entry's brightness for ordering a checker pair: `3R + 6G + B`, then
 /// the lower index counts as the lighter.
@@ -235,7 +231,9 @@ impl Quantiser {
         }
     }
 
-    /// `c` in 6-bit units (the model's colour · 63).
+    /// `c` in 6-bit units (the model's colour · 63): the flat quantisation
+    /// the tests compare the dither with.
+    #[cfg(test)]
     pub fn nearest(&self, c: [f64; 3]) -> u8 {
         self.ranked(c, 1)[0].1
     }
@@ -291,19 +289,13 @@ impl Quantiser {
             light
         }
     }
-
-    /// Per edge (left, right, top, bottom), whether the darker entry sits on
-    /// even `x + y`.
-    pub fn darker_even(&self) -> [bool; 4] {
-        self.darker_even
-    }
 }
 
 /// The picture's checker phase along each edge: over the 2×2 checker blocks
 /// (`a b / b a`, a ≠ b) whose top-left cell lies within [`PHASE_BAND`] cells
 /// of it, whether the darker entry sits on even `x + y` more often. A tie
 /// takes the whole picture's majority.
-pub fn checker_phases(data: &Data) -> [bool; 4] {
+fn checker_phases(data: &Data) -> [bool; 4] {
     let at = |x: usize, y: usize| data.bg[y * WIDTH + x];
     let count = |xs: std::ops::Range<usize>, ys: std::ops::Range<usize>| {
         let (mut dark, mut light) = (0u32, 0u32);
@@ -339,7 +331,7 @@ pub fn checker_phases(data: &Data) -> [bool; 4] {
 
 /// The strip cell of reference cell (x, y), as the maps were traced: a
 /// window entry `band·158 + col` of map 0, or [`NO_LIST`].
-pub fn strip_cell(x: f64, y: f64) -> u16 {
+fn strip_cell(x: f64, y: f64) -> u16 {
     let Some(h) = strip_path(CAM_L, camera_ray(x, y)) else {
         return NO_LIST;
     };
@@ -349,8 +341,8 @@ pub fn strip_cell(x: f64, y: f64) -> u16 {
     let k = fog_k(&h);
     let red = (k * col_plus(h.a, h.b) + 0.5).floor();
     let green = (k * (row(h.a, h.b) + 1.0) + 0.5).floor();
-    if (1.0..=WINDOW_COLUMNS as f64).contains(&red) && (1.0..=34.0).contains(&green) {
-        let (band, col) = (34 - green as u16, red as u16 - 1);
+    if (1.0..=WINDOW_COLUMNS as f64).contains(&red) && (1.0..=BANDS as f64).contains(&green) {
+        let (band, col) = (BANDS as u16 - green as u16, red as u16 - 1);
         // Map 0: the `m·8192` term is 0.
         band * WINDOW_COLUMNS as u16 + col
     } else {
@@ -552,8 +544,9 @@ mod tests {
         );
         assert_eq!((wide4.w, wide4.h, tall4.w, tall4.h), (960, 208, 320, 1088));
         for e in [wide4, tall4] {
-            assert!(e.cells() <= 410_000, "{e:?}");
-            assert_eq!(build(data, e).texel.len(), e.cells());
+            let cells = e.w as usize * e.h as usize;
+            assert!(cells <= 410_000, "{e:?}");
+            assert_eq!(build(data, e).texel.len(), cells);
         }
 
         // A 2-cell aspect change inside one 16-cell step keeps the extent,
@@ -650,7 +643,7 @@ mod tests {
         // top's the darker 77 to 59, the bottom's the lighter 156 to 139;
         // the right edge ties at 59 and takes the picture's majority
         // (darker 2,689 to 2,468).
-        assert_eq!(quantiser.darker_even(), [false, true, true, false]);
+        assert_eq!(quantiser.darker_even, [false, true, true, false]);
 
         // Inside the frame, against the original: the model flat-quantised
         // changes between horizontal neighbours far less often than the

@@ -46,7 +46,7 @@ impl Effect<Gpu> for Rayscrl {
         let (tl, pass) = self.ensure(gpu);
         crate::grid::top_row();
         if style == Style::Classic {
-            pass.prepare_classic(gpu, tl, frame);
+            pass.ensure_grid(gpu, tl, frame);
         }
     }
 

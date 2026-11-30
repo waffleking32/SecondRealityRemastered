@@ -71,10 +71,12 @@ fn rayscrl_frames_match_their_goldens() {
     }
 }
 
+/// Black from the start until the fade-in begins at tick 8. The black end
+/// is `tests/effect.rs`' `after_the_end_the_last_frame_holds`.
 #[test]
-fn black_frames() {
+fn black_before_the_fade_in() {
     let Some(mut rig) = Rig::new() else { return };
-    for tick in [0.0, 6.0, 8.0, 2052.0, 2100.0] {
+    for tick in [0.0, 6.0, 8.0] {
         for style in Style::ALL {
             for (w, h) in SHAPES {
                 let rgba = rig.render(tick, style, w, h);
