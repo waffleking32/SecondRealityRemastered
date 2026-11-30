@@ -211,7 +211,14 @@ fn check_2x() -> Vec<u8> {
 #[test]
 fn a_two_x_png_round_trips() {
     let Some(gpu) = require_adapter() else { return };
-    let e = Enhanced::from_art(&gpu, &check_2x(), (4, 2), true).unwrap();
+    let e = Enhanced::from_art(
+        &gpu,
+        &check_2x(),
+        (4, 2),
+        true,
+        art::allowed_scales("troll"),
+    )
+    .unwrap();
     assert_eq!(e.mip_levels(), 4);
     let (w, h, px) = read_f16(&gpu, e.texture(), 0);
     assert_eq!((w, h), (8, 4));
@@ -228,7 +235,14 @@ fn a_two_x_png_round_trips() {
 #[test]
 fn a_non_cred_pngs_alpha_is_ignored() {
     let Some(gpu) = require_adapter() else { return };
-    let e = Enhanced::from_art(&gpu, &check_2x(), (4, 2), false).unwrap();
+    let e = Enhanced::from_art(
+        &gpu,
+        &check_2x(),
+        (4, 2),
+        false,
+        art::allowed_scales("troll"),
+    )
+    .unwrap();
     let (_, _, px) = read_f16(&gpu, e.texture(), 0);
     for i in 0..32 {
         let v = srgb::decode(((i % 8) / 2) as f32 * 85.0 / 255.0);
@@ -253,16 +267,24 @@ fn a_sixteen_bit_png_is_rejected() {
         .unwrap()
         .write_image_data(&[0u8; 8 * 4 * 8])
         .unwrap();
-    let err = Enhanced::from_art(&gpu, &out, (4, 2), true).err().unwrap();
+    let err = Enhanced::from_art(&gpu, &out, (4, 2), true, art::allowed_scales("troll"))
+        .err()
+        .unwrap();
     assert!(err.to_string().contains("8-bit"), "{err}");
 }
 
 #[test]
 fn a_wrong_multiple_is_rejected() {
     let Some(gpu) = require_adapter() else { return };
-    let err = Enhanced::from_art(&gpu, &check_2x(), (3, 2), true)
-        .err()
-        .unwrap();
+    let err = Enhanced::from_art(
+        &gpu,
+        &check_2x(),
+        (3, 2),
+        true,
+        art::allowed_scales("troll"),
+    )
+    .err()
+    .unwrap();
     assert!(err.to_string().contains("multiple"), "{err}");
 }
 

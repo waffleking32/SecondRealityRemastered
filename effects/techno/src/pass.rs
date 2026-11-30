@@ -263,7 +263,7 @@ impl TechnoPass {
         let mut runs = 0;
         let (troll, is_art) = match art {
             Some(png) => (
-                Enhanced::from_art(gpu, png, PICTURE, false)
+                Enhanced::from_art(gpu, png, PICTURE, false, art::allowed_scales("troll"))
                     .unwrap_or_else(|e| panic!("the troll's replacement art is unusable: {e:#}")),
                 true,
             ),

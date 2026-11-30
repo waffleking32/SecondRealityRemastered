@@ -4,7 +4,7 @@
 
 mod common;
 
-use common::{checker_png, decode, grey_palette};
+use common::{ALL_SCALES, checker_png, decode, grey_palette};
 use srr_gpu::{COLOR_FORMAT, Gpu, Target, read_f16, require_adapter, srgb};
 use srr_picture::{Enhanced, MaskRule};
 
@@ -699,7 +699,7 @@ fn a_cut_out_edge_is_premultiplied() {
 
 /// 2x replacement art for a 4x2 picture, and the view of it at 6 output pixels a picture pixel.
 fn art(gpu: &Gpu) -> (Enhanced, View) {
-    let tex = Enhanced::from_art(gpu, &checker_png(), (4, 2), true).unwrap();
+    let tex = Enhanced::from_art(gpu, &checker_png(), (4, 2), true, ALL_SCALES).unwrap();
     assert_eq!((tex.size(), tex.scale()), ((8, 4), 2));
     (tex, View::magnified((4, 2), 6.0, 6.0, (24, 12)))
 }

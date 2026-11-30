@@ -490,6 +490,7 @@ fn the_art_canvas_is_two_times_and_filtered() {
         &art_png(&panorama),
         (WIDTH as u32, BAND_ROWS as u32),
         false,
+        srr_picture::art::allowed_scales("hoi"),
     )
     .unwrap();
     assert_eq!(band.scale(), 2);

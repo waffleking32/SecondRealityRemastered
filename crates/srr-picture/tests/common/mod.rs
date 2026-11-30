@@ -107,6 +107,9 @@ pub fn decode(
     (enhanced, quads(&out))
 }
 
+/// Every multiple replacement art may have, for tests that take any.
+pub const ALL_SCALES: &[u32] = &[2, 3, 4, 5, 6, 7, 8];
+
 /// An 8-bit RGBA PNG of `w` x `h`.
 pub fn encode_png(w: u32, h: u32, rgba: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();

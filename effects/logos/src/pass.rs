@@ -375,7 +375,7 @@ impl LogoPass {
                 let enhancer = Enhancer::new(gpu);
                 let (enhanced, is_art) = match art::lookup(name) {
                     Some(png) => (
-                        Enhanced::from_art(gpu, png, size, false).unwrap_or_else(|e| {
+                        Enhanced::from_art(gpu, png, size, false, art::allowed_scales(name)).unwrap_or_else(|e| {
                             panic!(
                                 "assets/art/{name}.png (bundled replacement art) is unusable: {e:#}"
                             )

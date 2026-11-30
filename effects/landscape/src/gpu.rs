@@ -130,9 +130,10 @@ impl LandscapeGpu {
     ) -> LandscapeGpu {
         let (pw, ph) = (WIDTH as u32, BAND_ROWS as u32);
         let band = art.map(|png| {
-            Enhanced::from_art(gpu, png, (pw, ph), false).unwrap_or_else(|e| {
-                panic!("the landscape band's replacement art is unusable: {e:#}")
-            })
+            Enhanced::from_art(gpu, png, (pw, ph), false, art::allowed_scales("hoi"))
+                .unwrap_or_else(|e| {
+                    panic!("the landscape band's replacement art is unusable: {e:#}")
+                })
         });
         LandscapeGpu::build(gpu, panorama, canvas, band)
     }

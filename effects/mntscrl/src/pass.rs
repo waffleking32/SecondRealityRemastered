@@ -688,9 +688,11 @@ impl MntscrlPass {
         // palette (and again whenever the picture palette changes).
         let art = art.map(|(leaves, sky)| {
             let load = |png: &[u8], name: &str, alpha: bool| {
-                Enhanced::from_art(gpu, png, pic, alpha).unwrap_or_else(|e| {
-                    panic!("assets/art/{name}.png (bundled replacement art) is unusable: {e:#}")
-                })
+                Enhanced::from_art(gpu, png, pic, alpha, art::allowed_scales(name)).unwrap_or_else(
+                    |e| {
+                        panic!("assets/art/{name}.png (bundled replacement art) is unusable: {e:#}")
+                    },
+                )
             };
             (
                 load(leaves, "hillback-leaves", true),

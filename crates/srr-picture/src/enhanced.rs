@@ -245,16 +245,17 @@ impl Enhanced {
         Enhanced::build(gpu, size, 1)
     }
 
-    /// Replacement art from a pre-made PNG (8-bit, `k × picture` for one `k` in 2..=8).
-    /// Colour is sRGB-decoded; alpha is read only when `alpha`, else 1. Premultiplied, mips on the
-    /// CPU.
+    /// Replacement art from a pre-made PNG (8-bit, `k × picture` for one `k` in `allowed`; a
+    /// slot's are [`crate::art::allowed_scales`]). Colour is sRGB-decoded; alpha is read only
+    /// when `alpha`, else 1. Premultiplied, mips on the CPU.
     pub fn from_art(
         gpu: &Gpu,
         png: &[u8],
         picture: (u32, u32),
         alpha: bool,
+        allowed: &[u32],
     ) -> anyhow::Result<Enhanced> {
-        let art = validate_art(png, picture, alpha, &[2, 3, 4, 5, 6, 7, 8])?;
+        let art = validate_art(png, picture, alpha, allowed)?;
         Ok(Enhanced::from_levels(gpu, &art.levels()))
     }
 
