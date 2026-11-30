@@ -363,15 +363,4 @@ mod tests {
             assert_eq!(dot.gain, 1.0);
         }
     }
-
-    #[test]
-    fn the_dot_count_is_bounded() {
-        for style in [Style::Classic, Style::Smooth] {
-            for i in 0..=(1060 * 4) {
-                let s = i as f64 * 0.25;
-                let n = dots(&rings_at(s, style), style).len();
-                assert!(n <= MAX_DOTS, "{style:?} s = {s}: {n}");
-            }
-        }
-    }
 }

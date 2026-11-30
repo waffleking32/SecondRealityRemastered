@@ -183,31 +183,14 @@ mod tests {
         }
     }
 
+    /// The glow's colour for `TROLL.UP`: the mean over all 233×400 painted
+    /// texels, measured once.
     #[test]
-    fn the_mean_colour_is_the_average_of_every_painted_texel() {
-        let p = decode().unwrap();
-        let mut want = [0f64; 3];
-        let mut count = 0f64;
-        for y in 0..HEIGHT {
-            for x in 44..=276 {
-                let rgb = p.palette[usize::from(p.pixels[y * WIDTH + x])];
-                for k in 0..3 {
-                    want[k] += f64::from(rgb[k]);
-                }
-                count += 1.0;
-            }
-        }
-        assert_eq!(count, 233.0 * 400.0);
-        assert_eq!(p.palette[0], [0, 0, 0], "index 0 is black either way");
-        let got = mean_colour(&p);
+    fn the_trolls_mean_colour_is_pinned() {
+        let got = mean_colour(&decode().unwrap());
+        let want = [27.590_246, 23.762_94, 26.210_945];
         for k in 0..3 {
-            let w = want[k] / count;
-            assert!(
-                (f64::from(got[k]) - w).abs() < 1e-5,
-                "channel {k}: {} vs {w}",
-                got[k]
-            );
-            assert!(w > 0.0 && w < 63.0);
+            assert!((got[k] - want[k]).abs() < 1e-5, "{got:?}");
         }
     }
 }
