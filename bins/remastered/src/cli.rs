@@ -103,8 +103,9 @@ pub struct Cli {
     #[arg(long, requires = "output")]
     pub crf: Option<u32>,
 
-    /// Export video pixel format: yuv420p (8-bit, default) or yuv420p10le (10-bit; with --dither, it
-    /// keeps the dither through the encoder, where 8 bits lets slow gradients band again).
+    /// Export video pixel format: yuv420p (8-bit, default) or yuv420p10le (10-bit; with
+    /// --dither, it keeps the dither through the encoder, where 8 bits lets slow gradients band
+    /// again).
     #[arg(long, value_enum, default_value = "yuv420p", requires = "output")]
     pub pix_fmt: PixFmt,
 

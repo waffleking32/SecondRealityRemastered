@@ -1,6 +1,6 @@
 //! The windowed player: a winit `ApplicationHandler` that plays the demo (or a stretch of it, or
-//! one part), or shows the menu ([`Flow`] decides which; spec
-//! `2026-11-29-demo-sequence-design.md` §6).
+//! one part), or shows the menu ([`Flow`] decides which;
+//! `docs/superpowers/specs/2026-11-29-demo-sequence-design.md` §6).
 //!
 //! - A demo run is one audio stream over the run's songs ([`Live::start_runs`]); its time picks
 //!   the part on screen and its local time ([`Sequence::at`]). The next part is made ready on
@@ -15,11 +15,12 @@
 //!   formats without view-format support falls back to the hardware encode.) A 10-bit surface
 //!   format is preferred where there is one (`--bit-depth`); the tonemap's dither stays one
 //!   8-bit step there unless the display is known to show 10 bits ([`dither_step`]).
-//! - Each redraw takes `t` from [`Live`], renders the effect into a [`SAMPLES`]-sample MSAA [`Target`] at the
-//!   picture's size, tonemaps, presents and asks for the next redraw. Presenting blocks on vsync,
-//!   so this never spins. The picture is the whole surface, except fullscreen (the default) with
-//!   `--aspect`: then it is the largest rectangle of that shape, centred ([`picture_rect`]), drawn one to one
-//!   with the rest of the surface cleared to black every frame.
+//! - Each redraw takes `t` from [`Live`], renders the effect into a [`SAMPLES`]-sample MSAA
+//!   [`Target`] at the picture's size, tonemaps, presents and asks for the next redraw.
+//!   Presenting blocks on vsync, so this never spins. The picture is the whole surface, except
+//!   fullscreen (the default) with `--aspect`: then it is the largest rectangle of that shape,
+//!   centred ([`picture_rect`]), drawn one to one with the rest of the surface cleared to black
+//!   every frame.
 //! - At a `--part` effect's end the clock clamps to its duration, so the last frame holds;
 //!   redraws then stop until the window needs one. At a demo run's end the menu shows.
 //! - ESC while playing shows the menu; ESC in the menu quits. Enter plays the demo from the
@@ -491,13 +492,7 @@ impl App {
         let Some(gfx) = &self.gfx else { return };
         let mut effect = (entry.make)(self.options.style);
         let (w, h) = self.picture_size(gfx);
-        effect.prepare(
-            &gfx.gpu,
-            &Framing {
-                width: w,
-                height: h,
-            },
-        );
+        effect.prepare(&gfx.gpu, &Framing::new(w, h));
         let target = Target::new(&gfx.gpu, w, h, SAMPLES);
         // Start the clock last, so the time spent building pipelines does not count.
         let duration = effect.duration().seconds;
@@ -1015,10 +1010,7 @@ fn draw_effect(
     if (target.width(), target.height()) != (w, h) {
         *target = Target::new(gpu, w, h, SAMPLES);
     }
-    let framing = Framing {
-        width: w,
-        height: h,
-    };
+    let framing = Framing::new(w, h);
     effect.render(gpu, target, t, &framing);
     tonemap.run_at(
         gpu,
@@ -1479,10 +1471,7 @@ mod tests {
                 };
                 let out = into.unwrap_or(size);
                 let mut effect = (entry.make)(style);
-                let framing = Framing {
-                    width: rect.width,
-                    height: rect.height,
-                };
+                let framing = Framing::new(rect.width, rect.height);
                 effect.prepare(&gpu, &framing);
                 let mut target = Target::new(&gpu, rect.width, rect.height, SAMPLES);
                 let mut tonemap = Tonemap::with_dither_step(&gpu, SURFACE, 1.0 / 255.0);
@@ -1561,9 +1550,9 @@ mod tests {
 
     /// A demo run's live music is the export's audio, sample for sample: from BEGLOGO (MUSIC0
     /// to MUSIC1 after 172 ticks) and from JPLOGO (its pre-roll's lead dropped; MUSIC1 to MUSIC0
-    /// order 18 after 785, U2E's lead under JPLOGO's last ticks), the
-    /// playlist's first seconds equal `render_runs` of the sequence's runs, so the song changes on the same
-    /// sample and nothing restarts inside a stretch.
+    /// order 18 after 785, U2E's lead under JPLOGO's last ticks), the playlist's first seconds
+    /// equal `render_runs` of the sequence's runs, so the song changes on the same sample and
+    /// nothing restarts inside a stretch.
     #[test]
     fn a_demo_runs_live_music_is_its_exports() {
         use std::sync::atomic::AtomicBool;

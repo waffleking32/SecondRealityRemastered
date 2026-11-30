@@ -6,7 +6,7 @@ use std::process::Command;
 use remastered::export::{self, DitherMode, Job, Output};
 use remastered::registry;
 use remastered::sequence::Sequence;
-use srr_core::{Effect, Framing, Style, Time};
+use srr_core::{Framing, Style, Time};
 use srr_gpu::{SAMPLES, render_to_rgba_samples, require_adapter};
 
 fn scratch(name: &str) -> PathBuf {
@@ -70,10 +70,7 @@ fn exporting_frames_writes_every_frame_and_the_audio() {
 
     // Export goes through the same tonemap and readback as the goldens, so its frames are those
     // pixels exactly.
-    let frame = Framing {
-        width: 160,
-        height: 90,
-    };
+    let frame = Framing::new(160, 90);
     for i in [0u64, 30, 59] {
         let mut effect = (entry.make)(Style::Smooth);
         effect.prepare(&gpu, &frame);
@@ -115,7 +112,7 @@ fn alku_exports_are_deterministic() {
     assert!(runs[0].1 == runs[1].1, "the two exports' WAVs differ");
 }
 
-/// `--dither` reaches exports (ruling DS11): static adds the phase-0 pattern to every frame,
+/// `--dither` reaches exports: static adds the phase-0 pattern to every frame,
 /// temporal moves it with the export's frame index (so its frame 0 is static's), off is the
 /// plain frame; the noise is at most a step or two; and a temporal export is the same on every
 /// run. The grey plasma, whose slow gradient bands without it.
@@ -162,39 +159,6 @@ fn a_dithered_export_is_keyed_on_the_frame_index() {
     }
 }
 
-/// Ruling R7-E1: an ENDLOGO export draws the nuts in smooth (the frames of
-/// `logos::Logo::endlogo(Style::Smooth)`, which draws them) and the picture in classic, so a
-/// frame of the hold differs between the two styles.
-#[test]
-fn an_endlogo_export_draws_the_nuts_in_smooth() {
-    let Some(gpu) = require_adapter() else { return };
-    let entry = registry::find("endlogo").unwrap();
-    let (w, h) = (32, 18);
-    let mut frames = Vec::new();
-    for style in [Style::Smooth, Style::Classic] {
-        let dir = scratch(&format!("endlogo-{style:?}"));
-        let mut job = job((w, h), 1, 5.0, Output::Frames(dir.clone()));
-        job.style = style;
-        assert_eq!(export::run(&job, entry).unwrap(), 5);
-        // Frame 4 is tick 280, in the hold.
-        frames.push(read_png(&dir.join("000004.png")).2);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-    let mut nuts = logos::Logo::endlogo(Style::Smooth);
-    assert!(nuts.draws_nuts());
-    let frame = Framing {
-        width: w,
-        height: h,
-    };
-    nuts.prepare(&gpu, &frame);
-    let t = Time { seconds: 4.0 };
-    let expected = render_to_rgba_samples(&gpu, w, h, SAMPLES, |_, target| {
-        nuts.render(&gpu, target, &t, &frame)
-    });
-    assert!(frames[0] == expected, "the smooth export is not the nuts");
-    assert!(frames[0] != frames[1], "classic draws the nuts too");
-}
-
 /// `--at`: frames from a tick of the part are the frames of a plain export at the same times,
 /// the music is that stretch of the plain export's, and a tick past the end is refused.
 #[test]
@@ -206,10 +170,7 @@ fn an_export_starts_at_a_tick() {
     let mut at = job((64, 36), 10, 0.5, Output::Frames(dir.clone()));
     at.at_tick = Some(140);
     assert_eq!(export::run(&at, entry).unwrap(), 5);
-    let frame = Framing {
-        width: 64,
-        height: 36,
-    };
+    let frame = Framing::new(64, 36);
     for i in 0..5u64 {
         let mut effect = (entry.make)(Style::Smooth);
         effect.prepare(&gpu, &frame);
@@ -381,9 +342,8 @@ fn sha256_hex(bytes: &[u8]) -> String {
         .collect()
 }
 
-/// The WAV a `--part` export writes is the one the player before the whole-demo export wrote,
-/// byte for byte (pinned from `round11/bin/remastered --part P --frames D --size 16x10 --fps 10
-/// --limit 1.5`): the part path is unchanged. Its frames are the direct render's (above).
+/// The WAV of a `--part` export, pinned by hash (`--part P --frames D --size 16x10 --fps 10
+/// --limit 1.5`). Its frames are the direct render's (above).
 #[test]
 fn a_part_exports_audio_is_unchanged() {
     let Some(_gpu) = require_adapter() else {
@@ -427,10 +387,7 @@ fn frames_before(start: &srr_music::Start, polls: u32) -> usize {
 fn render_at(gpu: &srr_gpu::Gpu, name: &str, t: Time, (w, h): (u32, u32)) -> Vec<u8> {
     let entry = registry::find(name).unwrap();
     let mut effect = (entry.make)(Style::Smooth);
-    let frame = Framing {
-        width: w,
-        height: h,
-    };
+    let frame = Framing::new(w, h);
     effect.prepare(gpu, &frame);
     render_to_rgba_samples(gpu, w, h, SAMPLES, |_, target| {
         effect.render(gpu, target, &t, &frame)

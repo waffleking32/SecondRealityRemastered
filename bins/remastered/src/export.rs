@@ -1,4 +1,5 @@
-//! Offline export (spec §3, Output/Export): headless rendering at `t = frame / fps` exactly,
+//! Offline export (`docs/superpowers/specs/2026-11-01-remastered-plzpart-design.md` §3, Output):
+//! headless rendering at `t = frame / fps` exactly,
 //! piped to ffmpeg as raw RGBA with the music muxed in, or written as PNG frames plus `audio.wav`.
 //!
 //! - The WAV is rendered first, by [`srr_music::render_wav`]; for a video it is a temporary file
@@ -10,7 +11,8 @@
 //!   blocks on the device, the channel blocks on the writer. Written frames' buffers go back to
 //!   the ring to be refilled, and the pipe to ffmpeg is widened to 1 MiB on Linux (spec
 //!   `2026-11-29-demo-sequence-design.md` §7: 32 to about 80 fps at 4K).
-//! - `--dither` applies only when given (ruling DS11), temporal keyed on the frame index.
+//! - `--dither` applies only when given, so a plain export's frames are the goldens'; temporal
+//!   dither is keyed on the frame index, so an export is the same on every run.
 //! - At the end a line says where the time went (render, GPU wait, unpack, hand-off, writer).
 //! - ffmpeg's stderr is read on its own thread into a ring of its last 20 lines, quoted in any
 //!   error.
@@ -291,9 +293,8 @@ pub fn ffmpeg_args(job: &Job, wav: &Path, codec: &Codec) -> anyhow::Result<Vec<S
         }
         push(&mut args, &["-movflags", "+faststart"]);
     }
-    // No `-shortest`: the WAV is exactly as long as the frames (ruling DS6), and `-shortest`
-    // makes ffmpeg hold `-shortest_buf_duration` (10 s) of frames, 15 GB at 4K 60 fps in 10 bits
-    // (ruling DS13).
+    // No `-shortest`: the WAV is exactly as long as the frames, and `-shortest` makes ffmpeg
+    // hold `-shortest_buf_duration` (10 s) of frames, 15 GB at 4K 60 fps in 10 bits.
     push(&mut args, &["-c:a", "aac", "-b:a", "320k"]);
     args.push(out.to_string_lossy().into_owned());
     Ok(args)
@@ -332,7 +333,7 @@ pub fn run(job: &Job, entry: &EffectEntry) -> anyhow::Result<u64> {
 /// The whole demo, or the stretch of it from `--start`, as `job` asks (spec
 /// `2026-11-29-demo-sequence-design.md` §5): the parts switch at `seq`'s times, each made and
 /// prepared when the sequence reaches it and dropped when it leaves, over one audio track of the
-/// sequence's music runs back to back. `--at` is refused (ruling DS5).
+/// sequence's music runs back to back. `--at` is refused: it is a tick of one part.
 pub fn run_sequence(job: &Job, seq: &Sequence) -> anyhow::Result<u64> {
     run_sequence_with_path(job, seq, std::env::var_os("PATH").as_deref())
 }
@@ -347,8 +348,7 @@ pub fn run_sequence_with_path(
     let codec = check_job(job, path)?;
     let (frames, audio_seconds) = plan(job, seq.seconds())?;
     let (w, h) = job.size;
-    let gpu = Gpu::headless()?;
-    gpu.check_size(job.size)?;
+    let gpu = open_gpu(job)?;
     let i = &gpu.adapter_info;
     let first = seq.segments.first().map_or("?", |s| s.name);
     eprintln!(
@@ -359,10 +359,7 @@ pub fn run_sequence_with_path(
         seq.segments.len(),
         job.fps
     );
-    let framing = Framing {
-        width: w,
-        height: h,
-    };
+    let framing = Framing::new(w, h);
     let mut current: Option<(usize, Box<dyn Effect<Gpu>>)> = None;
     let mut render = |i: u64, target: &Target| {
         let seconds = i as f64 / f64::from(job.fps);
@@ -447,6 +444,13 @@ fn plan(job: &Job, full: f64) -> anyhow::Result<(u64, f64)> {
         job.fps
     );
     Ok((frames, frames as f64 / f64::from(job.fps)))
+}
+
+/// The headless device, refusing a size its textures cannot hold.
+fn open_gpu(job: &Job) -> anyhow::Result<Gpu> {
+    let gpu = Gpu::headless()?;
+    gpu.check_size(job.size)?;
+    Ok(gpu)
 }
 
 /// Refuses what can be refused before any rendering; the codec for a video.
@@ -534,17 +538,13 @@ pub fn run_with_path(job: &Job, entry: &EffectEntry, path: Option<&OsStr>) -> an
     let module = assets::module(entry.music.song)
         .with_context(|| format!("no embedded module {}", entry.music.song))?;
 
-    let gpu = Gpu::headless()?;
-    gpu.check_size(job.size)?;
+    let gpu = open_gpu(job)?;
     let i = &gpu.adapter_info;
     eprintln!(
         "export: {} ({:?}); {} {w}x{h} at {} fps, {frames} frames ({audio_seconds:.3} s)",
         i.name, i.backend, entry.name, job.fps
     );
-    let framing = Framing {
-        width: w,
-        height: h,
-    };
+    let framing = Framing::new(w, h);
     effect.prepare(&gpu, &framing);
     let mut render = |i: u64, target: &Target| {
         let t = Time {
@@ -1055,7 +1055,7 @@ mod tests {
     #[test]
     fn ten_bit_converts_to_10_bits_and_nvenc_takes_p010() {
         let mut j = job((3840, 2160));
-        // The default is 8-bit, as it always was.
+        // 8-bit unless asked.
         let args = args_for(&j, WITH_NVENC).unwrap();
         assert_eq!(after(&args, "-pix_fmt"), Some("rgba"));
         assert!(args.windows(2).any(|w| w == ["-pix_fmt", "yuv420p"]));
@@ -1284,7 +1284,7 @@ mod tests {
 
     /// A start at a pre-rolled part (TECHNO, its lead capped by the ring) drops the lead, so the
     /// part after it hears the song on its ticks: PANICEND's own audio (GLENZ's song continued,
-    /// so not TECHNO's samples, ruling DS3) lines up best at its begin sample.
+    /// so not TECHNO's samples) lines up best at its begin sample.
     #[test]
     fn a_start_at_a_pre_rolled_part_keeps_the_next_parts_in_step() {
         use crate::sequence::Sequence;
@@ -1299,7 +1299,7 @@ mod tests {
         // Tenths of a second over its first 2.5 s line up within a poll (684-685 frames): the
         // songs are separate `play_song`s, so TECHNO's rows may change a poll before GLENZ's
         // continued (measured: 0-2 frames for 5 windows, one poll early for 5, a repeat of the
-        // pattern for 1). Before the lead was dropped they sat about 9,840 frames late.
+        // pattern for 1).
         let lags: Vec<i64> = (0..11)
             .map(|k| best_lag(&run, &own[k * 12_000..][..4_800], b + k * 12_000, 11_000))
             .collect();

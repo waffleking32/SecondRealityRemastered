@@ -1,12 +1,13 @@
-//! The demo as one sequence (spec `2026-11-29-demo-sequence-design.md` §2, §4): which part is on
-//! screen at a time since the start, at what local time, and what the music is doing.
+//! The demo as one sequence (`docs/superpowers/specs/2026-11-29-demo-sequence-design.md` §2,
+//! §4): which part is on screen at a time since the start, at what local time, and which music
+//! run plays under it.
 //!
 //! Pure: no GPU, no audio. The player and the exporter share it.
 //!
 //! The run order is `MAIN/U2.ASM:788-918` (the port's `shell/plan.rs` `PART_ORDER`, without the
 //! hidden part). The music has three stretches, each one song played on without a break
-//! (the port's `docs/fidelity/part-sequence.md` §3): MUSIC0 from order 0 (ALKU to BEGLOGO), MUSIC1 from order 0 (GLENZ to
-//! JPLOGO) and MUSIC0 from order 18 (U2E to ENDSCRL). Each part starts at the stretch tick where
+//! (the port's `docs/fidelity/part-sequence.md` §3): MUSIC0 from order 0 (ALKU to BEGLOGO),
+//! MUSIC1 from order 0 (GLENZ to JPLOGO) and MUSIC0 from order 18 (U2E to ENDSCRL). Each part starts at the stretch tick where
 //! its stretch's song reaches the position its `srr_music::*_START` names. The song wins over the
 //! part's own length, so the parts stay on the music: a longer part is cut where the next starts,
 //! a shorter one is held on its last frame.
