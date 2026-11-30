@@ -226,7 +226,7 @@ impl U2ePass {
             Style::Classic => {
                 self.objects
                     .set_palette(gpu, &fade_dac_of(&self.palette, state.fade as u32));
-                drop(self.colour_pass(enc, &target.view, void_colour(state.fade)));
+                drop(self.colour_pass(enc, &target.view, void_colour(&self.palette, state.fade)));
             }
             Style::Smooth => {
                 self.objects.set_palette(gpu, &self.palette);
@@ -297,10 +297,10 @@ impl U2ePass {
     }
 }
 
-/// The page clear, index 255, through classic's DAC at fade step `fade`, in
-/// linear light.
-fn void_colour(fade: f32) -> wgpu::Color {
-    let entry = crate::timeline::fade_dac(fade as u32)[usize::from(crate::reference::CLEAR)];
+/// The page clear, index 255, through classic's DAC over `palette` at fade
+/// step `fade`, in linear light.
+fn void_colour(palette: &[[u8; 3]; 256], fade: f32) -> wgpu::Color {
+    let entry = fade_dac_of(palette, fade as u32)[usize::from(crate::reference::CLEAR)];
     let c = |v: u8| f64::from(srgb::decode(f32::from(v) / 63.0));
     wgpu::Color {
         r: c(entry[0]),
@@ -347,15 +347,32 @@ mod tests {
 
     #[test]
     fn the_void_is_black_and_fades_from_main_0() {
+        let main = crate::scene::palette();
         assert_eq!(
-            void_colour(0.0),
+            void_colour(&main, 0.0),
             wgpu::Color {
                 a: 1.0,
                 ..wgpu::Color::BLACK
             }
         );
-        let half = void_colour(8.0);
+        let half = void_colour(&main, 8.0);
         let grey = f64::from(srgb::decode(32.0 / 63.0));
         assert!((half.r - grey).abs() < 1e-6 && half.r == half.g && half.g == half.b);
+    }
+
+    /// The void fades the palette the objects fade, not the embedded one.
+    #[test]
+    fn the_void_fades_the_palette_it_is_given() {
+        let mut other = crate::scene::palette();
+        other[0] = [20, 0, 0];
+        let red = void_colour(&other, 1.0);
+        assert!((red.r - f64::from(srgb::decode(24.0 / 63.0))).abs() < 1e-6);
+        assert_eq!(
+            (red.g, red.b),
+            (
+                f64::from(srgb::decode(4.0 / 63.0)),
+                f64::from(srgb::decode(4.0 / 63.0))
+            )
+        );
     }
 }
