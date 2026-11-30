@@ -24,7 +24,8 @@ owner was away; the open points were decided for them (DS0) and the rest here. D
 - At the end of the demo the player shows the menu.
 - ESC while a part plays shows the menu; ESC in the menu quits.
 - Fullscreen is the default, `--windowed` gives a window, `--fullscreen` stays accepted as a
-  no-op; `--aspect` keeps its meaning.
+  no-op (superseded: `--fullscreen` was removed before the first public release; fullscreen is
+  the default and `--windowed` turns it off); `--aspect` keeps its meaning.
 - `--part NAME` is that part only (live and export); `--start NAME` starts the demo there and
   plays on, as choosing a menu item does; with neither the demo plays from the beginning.
 - `--export`/`--frames` without `--part` render the whole demo (from `--start` if given) with its

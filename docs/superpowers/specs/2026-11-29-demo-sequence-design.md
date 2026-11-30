@@ -153,7 +153,8 @@ and after, for alku, glenz, plzpart, u2e and ddstars in both styles
 ### 6.1 What it starts with, and the keys
 
 - Fullscreen (borderless, on the current monitor) unless `--windowed`; `--fullscreen` is still
-  accepted and does nothing. `--aspect` is the window's shape, or the letterbox in fullscreen.
+  accepted and does nothing (superseded: `--fullscreen` was removed before the first public
+  release; fullscreen is the default and `--windowed` turns it off). `--aspect` is the window's shape, or the letterbox in fullscreen.
 - No `--part`, no `--start`: the demo from ALKU. `--start NAME`: the demo from that part
   (`ddstars` alone). `--part NAME`: that part alone, exactly as before (its own music, its clock
   clamped to its length, its last frame held at the end).
@@ -184,7 +185,8 @@ after the last one's, no silence.
 
 ### 6.3 Preloading
 
-Measured (release, RTX 3090 through Dozen, 3840x2160, `tests/prepare_times.rs`): `make` is free;
+Measured (release, RTX 3090 through Dozen, 3840x2160, with a timing test since removed;
+the git history has it as `bins/remastered/tests/prepare_times.rs`): `make` is free;
 `prepare` is CPU work, 9 ms (TUNNELI) to 1,386 ms (smooth ENDLOGO; MNTSCRL 880, PAM 490, the rest
 under 310); the first `render` costs extra CPU once, up to 47 ms (smooth ENDLOGO; DDSTARS 22,
 MNTSCRL 14, MINVBALL 14, GLENZ 9), later ones 0.2-2.3 ms. A normal 120 Hz frame is 8.3 ms.
@@ -216,8 +218,9 @@ current one plays:
 The run's first part is prepared on the main thread before the clock starts, as `--part` does.
 At most two effects are alive (the current one and the next).
 
-Measured (release, 3840x2160, smooth, RTX 3090 through Dozen; `tests/preload.rs`
-`print_frame_times_across_the_boundaries`: the part on screen renders a frame every 1/120 s,
+Measured (release, 3840x2160, smooth, RTX 3090 through Dozen, with a timing test since
+removed, `print_frame_times_across_the_boundaries` in the git history of
+`bins/remastered/tests/preload.rs`: the part on screen renders a frame every 1/120 s,
 each waited for on the GPU, while the worker makes the next ready, then the swap):
 
 - The three frames from the swap on: 0.3-3.2 ms for 16 of the 18 boundaries, as the parts' own
