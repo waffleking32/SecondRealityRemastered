@@ -1,6 +1,9 @@
-//! GPU-free time, framing and effect abstractions for Second Reality Remastered, the sine
-//! table several parts share, and the half-float conversions for `R16Float` / `Rgba16Float`
-//! texels.
+//! The GPU-free core every crate of Second Reality Remastered builds on: [`Time`] (seconds, and
+//! the original's 70.086 Hz tick derived from them), [`Framing`] (the output size and how a part
+//! fits its picture to it), [`Style`] (smooth or classic), and the [`Effect`] trait each part
+//! implements, generic over a [`GpuContext`] so that this crate needs no GPU. It also holds the
+//! data several parts share: the original's `SIN1024.INC` sine table ([`SIN1024`], adapted from
+//! the port) and the half-float conversions of `R16Float` / `Rgba16Float` texels ([`mod@f16`]).
 
 mod effect;
 pub mod f16;

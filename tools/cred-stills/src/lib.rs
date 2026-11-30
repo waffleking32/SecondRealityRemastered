@@ -190,7 +190,7 @@ const DENSITY: (f32, f32) = (0.02, 0.045);
 /// [`Mask::EdgeBlack`]'s coverage at the frame's own size: 0 on the near-black pixels
 /// 4-connected to the frame's edge, 1 elsewhere. With `close` > 0 it is also, softly, the
 /// share of artwork around a pixel (blurred over about `close` pixels, from
-/// [`DENSITY`]`.0` to `.1`): where dots are dense, as in a dot tunnel, the black between them
+/// `DENSITY.0` to `.1`): where dots are dense, as in a dot tunnel, the black between them
 /// stays opaque as the 160 × 100 original's did, fading out to sparse dots, which keep no
 /// halo to speak of.
 pub fn edge_black(frame: &Image, close: usize) -> Vec<f32> {

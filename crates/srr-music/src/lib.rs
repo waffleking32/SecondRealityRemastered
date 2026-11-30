@@ -1,5 +1,12 @@
 //! Deterministic music for Second Reality Remastered: the faithful port's `sr-audio` player
-//! wrapped so effects can line up with the original's cues, plus an offline WAV writer.
+//! (adapted from the port's `audio.rs` and `shell/music.rs`), started where each part's music
+//! starts in the original so the parts line up with its cues.
+//!
+//! - [`Music`] and the per-part [`Start`]s (`song.rs`): the player, polled once a tick.
+//! - [`Live`] (`live.rs`): plays a [`Music`] or a [`Playlist`] of them on the audio device, with
+//!   a clock smoothed from the device's position (`clock.rs`) that the player's frames follow.
+//! - [`render_wav`], [`render_wav_from`] and [`render_runs`] (`wav.rs`): the same music written
+//!   offline as a WAV, for video export.
 
 mod clock;
 mod live;
