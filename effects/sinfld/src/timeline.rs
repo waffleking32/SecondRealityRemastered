@@ -75,9 +75,13 @@ impl Timeline {
     }
 
     /// The state at `ticks` (effect ticks, 70.086 a second). From 2,015 on
-    /// this is the state at 2,014.999.
+    /// this is the state at 2,014.999; for NaN, the state at 0.
     pub fn at(&self, ticks: f64, style: Style) -> SinfldState {
-        let t = ticks.min(LAST_INSTANT);
+        let t = if ticks.is_nan() {
+            0.0
+        } else {
+            ticks.min(LAST_INSTANT)
+        };
         match style {
             Style::Classic => match shown(t.floor() as i64) {
                 Some(k) => SinfldState {
@@ -190,6 +194,7 @@ mod tests {
         assert_eq!(t.at(1839.0, Style::Smooth).sr, 3.0);
         for style in [Style::Classic, Style::Smooth] {
             assert_eq!(t.at(5000.0, style), t.at(2014.999, style), "{style:?}");
+            assert_eq!(t.at(f64::NAN, style), t.at(0.0, style), "{style:?}");
         }
     }
 
