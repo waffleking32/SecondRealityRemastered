@@ -10,7 +10,8 @@ use srr_core::{Framing, Style, Time};
 use srr_gpu::{SAMPLES, render_to_rgba_samples, require_adapter};
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("srr-export-{}-{name}", std::process::id()));
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("srr-export-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -86,8 +87,8 @@ fn exporting_frames_writes_every_frame_and_the_audio() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Two one-second exports of ALKU (as `SRR_EXPORT_LIMIT=1` asks) write the same frames and the
-/// same one-second WAV, byte for byte.
+/// Two one-second exports of ALKU write the same frames and the same one-second WAV, byte for
+/// byte.
 #[test]
 fn alku_exports_are_deterministic() {
     let Some(_gpu) = require_adapter() else {

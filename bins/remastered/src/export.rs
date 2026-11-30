@@ -52,7 +52,7 @@ const STDERR_LINES: usize = 20;
 /// `--dither`: the noise added before the 8 bits of the window or an export.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum DitherMode {
-    /// None: slow gradients show as bands.
+    /// No dither: slow gradients show as bands.
     Off,
     /// A fixed noise pattern.
     Static,
@@ -138,7 +138,7 @@ pub struct Job {
     /// `-cq` (NVENC) or `-crf` (anything else); default 18.
     pub crf: Option<u32>,
     pub out: Output,
-    /// Caps the length (seconds) below the effect's duration: `SRR_EXPORT_LIMIT` or `--limit`.
+    /// `--limit`: caps the length (seconds) below the effect's duration.
     pub limit_seconds: Option<f64>,
     /// `--at`: the effect tick the first frame shows (0 when `None`); the frames and the music
     /// start there and the length counts from there.

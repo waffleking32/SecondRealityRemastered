@@ -37,7 +37,6 @@ plays the whole demo, fullscreen, from its first part to its last (16:25), the m
 original runs it (see Exporting for the order); at the end the menu shows.
 
 - `--windowed`: play in a window instead of borderless fullscreen on the current monitor.
-  (`--fullscreen`, the default, is still accepted.)
 - `--start NAME`: start the demo at this part and play on to the end, the music starting at that
   part's place in its song; choosing a part in the menu does the same. `ddstars` plays the hidden
   part alone. Not with `--part`.
@@ -99,7 +98,8 @@ time to the next one its last frame holds, as in the original; where it is longe
 - `--part NAME`: export this part only, over its own music.
 
 - `--export FILE`: write a video with the music.
-- `--frames DIR`: write PNG frames instead of a video (with the audio).
+- `--frames DIR`: write PNG frames (`000000.png` …) and the music as `audio.wav` into DIR instead
+  of a video.
 - `--size WxH` (default 3840x2160), `--fps N` (default 120).
 - `--codec NAME`: `hevc_nvenc` is chosen when ffmpeg lists it and a one-frame probe opens it,
   else `libx264`. Pass `--codec libx264` if the GPU encoder still fails.
@@ -107,7 +107,7 @@ time to the next one its last frame holds, as in the original; where it is longe
 - `--pix-fmt yuv420p|yuv420p10le`: 8-bit (default) or 10-bit video. 10-bit with `--dither` keeps
   gradients smooth through the encoder.
 - `--dither static|temporal`: dither the exported frames (default off); see above.
-- `SRR_EXPORT_LIMIT=SECONDS`: export only the first seconds, for quick tests.
+- `--limit SECONDS`: export only the first seconds.
 - `--at TICK`: with `--part`, start at this tick of the part (70.086 a second) instead of its
   start; the music starts there too.
 

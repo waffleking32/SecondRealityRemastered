@@ -55,8 +55,7 @@ fn export(cli: &cli::Cli) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let env_limit = std::env::var("SRR_EXPORT_LIMIT").ok();
-    let job = match cli.export_job(env_limit.as_deref()) {
+    let job = match cli.export_job() {
         Ok(job) => job,
         Err(e) => {
             eprintln!("remastered: {e}");
