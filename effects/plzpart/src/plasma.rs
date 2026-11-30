@@ -42,7 +42,7 @@
 //! `Classic`.
 
 use srr_core::{Framing, Style};
-use srr_gpu::{Gpu, Target, srgb};
+use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
 
 use crate::timeline::{PlasmaState, REST_LINE};
 
@@ -162,7 +162,7 @@ impl PlasmaPass {
             Some(&pipeline_layout),
             &shader,
             "fs",
-            wgpu::TextureFormat::Rgba16Float.into(),
+            COLOR_FORMAT.into(),
         );
         PlasmaPass {
             pipeline,
