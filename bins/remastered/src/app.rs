@@ -25,7 +25,7 @@
 //! - ESC while playing shows the menu; ESC in the menu quits. Enter plays the demo from the
 //!   selected item on. Closing the window quits.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
 use anyhow::Context;
@@ -184,7 +184,7 @@ pub enum SurfaceAction {
     Reconfigure,
     /// Recreate the surface from the window, configure it, ask for another frame.
     Recreate,
-    /// `Lost` straight after a recreate: give up rather than loop.
+    /// `Lost` straight after a recreate, or a validation error: give up rather than loop.
     Fail,
 }
 
@@ -211,12 +211,41 @@ impl SurfaceHealth {
                 self.suboptimal_handled = true;
                 SurfaceAction::DrawThenReconfigure
             }
-            Acquired::Timeout | Acquired::Validation => SurfaceAction::Retry,
+            Acquired::Timeout => SurfaceAction::Retry,
+            Acquired::Validation => SurfaceAction::Fail,
             Acquired::Occluded => SurfaceAction::Wait,
             Acquired::Outdated => SurfaceAction::Reconfigure,
             Acquired::Lost if lost_before => SurfaceAction::Fail,
             Acquired::Lost => SurfaceAction::Recreate,
         }
+    }
+}
+
+/// The first GPU error of the window's device: an uncaptured validation or out-of-memory error
+/// (from this thread or the preload worker), or the device lost. Kept for the next redraw to fail
+/// with, where wgpu's default handler would panic.
+#[derive(Clone, Default)]
+struct GpuFault(Arc<Mutex<Option<String>>>);
+
+impl GpuFault {
+    fn watch(device: &wgpu::Device) -> GpuFault {
+        let fault = GpuFault::default();
+        let f = fault.clone();
+        device.on_uncaptured_error(Arc::new(move |e| f.set(format!("GPU error: {e}"))));
+        let f = fault.clone();
+        device.set_device_lost_callback(move |reason, message| {
+            f.set(format!("GPU device lost ({reason:?}): {message}"));
+        });
+        fault
+    }
+
+    fn set(&self, what: String) {
+        let mut slot = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        slot.get_or_insert(what);
+    }
+
+    fn take(&self) -> Option<String> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).take()
     }
 }
 
@@ -288,6 +317,7 @@ struct Gfx {
     /// The view format every pass writes through (from [`choose_format`]).
     view_format: wgpu::TextureFormat,
     health: SurfaceHealth,
+    fault: GpuFault,
     tonemap: Tonemap,
     menu: MenuBlit,
 }
@@ -432,6 +462,7 @@ impl App {
             .create_surface(window.clone())
             .context("creating the surface")?;
         let gpu = Gpu::for_surface(instance, &surface)?;
+        let fault = GpuFault::watch(&gpu.device);
         let size = window.inner_size();
         let (config, view_format) = surface_config(
             &gpu,
@@ -470,6 +501,7 @@ impl App {
             config,
             view_format,
             health: SurfaceHealth::default(),
+            fault,
         })
     }
 
@@ -669,6 +701,9 @@ impl App {
         let (Some(gfx), Some(scene)) = (&mut self.gfx, &mut self.scene) else {
             return Ok(Command::Stay);
         };
+        if let Some(e) = gfx.fault.take() {
+            anyhow::bail!(e);
+        }
         let size = gfx.window.inner_size();
         // A minimised or zero-sized window: skip; a Resized event brings the next redraw.
         let Some((w, h)) = surface_config_for(size.width, size.height) else {
@@ -715,7 +750,10 @@ impl App {
                 return Ok(Command::Stay);
             }
             (SurfaceAction::Fail, _) => {
-                anyhow::bail!("the surface was lost again right after it was recreated")
+                let why = gfx.fault.take().unwrap_or_else(|| {
+                    "the surface was lost again right after it was recreated".into()
+                });
+                anyhow::bail!(why)
             }
             (SurfaceAction::Draw | SurfaceAction::DrawThenReconfigure, None) => {
                 unreachable!("only Success and Suboptimal draw, and both carry a texture")
@@ -1840,7 +1878,28 @@ mod tests {
         assert_eq!(h.on(Acquired::Outdated), SurfaceAction::Reconfigure);
         assert_eq!(h.on(Acquired::Occluded), SurfaceAction::Wait);
         assert_eq!(h.on(Acquired::Timeout), SurfaceAction::Retry);
-        assert_eq!(h.on(Acquired::Validation), SurfaceAction::Retry);
+        assert_eq!(h.on(Acquired::Validation), SurfaceAction::Fail);
+    }
+
+    /// A GPU error on the window's device is kept for the next redraw to fail with, instead of
+    /// wgpu's default handler panicking inside the event loop.
+    #[test]
+    fn a_gpu_error_is_kept_for_the_redraw_to_report() {
+        let Some(gpu) = srr_gpu::require_adapter() else {
+            return;
+        };
+        let fault = GpuFault::watch(&gpu.device);
+        assert_eq!(fault.take(), None);
+        // Mappable for reading and writing at once is invalid without a feature.
+        let _ = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: 16,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::MAP_WRITE,
+            mapped_at_creation: false,
+        });
+        let e = fault.take().expect("the error is kept");
+        assert!(e.starts_with("GPU error"), "{e}");
+        assert_eq!(fault.take(), None);
     }
 
     #[test]
