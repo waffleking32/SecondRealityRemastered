@@ -55,16 +55,15 @@ pub fn fullscreen_pipeline(
         })
 }
 
-/// Records a pass that clears `view` to black and draws `pipeline` (from
-/// [`fullscreen_pipeline`]) over it, with `group` at index 0 when given.
-pub fn draw_fullscreen(
-    enc: &mut wgpu::CommandEncoder,
+/// Begins a render pass with `view` as its one colour attachment, cleared to black and stored;
+/// no depth.
+pub fn clear_pass<'e>(
+    enc: &'e mut wgpu::CommandEncoder,
+    label: &str,
     view: &wgpu::TextureView,
-    pipeline: &wgpu::RenderPipeline,
-    group: Option<&wgpu::BindGroup>,
-) {
-    let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-        label: Some("srr fullscreen"),
+) -> wgpu::RenderPass<'e> {
+    enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some(label),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
             view,
             depth_slice: None,
@@ -78,7 +77,18 @@ pub fn draw_fullscreen(
         timestamp_writes: None,
         occlusion_query_set: None,
         multiview_mask: None,
-    });
+    })
+}
+
+/// Records a pass that clears `view` to black and draws `pipeline` (from
+/// [`fullscreen_pipeline`]) over it, with `group` at index 0 when given.
+pub fn draw_fullscreen(
+    enc: &mut wgpu::CommandEncoder,
+    view: &wgpu::TextureView,
+    pipeline: &wgpu::RenderPipeline,
+    group: Option<&wgpu::BindGroup>,
+) {
+    let mut pass = clear_pass(enc, "srr fullscreen", view);
     pass.set_pipeline(pipeline);
     if let Some(group) = group {
         pass.set_bind_group(0, group, &[]);

@@ -33,6 +33,20 @@ pub use texture::{ArtImage, ArtLevels, Input, MaskRule, PictureTexture, validate
 /// `picture_stage`; [`stage`]).
 pub const WGSL: &str = include_str!("picture.wgsl");
 
+/// The sampler `picture_sample` and `picture_pixels` read a picture with: trilinear, clamped to
+/// the edge.
+pub fn picture_sampler(gpu: &srr_gpu::Gpu, label: &str) -> wgpu::Sampler {
+    gpu.device.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some(label),
+        address_mode_u: wgpu::AddressMode::ClampToEdge,
+        address_mode_v: wgpu::AddressMode::ClampToEdge,
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        mipmap_filter: wgpu::MipmapFilterMode::Linear,
+        ..Default::default()
+    })
+}
+
 /// `shader` with [`WGSL`] prepended. The shared WGSL is not included; wrap with
 /// `srr_gpu::with_wgsl` as well when needed.
 pub fn with_wgsl(shader: &str) -> String {

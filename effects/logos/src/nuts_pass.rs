@@ -668,22 +668,7 @@ impl NutsPass {
     /// Marches this frame's geometry and edge buffers (the uniforms must hold its camera).
     fn march(&self, enc: &mut wgpu::CommandEncoder, g: &Geometry) {
         {
-            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("endlogo nuts geometry"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &g.view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
+            let mut pass = srr_gpu::clear_pass(enc, "endlogo nuts geometry", &g.view);
             pass.set_pipeline(&self.geometry_pipeline);
             pass.set_bind_group(0, &self.scene_group, &[]);
             pass.draw(0..3, 0..1);
@@ -726,22 +711,7 @@ impl NutsPass {
         self.prepare(gpu, frame);
         let g = self.geometry.as_ref().expect("made above");
         self.march(enc, g);
-        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("endlogo nuts shade"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &target.view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
+        let mut pass = srr_gpu::clear_pass(enc, "endlogo nuts shade", &target.view);
         pass.set_pipeline(&self.shade_pipeline);
         pass.set_bind_group(0, &self.scene_group, &[]);
         pass.set_bind_group(1, &g.gbuf_group, &[]);

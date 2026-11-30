@@ -344,15 +344,7 @@ impl LogoPass {
         }
         .upload(gpu, "logos backdrop");
         let sampler = stage::sampler(gpu, "logos backdrop");
-        let picture_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("logos picture"),
-            address_mode_u: wgpu::AddressMode::ClampToEdge,
-            address_mode_v: wgpu::AddressMode::ClampToEdge,
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::MipmapFilterMode::Linear,
-            ..Default::default()
-        });
+        let picture_sampler = srr_picture::picture_sampler(gpu, "logos picture");
         let stand_in;
         let smooth_view = match &smooth {
             Some(s) => s.picture.view(),
@@ -521,22 +513,7 @@ impl LogoPass {
         let u = uniforms(self.kind, state, frame, self.style, &look);
         gpu.queue
             .write_buffer(&self.params, 0, bytemuck::cast_slice(&u));
-        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("logos"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &target.view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
+        let mut pass = srr_gpu::clear_pass(enc, "logos", &target.view);
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.bind_group, &[]);
         pass.draw(0..3, 0..1);

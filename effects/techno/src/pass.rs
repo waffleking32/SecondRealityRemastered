@@ -253,15 +253,7 @@ impl<K: Copy + PartialEq> SmoothTroll<K> {
             texture,
             key,
             runs: 0,
-            sampler: gpu.device.create_sampler(&wgpu::SamplerDescriptor {
-                label: Some("troll"),
-                address_mode_u: wgpu::AddressMode::ClampToEdge,
-                address_mode_v: wgpu::AddressMode::ClampToEdge,
-                mag_filter: wgpu::FilterMode::Linear,
-                min_filter: wgpu::FilterMode::Linear,
-                mipmap_filter: wgpu::MipmapFilterMode::Linear,
-                ..Default::default()
-            }),
+            sampler: srr_picture::picture_sampler(gpu, "troll"),
             stage: troll::stage(picture).upload(gpu, "troll stage"),
             stage_sampler: stage::sampler(gpu, "troll stage"),
         };
@@ -564,22 +556,7 @@ impl TechnoPass {
         let u = uniforms(scene, frame, style, self.troll.is_art(), self.troll.scale());
         gpu.queue
             .write_buffer(&self.params, 0, bytemuck::cast_slice(&u));
-        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("techno"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &target.view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
+        let mut pass = srr_gpu::clear_pass(enc, "techno", &target.view);
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.bind_group, &[]);
         pass.draw(0..3, 0..1);

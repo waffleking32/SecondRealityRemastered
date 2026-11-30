@@ -365,16 +365,7 @@ impl Core {
             label: Some(label),
             entries: &entries,
         });
-        let picture_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some(label),
-            address_mode_u: wgpu::AddressMode::ClampToEdge,
-            address_mode_v: wgpu::AddressMode::ClampToEdge,
-            address_mode_w: wgpu::AddressMode::ClampToEdge,
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::MipmapFilterMode::Linear,
-            ..Default::default()
-        });
+        let picture_sampler = srr_picture::picture_sampler(gpu, label);
         let mut owned = vec![(0, Resource::Buffer(params.clone()))];
         owned.extend(resources);
         let coverage_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -643,22 +634,7 @@ impl Core {
             (true, Some(c)) => &c.bind,
             _ => &self.no_coverage,
         };
-        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("credscrl composite"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &target.view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
+        let mut pass = srr_gpu::clear_pass(enc, "credscrl composite", &target.view);
         pass.set_pipeline(&self.composite);
         pass.set_bind_group(0, picture, &[]);
         pass.set_bind_group(COVERAGE_GROUP, coverage_bind, &[]);

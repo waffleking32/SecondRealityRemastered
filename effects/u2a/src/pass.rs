@@ -301,22 +301,7 @@ impl U2aPass {
     ) {
         {
             // The pass covers every pixel, so the clear is only a default.
-            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("u2a landscape classic"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &target.view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
+            let mut pass = srr_gpu::clear_pass(enc, "u2a landscape classic", &target.view);
             pass.set_pipeline(&self.classic);
             pass.set_bind_group(0, &self.bind, &[]);
             pass.set_bind_group(LANDSCAPE_GROUP, self.landscape.bind_group(), &[]);

@@ -380,22 +380,7 @@ impl GlenzPass {
                 pass.draw(0..VERTICES as u32, 0..1);
             }
         }
-        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("glenz composite"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &target.view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
+        let mut pass = srr_gpu::clear_pass(enc, "glenz composite", &target.view);
         pass.set_pipeline(&self.composite_pipelines[ms]);
         pass.set_bind_group(0, &coverage.composite, &[]);
         pass.draw(0..3, 0..1);

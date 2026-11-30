@@ -363,22 +363,7 @@ impl MenuBlit {
                 && u64::from(rect.y) + u64::from(rect.height) <= u64::from(dst_size.1),
             "menu: {rect:?} does not fit a {dst_size:?} destination"
         );
-        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("menu"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: dst,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
+        let mut pass = srr_gpu::clear_pass(enc, "menu", dst);
         let r = rect;
         let (x, y, w, h) = (r.x as f32, r.y as f32, r.width as f32, r.height as f32);
         pass.set_viewport(x, y, w, h, 0.0, 1.0);
