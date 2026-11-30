@@ -9,7 +9,7 @@ use srr_gpu::{
     COLOR_FORMAT, Gpu, Target, draw_fullscreen, fullscreen_pipeline, read_f16, require_adapter,
     srgb,
 };
-use srr_picture::{Enhanced, MaskRule};
+use srr_picture::{MaskRule, PictureTexture};
 
 const TOL: f32 = 1.0 / 1024.0;
 
@@ -99,7 +99,7 @@ impl Probe {
     }
 
     /// Renders `e` through `v`; the output pixels, row-major.
-    fn render(&self, gpu: &Gpu, e: &Enhanced, v: &View) -> Vec<[f32; 4]> {
+    fn render(&self, gpu: &Gpu, e: &PictureTexture, v: &View) -> Vec<[f32; 4]> {
         let device = &gpu.device;
         let uniform: [f32; 12] = [
             v.a[0],
@@ -197,7 +197,7 @@ impl Picture {
     }
 
     /// The picture decoded on the GPU at scale 1.
-    fn decoded(&self, gpu: &Gpu) -> Enhanced {
+    fn decoded(&self, gpu: &Gpu) -> PictureTexture {
         let greys = self.greys();
         let idx: Vec<u8> = self
             .grey
@@ -651,8 +651,8 @@ fn a_cut_out_edge_is_premultiplied() {
 }
 
 /// 2x replacement art for a 4x2 picture, and the view of it at 6 output pixels a picture pixel.
-fn art(gpu: &Gpu) -> (Enhanced, View) {
-    let tex = Enhanced::from_art(gpu, &checker_png(), (4, 2), true, ALL_SCALES).unwrap();
+fn art(gpu: &Gpu) -> (PictureTexture, View) {
+    let tex = PictureTexture::from_art(gpu, &checker_png(), (4, 2), true, ALL_SCALES).unwrap();
     assert_eq!((tex.size(), tex.scale()), ((8, 4), 2));
     (tex, View::magnified((4, 2), 6.0, 6.0, (24, 12)))
 }
@@ -714,7 +714,7 @@ fn the_curved_map_level_follows_the_footprint() {
     let probe = Probe::new(&gpu);
     let pic = checker();
     let tex = pic.decoded(&gpu);
-    let level = |tex: &Enhanced, size: (u32, u32), a: [f32; 4]| {
+    let level = |tex: &PictureTexture, size: (u32, u32), a: [f32; 4]| {
         let mut v = View::magnified(size, 1.0, 1.0, (2, 2));
         v.a = a;
         v.lod = 0.3;

@@ -1,5 +1,5 @@
-//! The ambient stage (ruling JL-M2; review round 3, "the JPLOGO method"): what the smooth style
-//! shows where the original shows black around a picture that is painted to its own edge.
+//! The ambient stage: what the smooth style shows where the original shows black around a
+//! picture that is painted to its own edge (JPLOGO's was the first).
 //!
 //! The picture is drawn whole, its edge a hard edge one output pixel wide, and nothing of it is
 //! extended past that edge. The frame around it is the picture's own light: its colours very

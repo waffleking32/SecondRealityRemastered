@@ -7,7 +7,7 @@
 
 use rayscrl::pass::STRIP_FILTER_WGSL;
 use srr_gpu::{COLOR_FORMAT, Gpu, Target, read_f16, require_adapter, srgb};
-use srr_picture::{Enhanced, Enhancer, Input, MaskRule, Palette};
+use srr_picture::{Input, MaskRule, Palette, PictureDecoder, PictureTexture};
 
 const W: u32 = 400;
 const H: u32 = 34;
@@ -103,7 +103,7 @@ enum ViewKind {
 
 struct Probe {
     pipe: wgpu::RenderPipeline,
-    strip: Enhanced,
+    strip: PictureTexture,
 }
 
 impl Probe {
@@ -236,7 +236,7 @@ fn index(x: u32, y: u32) -> u8 {
 }
 
 /// The test strip decoded as the pass decodes MIEKKA.SCI (index 0 cut out; none is used here).
-fn test_strip(gpu: &Gpu) -> Enhanced {
+fn test_strip(gpu: &Gpu) -> PictureTexture {
     let data: Vec<u8> = (0..H)
         .flat_map(|y| (0..W).map(move |x| index(x, y)))
         .collect();
@@ -271,9 +271,9 @@ fn test_strip(gpu: &Gpu) -> Enhanced {
     let view = tex.create_view(&Default::default());
     let mut pal = [[0u8; 3]; 256];
     pal[2] = [63, 63, 63];
-    let strip = Enhanced::new(gpu, (W, H));
+    let strip = PictureTexture::new(gpu, (W, H));
     let mut enc = gpu.device.create_command_encoder(&Default::default());
-    Enhancer::new(gpu).run(
+    PictureDecoder::new(gpu).run(
         gpu,
         &mut enc,
         &Input {

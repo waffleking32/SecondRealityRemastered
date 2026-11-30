@@ -3,7 +3,7 @@
 //!
 //! Its resources: a uniform block written per draw; a storage buffer with
 //! classic's DAC for the current tick; the troll as `srr-picture`'s
-//! `Enhanced` (smooth: TECHNO's painting with its border filled, re-run when
+//! `PictureTexture` (smooth: TECHNO's painting with its border filled, re-run when
 //! the fade or flash changes, as TECHNO's hand-off frame needs), TECHNO's
 //! stage of it, and the 233×401 `Rgba32Float` prefix sums (the squeeze;
 //! with replacement art, the art's own, `sums::ArtSums`, 932×1601 at 4x);
@@ -12,7 +12,9 @@
 
 use srr_core::{Framing, Style};
 use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
-use srr_picture::{Enhanced, Enhancer, Input, MaskRule, Palette, art, stage, validate_art};
+use srr_picture::{
+    Input, MaskRule, Palette, PictureDecoder, PictureTexture, art, stage, validate_art,
+};
 use techno::pass::troll_transform;
 use techno::troll::{self, HEIGHT, Picture, WIDTH};
 
@@ -179,8 +181,8 @@ pub struct PanicendPass {
     mean: [f32; 3],
     /// Classic's tick whose frame and DAC are uploaded.
     uploaded: Option<i64>,
-    enhancer: Enhancer,
-    troll: Enhanced,
+    enhancer: PictureDecoder,
+    troll: PictureTexture,
     /// The smooth troll's indices, its border filled as TECHNO's (the
     /// enhancer's input).
     troll_index: wgpu::TextureView,
@@ -239,7 +241,7 @@ impl PanicendPass {
         let troll_index = index_texture.create_view(&Default::default());
         let stage_view = troll::stage(picture).upload(gpu, "panicend troll stage");
         let stage_sampler = stage::sampler(gpu, "panicend troll stage");
-        let enhancer = Enhancer::new(gpu);
+        let enhancer = PictureDecoder::new(gpu);
         let mut runs = 0;
         let art = art.map(|png| {
             validate_art(png, PICTURE, false, art::allowed_scales("troll"))
@@ -247,9 +249,9 @@ impl PanicendPass {
         });
         let art_sums = art.as_ref().map(ArtSums::new);
         let (troll, is_art) = match &art {
-            Some(image) => (Enhanced::from_levels(gpu, &image.levels()), true),
+            Some(image) => (PictureTexture::from_levels(gpu, &image.levels()), true),
             None => {
-                let enhanced = Enhanced::new(gpu, PICTURE);
+                let enhanced = PictureTexture::new(gpu, PICTURE);
                 let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("panicend decode"),
                 });

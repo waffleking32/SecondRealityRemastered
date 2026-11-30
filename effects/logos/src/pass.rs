@@ -17,7 +17,7 @@
 
 use srr_core::{Framing, Style};
 use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
-use srr_picture::{Enhanced, Enhancer, Input, MaskRule, Palette as PicPalette, art};
+use srr_picture::{Input, MaskRule, Palette as PicPalette, PictureDecoder, PictureTexture, art};
 
 use crate::backdrop;
 use crate::fade::{self, Kind as FadeKind, Part};
@@ -236,8 +236,8 @@ fn palette_entries(out: &mut Palette, palette: &[[u8; 3]; 256]) {
 /// BEGLOGO's and JPLOGO's smooth picture: the whole 320×400 painting through
 /// the enhancer, decoded at its own size, or hand-made art.
 struct SmoothPicture {
-    enhancer: Enhancer,
-    picture: Enhanced,
+    enhancer: PictureDecoder,
+    picture: PictureTexture,
     /// The whole picture's indices, the enhancer's input.
     index_view: wgpu::TextureView,
     /// The fade `picture` was last built under: (kind code, c).
@@ -372,10 +372,10 @@ impl LogoPass {
                     _ => ("beglogo", picture.clone()),
                 };
                 let index_view = index_texture(gpu, &format!("logos {name} whole"), &whole);
-                let enhancer = Enhancer::new(gpu);
+                let enhancer = PictureDecoder::new(gpu);
                 let (enhanced, is_art) = match art::lookup(name) {
                     Some(png) => (
-                        Enhanced::from_art(gpu, png, size, false, art::allowed_scales(name)).unwrap_or_else(|e| {
+                        PictureTexture::from_art(gpu, png, size, false, art::allowed_scales(name)).unwrap_or_else(|e| {
                             panic!(
                                 "assets/art/{name}.png (bundled replacement art) is unusable: {e:#}"
                             )
@@ -383,7 +383,7 @@ impl LogoPass {
                         true,
                     ),
                     None => {
-                        let enhanced = Enhanced::new(gpu, size);
+                        let enhanced = PictureTexture::new(gpu, size);
                         let mut enc =
                             device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
                                 label: Some("logos decode"),
@@ -421,7 +421,7 @@ impl LogoPass {
         let smooth_view = match &smooth {
             Some(s) => s.picture.view(),
             None => {
-                stand_in = Enhanced::new(gpu, (1, 1));
+                stand_in = PictureTexture::new(gpu, (1, 1));
                 stand_in.view()
             }
         };

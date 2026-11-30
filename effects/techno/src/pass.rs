@@ -11,7 +11,7 @@
 
 use srr_core::{Framing, StripLayout, Style};
 use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
-use srr_picture::{Enhanced, Enhancer, Input, MaskRule, Palette, art, stage};
+use srr_picture::{Input, MaskRule, Palette, PictureDecoder, PictureTexture, art, stage};
 
 use crate::rings::{self, LUT_SIDE, Pass};
 use crate::sin1024::SIN1024;
@@ -187,9 +187,9 @@ pub struct TechnoPass {
     pipeline: wgpu::RenderPipeline,
     bind_group: wgpu::BindGroup,
     params: wgpu::Buffer,
-    enhancer: Enhancer,
+    enhancer: PictureDecoder,
     /// The smooth troll: 320×400, decoded at its own size (or art).
-    troll: Enhanced,
+    troll: PictureTexture,
     /// The smooth troll's indices, its border filled (the enhancer's input).
     troll_index: wgpu::TextureView,
     palette: [[u8; 3]; 256],
@@ -214,7 +214,7 @@ impl TechnoPass {
     ///
     /// # Panics
     ///
-    /// If `art` is not a valid troll replacement (`Enhanced::from_art`).
+    /// If `art` is not a valid troll replacement (`PictureTexture::from_art`).
     pub fn with_art(gpu: &Gpu, picture: &Picture, art: Option<&[u8]>) -> TechnoPass {
         let device = &gpu.device;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -259,16 +259,16 @@ impl TechnoPass {
         let stage_view = troll::stage(picture).upload(gpu, "techno troll stage");
         let stage_sampler = stage::sampler(gpu, "techno troll stage");
 
-        let enhancer = Enhancer::new(gpu);
+        let enhancer = PictureDecoder::new(gpu);
         let mut runs = 0;
         let (troll, is_art) = match art {
             Some(png) => (
-                Enhanced::from_art(gpu, png, PICTURE, false, art::allowed_scales("troll"))
+                PictureTexture::from_art(gpu, png, PICTURE, false, art::allowed_scales("troll"))
                     .unwrap_or_else(|e| panic!("the troll's replacement art is unusable: {e:#}")),
                 true,
             ),
             None => {
-                let enhanced = Enhanced::new(gpu, PICTURE);
+                let enhanced = PictureTexture::new(gpu, PICTURE);
                 let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("techno decode"),
                 });

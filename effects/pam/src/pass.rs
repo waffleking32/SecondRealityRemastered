@@ -30,7 +30,7 @@ use landscape::gpu::LANDSCAPE_GROUP;
 use landscape::{LandscapeGpu, Panorama};
 use srr_core::Style;
 use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
-use srr_picture::{Enhanced, Enhancer, Input, MaskRule, Palette, art};
+use srr_picture::{Input, MaskRule, Palette, PictureDecoder, PictureTexture, art};
 
 use crate::anim::{self, HEIGHT, WIDTH};
 use crate::grade::{LUT, background, grade_panorama};
@@ -125,7 +125,7 @@ impl Params {
 
 /// One decoded frame: `srr-picture`'s output and the frame it holds.
 pub struct Slot {
-    enhanced: Enhanced,
+    enhanced: PictureTexture,
     frame: Option<usize>,
 }
 
@@ -144,7 +144,7 @@ pub struct PamPass {
     /// alive for the bind group.
     #[allow(dead_code)]
     plain: Option<LandscapeGpu>,
-    enhancer: Enhancer,
+    enhancer: PictureDecoder,
     /// The 40 frames, `Rg8Uint` ([`frame_texels`]): classic's; kept alive
     /// for the bind group.
     #[allow(dead_code)]
@@ -157,7 +157,7 @@ pub struct PamPass {
     visibility: wgpu::Texture,
     /// B decoded, unmasked; kept alive for the bind group.
     #[allow(dead_code)]
-    background: Enhanced,
+    background: PictureTexture,
     slots: [Slot; 2],
     runs: u32,
 }
@@ -478,7 +478,7 @@ impl PamPass {
             ..Default::default()
         });
 
-        let enhancer = Enhancer::new(gpu);
+        let enhancer = PictureDecoder::new(gpu);
         let starless = starless_page(&hoi_canvas);
         let smooth_frames = upload(
             gpu,
@@ -508,7 +508,7 @@ impl PamPass {
             1,
             &starless,
         );
-        let background = Enhanced::new(gpu, PICTURE);
+        let background = PictureTexture::new(gpu, PICTURE);
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("pam decode"),
         });
@@ -526,7 +526,7 @@ impl PamPass {
         );
         gpu.queue.submit([enc.finish()]);
         let slots = [0, 1].map(|_| Slot {
-            enhanced: Enhanced::new(gpu, PICTURE),
+            enhanced: PictureTexture::new(gpu, PICTURE),
             frame: None,
         });
 

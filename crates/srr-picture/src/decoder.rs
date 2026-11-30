@@ -1,13 +1,13 @@
-//! [`Enhancer`]: the GPU passes that decode an index picture through a palette into an
-//! [`Enhanced`] and build its mips. The name is historical (ruling SP9).
+//! [`PictureDecoder`]: the GPU passes that decode an index picture through a palette into an
+//! [`PictureTexture`] and build its mips.
 
 use srr_gpu::Gpu;
 
 use crate::Palette;
-use crate::enhanced::{Enhanced, Input, MaskRule};
+use crate::texture::{Input, MaskRule, PictureTexture};
 
-/// The decode and mip pipelines and their layouts; shared by every [`Enhanced`] it fills.
-pub struct Enhancer {
+/// The decode and mip pipelines and their layouts; shared by every [`PictureTexture`] it fills.
+pub struct PictureDecoder {
     device: wgpu::Device,
     /// The palette decode (sharp-pixels spec §3.1).
     decode: wgpu::RenderPipeline,
@@ -43,9 +43,9 @@ fn uniform_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
     }
 }
 
-impl Enhancer {
+impl PictureDecoder {
     /// Builds the pipelines.
-    pub fn new(gpu: &Gpu) -> Enhancer {
+    pub fn new(gpu: &Gpu) -> PictureDecoder {
         let device = &gpu.device;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("srr-picture decode"),
@@ -94,7 +94,7 @@ impl Enhancer {
                 cache: None,
             })
         };
-        Enhancer {
+        PictureDecoder {
             device: device.clone(),
             decode: pipeline("srr-picture decode", &group0, "fs_decode"),
             down: pipeline("srr-picture down", &down_layout, "fs_down"),
@@ -103,23 +103,23 @@ impl Enhancer {
         }
     }
 
-    /// Decodes `input` through `palette` into `out`'s level 0, then [`Enhancer::mips`]: each texel
-    /// is its palette colour in linear light (times the mask when `input.cutout`), alpha the mask
-    /// (sharp-pixels spec §3.1). `out` must be [`Enhanced::new`] of `input.size`. Writes `out`'s
-    /// params and palette buffers with `queue.write_buffer`, so one `run` per `Enhanced` per
-    /// submit.
+    /// Decodes `input` through `palette` into `out`'s level 0, then [`PictureDecoder::mips`]: each
+    /// texel is its palette colour in linear light (times the mask when `input.cutout`), alpha the
+    /// mask (sharp-pixels spec §3.1). `out` must be [`PictureTexture::new`] of `input.size`. Writes
+    /// `out`'s params and palette buffers with `queue.write_buffer`, so one `run` per
+    /// `PictureTexture` per submit.
     pub fn run(
         &self,
         gpu: &Gpu,
         enc: &mut wgpu::CommandEncoder,
         input: &Input,
         palette: &Palette,
-        out: &Enhanced,
+        out: &PictureTexture,
     ) {
         assert_eq!(
             out.size(),
             input.size,
-            "the Enhanced is not Enhanced::new of this picture's size"
+            "the PictureTexture is not PictureTexture::new of this picture's size"
         );
         let (kind, arg) = match input.mask {
             MaskRule::None => (0u32, 0u32),
@@ -183,7 +183,7 @@ impl Enhancer {
 
     /// Levels 1.. of `out` from level 0 by a 2x2 box (odd sizes fold the edge in, as
     /// `mips::mip_chain`).
-    pub fn mips(&self, enc: &mut wgpu::CommandEncoder, out: &Enhanced) {
+    pub fn mips(&self, enc: &mut wgpu::CommandEncoder, out: &PictureTexture) {
         for level in 1..out.mip_levels() {
             let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("srr-picture down"),

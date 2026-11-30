@@ -19,7 +19,7 @@
 //!   for the outside of the frame, ruling MS-M3);
 //! - smooth's replacement art when bundled (review round 4): the leaves
 //!   (`Rgba16Float`, premultiplied, alpha the leaf coverage) and the sky, each
-//!   a whole multiple of 320×200 with CPU mips ([`Enhanced::from_art`]); the
+//!   a whole multiple of 320×200 with CPU mips ([`PictureTexture::from_art`]); the
 //!   shader fades each as its palette group ([`smooth::group_fade`]), so the
 //!   picture is never re-decoded;
 //! - a linear mirror-repeat sampler, and the uniform block.
@@ -33,7 +33,7 @@
 
 use srr_core::{Framing, Style};
 use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
-use srr_picture::{Enhanced, Enhancer, Input, MaskRule, Palette, art};
+use srr_picture::{Input, MaskRule, Palette, PictureDecoder, PictureTexture, art};
 
 use crate::classic;
 use crate::data::{HEIGHT, STRIP_ROWS, STRIP_WIDTH, WIDTH};
@@ -282,8 +282,8 @@ pub struct MntscrlPass {
     down_binds: Vec<wgpu::BindGroup>,
     /// Smooth's picture: HILLBACK's 320×200 decoded through the tick's
     /// picture palette at its own size, with mips (ruling MS-F1).
-    enhancer: Enhancer,
-    enhanced: Enhanced,
+    enhancer: PictureDecoder,
+    enhanced: PictureTexture,
     /// Smooth's picture indices ([`smooth::picture_index`]).
     index_view: wgpu::TextureView,
     /// The picture palette the enhancer last ran with.
@@ -291,7 +291,7 @@ pub struct MntscrlPass {
     /// Smooth's replacement art (review round 4): the leaves and the sky
     /// layers. When present smooth draws them, faded in the shader, and the
     /// enhancer never runs.
-    art: Option<(Enhanced, Enhanced)>,
+    art: Option<(PictureTexture, PictureTexture)>,
     runs: u32,
     composite_layout: wgpu::BindGroupLayout,
     /// Classic's group 2: the picture alone, for the outside (ruling MS-M3).
@@ -688,19 +688,18 @@ impl MntscrlPass {
         // palette (and again whenever the picture palette changes).
         let art = art.map(|(leaves, sky)| {
             let load = |png: &[u8], name: &str, alpha: bool| {
-                Enhanced::from_art(gpu, png, pic, alpha, art::allowed_scales(name)).unwrap_or_else(
-                    |e| {
+                PictureTexture::from_art(gpu, png, pic, alpha, art::allowed_scales(name))
+                    .unwrap_or_else(|e| {
                         panic!("assets/art/{name}.png (bundled replacement art) is unusable: {e:#}")
-                    },
-                )
+                    })
             };
             (
                 load(leaves, "hillback-leaves", true),
                 load(sky, "hillback-sky", false),
             )
         });
-        let enhancer = Enhancer::new(gpu);
-        let enhanced = Enhanced::new(gpu, pic);
+        let enhancer = PictureDecoder::new(gpu);
+        let enhanced = PictureTexture::new(gpu, pic);
         let mut pass = MntscrlPass {
             params,
             statics,

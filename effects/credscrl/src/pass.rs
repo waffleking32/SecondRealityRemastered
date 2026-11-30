@@ -23,7 +23,7 @@ use std::time::Instant;
 use bytemuck::{Pod, Zeroable};
 use srr_core::{Framing, Style};
 use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
-use srr_picture::{ArtLevels, Enhanced, Enhancer, Input, MaskRule, Palette, art};
+use srr_picture::{ArtLevels, Input, MaskRule, Palette, PictureDecoder, PictureTexture, art};
 
 use crate::backdrop;
 use crate::cred::{
@@ -584,7 +584,7 @@ impl Core {
         }
     }
 
-    /// The composite's group 0 with `picture` (an [`Enhanced`]'s view, or a stand-in) bound.
+    /// The composite's group 0 with `picture` (an [`PictureTexture`]'s view, or a stand-in) bound.
     fn picture_bind(&self, gpu: &Gpu, picture: &wgpu::TextureView) -> wgpu::BindGroup {
         let mut entries: Vec<wgpu::BindGroupEntry> = self
             .resources
@@ -778,7 +778,7 @@ fn prepare(shared: &Shared, s: usize) -> Prepared {
 /// A screen's picture on the GPU and the composite's bind group that shows it.
 struct Resident {
     screen: usize,
-    picture: Enhanced,
+    picture: PictureTexture,
     bind: wgpu::BindGroup,
 }
 
@@ -799,7 +799,7 @@ pub struct CredPass {
     backdrops: wgpu::Texture,
     /// Each screen's backdrop gain, set when its screen is loaded.
     gains: Vec<f32>,
-    enhancer: Option<Enhancer>,
+    enhancer: Option<PictureDecoder>,
     resident: Vec<Resident>,
     /// The screen the prefetch thread is preparing, and where its result arrives.
     pending: Option<(usize, Receiver<Prepared>)>,
@@ -1053,7 +1053,7 @@ impl CredPass {
         );
         self.gains[s] = p.gain;
         let picture = match &p.art {
-            Some(levels) => Enhanced::from_levels(gpu, levels),
+            Some(levels) => PictureTexture::from_levels(gpu, levels),
             None => self.decode_index(gpu, s),
         };
         let bind = self.core.picture_bind(gpu, picture.view());
@@ -1071,16 +1071,18 @@ impl CredPass {
 
     /// Screen `s`'s picture decoded at its own size (sharp-pixels spec §4.5). The enhancer's
     /// index `i` reads the screen's palette entry `i + 16`, the drawn colour's offset.
-    fn decode_index(&mut self, gpu: &Gpu, s: usize) -> Enhanced {
+    fn decode_index(&mut self, gpu: &Gpu, s: usize) -> PictureTexture {
         let size = (PICTURE_WIDTH as u32, PICTURE_HEIGHT as u32);
-        let enhancer = self.enhancer.get_or_insert_with(|| Enhancer::new(gpu));
+        let enhancer = self
+            .enhancer
+            .get_or_insert_with(|| PictureDecoder::new(gpu));
         let layer = self.index.create_view(&wgpu::TextureViewDescriptor {
             dimension: Some(wgpu::TextureViewDimension::D2),
             base_array_layer: s as u32,
             array_layer_count: Some(1),
             ..Default::default()
         });
-        let out = Enhanced::new(gpu, size);
+        let out = PictureTexture::new(gpu, size);
         let mut enc = gpu
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {

@@ -33,7 +33,7 @@
 //! [`LandscapeGpu::bind_group`] there.
 
 use srr_gpu::{Gpu, srgb};
-use srr_picture::{Enhanced, Enhancer, Input, MaskRule, Palette, art};
+use srr_picture::{Input, MaskRule, Palette, PictureDecoder, PictureTexture, art};
 
 use crate::canvas::{ART_SCALE, Canvas, EXTEND};
 use crate::panorama::{BAND_ROWS, PALETTE_ENTRIES, Panorama, WIDTH};
@@ -87,9 +87,9 @@ pub struct LandscapeGpu {
     bind_group: wgpu::BindGroup,
     canvas_sampler: wgpu::Sampler,
     linear_clamp: wgpu::Sampler,
-    band: Enhanced,
-    canvas: Enhanced,
-    enhancer: Enhancer,
+    band: PictureTexture,
+    canvas: PictureTexture,
+    enhancer: PictureDecoder,
 }
 
 impl std::fmt::Debug for LandscapeGpu {
@@ -130,7 +130,7 @@ impl LandscapeGpu {
     ) -> LandscapeGpu {
         let (pw, ph) = (WIDTH as u32, BAND_ROWS as u32);
         let band = art.map(|png| {
-            Enhanced::from_art(gpu, png, (pw, ph), false, art::allowed_scales("hoi"))
+            PictureTexture::from_art(gpu, png, (pw, ph), false, art::allowed_scales("hoi"))
                 .unwrap_or_else(|e| {
                     panic!("the landscape band's replacement art is unusable: {e:#}")
                 })
@@ -147,7 +147,7 @@ impl LandscapeGpu {
         gpu: &Gpu,
         panorama: &Panorama,
         canvas: &Canvas,
-        band: Enhanced,
+        band: PictureTexture,
     ) -> LandscapeGpu {
         LandscapeGpu::build(gpu, panorama, canvas, Some(band))
     }
@@ -157,7 +157,7 @@ impl LandscapeGpu {
         gpu: &Gpu,
         panorama: &Panorama,
         canvas: &Canvas,
-        band: Option<Enhanced>,
+        band: Option<PictureTexture>,
     ) -> LandscapeGpu {
         let device = &gpu.device;
         let (pw, ph) = (WIDTH as u32, BAND_ROWS as u32);
@@ -203,7 +203,7 @@ impl LandscapeGpu {
         gpu.queue
             .write_buffer(&palette, 0, bytemuck::cast_slice(&entries));
 
-        let enhancer = Enhancer::new(gpu);
+        let enhancer = PictureDecoder::new(gpu);
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("landscape canvas"),
         });
@@ -240,7 +240,7 @@ impl LandscapeGpu {
         let band = match band {
             Some(band) => band,
             None => {
-                let band = Enhanced::new(gpu, (pw, ph));
+                let band = PictureTexture::new(gpu, (pw, ph));
                 let index = starless.create_view(&Default::default());
                 enhancer.run(
                     gpu,
@@ -325,7 +325,7 @@ impl LandscapeGpu {
         gpu.queue
             .write_buffer(&gains_buffer, 0, bytemuck::cast_slice(&gains));
 
-        let canvas_tex = Enhanced::target(gpu, (scale * pw, scale * (ph + 2 * EXTEND as u32)));
+        let canvas_tex = PictureTexture::new(gpu, (scale * pw, scale * (ph + 2 * EXTEND as u32)));
         compose_canvas(
             gpu,
             &mut enc,
@@ -528,7 +528,7 @@ impl LandscapeGpu {
     }
 
     /// The `srr-picture` passes that decoded the band and built the canvas's mips.
-    pub fn enhancer(&self) -> &Enhancer {
+    pub fn enhancer(&self) -> &PictureDecoder {
         &self.enhancer
     }
 }

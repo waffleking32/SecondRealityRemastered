@@ -4,7 +4,7 @@
 #![allow(dead_code, reason = "each test file uses a subset")]
 
 use srr_gpu::{Gpu, read_f16};
-use srr_picture::{Enhanced, Enhancer, Input, MaskRule, Palette};
+use srr_picture::{Input, MaskRule, Palette, PictureDecoder, PictureTexture};
 
 fn quads(v: &[f32]) -> Vec<[f32; 4]> {
     v.as_chunks::<4>().0.to_vec()
@@ -65,7 +65,7 @@ pub fn grey_palette(greys: &[f32]) -> Palette {
 }
 
 /// Uploads `indices` (w x h, `R8Uint`, or `Rg8Uint` when `green` is Some(w x h flags)), decodes
-/// them (sharp-pixels spec §3.1) and returns the `Enhanced` with its level 0 read back.
+/// them (sharp-pixels spec §3.1) and returns the `PictureTexture` with its level 0 read back.
 #[allow(clippy::too_many_arguments)]
 pub fn decode(
     gpu: &Gpu,
@@ -76,7 +76,7 @@ pub fn decode(
     palette: &Palette,
     mask: MaskRule,
     cutout: bool,
-) -> (Enhanced, Vec<[f32; 4]>) {
+) -> (PictureTexture, Vec<[f32; 4]>) {
     assert_eq!(indices.len(), (w * h) as usize);
     let (format, data): (_, Vec<u8>) = match green {
         Some(g) => (
@@ -87,9 +87,9 @@ pub fn decode(
     };
     let tex = upload(gpu, w, h, format, &data);
     let view = tex.create_view(&Default::default());
-    let enhanced = Enhanced::new(gpu, (w, h));
+    let texture = PictureTexture::new(gpu, (w, h));
     let mut enc = gpu.device.create_command_encoder(&Default::default());
-    Enhancer::new(gpu).run(
+    PictureDecoder::new(gpu).run(
         gpu,
         &mut enc,
         &Input {
@@ -99,12 +99,12 @@ pub fn decode(
             cutout,
         },
         palette,
-        &enhanced,
+        &texture,
     );
     gpu.queue.submit([enc.finish()]);
-    let (ow, oh, out) = read_f16(gpu, enhanced.texture(), 0);
+    let (ow, oh, out) = read_f16(gpu, texture.texture(), 0);
     assert_eq!((ow, oh), (w, h));
-    (enhanced, quads(&out))
+    (texture, quads(&out))
 }
 
 /// Every multiple replacement art may have, for tests that take any.

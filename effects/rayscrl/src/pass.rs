@@ -11,7 +11,7 @@
 //!
 //! Static resources: the strip `font` (`R8Uint` 400×34), the strip palette
 //! (linear, alpha 1 for a non-zero index), smooth's decoded strip (an
-//! `Enhanced` 400×34 with mips: linear colour premultiplied by the mask
+//! `PictureTexture` 400×34 with mips: linear colour premultiplied by the mask
 //! `index ≠ 0`, alpha the mask; read as sharp pixels by `picture_pixels`,
 //! review round 3) with a linear clamping sampler, and the scene's constants
 //! in a uniform block, all from [`crate::scene`] and [`crate::strip`].
@@ -21,7 +21,7 @@
 
 use srr_core::{Framing, Style};
 use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
-use srr_picture::{Enhanced, Enhancer, Input, MaskRule, Palette};
+use srr_picture::{Input, MaskRule, Palette, PictureDecoder, PictureTexture};
 
 use crate::data::{Data, FONT_LEN, STRIP_ROWS, STRIP_WIDTH};
 use crate::grid::{self, Grid, GridExtent};
@@ -200,7 +200,7 @@ struct Shared {
     palettes: wgpu::Buffer,
     font: wgpu::TextureView,
     /// Smooth's decoded strip, and its sampler.
-    strip: Enhanced,
+    strip: PictureTexture,
     strip_sampler: wgpu::Sampler,
 }
 
@@ -317,11 +317,11 @@ impl RayscrlPass {
         );
         // Smooth's strip, decoded once: the palette never changes (the fade
         // is applied to the final colour).
-        let strip_enhanced = Enhanced::new(gpu, (STRIP_WIDTH as u32, STRIP_ROWS as u32));
+        let strip_enhanced = PictureTexture::new(gpu, (STRIP_WIDTH as u32, STRIP_ROWS as u32));
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("rayscrl strip decode"),
         });
-        Enhancer::new(gpu).run(
+        PictureDecoder::new(gpu).run(
             gpu,
             &mut enc,
             &Input {

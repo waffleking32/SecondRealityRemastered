@@ -1,7 +1,6 @@
-//! `Palette` and the CPU mip chain.
+//! `Palette`: 6-bit values, clamping, padding and shifting.
 
 use srr_picture::Palette;
-use srr_picture::mips::{level_count, mip_chain};
 
 #[test]
 fn from_6bit_keeps_values() {
@@ -42,13 +41,4 @@ fn shifted_wraps() {
     let s = pal.shifted(16);
     assert_eq!(s.0[0], pal.0[16]);
     assert_eq!(s.0[250], pal.0[10]);
-}
-
-#[test]
-fn the_mip_chain_boxes_down_to_one_texel() {
-    let flat = vec![[0.25f32; 4]; 640 * 950];
-    assert_eq!(mip_chain(&flat, 640, 950).len(), 10);
-    assert_eq!(level_count(640, 950), 10);
-    assert_eq!(level_count(1280, 1900), 11);
-    assert_eq!(level_count(1, 1), 1);
 }

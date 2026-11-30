@@ -7,7 +7,7 @@ use landscape::gpu::LANDSCAPE_GROUP;
 use landscape::panorama::{BAND_ROWS, WIDTH, to_8bit};
 use landscape::{LandscapeGpu, Panorama, canvas, stars};
 use srr_gpu::{COLOR_FORMAT, Gpu, read_f16, render_to_rgba, require_adapter, srgb};
-use srr_picture::Enhanced;
+use srr_picture::PictureTexture;
 
 /// The probe's columns: 32 points across column 0, 32 across column 640 and
 /// 32 across the middle, as panorama positions X.
@@ -485,7 +485,7 @@ fn the_art_canvas_is_two_times_and_filtered() {
     let Some(gpu) = require_adapter() else { return };
     let panorama = Panorama::decode().unwrap();
     let c = canvas::build(&panorama);
-    let band = Enhanced::from_art(
+    let band = PictureTexture::from_art(
         &gpu,
         &art_png(&panorama),
         (WIDTH as u32, BAND_ROWS as u32),

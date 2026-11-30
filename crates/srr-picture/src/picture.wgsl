@@ -58,7 +58,7 @@ fn picture_catmull9(t: texture_2d<f32>, s: sampler, uv: vec2<f32>, level: i32) -
 }
 
 // The picture at normalised uv, mip `lod` (in this texture's levels): de-ringed Catmull-Rom as
-// nine bilinear taps per level (the construction of landscape_catmull9), the two nearest levels
+// nine bilinear taps per level (`picture_catmull9`), the two nearest levels
 // blended; addressing is the sampler's (clamp, mirror or repeat).
 fn picture_sample(t: texture_2d<f32>, s: sampler, uv: vec2<f32>, lod: f32) -> vec4<f32> {
     let top = f32(textureNumLevels(t) - 1u);
@@ -169,7 +169,7 @@ fn picture_cover(r: f32, k: f32, lo: f32, hi: f32) -> f32 {
     return clamp((min(r + 0.5 * k, hi) - max(r - 0.5 * k, lo)) / k, 0.0, 1.0);
 }
 
-// The ambient stage (`stage.rs`; ruling JL-M2's tone): the blurred picture's display value is
+// The ambient stage (`stage.rs`): the blurred picture's display value is
 // desaturated toward its luma, keeping PICTURE_STAGE_SATURATION of its chroma, then scaled to
 // PICTURE_STAGE_GAIN of its display brightness.
 const PICTURE_STAGE_GAIN: f32 = 0.2;

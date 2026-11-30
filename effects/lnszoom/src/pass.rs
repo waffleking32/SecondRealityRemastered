@@ -12,7 +12,9 @@
 use bytemuck::{Pod, Zeroable};
 use srr_core::Framing;
 use srr_gpu::{COLOR_FORMAT, Gpu, Target, f16::f32_to_f16, srgb};
-use srr_picture::{Enhanced, Enhancer, Input, MaskRule, Palette, art, mips, validate_art};
+use srr_picture::{
+    Input, MaskRule, Palette, PictureDecoder, PictureTexture, art, mips, validate_art,
+};
 
 use crate::classic::Grid;
 use crate::data::{HEIGHT, WIDTH, data};
@@ -187,7 +189,7 @@ pub struct LnszoomPass {
     layout: wgpu::BindGroupLayout,
     params: wgpu::Buffer,
     palette: wgpu::Buffer,
-    face: Enhanced,
+    face: PictureTexture,
     rotpic: wgpu::TextureView,
     clamp: wgpu::Sampler,
     repeat: wgpu::Sampler,
@@ -241,7 +243,7 @@ impl LnszoomPass {
                 let side = (ROT_SIDE * img.scale) as usize;
                 let tile = rotpic_from_art(&img.texels, img.scale);
                 (
-                    Enhanced::from_levels(gpu, &img.levels()),
+                    PictureTexture::from_levels(gpu, &img.levels()),
                     upload_mips(gpu, "lnszoom rotpic", &tile, side, side),
                 )
             }
@@ -584,7 +586,7 @@ fn half_bytes(level: &[[f32; 4]]) -> Vec<u8> {
 
 /// The face without art, made once: the picture's indices decoded through
 /// the palette at their own size, with mips.
-fn decode_face(gpu: &Gpu) -> Enhanced {
+fn decode_face(gpu: &Gpu) -> PictureTexture {
     let size = (WIDTH as u32, HEIGHT as u32);
     let index = gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("lnszoom face indices"),
@@ -598,8 +600,8 @@ fn decode_face(gpu: &Gpu) -> Enhanced {
     });
     write_grid(gpu, &index, size.0, size.1, &face_indices());
     let view = index.create_view(&Default::default());
-    let enhancer = Enhancer::new(gpu);
-    let face = Enhanced::new(gpu, size);
+    let enhancer = PictureDecoder::new(gpu);
+    let face = PictureTexture::new(gpu, size);
     let mut enc = gpu
         .device
         .create_command_encoder(&wgpu::CommandEncoderDescriptor {

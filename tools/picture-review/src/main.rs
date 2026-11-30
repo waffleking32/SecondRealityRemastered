@@ -1,14 +1,14 @@
 //! Dumps the pictures as the smooth style draws them, for a look without running the demo.
 //!
-//! `cargo run -p picture-review --release -- OUT_DIR` writes, per picture, under `OUT_DIR`:
-//! `src/` (the 1× picture in its palette, which `assets/art/README.md`'s recipe starts from),
-//! `art-src/` (the 1× sources of the art slots whose source is not one `src/` picture: MNTSCRL's
-//! `hillback-leaves`, RGBA, and `hillback-sky`, RGB; review round 4, `scripts/art/make.sh`; and the
-//! landscape band without its stars, `hoi`, and the same in PAM's grade, `hoi-pam`, both RGB),
-//! `bicubic/` (the filtered picture: the CPU Catmull-Rom, what smooth drew before sharp pixels and
-//! what replacement art still gets), `sharp/` (the picture through the real `picture_pixels`), and
-//! `pairs/` and `crops/` with the two side by side. `--mag M` is output pixels per source column
-//! (default 9, the logos at 4K 16:9); a source row is `M × aspect` output pixels tall.
+//! `cargo run -p picture-review --release -- OUT_DIR` writes, per picture, under `OUT_DIR`: `src/`
+//! (the 1× picture in its palette, which `assets/art/README.md`'s recipe starts from), `art-src/`
+//! (the 1× sources of the art slots whose source is not one `src/` picture: MNTSCRL's
+//! `hillback-leaves`, RGBA, and `hillback-sky`, RGB, which `scripts/art/make.sh` starts from; and
+//! the landscape band without its stars, `hoi`, and the same in PAM's grade, `hoi-pam`, both RGB),
+//! `bicubic/` (the filtered picture: the CPU Catmull-Rom, what replacement art gets), `sharp/` (the
+//! picture through the real `picture_pixels`), and `pairs/` and `crops/` with the two side by side.
+//! `--mag M` is output pixels per source column (default 9, the logos at 4K 16:9); a source row is
+//! `M × aspect` output pixels tall.
 
 mod image;
 mod sources;
@@ -19,7 +19,7 @@ use anyhow::{Context, Result, bail};
 use image::Rgb;
 use sources::Source;
 use srr_gpu::{COLOR_FORMAT, Gpu, Target, draw_fullscreen, fullscreen_pipeline, read_f16, srgb};
-use srr_picture::{Enhanced, Enhancer, Input, MaskRule};
+use srr_picture::{Input, MaskRule, PictureDecoder, PictureTexture};
 
 /// The default `--mag`: a 320-column picture across 2880 pixels, the 4:3 fit of a 4K 16:9 frame.
 const MAG: f32 = 9.0;
@@ -151,7 +151,7 @@ fn run() -> Result<()> {
     Ok(())
 }
 
-/// Writes the 1× sources of the layered art slots (review round 4) into `dir`.
+/// Writes the 1× sources of the art slots that are not one `src/` picture into `dir`.
 fn art_sources(dir: &Path) -> Result<()> {
     let hill = mntscrl::data::Data::new()?;
     let (w, h) = (mntscrl::data::WIDTH, mntscrl::data::HEIGHT);
@@ -208,7 +208,7 @@ fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
 
 /// The decode and the sharp view's pipeline.
 struct Review {
-    enhancer: Enhancer,
+    decoder: PictureDecoder,
     pipe: wgpu::RenderPipeline,
     sampler: wgpu::Sampler,
 }
@@ -224,7 +224,7 @@ impl Review {
             COLOR_FORMAT,
         );
         Review {
-            enhancer: Enhancer::new(gpu),
+            decoder: PictureDecoder::new(gpu),
             pipe,
             sampler: device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("picture-review linear clamp"),
@@ -241,7 +241,7 @@ impl Review {
         let device = &gpu.device;
         let index = upload(gpu, s);
         let view = index.create_view(&Default::default());
-        let decoded = Enhanced::new(gpu, s.size);
+        let decoded = PictureTexture::new(gpu, s.size);
         let sizes = [ow as f32, oh as f32, s.size.0 as f32, s.size.1 as f32];
         let buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("picture-review sharp"),
@@ -277,7 +277,7 @@ impl Review {
         });
         let target = Target::new(gpu, ow as u32, oh as u32, 1);
         let mut enc = device.create_command_encoder(&Default::default());
-        self.enhancer.run(
+        self.decoder.run(
             gpu,
             &mut enc,
             &Input {
