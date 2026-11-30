@@ -45,7 +45,7 @@ use crate::assets;
 use crate::cli::{BitDepth, DitherMode};
 use crate::flow::{Command, Flow};
 use crate::menu::{self, MenuBlit, MenuState};
-use crate::registry::{EFFECTS, EffectEntry};
+use crate::registry::{self, EFFECTS, EffectEntry};
 
 /// What the player plays first.
 #[derive(Clone, Copy)]
@@ -674,8 +674,7 @@ impl App {
                 let rows = self.gfx.as_ref().map(|gfx| {
                     let size = gfx.window.inner_size();
                     let rect = picture_rect((size.width, size.height), self.options.letterbox());
-                    let titles: Vec<_> = EFFECTS.iter().map(|e| e.title).collect();
-                    menu::layout(&titles, rect.size()).rows as usize
+                    menu::layout(&registry::titles(), rect.size()).rows as usize
                 });
                 let Some(state) = self.flow.menu_mut() else {
                     return;
@@ -1063,7 +1062,7 @@ fn draw_menu(
 ) {
     let size = into.rect.size();
     if *drawn != Some((state.selected, size)) {
-        let titles: Vec<_> = EFFECTS.iter().map(|e| e.title).collect();
+        let titles = registry::titles();
         let layout = menu::layout(&titles, size);
         let rgba = menu::render_image(&titles, state, &layout);
         blit.upload(gpu, &rgba, layout.size);
@@ -1654,7 +1653,6 @@ mod tests {
             music: vec![MusicRun {
                 start: srr_music::TUNNELI_START,
                 begin: 0,
-                end: 50,
             }],
         };
         let (small, big) = ((32, 18), (48, 27));

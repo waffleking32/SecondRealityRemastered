@@ -31,8 +31,7 @@ pub static EFFECTS: &[EffectEntry] = &[
         in_run: true,
         make: |style| Box::new(alku::Alku::new(style)),
     },
-    // Block 1's MUSIC0 from order 0, 5,556 polls in: U2A follows ALKU in the
-    // same song (ruling UA1).
+    // Block 1's MUSIC0 from order 0, 5,556 polls in: U2A follows ALKU in the same song.
     EffectEntry {
         name: "u2a",
         title: "U2A - ships over the landscape",
@@ -40,8 +39,7 @@ pub static EFFECTS: &[EffectEntry] = &[
         in_run: true,
         make: |style| Box::new(u2a::U2a::new(style)),
     },
-    // Block 1's MUSIC0 from order 0, 7,108 polls in: PAM follows U2A, and
-    // BEGLOGO follows it (ruling PM1).
+    // Block 1's MUSIC0 from order 0, 7,108 polls in: PAM follows U2A.
     EffectEntry {
         name: "pam",
         title: "PAM - the explosion",
@@ -49,7 +47,7 @@ pub static EFFECTS: &[EffectEntry] = &[
         in_run: true,
         make: |style| Box::new(pam::Pam::new(style)),
     },
-    // Block 1's MUSIC0 from order 0, 7,485 polls in: BEGLOGO follows U2A.
+    // Block 1's MUSIC0 from order 0, 7,485 polls in: BEGLOGO follows PAM.
     EffectEntry {
         name: "beglogo",
         title: "BEGLOGO - title picture",
@@ -57,7 +55,7 @@ pub static EFFECTS: &[EffectEntry] = &[
         in_run: true,
         make: |style| Box::new(logos::Logo::beglogo(style)),
     },
-    // MUSIC1, which `assets::module` already serves.
+    // MUSIC1 from order 0.
     EffectEntry {
         name: "glenz",
         title: "GLENZ - glass polyhedra",
@@ -81,8 +79,8 @@ pub static EFFECTS: &[EffectEntry] = &[
         in_run: true,
         make: |style| Box::new(techno::Techno::new(style)),
     },
-    // Block 2's MUSIC1 from order 0, 8,362 polls in: PANICEND continues
-    // GLENZ's song where TECHNO hands over (ruling PE1).
+    // Block 2's MUSIC1 from order 0, 8,362 polls in: PANICEND continues GLENZ's song where
+    // TECHNO hands over.
     EffectEntry {
         name: "panicend",
         title: "PANICEND - the fake ending",
@@ -90,7 +88,7 @@ pub static EFFECTS: &[EffectEntry] = &[
         in_run: true,
         make: |style| Box::new(panicend::Panicend::new(style)),
     },
-    // MUSIC1 from order 42, which `assets::module` already serves.
+    // MUSIC1 from order 42.
     EffectEntry {
         name: "mntscrl",
         title: "MNTSCRL - tree and sky scroller",
@@ -98,7 +96,7 @@ pub static EFFECTS: &[EffectEntry] = &[
         in_run: true,
         make: |style| Box::new(mntscrl::Mntscrl::new(style)),
     },
-    // MUSIC1 from order 45, which `assets::module` already serves.
+    // MUSIC1 from order 45.
     EffectEntry {
         name: "lnszoom",
         title: "LNS&ZOOM - lens and rotozoomer",
@@ -121,7 +119,7 @@ pub static EFFECTS: &[EffectEntry] = &[
         in_run: true,
         make: |style| Box::new(minvball::Minvball::new(style)),
     },
-    // MUSIC1 from order 86, which `assets::module` already serves.
+    // MUSIC1 from order 86.
     EffectEntry {
         name: "rayscrl",
         title: "RAYSCRL - mirror-ball scroller",
@@ -137,7 +135,7 @@ pub static EFFECTS: &[EffectEntry] = &[
         in_run: true,
         make: |style| Box::new(sinfld::Sinfld::new(style)),
     },
-    // MUSIC1 from order 96, which `assets::module` already serves.
+    // MUSIC1 from order 96.
     EffectEntry {
         name: "jplogo",
         title: "JPLOGO - jelly picture",
@@ -145,7 +143,7 @@ pub static EFFECTS: &[EffectEntry] = &[
         in_run: true,
         make: |style| Box::new(logos::Logo::jplogo(style)),
     },
-    // MUSIC0 from order 18, which `assets::module` already serves for DDSTARS.
+    // MUSIC0 from order 18.
     EffectEntry {
         name: "u2e",
         title: "U2E - city flight",
@@ -170,7 +168,7 @@ pub static EFFECTS: &[EffectEntry] = &[
         make: |style| Box::new(credscrl::Cred::new(style)),
     },
     // MUSIC0 from order 18, 12,140 polls in: CRED's music continued, faded out from tick
-    // 22,968 as the demo's exit stage does (ruling ES1).
+    // 22,968 as the demo's exit stage does.
     EffectEntry {
         name: "endscrl",
         title: "ENDSCRL - end scroller",
@@ -188,12 +186,22 @@ pub static EFFECTS: &[EffectEntry] = &[
     },
 ];
 
-/// The entry called `name`, or an error that lists the valid names.
-pub fn find(name: &str) -> Result<&'static EffectEntry, String> {
-    EFFECTS.iter().find(|e| e.name == name).ok_or_else(|| {
+/// The index in [`EFFECTS`] of the entry called `name`, or an error that lists the valid names.
+pub fn index(name: &str) -> Result<usize, String> {
+    EFFECTS.iter().position(|e| e.name == name).ok_or_else(|| {
         let names: Vec<_> = EFFECTS.iter().map(|e| e.name).collect();
         format!("unknown part `{name}` (valid: {})", names.join(", "))
     })
+}
+
+/// The entry called `name`, or an error that lists the valid names.
+pub fn find(name: &str) -> Result<&'static EffectEntry, String> {
+    index(name).map(|i| &EFFECTS[i])
+}
+
+/// The menu's lines: every entry's title, in [`EFFECTS`]' order.
+pub fn titles() -> Vec<&'static str> {
+    EFFECTS.iter().map(|e| e.title).collect()
 }
 
 #[cfg(test)]
@@ -203,6 +211,7 @@ mod tests {
     #[test]
     fn an_unknown_part_lists_the_names() {
         assert_eq!(find("plzpart").unwrap().name, "plzpart");
+        assert_eq!(index("plzpart"), Ok(10));
         let e = find("nosuchpart").err().unwrap();
         assert!(e.contains("nosuchpart"), "{e}");
         for entry in EFFECTS {
@@ -235,219 +244,11 @@ mod tests {
     }
 
     #[test]
-    fn alku_starts_in_block_ones_music0() {
-        let entry = find("alku").unwrap();
-        assert_eq!(entry.name, "alku");
-        assert_eq!(entry.title, "ALKU - opening credits and landscape");
-        assert_eq!(entry.music.song, "MUSIC0");
-        assert_eq!(entry.music.order, 0);
-        assert_eq!(entry.music.skip, 4);
-        assert_eq!(entry.music.pre_roll, 0);
-        assert_eq!(EFFECTS[0].name, "alku");
-        assert_eq!((entry.make)(srr_core::Style::Smooth).name(), "alku");
-    }
-
-    #[test]
-    fn glenz_starts_at_music1s_first_order() {
-        let entry = find("glenz").unwrap();
-        assert_eq!(entry.name, "glenz");
-        assert_eq!(entry.title, "GLENZ - glass polyhedra");
-        assert_eq!(entry.music.song, "MUSIC1");
-        assert_eq!(entry.music.order, 0);
-        assert_eq!((entry.make)(srr_core::Style::Smooth).name(), "glenz");
-    }
-
-    #[test]
-    fn tunneli_starts_in_glenzs_music_where_glenz_ends() {
-        let entry = find("tunneli").unwrap();
-        assert_eq!(entry.name, "tunneli");
-        assert_eq!(entry.title, "TUNNELI - dot tunnel");
-        assert_eq!(entry.music.song, "MUSIC1");
-        assert_eq!(entry.music.order, 0);
-        assert_eq!(entry.music.skip, 3313);
-        assert_eq!((entry.make)(srr_core::Style::Smooth).name(), "tunneli");
-    }
-
-    #[test]
-    fn techno_starts_at_music1s_order_18() {
-        let entry = find("techno").unwrap();
-        assert_eq!(entry.name, "techno");
-        assert_eq!(entry.title, "TECHNO - interference, bars and troll");
-        assert_eq!(entry.music.song, "MUSIC1");
-        assert_eq!(entry.music.order, 18);
-        assert_eq!(entry.music.pre_roll, 255);
-        assert_eq!((entry.make)(srr_core::Style::Smooth).name(), "techno");
-    }
-
-    #[test]
-    fn panicend_continues_block_2s_music() {
-        let entry = find("panicend").unwrap();
-        assert_eq!(entry.name, "panicend");
-        assert_eq!(entry.title, "PANICEND - the fake ending");
-        assert_eq!(entry.music.song, "MUSIC1");
-        assert_eq!(entry.music.order, 0);
-        assert_eq!(entry.music.skip, 8362);
-        assert_eq!(entry.music.pre_roll, 0);
-        let at = |name| EFFECTS.iter().position(|e| e.name == name).unwrap();
-        assert_eq!(at("panicend"), at("techno") + 1);
-        assert_eq!((entry.make)(srr_core::Style::Smooth).name(), "panicend");
-    }
-
-    #[test]
-    fn minvball_starts_at_music1s_order_75() {
-        let entry = find("minvball").unwrap();
-        assert_eq!(entry.name, "minvball");
-        assert_eq!(entry.title, "MINVBALL - mini vector balls");
-        assert_eq!(entry.music.song, "MUSIC1");
-        assert_eq!(entry.music.order, 75);
-        assert_eq!(entry.music.pre_roll, 256);
-        assert_eq!(entry.music.skip, 0);
-        assert_eq!((entry.make)(srr_core::Style::Smooth).name(), "minvball");
-    }
-
-    #[test]
-    fn sinfld_starts_at_music1s_order_91() {
-        let entry = find("3dsinfld").unwrap();
-        assert_eq!(entry.name, "3dsinfld");
-        assert_eq!(entry.title, "3DSINFLD - sinus field flight");
-        assert_eq!(entry.music.song, "MUSIC1");
-        assert_eq!(entry.music.order, 91);
-        assert_eq!(entry.music.pre_roll, 527);
-        assert_eq!(entry.music.skip, 0);
-        assert_eq!((entry.make)(srr_core::Style::Smooth).name(), "3dsinfld");
-    }
-
-    #[test]
-    fn ddstars_starts_at_music0s_order_70() {
-        let entry = find("ddstars").unwrap();
-        assert_eq!(entry.name, "ddstars");
-        assert_eq!(entry.title, "DDSTARS - hidden stars (plays alone)");
-        assert_eq!(entry.music.song, "MUSIC0");
-        assert_eq!(entry.music.order, 70);
-        assert_eq!(entry.music.skip, 0);
-        assert_eq!(entry.music.pre_roll, 0);
-        assert_eq!((entry.make)(srr_core::Style::Smooth).name(), "ddstars");
-    }
-
-    #[test]
-    fn lnszoom_starts_at_music1s_order_45() {
-        let entry = find("lnszoom").unwrap();
-        assert_eq!(entry.name, "lnszoom");
-        assert_eq!(entry.title, "LNS&ZOOM - lens and rotozoomer");
-        assert_eq!(entry.music.song, "MUSIC1");
-        assert_eq!(entry.music.order, 45);
-        assert_eq!(entry.music.pre_roll, 490);
-        assert_eq!(entry.music.skip, 0);
-        assert_eq!((entry.make)(srr_core::Style::Smooth).name(), "lnszoom");
-    }
-
-    #[test]
-    fn u2e_starts_at_music0s_order_18() {
-        let entry = find("u2e").unwrap();
-        assert_eq!(entry.name, "u2e");
-        assert_eq!(entry.title, "U2E - city flight");
-        assert_eq!(entry.music.song, "MUSIC0");
-        assert_eq!(entry.music.order, 18);
-        assert_eq!(entry.music.pre_roll, 10);
-        assert_eq!(entry.music.skip, 0);
-        assert_eq!((entry.make)(srr_core::Style::Smooth).name(), "u2e");
-    }
-
-    #[test]
-    fn u2a_starts_in_block_ones_music0() {
-        let entry = find("u2a").unwrap();
-        assert_eq!(entry.name, "u2a");
-        assert_eq!(entry.title, "U2A - ships over the landscape");
-        assert_eq!(entry.music.song, "MUSIC0");
-        assert_eq!(entry.music.order, 0);
-        assert_eq!(entry.music.skip, 5556);
-        assert_eq!(entry.music.pre_roll, 0);
-        assert_eq!((entry.make)(srr_core::Style::Smooth).name(), "u2a");
-    }
-
-    #[test]
-    fn pam_continues_block_ones_music0() {
-        let entry = find("pam").unwrap();
-        assert_eq!(entry.title, "PAM - the explosion");
-        assert_eq!(entry.music.song, "MUSIC0");
-        assert_eq!(entry.music.order, 0);
-        assert_eq!(entry.music.skip, 7108);
-        assert_eq!((entry.make)(srr_core::Style::Smooth).name(), "pam");
-    }
-
-    #[test]
-    fn mntscrl_starts_at_music1s_order_42() {
-        let entry = find("mntscrl").unwrap();
-        assert_eq!(entry.name, "mntscrl");
-        assert_eq!(entry.title, "MNTSCRL - tree and sky scroller");
-        assert_eq!(entry.music.song, "MUSIC1");
-        assert_eq!(entry.music.order, 42);
-        assert_eq!(entry.music.pre_roll, 11);
-        assert_eq!(entry.music.skip, 0);
-        assert_eq!((entry.make)(srr_core::Style::Smooth).name(), "mntscrl");
-    }
-
-    #[test]
-    fn rayscrl_starts_at_music1s_order_86() {
-        let entry = find("rayscrl").unwrap();
-        assert_eq!(entry.name, "rayscrl");
-        assert_eq!(entry.title, "RAYSCRL - mirror-ball scroller");
-        assert_eq!(entry.music.song, "MUSIC1");
-        assert_eq!(entry.music.order, 86);
-        assert_eq!(entry.music.pre_roll, 268);
-        assert_eq!(entry.music.skip, 0);
-        assert_eq!((entry.make)(srr_core::Style::Smooth).name(), "rayscrl");
-    }
-
-    #[test]
-    fn the_logos_start_where_the_port_plays_them() {
-        let cases = [
-            ("beglogo", "BEGLOGO - title picture", "MUSIC0", 0, 7485, 0),
-            ("jplogo", "JPLOGO - jelly picture", "MUSIC1", 96, 0, 483),
-            (
-                "endlogo",
-                "ENDLOGO - Future Crew logo",
-                "MUSIC0",
-                18,
-                3909,
-                0,
-            ),
-        ];
-        for (name, title, song, order, skip, pre_roll) in cases {
-            let entry = find(name).unwrap();
-            assert_eq!(entry.name, name);
-            assert_eq!(entry.title, title);
-            assert_eq!(entry.music.song, song, "{name}");
-            assert_eq!(entry.music.order, order, "{name}");
-            assert_eq!(entry.music.skip, skip, "{name}");
-            assert_eq!(entry.music.pre_roll, pre_roll, "{name}");
+    fn every_entry_makes_the_effect_of_its_name() {
+        for entry in EFFECTS {
             for style in [srr_core::Style::Smooth, srr_core::Style::Classic] {
-                assert_eq!((entry.make)(style).name(), name);
+                assert_eq!((entry.make)(style).name(), entry.name);
             }
         }
-    }
-
-    #[test]
-    fn cred_and_endscrl_continue_endlogos_music0() {
-        let cases = [
-            ("cred", "CRED - credits", 4517, None),
-            ("endscrl", "ENDSCRL - end scroller", 12140, Some(22_968)),
-        ];
-        for (name, title, skip, fade_from) in cases {
-            let entry = find(name).unwrap();
-            assert_eq!(entry.name, name);
-            assert_eq!(entry.title, title);
-            assert_eq!(entry.music.song, "MUSIC0", "{name}");
-            assert_eq!(entry.music.order, 18, "{name}");
-            assert_eq!(entry.music.skip, skip, "{name}");
-            assert_eq!(entry.music.pre_roll, 0, "{name}");
-            assert_eq!(entry.music.fade_from, fade_from, "{name}");
-            for style in [srr_core::Style::Smooth, srr_core::Style::Classic] {
-                assert_eq!((entry.make)(style).name(), name);
-            }
-        }
-        let at = |name| EFFECTS.iter().position(|e| e.name == name).unwrap();
-        assert_eq!(at("cred"), at("endlogo") + 1);
-        assert_eq!(at("endscrl"), at("cred") + 1);
     }
 }

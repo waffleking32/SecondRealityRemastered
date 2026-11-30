@@ -5,11 +5,11 @@
 //!
 //! The run order is `MAIN/U2.ASM:788-918` (the port's `shell/plan.rs` `PART_ORDER`, without the
 //! hidden part). The music has three stretches, each one song played on without a break
-//! (`part-sequence.md` §3): MUSIC0 from order 0 (ALKU to BEGLOGO), MUSIC1 from order 0 (GLENZ to
+//! (the port's `docs/fidelity/part-sequence.md` §3): MUSIC0 from order 0 (ALKU to BEGLOGO), MUSIC1 from order 0 (GLENZ to
 //! JPLOGO) and MUSIC0 from order 18 (U2E to ENDSCRL). Each part starts at the stretch tick where
-//! its stretch's song reaches the position its `srr_music::*_START` names; the song wins over the
-//! part's own length (ruling DS2): a longer part is cut where the next starts, a shorter one is
-//! held on its last frame.
+//! its stretch's song reaches the position its `srr_music::*_START` names. The song wins over the
+//! part's own length, so the parts stay on the music: a longer part is cut where the next starts,
+//! a shorter one is held on its last frame.
 
 use srr_core::{Time, tick_seconds};
 use srr_music::Start;
@@ -86,7 +86,6 @@ pub struct Segment {
 pub struct MusicRun {
     pub start: Start,
     pub begin: i64,
-    pub end: i64,
 }
 
 /// One music run's audio ([`Sequence::audio`]).
@@ -98,7 +97,7 @@ pub struct RunAudio {
     pub drop_lead: bool,
 }
 
-/// What is on screen and in the speakers at one time.
+/// What is on screen at one time.
 #[derive(Debug, Clone, Copy)]
 pub struct Moment {
     /// Index into [`Sequence::segments`].
@@ -106,10 +105,6 @@ pub struct Moment {
     pub name: &'static str,
     /// The part's own time: its export's time for the same picture.
     pub local: Time,
-    /// Index into [`Sequence::music`].
-    pub music: usize,
-    /// The music run's effect tick (its song's position in its `Start`'s numbering).
-    pub music_tick: i64,
 }
 
 /// A run from one part to the end of the demo (or the hidden part alone).
@@ -156,14 +151,14 @@ impl Sequence {
                 music: vec![MusicRun {
                     start: e.music,
                     begin: 0,
-                    end: DDSTARS_TICKS,
                 }],
             });
         }
-        let first = RUN.iter().position(|s| s.name == name).ok_or_else(|| {
-            let names: Vec<_> = registry::EFFECTS.iter().map(|e| e.name).collect();
-            format!("unknown part `{name}` (valid: {})", names.join(", "))
-        })?;
+        registry::find(name)?;
+        let first = RUN
+            .iter()
+            .position(|s| s.name == name)
+            .expect("every registered part but ddstars is in the run");
         let mut segments = Vec::new();
         let mut music: Vec<MusicRun> = Vec::new();
         // The global tick of the current stretch's tick 0.
@@ -178,13 +173,9 @@ impl Sequence {
             }
             let begin = base + s.at;
             if i == first || s.at == 0 {
-                if let Some(last) = music.last_mut() {
-                    last.end = begin;
-                }
                 music.push(MusicRun {
                     start: entry(s.name).music,
                     begin,
-                    end: begin,
                 });
             }
             let end = match RUN.get(i + 1) {
@@ -201,7 +192,6 @@ impl Sequence {
         }
         let last = *segments.last().expect("at least one part");
         let run = music.last_mut().expect("at least one music run");
-        run.end = last.end;
         // The exit stage's fade is ENDSCRL's (`ENDSCRL_START.fade_from`), but its song is the
         // stretch head's: the fade moves onto that song at ENDSCRL's place in it (spec §8.2).
         if let Some(from) = entry(last.name).music.fade_from {
@@ -266,13 +256,10 @@ impl Sequence {
                 seconds: tick_seconds(s.ticks).next_down(),
             };
         }
-        let m = &self.music[s.music];
         Some(Moment {
             segment,
             name: s.name,
             local,
-            music: s.music,
-            music_tick: tick - m.begin,
         })
     }
 }
@@ -376,35 +363,31 @@ mod tests {
         );
     }
 
-    /// Three music runs: each stretch's head's `Start` from the stretch's first tick, and the
-    /// music tick inside a stretch is continuous across part changes.
+    /// Three music runs, each its stretch head's `Start` from the stretch's first tick, played
+    /// under the stretch's parts.
     #[test]
-    fn the_music_is_three_stretches_continuous_inside() {
+    fn the_music_is_three_stretches() {
         let seq = Sequence::from_start(FIRST).unwrap();
         let runs: Vec<_> = seq
             .music
             .iter()
-            .map(|m| (m.start.song, m.start.order, m.start.skip, m.begin, m.end))
+            .map(|m| (m.start.song, m.start.order, m.start.skip, m.begin))
             .collect();
         assert_eq!(
             runs,
             [
-                ("MUSIC0", 0, 4, 0, 7653),
-                ("MUSIC1", 0, 0, 7653, 33886),
-                ("MUSIC0", 18, 0, 33886, 69068),
+                ("MUSIC0", 0, 4, 0),
+                ("MUSIC1", 0, 0, 7653),
+                ("MUSIC0", 18, 0, 33886),
             ]
         );
+        for (seg, s) in seq.segments.iter().zip(RUN) {
+            assert_eq!(seg.music, usize::from(s.stretch), "{}", s.name);
+        }
         let mut last: Option<Moment> = None;
         for tick in 0..seq.ticks() {
             let m = seq.at(tick_seconds(tick)).unwrap();
-            assert_eq!(m.music_tick, tick - seq.music[m.music].begin);
             if let Some(l) = last {
-                if l.music == m.music {
-                    assert_eq!(m.music_tick, l.music_tick + 1, "tick {tick}");
-                } else {
-                    assert_eq!(m.music, l.music + 1);
-                    assert_eq!(m.music_tick, 0, "tick {tick}");
-                }
                 assert!(m.segment == l.segment || m.segment == l.segment + 1);
             }
             last = Some(m);
@@ -420,7 +403,7 @@ mod tests {
             let m = seq.at(tick_seconds(seg.begin)).unwrap();
             assert_eq!(m.name, s.name);
             assert_eq!(m.local.whole_tick(), 0, "{}", s.name);
-            assert_eq!(m.music_tick, s.at, "{}", s.name);
+            assert_eq!(seg.begin - seq.music[seg.music].begin, s.at, "{}", s.name);
         }
     }
 
