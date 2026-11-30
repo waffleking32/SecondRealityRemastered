@@ -32,12 +32,12 @@ fn differing(a: &[u8], b: &[u8], step: u8) -> usize {
 }
 
 /// The per-channel step two renders of one instant may differ by. Smooth
-/// draws its comets multisampled, and Dozen's 4-sample resolve varies by
-/// 1/255 at a few pixels (1-4 of 57,600 here) between otherwise identical
-/// renders, the same quirk `a_zero_frame_draws_nothing` in
-/// `ddstars_golden.rs` allows for; lavapipe's resolve is exact. Classic is
-/// exact on both, so it is held exactly. Any history carried from frame to
-/// frame would differ by far more.
+/// blends overlapping comets into 4 samples, and on Dozen (RTX 3090) two
+/// renders from identical commands and data differ by 1/255 at a few pixels
+/// (1-4 of 57,600 here): in 13 of 100 renders at tick 5,169.999, also with
+/// additive blending in place of `Max` (64 of 100), never with 1 sample or
+/// on lavapipe. Classic is exact on both, so it is held exactly. Any history
+/// carried from frame to frame would differ by far more.
 fn resolve_step(style: Style) -> u8 {
     match style {
         Style::Smooth => 1,

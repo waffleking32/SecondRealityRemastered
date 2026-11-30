@@ -1,7 +1,7 @@
 //! smooth's comets (spec §4.7, ruling DS4) on the CPU: the mirror of the
 //! compute pass `cs_comets` in `ddstars.wgsl`, in `f32` and in the shader's
 //! order of operations, so that [`on_screen`] counts the survivors the GPU
-//! appends. A member's star is culled when its pass is absent, it respawns,
+//! draws. A member's star is culled when its pass is absent, it respawns,
 //! the gate hides it (opacity 0), it is below the horizon (`ρ ≥ 100`, that is
 //! `Y ≥ 0`: the half-screen the original keeps), or its comet's box (the head
 //! and the tail, widened by the radius and one output pixel) misses the
@@ -112,7 +112,7 @@ pub fn meets(c: &Comet, extent: [f32; 4], px: f32) -> bool {
     hi[0] > extent[0] && lo[0] < extent[2] && hi[1] > extent[1] && lo[1] < extent[3]
 }
 
-/// The number of smooth comets `cs_comets` appends for `state` on `frame`.
+/// The number of smooth comets `cs_comets` keeps for `state` on `frame`.
 pub fn on_screen(timeline: &Timeline, state: &DdstarsState, frame: &Framing) -> u32 {
     if frame.width == 0 || frame.height == 0 {
         return 0;

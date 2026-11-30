@@ -357,11 +357,13 @@ In classic, the vertex shader evaluates it and a culled point (no pass, a respaw
   when the grid's size changes.
 - **smooth** (ruling DS4): a **compute pre-pass** runs one thread per (member, tile, slot). It
   evaluates §4.1 and §4.7, culls stars that are absent, gated, respawning or off-screen (the
-  comet's bounding box outside the output), and appends each survivor's comet record (head, tail,
-  radius, colour, opacity) to a storage buffer through an atomic counter. The counter feeds the
-  `draw_indirect` arguments (4 vertices an instance). A triangle-strip pass then draws the comets
-  with `Max` blending into `msaa_view`, resolved into `view`. `Max` is order-independent, so the
-  nondeterministic append order does not change the picture. Then the text panel and ink are
+  comet's bounding box outside the output), and writes each star's comet record (head, tail,
+  radius, depth, opacity; opacity 0 when culled) into the star's own slot of a storage buffer. A
+  triangle-strip pass then draws one instance (4 vertices) per slot, the culled ones without area,
+  with `Max` blending into `msaa_view`, resolved into `view`. `Max` is order-independent in exact
+  arithmetic, but the records stay in star order anyway: an earlier design appended survivors
+  through an atomic counter, and on Dozen (RTX 3090) 4-sample renders of the comets in a changing
+  order differed by 1/255 at a few pixels from frame to frame. Then the text panel and ink are
   alpha-blended in the same render pass.
 - **Cost**: at tick 5,169 the members number 280, so there are 280 × 1,024 × 6 ≈ 1.72 M
   evaluations. They are not mostly trivial culls: at 16:9, 1,158,219 pass the gate, respawn and

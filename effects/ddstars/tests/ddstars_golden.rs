@@ -261,16 +261,38 @@ fn the_comet_count_is_the_cpu_count() {
         let want = comets::on_screen(timeline(), &state, &framing(w, h));
         // Within 10 comets (or 0.05%): a driver may contract the culling
         // arithmetic into FMAs, moving a few comets across the edges.
-        let got = pass.comet_count(&gpu);
+        let got = pass
+            .comet_records(&gpu)
+            .iter()
+            .filter(|r| r[6] > 0.0)
+            .count() as u32;
         let slack = 10.max(want / 2000);
         assert!(
             got.abs_diff(want) <= slack,
-            "{w}x{h}: the GPU appended {got} comets, the CPU counts {want}"
+            "{w}x{h}: the GPU drew {got} comets, the CPU counts {want}"
         );
         assert!(
             (f64::from(want) / about - 1.0).abs() < 0.05,
             "{w}x{h}: {want} comets, expected about {about}"
         );
+    }
+}
+
+/// Two renders of one instant write the same comet records in the same order, so the comets
+/// are drawn in one order every frame. Under `Max` blending any order gives the same picture in
+/// exact arithmetic, yet on Dozen (RTX 3090) 4-sample renders of overlapping comets differ by
+/// 1/255 at a few pixels far more often when the order changes (`resolve_step` in `effect.rs`).
+#[test]
+fn the_comets_are_drawn_in_one_order() {
+    let Some(gpu) = require_adapter() else { return };
+    let mut pass = DdstarsPass::new(&gpu, timeline());
+    let (w, h) = SHAPES[0];
+    render(&gpu, &mut pass, 5169.0, Style::Smooth, w, h);
+    let first = pass.comet_records(&gpu);
+    assert!(first.iter().filter(|r| r[6] > 0.0).count() > 50_000);
+    for _ in 0..3 {
+        render(&gpu, &mut pass, 5169.0, Style::Smooth, w, h);
+        assert!(pass.comet_records(&gpu) == first, "the records differ");
     }
 }
 
@@ -290,8 +312,9 @@ fn a_zero_frame_draws_nothing() {
     for (style, _) in STYLES {
         let a = render(&gpu, &mut pass, 2900.0, style, 320, 180);
         let b = render(&gpu, &mut fresh, 2900.0, style, 320, 180);
-        // Within a step: Dozen's 4-sample resolve varies by 1/255 at a
-        // few pixels from run to run (lavapipe's is exact).
+        // Within a step: Dozen's 4-sample blending of overlapping comets
+        // varies by 1/255 at a few pixels from run to run (see
+        // `resolve_step` in `effect.rs`).
         let differ = a
             .chunks(4)
             .zip(b.chunks(4))

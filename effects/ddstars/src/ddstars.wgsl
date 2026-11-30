@@ -3,8 +3,8 @@
 //
 // A star index decodes to (member m, tile j, slot i): idx = (m·T + j)·1024 + i,
 // T = (2A + 1)(B + 1). `star` evaluates spec §4.1 for it; classic projects it
-// with the integer tables into the grid (`vs_grid`), smooth appends a comet
-// record for it (`cs_comets`) and draws the records (`vs_comet`).
+// with the integer tables into the grid (`vs_grid`), smooth writes its comet
+// record into slot idx (`cs_comets`) and draws the records (`vs_comet`).
 
 struct U {
     // ref (x, y) to NDC: ndc = ref·xy + zw.
@@ -48,8 +48,6 @@ struct Comet {
 };
 
 @group(1) @binding(0) var<storage, read_write> comets_out: array<Comet>;
-@group(1) @binding(1) var<storage, read_write> count: atomic<u32>;
-@group(1) @binding(2) var<storage, read_write> args: array<u32, 4>;
 @group(1) @binding(3) var<storage, read> comets_in: array<Comet>;
 @group(1) @binding(4) var grid_tex: texture_2d<f32>;
 
@@ -289,54 +287,49 @@ fn project(x: f32, y: f32, d: f32, bottom: bool) -> vec2<f32> {
     return vec2<f32>(160.0 + 288.0 * x / d, py);
 }
 
-@compute @workgroup_size(256)
-fn cs_comets(
-    @builtin(global_invocation_id) gid: vec3<u32>,
-) {
-    let idx = gid.x + gid.y * u.sizes.z;
-    if idx >= u.sizes.x {
-        return;
-    }
+// Star `idx`'s comet; opacity 0 (drawn as nothing) when it is culled.
+fn comet(idx: u32) -> Comet {
+    var c: Comet;
     let st = star(idx);
     if !st.live {
-        return;
+        return c;
     }
     let f = u.misc.x;
     let opacity = clamp(f32(st.n - st.i + 1) - limit_c(st.s, f), 0.0, 1.0);
     if opacity <= 0.0 || st.y >= 0 {
-        return;
+        return c;
     }
     let xf = f32(st.x);
     let yf = f32(st.y);
     let z = f32(st.z) - 2.0 * f;
     let d = 150.0 + 4.0 * z;
     let bottom = st.family >= 2;
-    var c: Comet;
     c.head = project(xf, yf, d, bottom);
     c.tail = project(xf, yf, d + 8.0, bottom);
     c.radius = RADIUS_FAR + RADIUS_NEAR * (1.0 - z / 255.0);
     c.z = z;
-    c.opacity = opacity;
-    c.pad = 0.0;
     let e = c.radius + u.misc.y;
     let lo = min(c.head, c.tail) - e;
     let hi = max(c.head, c.tail) + e;
     let ext = u.extent;
-    if !(hi.x > ext.x && lo.x < ext.z && hi.y > ext.y && lo.y < ext.w) {
-        return;
+    if hi.x > ext.x && lo.x < ext.z && hi.y > ext.y && lo.y < ext.w {
+        c.opacity = opacity;
     }
-    let k = atomicAdd(&count, 1u);
-    if k < u.sizes.y {
-        comets_out[k] = c;
-    }
+    return c;
 }
 
-@compute @workgroup_size(1)
-fn cs_args() {
-    args[0] = 4u;
-    args[1] = min(atomicLoad(&count), u.sizes.y);
-    args[2] = 0u;
-    args[3] = 0u;
+// Every star index writes its own slot, culled or not, so the comets are
+// drawn in star order every frame. `Max` blending is order-independent in
+// exact arithmetic, yet on Dozen (RTX 3090) renders of overlapping 4-sample
+// comets drawn in a changing order differ by 1/255 at a few pixels.
+@compute @workgroup_size(256)
+fn cs_comets(
+    @builtin(global_invocation_id) gid: vec3<u32>,
+) {
+    let idx = gid.x + gid.y * u.sizes.z;
+    if idx < u.sizes.x && idx < u.sizes.y {
+        comets_out[idx] = comet(idx);
+    }
 }
 
 struct CometOut {
@@ -351,6 +344,12 @@ struct CometOut {
 @vertex
 fn vs_comet(@builtin(vertex_index) v: u32, @builtin(instance_index) k: u32) -> CometOut {
     let c = comets_in[k];
+    var out: CometOut;
+    if c.opacity <= 0.0 {
+        // A culled star: four equal vertices, no area, no fragments.
+        out.pos = vec4<f32>(2.0, 2.0, 0.0, 1.0);
+        return out;
+    }
     let seg = c.tail - c.head;
     let len = length(seg);
     var dir = vec2<f32>(1.0, 0.0);
@@ -364,7 +363,6 @@ fn vs_comet(@builtin(vertex_index) v: u32, @builtin(instance_index) k: u32) -> C
         p = c.tail + dir * e;
     }
     p += nrm * select(-e, e, (v & 1u) == 1u);
-    var out: CometOut;
     out.pos = vec4<f32>(p * u.view.xy + u.view.zw, 0.0, 1.0);
     out.p = p;
     out.head = c.head;
