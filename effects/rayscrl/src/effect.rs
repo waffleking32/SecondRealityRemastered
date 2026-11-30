@@ -24,10 +24,6 @@ impl Rayscrl {
         Rayscrl { style, built: None }
     }
 
-    pub fn style(&self) -> Style {
-        self.style
-    }
-
     /// Builds the timeline (the assets) and the pass, once. The assets are
     /// embedded, so their decode failing is a build defect.
     fn ensure(&mut self, gpu: &Gpu) -> &mut (Timeline, RayscrlPass) {

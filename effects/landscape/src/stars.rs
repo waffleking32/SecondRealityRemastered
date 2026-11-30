@@ -178,11 +178,6 @@ pub fn is_star_colour(c: [u8; 3]) -> bool {
     hi - lo <= GREY_SPREAD && *hi >= STAR_MIN
 }
 
-fn luminance(c: [u8; 3]) -> f32 {
-    let [r, g, b] = c.map(srgb::decode6);
-    0.2126 * r + 0.7152 * g + 0.0722 * b
-}
-
 /// The stars of the sky grid made of `field` ([`EXTEND`] rows of star
 /// indices, `canvas::sky_index`) above `panorama`'s band, by the module's
 /// rule, through `panorama`'s palette.
@@ -195,7 +190,7 @@ pub fn find(field: &[u8], panorama: &Panorama) -> Sky {
     let star_entry: [bool; PALETTE_ENTRIES] = std::array::from_fn(|e| is_star_colour(palette[e]));
     let candidate = |i: u8| star_entry[usize::from(i) % PALETTE_ENTRIES];
     let is_sky = |i: u8| i == SKY || i == 0 || GLOW.contains(&i);
-    let white = luminance([63, 63, 63]);
+    let white = srgb::luminance6([63, 63, 63]);
 
     let mut seen = vec![false; grid.len()];
     let mut stars = Vec::new();
@@ -260,7 +255,7 @@ pub fn find(field: &[u8], panorama: &Panorama) -> Sky {
                 .map(|&i| (i / WIDTH) as f32 + 0.5)
                 .sum::<f32>()
                 / n;
-            let lum = |i: usize| luminance(palette[usize::from(grid[i]) % PALETTE_ENTRIES]);
+            let lum = |i: usize| srgb::luminance6(palette[usize::from(grid[i]) % PALETTE_ENTRIES]);
             let peak_at =
                 cluster.iter().copied().fold(
                     cluster[0],

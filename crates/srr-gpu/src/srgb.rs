@@ -18,6 +18,23 @@ pub fn decode6(v: u8) -> f32 {
     decode(f32::from(v) / 63.0)
 }
 
+/// The first `N` entries of a 6-bit palette in linear light, entry `e` with alpha `alpha(e)`.
+pub fn linear_palette<const N: usize>(
+    pal: &[[u8; 3]],
+    alpha: impl Fn(usize) -> f32,
+) -> [[f32; 4]; N] {
+    std::array::from_fn(|e| {
+        let [r, g, b] = pal[e].map(decode6);
+        [r, g, b, alpha(e)]
+    })
+}
+
+/// The Rec. 709 luminance of a 6-bit colour, in linear light.
+pub fn luminance6(c: [u8; 3]) -> f32 {
+    let [r, g, b] = c.map(decode6);
+    0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
 /// Linear (0–1) to an sRGB-encoded display value.
 pub fn encode(c: f32) -> f32 {
     if c <= 0.0031308 {

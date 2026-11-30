@@ -166,14 +166,6 @@ pub fn scene_uniforms() -> SceneUniforms {
     u.try_into().expect("the Scene block's slot count")
 }
 
-/// A 6-bit palette, linear (`srr_gpu::srgb`), alpha `alpha(e)`.
-fn linear_palette(pal: &[[u8; 3]; 256], alpha: impl Fn(usize) -> f32) -> [[f32; 4]; 256] {
-    std::array::from_fn(|e| {
-        let c = pal[e].map(srgb::decode6);
-        [c[0], c[1], c[2], alpha(e)]
-    })
-}
-
 /// The classic grid's textures and the bind group that reads them.
 struct GridResources {
     extent: GridExtent,
@@ -289,7 +281,8 @@ impl RayscrlPass {
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let strip = linear_palette(&data.pal, |e| if e == 0 { 0.0 } else { 1.0 });
+        let strip: [[f32; 4]; 256] =
+            srgb::linear_palette(&data.pal, |e| if e == 0 { 0.0 } else { 1.0 });
         gpu.queue
             .write_buffer(&palettes, PALETTE_BYTES, bytemuck::cast_slice(&strip));
         assert_eq!(data.font.len(), FONT_LEN);
@@ -492,7 +485,7 @@ impl RayscrlPass {
         let extent = match state.style {
             Style::Classic => {
                 let extent = self.ensure_grid(gpu, timeline, frame);
-                let pal = linear_palette(&state.palette, |_| 1.0);
+                let pal: [[f32; 4]; 256] = srgb::linear_palette(&state.palette, |_| 1.0);
                 gpu.queue
                     .write_buffer(&self.shared.palettes, 0, bytemuck::cast_slice(&pal));
                 Some(extent)

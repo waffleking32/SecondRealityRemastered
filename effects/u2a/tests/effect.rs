@@ -23,7 +23,6 @@ fn render(gpu: &Gpu, effect: &mut dyn Effect<Gpu>, ticks: f64, w: u32, h: u32) -
 #[test]
 fn the_effect_is_u2a_and_lasts_1552_ticks() {
     let effect = U2a::new(Style::Smooth);
-    assert_eq!(effect.style(), Style::Smooth);
     let effect: &dyn Effect<Gpu> = &effect;
     assert_eq!(effect.name(), "u2a");
     assert!((effect.duration().ticks() - 1552.0).abs() < 1e-9);

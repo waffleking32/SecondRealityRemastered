@@ -29,10 +29,6 @@ impl Plzpart {
         }
     }
 
-    pub fn style(&self) -> Style {
-        self.style
-    }
-
     fn ensure(&mut self, gpu: &Gpu, samples: u32) {
         self.plasma.get_or_insert_with(|| PlasmaPass::new(gpu));
         if self.cube.as_ref().map(CubePass::samples) != Some(samples) {

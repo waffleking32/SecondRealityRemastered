@@ -38,10 +38,6 @@ impl Cred {
         }
     }
 
-    pub fn style(&self) -> Style {
-        self.style
-    }
-
     /// Reads the screens out of the embedded `CRED.EXE` and builds the pass (with its atlas and
     /// backdrops), once. The data is embedded, so its read failing is a build defect.
     fn ensure(&mut self, gpu: &Gpu) -> &mut (Credits, CredPass) {
@@ -105,10 +101,6 @@ pub struct Endscrl {
 impl Endscrl {
     pub fn new(style: Style) -> Endscrl {
         Endscrl { style, built: None }
-    }
-
-    pub fn style(&self) -> Style {
-        self.style
     }
 
     /// Reads the font out of the embedded `ENDSCRL.EXE`, lays out the shipped text and builds

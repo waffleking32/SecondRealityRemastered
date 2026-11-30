@@ -19,10 +19,6 @@ impl Minvball {
         Minvball { style, state: None }
     }
 
-    pub fn style(&self) -> Style {
-        self.style
-    }
-
     /// Builds the timeline (the replay, run once) and the pass, once.
     fn ensure(&mut self, gpu: &Gpu) -> &mut (Timeline, MinvballPass) {
         self.state

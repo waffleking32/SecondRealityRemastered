@@ -26,10 +26,6 @@ impl Lnszoom {
         Lnszoom { style, pass: None }
     }
 
-    pub fn style(&self) -> Style {
-        self.style
-    }
-
     /// Builds the pass (its pipeline and smooth's textures), once.
     fn ensure(&mut self, gpu: &Gpu) -> &mut LnszoomPass {
         self.pass.get_or_insert_with(|| LnszoomPass::new(gpu))

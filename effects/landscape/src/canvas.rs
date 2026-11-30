@@ -96,7 +96,7 @@ fn row_levels(p: &Panorama, lin: &[[f32; 4]; PALETTE_ENTRIES]) -> Vec<[f32; 3]> 
 /// brightening again where the rows turn. `gains[0]` is 1: ground row 0 is
 /// band row 149.
 pub fn ground_gains(p: &Panorama) -> Vec<[f32; 3]> {
-    let levels = row_levels(p, &linear_palette(p));
+    let levels = row_levels(p, &srgb::linear_palette(&p.palette, |_| 1.0));
     let edge = levels[BAND_ROWS - 1];
     (0..EXTEND)
         .map(|g| {
@@ -125,14 +125,6 @@ pub struct Canvas {
     /// The stars of the sky and the band, and both without them
     /// ([`stars::find`]).
     pub smooth: Sky,
-}
-
-/// The palette's 64 entries in linear light: v/63, sRGB-decoded; alpha 1.
-fn linear_palette(p: &Panorama) -> [[f32; 4]; PALETTE_ENTRIES] {
-    std::array::from_fn(|e| {
-        let [r, g, b] = p.palette[e].map(srgb::decode6);
-        [r, g, b, 1.0]
-    })
 }
 
 /// [`STAR_COUNTS`] recomputed from the panorama, with the cells counted.

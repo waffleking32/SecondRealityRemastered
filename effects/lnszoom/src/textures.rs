@@ -18,15 +18,6 @@ pub const PAINTED_Y: (usize, usize) = (6, 189);
 /// `rotpic`'s side.
 pub const ROT_SIDE: u32 = 256;
 
-/// `P`'s entries 0–63, decoded to linear, alpha 1.
-fn linear_palette() -> [[f32; 4]; 64] {
-    let p = data().palette;
-    std::array::from_fn(|e| {
-        let [r, g, b] = p[e].map(srgb::decode6);
-        [r, g, b, 1.0]
-    })
-}
-
 /// The 320×200 picture's indices, whole: the painted area and its black
 /// border, which every static picture keeps. Its outermost rows and columns are index 0, so
 /// the shader's clamping sampler continues that black beyond the picture.
@@ -36,13 +27,13 @@ pub fn face_indices() -> Vec<u8> {
 
 /// The 256×256 `rotpic` in linear light.
 pub fn rotpic_linear() -> Vec<[f32; 4]> {
-    let pal = linear_palette();
+    let pal: [[f32; 4]; 64] = srgb::linear_palette(&data().palette, |_| 1.0);
     data().rotpic.iter().map(|&i| pal[usize::from(i)]).collect()
 }
 
 /// The whole 320×200 face in linear light, alpha 1: the picture through `P`.
 pub fn face_linear() -> Vec<[f32; 4]> {
-    let pal = linear_palette();
+    let pal: [[f32; 4]; 64] = srgb::linear_palette(&data().palette, |_| 1.0);
     face_indices()
         .iter()
         .map(|&i| pal[usize::from(i)])
