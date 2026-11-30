@@ -191,8 +191,7 @@ const RGSS: [[f64; 2]; 4] = [
 
 /// Smooth's rings are the CPU model (`rings::smooth_point`), four samples a
 /// pixel averaged in linear light: the first pass with whole entries, the
-/// second pass and its flash with the tables read as continuous ramps
-/// (review round 3). At 4:3 a reference cell is 5 × 6 output pixels. Pixels
+/// second pass and its flash with the tables read as continuous ramps. At 4:3 a reference cell is 5 × 6 output pixels. Pixels
 /// with a sample within 0.02 of a band of a hard edge are left out: there
 /// f32 and f64 may put the sample on different sides.
 #[test]
@@ -237,11 +236,10 @@ fn smooth_rings_are_the_cpu_model() {
     }
 }
 
-/// Review round 3, "Maybe smoother color gradients in the first part": the
-/// interference's bands were flat, eight levels a ring, 40 8-bit codes
-/// apart (two steps of 121 at the ring's edge). Read as ramps, no band is
-/// flat: along every eighth row of a 1280×720 frame at tick 350.43, fewer
-/// than one neighbouring pair of pixels in 20 is equal. Before, 68% were.
+/// The interference's tables read as ramps, so no band is flat (eight
+/// levels a ring would leave 40 8-bit codes between bands): along every
+/// eighth row of a 1280×720 frame at tick 350.43, fewer than one
+/// neighbouring pair of pixels in 20 is equal (68% are with flat bands).
 #[test]
 fn the_second_pass_has_no_flat_bands() {
     let Some(mut rig) = Rig::new() else { return };
@@ -314,12 +312,9 @@ fn assert_wipe(
 /// flash is 0 at both.
 const WIPE_FRAMES: [(f64, usize, f64); 2] = [(1312.0, 0, 55.0 / 200.0), (1350.0, 1, 78.0 / 200.0)];
 
-/// Review round 3, "rotate the effect 90 degrees and start the animation
-/// with a strip at the top of the screen": in a portrait frame smooth lays
-/// the four wipes out on the frame's side (`srr_core::StripLayout`), four
-/// strips across the frame, the first at the top, each cleared from the
-/// right edge toward the left. Before, they were four columns a quarter of
-/// the width each.
+/// In a portrait frame smooth lays the four wipes out on the frame's side
+/// (`srr_core::StripLayout`): four strips across the frame, the first at
+/// the top, each cleared from the right edge toward the left.
 #[test]
 fn the_portrait_wipe_starts_with_a_strip_at_the_top() {
     let Some(mut rig) = Rig::new() else { return };
@@ -352,7 +347,7 @@ fn landscape_and_classic_wipes_keep_their_columns() {
 /// The turned wipe ends as the upright one: all four strips clear (black,
 /// tick 1425) and then the white page (1436), the same frame as classic's.
 #[test]
-fn the_portrait_wipe_ends_as_before() {
+fn the_portrait_wipe_ends_as_the_upright_one() {
     let Some(mut rig) = Rig::new() else { return };
     let (w, h) = (180, 320);
     for (tick, value) in [(1425.0, 0u8), (1436.0, 255)] {
@@ -434,9 +429,9 @@ fn classic_9_16_troll_has_no_black_side_columns() {
     assert!(rows > 150, "{rows} rows within the picture");
 }
 
-/// Classic keeps the original's picture and rulings TC4 and TC6 as they
-/// were: in 9:16 the rows above the picture repeat its top row, and 16:9 at
-/// rest shows the asset's black border, clamped beyond the frame.
+/// Classic keeps the original's picture and its margins: in 9:16 the rows
+/// above the picture repeat its top row, and 16:9 at rest shows the asset's
+/// black border, clamped beyond the frame.
 #[test]
 fn the_classic_troll_keeps_the_originals_margins() {
     let Some(mut rig) = Rig::new() else { return };
@@ -479,9 +474,9 @@ fn the_classic_troll_keeps_the_originals_margins() {
 const BOX_LO: [f64; 2] = [44.0, 0.0];
 const BOX_HI: [f64; 2] = [277.0, 240.0];
 
-/// What a smooth troll frame must show (review round 3, "Leave the black
-/// border on the image", drawn the JPLOGO way): the painting whole, nothing
-/// of it extended past its edge, and around it the stage.
+/// What a smooth troll frame must show (drawn as JPLOGO's picture is): the
+/// painting whole, nothing of it extended past its edge, and around it the
+/// stage.
 ///
 /// - A pixel wholly outside the painting's box is the stage's display value
 ///   (`Stage::display`, the CPU twin of `picture_stage`) times `shown`, plus
@@ -580,12 +575,10 @@ fn assert_troll_on_its_stage(
     }
 }
 
-/// Review round 3, "Leave the black border on the image. Same for all
-/// static images": smooth showed the troll's painted edge columns smeared
-/// over the picture's black border and on to the frame's edge (rulings TC4
-/// and TC6), and its top and bottom rows smeared up and down a portrait
-/// frame. Now the painting is whole and its edge is an edge, in every
-/// shape, and what the original shows black is the stage.
+/// The smooth troll's painting is whole and its edge is an edge, in every
+/// shape: no edge column smeared over the picture's black border or on to
+/// the frame's edge, no top or bottom row smeared up and down a portrait
+/// frame. What the original shows black is the stage.
 #[test]
 fn the_smooth_troll_keeps_its_border() {
     let Some(mut rig) = Rig::index() else { return };
@@ -684,10 +677,10 @@ fn the_smooth_troll_is_its_pixels() {
     assert!(checked * 10 >= area, "{checked} interior of {area}");
 }
 
-/// The enhancer runs at construction, then only when the flash offset
+/// The decoder runs at construction, then only when the flash offset
 /// changes: 3000 and 3000 (0, no run), 3500 (39), 3500.5 (37.5), 3600 (0).
 #[test]
-fn the_flash_reruns_the_enhancer_only_while_it_changes() {
+fn the_flash_reruns_the_decoder_only_while_it_changes() {
     let Some(mut rig) = Rig::index() else { return };
     assert_eq!(rig.pass.runs(), 1, "new runs once");
     for tick in [3000.0, 3000.0, 3500.0, 3500.5, 3600.0] {
@@ -739,8 +732,8 @@ fn square_source(px: usize, py: usize) -> (f64, f64) {
 }
 
 /// The flash on replacement art is the palette's: the 6-bit offset on the
-/// art's own display value, `decode6(min(encode6(own) + fade, 63))` (it was
-/// added in linear light, an approximation). Art that is the troll itself
+/// art's own display value, `decode6(min(encode6(own) + fade, 63))`, not an
+/// offset in linear light. Art that is the troll itself
 /// (4x, nearest) is drawn at rest under each fade level; every output pixel
 /// whose centre is in the middle quarter of a painted pixel on both axes
 /// (there all the filter's taps read that pixel's art texels) is the
@@ -850,10 +843,6 @@ fn the_art_path_is_the_index_path() {
             }
         }
         let share = off as f64 / n as f64;
-        eprintln!(
-            "fade {fade}: at 1x {:.3} % of {n} blocks off by more than 3, worst {worst}",
-            100.0 * share
-        );
         let unfaded = *first.get_or_insert(share);
         assert!(
             share <= 0.03 && worst <= 20 && share <= unfaded + 0.005,
@@ -925,7 +914,6 @@ fn the_bundled_troll_sits_on_its_stage() {
         assert!(rows > 100, "{w}x{h}: {rows} rows");
         for (side, [a, b]) in sums.iter().enumerate() {
             let (a, b) = (a / (2 * rows) as f64, b / (2 * rows) as f64);
-            eprintln!("{w}x{h} edge {side}: art {a:.2}, pixels {b:.2}");
             assert!(
                 (a - b).abs() <= 4.0,
                 "{w}x{h} edge {side}: the art's edge luma {a:.2}, the pixels' {b:.2}"
@@ -934,10 +922,10 @@ fn the_bundled_troll_sits_on_its_stage() {
     }
 }
 
-/// Replacement art has no palette: the enhancer never runs on it, not even
+/// Replacement art has no palette: the decoder never runs on it, not even
 /// through the flash.
 #[test]
-fn art_never_runs_the_enhancer() {
+fn art_never_runs_the_decoder() {
     let Some(mut rig) = Rig::index() else { return };
     let art = nearest_art(rig.timeline.picture());
     rig.use_art(Some(&art));

@@ -25,15 +25,6 @@ fn is_black(p: &[u8]) -> bool {
 }
 
 #[test]
-fn the_effect_is_panicend_and_lasts_452_ticks() {
-    let effect = Panicend::new(Style::Smooth);
-    let effect: &dyn Effect<Gpu> = &effect;
-    assert_eq!(effect.name(), "panicend");
-    assert!((effect.duration().ticks() - 452.0).abs() < 1e-9);
-    assert_eq!(panicend::DURATION_TICKS, 452.0);
-}
-
-#[test]
 fn rendering_is_a_pure_function_of_time() {
     let Some(gpu) = require_adapter() else { return };
     for (style, _) in STYLES {

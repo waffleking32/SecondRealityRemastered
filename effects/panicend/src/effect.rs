@@ -1,13 +1,12 @@
 //! The whole PANICEND effect: [`PanicendPass`] at time `t`, as a pure
 //! function of time. Classic steps the port's frames per whole tick; smooth
-//! runs at continuous ticks. The part lasts 452 ticks, the shell's cue wait
-//! included (ruling PE2); the last frame holds after that.
+//! runs at continuous ticks. The part lasts 452 ticks, the shell's wait for
+//! MNTSCRL's cue included; the last frame holds after that.
 
 use srr_core::{Effect, Framing, Style, Time};
 use srr_gpu::{Gpu, Target};
 
 use crate::pass::PanicendPass;
-use crate::replay::Replay;
 
 /// The part's length in ticks: 121 ticks of the part, then the cue wait to
 /// MNTSCRL's first frame at 452 (spec §3).
@@ -26,17 +25,17 @@ impl Panicend {
         Panicend { style, pass: None }
     }
 
-    pub fn style(&self) -> Style {
-        self.style
-    }
-
-    /// Builds the replay, the sums and the pass, once. The troll is
+    /// Builds the pass, once, and in classic its replay. The troll is
     /// TECHNO's embedded asset, so its decode failing is a build defect.
     fn ensure(&mut self, gpu: &Gpu) -> &mut PanicendPass {
+        let style = self.style;
         self.pass.get_or_insert_with(|| {
             let picture = techno::troll::decode().expect("TECHNO's embedded troll decodes");
-            let replay = Replay::new(&picture);
-            PanicendPass::new(gpu, &picture, &replay)
+            let mut pass = PanicendPass::new(gpu, &picture);
+            if style == Style::Classic {
+                pass.prepare_classic();
+            }
+            pass
         })
     }
 }

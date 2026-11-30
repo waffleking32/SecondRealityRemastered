@@ -6,30 +6,11 @@
 
 use srr_core::Style;
 
-use crate::bars::{self, Schedule, Stripe, StripeF, StripeId};
-use crate::troll::{self, Picture};
+use crate::bars::{self, BARS_END_TICK, DOIT2_TICK, DOIT3_TICK};
+use crate::bars::{Schedule, Stripe, StripeF, StripeId};
+use crate::troll::{self, PAN_TICK, Picture};
 use crate::{rings, wipe};
 
-/// The first pass's first tick (0–2 are black).
-pub const FIRST_PASS: i64 = 3;
-/// The second pass's first tick.
-pub const SECOND_PASS: i64 = 259;
-/// The flash toward white over the frozen k = 987 picture.
-pub const FLASH: i64 = 1247;
-/// The white page; the wipes follow.
-pub const WHITE: i64 = 1250;
-/// doit1's first draw.
-pub const DOIT1: i64 = 1438;
-/// doit2's first draw (1858 holds 1857).
-pub const DOIT2: i64 = 1859;
-/// doit3's first draw (2699 is black).
-pub const DOIT3: i64 = 2700;
-/// The troll's mode set: black until the pan.
-pub const BARS_END: i64 = 3396;
-/// The troll's pan starts.
-pub const TROLL_PAN: i64 = 3445;
-/// The ripple starts.
-pub const RIPPLE: i64 = 3498;
 /// The last frame.
 pub const LAST: i64 = 3967;
 
@@ -106,20 +87,26 @@ impl Timeline {
                 _ => from,
             }
         };
-        if t < FIRST_PASS as f64 {
+        if t < rings::FIRST_TICK as f64 {
             Scene::Black
-        } else if t < WHITE as f64 {
+        } else if t < rings::END_TICK as f64 {
             Scene::Rings(rings::params(t, style))
-        } else if t < DOIT1 as f64 {
-            let t = if t >= 1437.0 { 1436.0 } else { t };
+        } else if t < wipe::END_TICK as f64 {
+            // The wipes' last tick holds the one before it.
+            let last = wipe::END_TICK - 1;
+            let t = if t >= last as f64 {
+                (last - 1) as f64
+            } else {
+                t
+            };
             Scene::Wipe(wipe::at(t, style))
-        } else if t < (DOIT3 - 1) as f64 {
-            Scene::Bars(self.bars(held(DOIT2 - 2, t), style))
-        } else if t < DOIT3 as f64 {
+        } else if t < (DOIT3_TICK - 1) as f64 {
+            Scene::Bars(self.bars(held(DOIT2_TICK - 2, t), style))
+        } else if t < DOIT3_TICK as f64 {
             Scene::Black
-        } else if t < BARS_END as f64 {
+        } else if t < BARS_END_TICK as f64 {
             Scene::Bars(self.bars(t, style))
-        } else if t < TROLL_PAN as f64 {
+        } else if t < PAN_TICK as f64 {
             Scene::Black
         } else {
             Scene::Troll {
@@ -294,7 +281,7 @@ mod tests {
     fn layer_ids_round_trip() {
         // Every scheduled stripe exists in its replay.
         let t = tl();
-        for tick in (DOIT1..BARS_END).filter(|&x| x != 1858 && x != 2699) {
+        for tick in (bars::DOIT1_TICK..BARS_END_TICK).filter(|&x| x != 1858 && x != 2699) {
             for StripeId { doit, n } in t.schedule.layers(tick).into_iter().flatten() {
                 assert!((n as usize) < t.stripes[usize::from(doit) - 1].len());
             }

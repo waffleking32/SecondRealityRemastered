@@ -32,7 +32,7 @@ impl Rig {
         let gpu = require_adapter()?;
         let picture: Picture = decode().expect("troll");
         let replay = Replay::new(&picture);
-        let pass = PanicendPass::new(&gpu, &picture, &replay);
+        let pass = PanicendPass::new(&gpu, &picture);
         Some(Rig {
             gpu,
             picture,
@@ -52,7 +52,7 @@ impl Rig {
     /// Swaps in a pass whose smooth troll is `art`, or decoded when `None`,
     /// on the same device.
     fn use_art(&mut self, art: Option<&[u8]>) {
-        self.pass = PanicendPass::with_art(&self.gpu, &self.picture, &self.replay, art);
+        self.pass = PanicendPass::with_art(&self.gpu, &self.picture, art);
     }
 
     fn render(&mut self, t: f64, style: Style, w: u32, h: u32) -> Vec<u8> {
@@ -139,7 +139,7 @@ fn cell_pixel(
     inside.then_some((px as usize, py as usize))
 }
 
-/// Ruling PE-M2: at ticks 4–20, classic 9:16 shows every lit column of the
+/// At ticks 4–20, classic 9:16 shows every lit column of the
 /// band and the line (x 40–276), each lit cell in its replay colour.
 #[test]
 fn classic_9_16_crops_no_lit_column() {
@@ -289,14 +289,12 @@ fn assert_the_seam(mut rig: Rig, mut techno: TechnoPass, tl: &Timeline, what: &s
     }
 }
 
-/// Review round 3, "Leave the black border on the image. Same for all
-/// static images": the screen TECHNO leaves is the painting on its stage,
-/// and that is what collapses. In the band, left and right of the painting's
-/// columns 44–276 (and, in a portrait frame, above and below its rows), the
-/// squeezed frame is the stage, faded toward white with the rest: the CPU's
+/// The screen TECHNO leaves is the painting on its stage, and that is what
+/// collapses. In the band, left and right of the painting's columns 44–276
+/// (and, in a portrait frame, above and below its rows), the squeezed frame
+/// is the stage, faded toward white with the rest: the CPU's
 /// `Stage::display` at the source position, through the fade (tick 4 has no
-/// flash). Before, the painting's edge columns and rows were smeared over
-/// those parts of the band (rulings TC4, TC6).
+/// flash), not the painting's edge columns and rows smeared outward.
 #[test]
 fn the_band_squeezes_the_border_too() {
     let Some(mut rig) = Rig::new() else { return };
@@ -394,7 +392,7 @@ fn the_border_flashes_white_in_the_band() {
     );
 }
 
-/// Sharp pixels in the squeeze (sharp-pixels spec §4.4, ruling SP7): once
+/// Sharp pixels in the squeeze (sharp-pixels spec §4.4): once
 /// the band is all box average (m = 1) its columns are still the troll's own.
 /// At 1500×1125 a column is 4.6875 output pixels wide; on the band's centre
 /// row, two neighbouring output pixels whose footprints both lie inside the
@@ -450,10 +448,10 @@ fn the_squeezed_band_keeps_its_columns() {
     assert!(n * 10 >= w as usize * 4, "{n} of {w} pixels took part");
 }
 
-/// The enhancer runs once at construction and again only when the smooth
+/// The decoder runs once at construction and again only when the smooth
 /// draw's (fade, flash) key changes; the count follows the keys themselves.
 #[test]
-fn the_fade_reruns_the_enhancer_once_per_change() {
+fn the_fade_reruns_the_decoder_once_per_change() {
     let Some(mut rig) = Rig::index() else { return };
     let key = |t: f64| (timeline::fade(t) as f32, timeline::flash(t) as f32);
     assert_eq!(rig.pass.runs(), 1);
@@ -473,10 +471,10 @@ fn the_fade_reruns_the_enhancer_once_per_change() {
     assert_eq!(expected, 4);
 }
 
-/// A classic draw between two smooth draws neither runs the enhancer nor
+/// A classic draw between two smooth draws neither runs the decoder nor
 /// disturbs the key: the second smooth draw at the same time is a no-op.
 #[test]
-fn classic_draws_leave_the_enhancer_alone() {
+fn classic_draws_leave_the_decoder_alone() {
     let Some(mut rig) = Rig::index() else { return };
     rig.render(10.0, Style::Smooth, 320, 180);
     let runs = rig.pass.runs();
@@ -530,9 +528,9 @@ const SQUEEZE: [f64; 11] = [0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 8.0, 12.0, 20.0, 
 /// blocks (a picture pixel at rest). Over the painted columns at most 3 % of
 /// the blocks differ by more than 3 levels and none by more than 24, at
 /// every time (measured: 2.6 %, worst 18 at rest, where the art is filtered
-/// and the index path sharp; worst 21 at 1; from 3 on worst 4 or less): the art's sums are its own texels, so the box filter's band
-/// is the art squeezed, and its fade is the palette's. (Before, the sums
-/// were the original pixels' and the art was faded in linear light.)
+/// and the index path sharp; worst 21 at 1; from 3 on worst 4 or less): the
+/// art's sums are its own texels, so the box filter's band is the art
+/// squeezed, and its fade is the palette's.
 #[test]
 fn the_art_path_is_the_index_path() {
     let Some(mut rig) = Rig::index() else { return };
@@ -560,10 +558,6 @@ fn the_art_path_is_the_index_path() {
             }
         }
         let share = off as f64 / n as f64;
-        eprintln!(
-            "t {t}: {:.3} % of {n} blocks off by more than 3, worst {worst}",
-            100.0 * share
-        );
         assert!(
             share <= 0.03 && worst <= 24,
             "t {t}: {share} off, worst {worst}"
@@ -572,8 +566,8 @@ fn the_art_path_is_the_index_path() {
 }
 
 /// The fade on replacement art is the palette's, `(f·63 + v·(64 − f))/64`
-/// on the art's own 6-bit display value (it was a mix toward white in
-/// linear light). At t 0.5 (f 1.5, the box filter not yet in) and at rest,
+/// on the art's own 6-bit display value, not a mix toward white in linear
+/// light. At t 0.5 (f 1.5, the box filter not yet in) and at rest,
 /// every output pixel whose source position is in the middle quarter of a
 /// painted pixel on both axes is that pixel's faded palette colour within
 /// one 8-bit level, as the index path's is.
@@ -635,9 +629,9 @@ fn the_art_takes_the_palettes_fade_exactly() {
     }
 }
 
-/// Replacement art has no palette: the enhancer never runs on it.
+/// Replacement art has no palette: the decoder never runs on it.
 #[test]
-fn art_never_runs_the_enhancer() {
+fn art_never_runs_the_decoder() {
     let Some(mut rig) = Rig::index() else { return };
     let art = nearest_art(&rig.picture);
     rig.use_art(Some(&art));
@@ -653,8 +647,9 @@ fn art_never_runs_the_enhancer() {
 /// picture's, as the index path draws it from the turned palette. Over the
 /// painted columns, on block rows wholly inside the band, at most 1 % of the
 /// 10 × 6 blocks differ by more than 3 levels and none by more than 12 (the
-/// art's columns are filtered, the index path's sharp). (When the sums were the original pixels', the band
-/// turned back into the original's colours as the box filter took over.)
+/// art's columns are filtered, the index path's sharp). Sums of the
+/// original pixels would turn the band back into the original's colours as
+/// the box filter takes over.
 #[test]
 fn the_squeeze_reads_the_art_not_the_pixels() {
     let Some(mut rig) = Rig::index() else { return };
@@ -668,7 +663,7 @@ fn the_squeeze_reads_the_art_not_the_pixels() {
     let art = nearest_art(&turned);
     let times = [2.0, 4.0, 8.0];
     let theirs: Vec<Vec<u8>> = {
-        let mut pass = PanicendPass::with_art(&rig.gpu, &turned, &rig.replay, None);
+        let mut pass = PanicendPass::with_art(&rig.gpu, &turned, None);
         times
             .iter()
             .map(|&t| {
@@ -706,10 +701,6 @@ fn the_squeeze_reads_the_art_not_the_pixels() {
             }
         }
         let share = off as f64 / n as f64;
-        eprintln!(
-            "t {t}: {n} blocks in the band, {:.3} % off by more than 3, worst {worst}",
-            100.0 * share
-        );
         assert!(n >= 231, "t {t}: {n} blocks");
         assert!(
             share <= 0.01 && worst <= 12,

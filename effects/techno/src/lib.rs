@@ -7,6 +7,7 @@
 
 pub mod bars;
 mod effect;
+pub mod knots;
 pub mod pass;
 pub mod rings;
 pub mod sin1024;

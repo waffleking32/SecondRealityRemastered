@@ -7,15 +7,12 @@
 //! the pulse).
 
 use srr_core::Framing;
+use techno::knots::{self, Knot};
+use techno::troll::FIT_W;
 
 use crate::replay::COLLAPSE_A;
 
-/// The troll's painted columns, inclusive (TECHNO's `pass.rs` keeps its
-/// own copy private; a test checks these against `decode()`).
-pub const PAINTED: (usize, usize) = (44, 276);
-
-/// The troll frame's fit, as `techno::pass::troll_transform`'s.
-const FIT_W: f64 = (PAINTED.1 + 1 - PAINTED.0) as f64;
+/// The troll frame's height, as `techno::pass::troll_transform`'s fit.
 const FIT_H: f64 = 240.0;
 /// One troll row in units.
 const ROW_UNITS: f64 = 0.6;
@@ -28,7 +25,7 @@ pub fn half_rows(frame: &Framing) -> f64 {
 
 /// The collapse's knots from tick 2: (2, 50), (k, `COLLAPSE_A[k − 3]`) for
 /// k 3..=12, (13, 1).
-const BAND_KNOTS: [(f64, f64); 12] = {
+const BAND_KNOTS: [Knot; 12] = {
     let mut k = [(2.0, 50.0); 12];
     let mut i = 0;
     while i < 10 {
@@ -41,7 +38,7 @@ const BAND_KNOTS: [(f64, f64); 12] = {
 
 /// The fade's knots: (0, 0), (1, 3), (2, 20), (k, 63 − `COLLAPSE_A[k − 3]`)
 /// for k 3..=12, (13, 60).
-const FADE_KNOTS: [(f64, f64); 14] = {
+const FADE_KNOTS: [Knot; 14] = {
     let mut k = [(0.0, 0.0); 14];
     k[1] = (1.0, 3.0);
     k[2] = (2.0, 20.0);
@@ -54,54 +51,13 @@ const FADE_KNOTS: [(f64, f64); 14] = {
     k
 };
 
-/// A knot: (t, value).
-type Knot = (f64, f64);
-
-/// The segment of `knots` (ascending in t) holding `t`, and t's fraction
-/// along it; `None` outside the knots.
-fn segment(t: f64, knots: &[Knot]) -> Option<(Knot, Knot, f64)> {
-    if t <= knots[0].0 || t >= knots[knots.len() - 1].0 {
-        return None;
-    }
-    let i = knots.partition_point(|k| k.0 <= t);
-    let (a, b) = (knots[i - 1], knots[i]);
-    Some((a, b, (t - a.0) / (b.0 - a.0)))
-}
-
-/// The end value of `knots` nearer `t`.
-fn end_value(t: f64, knots: &[(f64, f64)]) -> f64 {
-    if t <= knots[0].0 {
-        knots[0].1
-    } else {
-        knots[knots.len() - 1].1
-    }
-}
-
-/// Piecewise-linear interpolation through `knots`, clamped to the end
-/// values outside them.
-fn lerp_knots(t: f64, knots: &[(f64, f64)]) -> f64 {
-    match segment(t, knots) {
-        Some((a, b, s)) => a.1 + (b.1 - a.1) * s,
-        None => end_value(t, knots),
-    }
-}
-
-/// Interpolation linear in ln v through `knots` (all v > 0), clamped to the
-/// end values outside them.
-fn log_lerp_knots(t: f64, knots: &[(f64, f64)]) -> f64 {
-    match segment(t, knots) {
-        Some((a, b, s)) => (a.1.ln() + (b.1.ln() - a.1.ln()) * s).exp(),
-        None => end_value(t, knots),
-    }
-}
-
 /// `H(t)`: the band's half-height, log-linear through (0, r), (2, 50),
 /// (k, `COLLAPSE_A[k − 3]`) for k 3..=12, (13, 1); 1 after.
 pub fn band_half(t: f64, r: f64) -> f64 {
     if t < BAND_KNOTS[0].0 {
-        log_lerp_knots(t, &[(0.0, r), BAND_KNOTS[0]])
+        knots::log_lerp(t, &[(0.0, r), BAND_KNOTS[0]])
     } else {
-        log_lerp_knots(t, &BAND_KNOTS)
+        knots::log_lerp(t, &BAND_KNOTS)
     }
 }
 
@@ -113,14 +69,13 @@ pub fn centre(t: f64, r: f64) -> f64 {
 /// `f(t)`: the fade, linear through (0, 0), (1, 3), (2, 20),
 /// (k, 63 − `COLLAPSE_A[k − 3]`) for k 3..=12, (13, 60); 60 after.
 pub fn fade(t: f64) -> f64 {
-    lerp_knots(t, &FADE_KNOTS)
+    knots::lerp(t, &FADE_KNOTS)
 }
 
 /// The flash's ramps, in ticks, on each side of its plateau.
 const FLASH_RAMP: f64 = 0.25;
 
-/// `w(t)`: the flash, classic's white entry 0 at tick 1 (ruling PE-M3). It
-/// is 1 on [1, 2], with linear ramps 0.75–1 and 2–2.25, so at 120 fps at
+/// `w(t)`: the flash, classic's white entry 0 at tick 1. It is 1 on [1, 2], with linear ramps 0.75–1 and 2–2.25, so at 120 fps at
 /// least one frame (and from t 0, two) shows full white, and at 60 Hz one.
 pub fn flash(t: f64) -> f64 {
     let outside = (1.0 - t).max(t - 2.0).max(0.0);
@@ -236,8 +191,8 @@ mod tests {
         close(mix(1.0, 200.0), 1.0, "m at the line");
     }
 
-    /// Ruling PE-M3: at 120 fps from t 0, at least two frames inside the
-    /// flash show full white.
+    /// At 120 fps from t 0, at least two frames inside the flash show full
+    /// white.
     #[test]
     fn the_flash_reaches_white_at_120_fps() {
         let step = srr_core::TICK_HZ / 120.0;

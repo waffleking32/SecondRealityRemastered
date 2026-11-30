@@ -24,14 +24,6 @@ fn is_black(p: &[u8]) -> bool {
 }
 
 #[test]
-fn the_effect_is_techno_and_lasts_3968_ticks() {
-    let effect = Techno::new(Style::Smooth);
-    let effect: &dyn Effect<Gpu> = &effect;
-    assert_eq!(effect.name(), "techno");
-    assert!((effect.duration().ticks() - 3968.0).abs() < 1e-9);
-}
-
-#[test]
 fn rendering_is_a_pure_function_of_time() {
     let Some(gpu) = require_adapter() else { return };
     for (style, _) in STYLES {

@@ -1,5 +1,8 @@
 // PANICEND's full-screen pass (spec §4.2–§4.4). `pass.rs` writes the
-// uniform block; its slot order is `U`'s.
+// uniform block; its slot order is `U`'s. Prepended: srr-gpu's
+// `vs_fullscreen` and `srgb.wgsl`, srr-picture's `picture.wgsl` and the
+// troll's constants (`techno::pass::with_wgsl`: `TROLL_SIZE`, the painting's
+// box `PAINTED_*` and classic's `TIE_BIAS`).
 //
 // Coordinates: `view` is `techno::pass::troll_transform` (smooth) or
 // `pass::classic_transform` (classic): an output pixel position to the
@@ -10,7 +13,7 @@
 // Smooth collapses the screen TECHNO leaves (`techno.wgsl`'s `troll_smooth`
 // at rest): the painting, columns 44–276 of every row, on its stage.
 
-// The analytic CRT glow (ruling PE5): `colour·k·exp(−(d/σ)²)` outside each
+// The analytic CRT glow: `colour·k·exp(−(d/σ)²)` outside each
 // shape, d in units. The band's and line's k is BAND_GLOW_K·f/60, and fades
 // out with the line's last GLOW_FADE_L of ℓ, so it does not pop off at 59.5.
 const BAND_GLOW_K: f32 = 0.5;
@@ -26,15 +29,6 @@ const DOT_RADIUS: f32 = 0.6;
 const MIDDLE: f32 = 200.0;
 // One troll row in units.
 const ROW_UNITS: f32 = 0.6;
-// The painting in the troll's picture, as `techno.wgsl` has it: its columns
-// and rows, and its box in units.
-const PAINTED_LO: vec2<f32> = vec2<f32>(44.0, 0.0);
-const PAINTED_HI: vec2<f32> = vec2<f32>(277.0, 400.0);
-const PAINTED_SIZE: vec2<f32> = vec2<f32>(233.0, 400.0);
-const PAINTED_CENTRE: vec2<f32> = vec2<f32>(160.5, 120.0);
-const PAINTED_HALF: vec2<f32> = vec2<f32>(116.5, 120.0);
-// TECHNO's tie nudge for classic's cell lookups (`techno.wgsl`).
-const TIE_BIAS: f32 = 1.0 / 256.0;
 
 struct U {
     // The troll transform: [kx, ky, cx, cy], units = p·k + c.
@@ -68,12 +62,6 @@ struct U {
 @group(0) @binding(8) var stage_tex: texture_2d<f32>;
 @group(0) @binding(9) var stage_sampler: sampler;
 
-@vertex
-fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
-    let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
-    return vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
-}
-
 fn decode6(c: vec3<f32>) -> vec3<f32> {
     return srgb_decode(clamp(c, vec3<f32>(0.0), vec3<f32>(63.0)) / 63.0);
 }
@@ -94,19 +82,6 @@ fn classic(p: vec2<f32>) -> vec3<f32> {
 
 // ---- Smooth (spec §4.3) ----
 
-// Catmull-Rom weights for taps −1, 0, 1, 2 at fraction t. Only the squeeze's
-// `boxed` uses it, for minified columns.
-fn catmull_rom(t: f32) -> vec4<f32> {
-    let t2 = t * t;
-    let t3 = t2 * t;
-    return 0.5 * vec4<f32>(
-        -t3 + 2.0 * t2 - t,
-        3.0 * t3 - 5.0 * t2 + 2.0,
-        -3.0 * t3 + 4.0 * t2 + t,
-        t3 - t2,
-    );
-}
-
 // TECHNO's painting at source (x, row), for an output pixel's footprint
 // `fw` (source pixels) at level `lod`, as `techno.wgsl`'s `troll_smooth`:
 // its own pixels, sharp (sharp-pixels spec §4.4). The position stays half a
@@ -115,10 +90,9 @@ fn catmull_rom(t: f32) -> vec4<f32> {
 // fade, so the palette's fade goes on the art's own 6-bit display value
 // (`faded_palette`'s form; the painting has no index 0, so no flash).
 fn troll_at(s: vec2<f32>, fw: vec2<f32>, lod: f32) -> vec3<f32> {
-    let size = vec2<f32>(320.0, 400.0);
     let inset = 0.5 * min(fw.x, 1.0);
-    let e = vec2<f32>(clamp(s.x, PAINTED_LO.x + inset, PAINTED_HI.x - inset), s.y) / size;
-    var c = clamp(picture_pixels(troll_tex, troll_sampler, e, fw, lod, size).rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+    let e = vec2<f32>(clamp(s.x, PAINTED_LO.x + inset, PAINTED_HI.x - inset), s.y) / TROLL_SIZE;
+    var c = clamp(picture_pixels(troll_tex, troll_sampler, e, fw, lod, TROLL_SIZE).rgb, vec3<f32>(0.0), vec3<f32>(1.0));
     if (u.phase.w > 0.5) {
         let f = u.curves.x;
         c = decode6((f * 63.0 + 63.0 * srgb_encode(c) * (64.0 - f)) / 64.0);
@@ -218,7 +192,7 @@ fn art_columns(lo: f32, hi: f32, a: f32, b: f32) -> vec3<f32> {
 // Box averages over source rows [a, b] at source column position x, for an
 // output pixel `dx` columns wide. Columns: sharp while a column is at least
 // an output pixel wide (and the troll is not replacement art), the sampler's
-// rule on the one axis (ruling SP7); four Catmull-Rom columns when columns
+// rule on the one axis; four Catmull-Rom columns when columns
 // are minified. Replacement art's sums are its own texels (`mean.w` a
 // picture pixel): its columns are filtered as the art is, Catmull-Rom while
 // an art column is at least an output pixel wide, handing over to the
@@ -238,7 +212,7 @@ fn boxed(x: f32, a: f32, b: f32, dx: f32) -> vec3<f32> {
     if (k > 0.0) {
         let q = xs - 0.5;
         let base = floor(q);
-        let wx = catmull_rom(q - base);
+        let wx = picture_catmull_rom(q - base);
         let bx = i32(base);
         var soft = vec3<f32>(0.0);
         var taps: array<vec3<f32>, 4>;

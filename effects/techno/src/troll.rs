@@ -21,6 +21,9 @@ pub const HEIGHT: usize = 400;
 /// The painting's columns, 44–276 inclusive, on every row: the other 87
 /// columns are index 0, the picture's own black border.
 pub const PAINTED: (usize, usize) = (44, 276);
+/// The painting's width in units, 233: the troll's frame fits
+/// `fit_inside(FIT_W, 240)`.
+pub const FIT_W: f64 = (PAINTED.1 + 1 - PAINTED.0) as f64;
 
 /// The order wait ends (35:49): the pan's first tick.
 pub const PAN_TICK: i64 = 3445;
@@ -173,12 +176,11 @@ pub fn painted_rgba(p: &Picture) -> Vec<[u8; 4]> {
         .collect()
 }
 
-/// The troll's stage (review round 3; `srr_picture::stage`, the JPLOGO
-/// method): the painting, columns 44–276, in its own palette, blurred. It is
+/// The troll's stage (`srr_picture::stage`, as JPLOGO's): the painting, columns 44–276, in its own palette, blurred. It is
 /// what smooth shows around the painting where the original shows the
 /// picture's black border and the black beyond it.
 pub fn stage(p: &Picture) -> Stage {
-    stage::build(PAINTED.1 + 1 - PAINTED.0, HEIGHT, |x, y| {
+    stage::build(FIT_W as usize, HEIGHT, |x, y| {
         p.palette[usize::from(p.pixels[y * WIDTH + PAINTED.0 + x])]
             .map(|v| f64::from(srgb::decode(f32::from(v) / 63.0)))
     })
@@ -187,12 +189,11 @@ pub fn stage(p: &Picture) -> Stage {
 /// The share of the stage's light that shows while the painting slides in,
 /// for the painting's left edge at `left` units, the frame's right edge at
 /// `frame_right`: the square root of the share of the painting's 233 columns
-/// that has entered the frame (JPLOGO's entry rule, ruling JL-M2). 0 before
+/// that has entered the frame (JPLOGO's entry rule). 0 before
 /// the painting shows, 1 from the tick it is all inside, and through the
 /// ripple.
 pub fn stage_shown(left: f64, frame_right: f64) -> f64 {
-    let width = (PAINTED.1 + 1 - PAINTED.0) as f64;
-    ((frame_right - left) / width).clamp(0.0, 1.0).sqrt()
+    ((frame_right - left) / FIT_W).clamp(0.0, 1.0).sqrt()
 }
 
 #[cfg(test)]

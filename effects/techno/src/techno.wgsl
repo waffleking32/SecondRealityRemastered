@@ -1,5 +1,7 @@
 // TECHNO's full-screen pass (spec §4.7): one branch per scene. `pass.rs`
-// writes the uniform block; its slot order is `U`'s.
+// writes the uniform block; its slot order is `U`'s. Prepended: srr-gpu's
+// `vs_fullscreen` and `srgb.wgsl`, srr-picture's `picture.wgsl`, `LUT_SIDE`
+// and the troll's constants (`pass::with_wgsl`).
 //
 // Coordinates: `view` maps an output pixel position to reference units
 // (x, 1.2·row); a reference cell is (x, row) of the original 320×200 screen.
@@ -61,10 +63,6 @@ struct Tables {
 @group(0) @binding(7) var stage_sampler: sampler;
 
 const TAU: f32 = 6.283185307179586;
-// Some output pixel centres land exactly on a cell boundary (180×320 is
-// 40/27 rows a pixel), where f32 rounding would pick the cell differently per
-// GPU. Classic nudges its cell lookups off such ties.
-const TIE_BIAS: f32 = 1.0 / 256.0;
 // Rotated-grid sample offsets, in output pixels.
 const RGSS: array<vec2<f32>, 4> = array<vec2<f32>, 4>(
     vec2<f32>(-0.125, -0.375),
@@ -72,12 +70,6 @@ const RGSS: array<vec2<f32>, 4> = array<vec2<f32>, 4>(
     vec2<f32>(0.125, 0.375),
     vec2<f32>(-0.375, 0.125),
 );
-
-@vertex
-fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
-    let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
-    return vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
-}
 
 fn decode6(c: vec3<f32>) -> vec3<f32> {
     return srgb_decode(clamp(c, vec3<f32>(0.0), vec3<f32>(63.0)) / 63.0);
@@ -162,8 +154,8 @@ fn dist2_f(x: f32, y: f32) -> f32 {
     return dx * dx + dy * dy;
 }
 
-// A table's colour at the real position s along its eight entries (review
-// round 3; `rings::ramp`): entry e's own colour in the middle of its band,
+// A table's colour at the real position s along its eight entries
+// (`rings::ramp`): entry e's own colour in the middle of its band,
 // s = e + 1/2, and a straight line from each entry to the next, around the
 // table, in 6-bit display units. The second pass's tables are samples of a
 // triangle wave, which this draws.
@@ -204,7 +196,7 @@ fn wipe(p: vec2<f32>, size: vec2<f32>) -> vec3<f32> {
 }
 
 // Smooth lays the wipes out in the frame's strip layout (srr-core's
-// `StripLayout`, review round 3). A portrait frame takes the columns of the
+// `StripLayout`). A portrait frame takes the columns of the
 // same frame lying on its side and shows them a quarter turn clockwise
 // (`StripLayout::place`): four strips across the frame, the first at the
 // top, each cleared from the right edge.
@@ -294,19 +286,12 @@ fn bars_smooth(r: vec2<f32>) -> vec3<f32> {
 
 // ---- Troll (spec §4.6) ----
 
-// The painting: columns 44–276 of the 320×400 picture, every row. In the
-// troll's units (x, 0.6·row) its box is centred on (160.5, 120) with
-// half-size (116.5, 120); the rest of the picture is its black border.
-const TROLL_SIZE: vec2<f32> = vec2<f32>(320.0, 400.0);
-const PAINTED_LO: vec2<f32> = vec2<f32>(44.0, 0.0);
-const PAINTED_HI: vec2<f32> = vec2<f32>(277.0, 400.0);
-const PAINTED_SIZE: vec2<f32> = vec2<f32>(233.0, 400.0);
-const PAINTED_CENTRE: vec2<f32> = vec2<f32>(160.5, 120.0);
-const PAINTED_HALF: vec2<f32> = vec2<f32>(116.5, 120.0);
+// The painting is columns 44–276 of the 320×400 picture, every row
+// (`PAINTED_LO`..`PAINTED_HI`); the rest of the picture is its black border.
 
 // Classic. Texel (x, y)'s linear colour after the fade: the original
 // picture with its own black border; outside the picture the edge extends
-// (ruling TC4: clamp to edge, so 9:16 repeats the top and bottom rows).
+// (clamp to edge, so 9:16 repeats the top and bottom rows).
 fn troll_texel(t: vec2<i32>) -> vec3<f32> {
     return troll_colour(clamp(t, vec2<i32>(0, 0), vec2<i32>(319, 399)));
 }
@@ -318,8 +303,7 @@ fn troll_colour(c: vec2<i32>) -> vec3<f32> {
     return decode6(min(v, vec3<f32>(63.0)));
 }
 
-// Smooth (review round 3, the JPLOGO method): the painting whole, on its
-// stage. Nothing of the painting is extended past its edge.
+// Smooth, drawn as JPLOGO's picture is: the painting whole, on its stage. Nothing of the painting is extended past its edge.
 //
 // - The stage (`picture_stage`) is what the original shows black: the
 //   picture's own border and the frame beyond it. The painting's box,
