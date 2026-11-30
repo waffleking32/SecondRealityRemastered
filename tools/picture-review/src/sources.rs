@@ -40,7 +40,7 @@ impl Source {
     }
 }
 
-/// All 28 pictures, in `art::NAMES` order then `hillback` and `pam-20`.
+/// All 28 pictures, in `art::SLOTS` order then `hillback` and `pam-20`.
 pub fn all() -> Result<Vec<Source>> {
     let mut out = Vec::new();
     let flat = |n: &str, p: logos::picture::Picture| {
@@ -64,11 +64,10 @@ pub fn all() -> Result<Vec<Source>> {
 
     // LENS: the whole picture with its black border, as smooth draws it.
     let lens = lnszoom::data::data();
-    let index = lnszoom::textures::face_indices();
     out.push(Source::new(
         "lens",
         (320, 200),
-        index,
+        lens.picture.clone(),
         Palette::from_6bit(&lens.palette),
     ));
 

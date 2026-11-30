@@ -1,4 +1,4 @@
-//! `fixed`: the VISU integer pipeline, bit-exact with the port (spec §4.5).
+//! `fixed`: the VISU integer pipeline, bit-exact with the port (U2E spec §4.5).
 //!
 //! For a whole state and a pose source it gives the draw list: the
 //! instances in painter's order, each one's picked face list, and per kept
@@ -94,7 +94,7 @@ pub struct DrawnInstance {
 
 /// The integer `r0`s of `poses` at whole state `n`, the camera excluded:
 /// every instance with geometry that [`PoseSource::pose_int`] has present.
-fn candidates<'a>(scene: &'a Scene, poses: &dyn PoseSource, n: u32) -> Vec<Candidate<'a>> {
+pub fn candidates<'a>(scene: &'a Scene, poses: &dyn PoseSource, n: u32) -> Vec<Candidate<'a>> {
     (1..scene.instances.len())
         .filter_map(|instance| {
             let object = scene.object(instance)?;
@@ -210,85 +210,4 @@ pub fn draw_list(scene: &Scene, poses: &dyn PoseSource, n: u32, cfg: &DrawConfig
         .into_iter()
         .flat_map(|instance| instance.faces)
         .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::poses::Stream;
-    use crate::testdata;
-
-    fn build() -> (Scene, Replay) {
-        let scene = testdata::u2e_scene();
-        let replay = Replay::new(&scene);
-        (scene, replay)
-    }
-
-    fn instance_named(scene: &Scene, name: &[u8]) -> usize {
-        scene
-            .instances
-            .iter()
-            .position(|info| info.name == name)
-            .unwrap_or_else(|| panic!("no instance {}", String::from_utf8_lossy(name)))
-    }
-
-    /// The sorted order at state `n` with the stream set.
-    fn sorted(scene: &Scene, replay: &Replay, n: u32) -> Vec<order::Ordered> {
-        let cam = replay.cam[n as usize];
-        order_instances(
-            &candidates(scene, &Stream(replay), n),
-            &cam,
-            OrderHacks::U2e,
-            2 * n as i32,
-        )
-    }
-
-    #[test]
-    fn the_name_hack_forces_s01s_distance_only_in_its_window() {
-        let (scene, replay) = build();
-        let s01 = instance_named(&scene, b"\"s01\"");
-        assert_eq!(s01, 28);
-        let object = scene.object(s01).unwrap();
-        let center = object.lists[0].center;
-        for n in [900u32, 1_000, 1_100] {
-            assert!(replay.on[n as usize][s01], "s01 is on at {n}");
-            let entry = *sorted(&scene, &replay, n)
-                .iter()
-                .find(|entry| entry.instance == s01)
-                .unwrap();
-            let mut r = replay.r0[n as usize][s01];
-            math::apply_matrix(&mut r, &replay.cam[n as usize]);
-            let z = math::single_z(&object.vertices, center, &r);
-            if n == 1_000 {
-                assert_eq!(entry.distance, 1);
-                assert_ne!(z, 1);
-            } else {
-                assert_eq!(entry.distance, z, "state {n}");
-            }
-        }
-
-        // At 1000, s01 is drawn after every object farther than 1.
-        let order = sorted(&scene, &replay, 1_000);
-        let at = order.iter().position(|e| e.instance == s01).unwrap();
-        assert!(order[..at].iter().all(|e| e.distance > 1));
-        assert!(order[at + 1..].iter().all(|e| e.distance <= 1));
-
-        // talot01 (1063–1072) and plushouse (1076–1082) still sort after it.
-        for (name, states) in [
-            (&b"\"talot01\""[..], 1_063..=1_072u32),
-            (&b"\"plushouse\""[..], 1_076..=1_082),
-        ] {
-            let other = instance_named(&scene, name);
-            for n in states {
-                let order = sorted(&scene, &replay, n);
-                let position = |i| order.iter().position(|e| e.instance == i);
-                let (a, b) = (position(s01).unwrap(), position(other));
-                assert!(
-                    b.is_some_and(|b| b > a),
-                    "{} after s01 at {n}",
-                    String::from_utf8_lossy(name)
-                );
-            }
-        }
-    }
 }

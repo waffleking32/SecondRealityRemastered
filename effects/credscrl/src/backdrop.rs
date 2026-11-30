@@ -20,7 +20,8 @@
 use srr_gpu::srgb;
 use srr_picture::{ArtImage, stage};
 
-use crate::cred::{PICTURE_COLOUR_OFFSET, PICTURE_HEIGHT, PICTURE_WIDTH, ROW_UNITS, Screen};
+use crate::cred::{PICTURE_COLOUR_OFFSET, PICTURE_HEIGHT, PICTURE_WIDTH, Screen};
+use srr_core::ROW_200;
 
 /// The Gaussian's standard deviation in units: about 9% of the picture's width, as the stage's
 /// 16 texels are of JPLOGO's 185-texel strip.
@@ -96,8 +97,9 @@ pub fn build(screen: &Screen) -> Vec<u8> {
     blur_weighted(&img)
 }
 
-/// The blurred picture of a screen with replacement art: the art boxed down to 160 × 100 in linear light, its alpha the artwork's weight (so a cut-out's
-/// transparent margin is the background), so the backdrop follows the art's composition.
+/// The blurred picture of a screen with replacement art: the art boxed down to 160 × 100 in linear
+/// light, its alpha the artwork's weight (so a cut-out's transparent margin is the background), so
+/// the backdrop follows the art's composition.
 pub fn build_from_art(art: &ArtImage) -> Vec<u8> {
     blur_weighted(&art_weights(art))
 }
@@ -140,7 +142,7 @@ fn blur_weighted(img: &[[f64; 4]]) -> Vec<u8> {
         k.iter().map(|v| v / total).collect()
     };
     let gaussian = |sigma: f64| {
-        stage::blur_separable(img, w, h, &kernel(sigma, w), &kernel(sigma / ROW_UNITS, h))
+        stage::blur_separable(img, w, h, &kernel(sigma, w), &kernel(sigma / ROW_200, h))
     };
     // Far from any artwork the local blur has (next to) no weight: a blur
     // [`FILL_SCALE`] times as wide, which reaches every texel, fills in there, with a weight
@@ -189,13 +191,13 @@ pub fn share(picture_left: f64, left: f64, right: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cred::Credits;
+    use crate::fixtures::credits;
 
     /// Art that is the picture itself, enlarged with an opaque artwork and a transparent
     /// background, builds the picture's own backdrop (up to the 6-bit to 8-bit colour step).
     #[test]
     fn art_of_the_picture_builds_its_backdrop() {
-        let credits = Credits::new().unwrap();
+        let credits = credits();
         for k in [0usize, 4, 13] {
             let screen = &credits.screens[k];
             let bg = background(screen);
@@ -225,7 +227,7 @@ mod tests {
 
     #[test]
     fn the_backdrops_are_smooth_fields() {
-        let credits = Credits::new().unwrap();
+        let credits = credits();
         let mut worst = 0.0f32;
         for (k, screen) in credits.screens.iter().enumerate() {
             let b = build(screen);
@@ -262,7 +264,7 @@ mod tests {
 
     #[test]
     fn the_background_is_the_edge_connected_black() {
-        let credits = Credits::new().unwrap();
+        let credits = credits();
         let shares: Vec<usize> = credits
             .screens
             .iter()
@@ -286,7 +288,7 @@ mod tests {
 
     #[test]
     fn dark_pictures_get_more_gain() {
-        let credits = Credits::new().unwrap();
+        let credits = credits();
         let gains: Vec<f32> = credits.screens.iter().map(|s| gain(&build(s))).collect();
         assert_eq!(
             gains[3], GAIN,

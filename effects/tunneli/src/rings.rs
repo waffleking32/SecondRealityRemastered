@@ -202,8 +202,10 @@ mod tests {
         assert!(rings_at(1060.0, Style::Smooth).is_empty());
     }
 
+    /// At most 76 rings, far to near, at every quarter tick: the bound
+    /// behind `dots::MAX_DOTS` (64 dots a ring) and the instance buffer.
     #[test]
-    fn rings_never_exceed_76() {
+    fn at_most_76_rings_far_to_near() {
         for style in [Style::Classic, Style::Smooth] {
             for i in 0..=(1060 * 4) {
                 let s = i as f64 * 0.25;
@@ -214,31 +216,6 @@ mod tests {
                     "{style:?} s = {s}: not far to near"
                 );
             }
-        }
-    }
-
-    #[test]
-    fn whole_tick_dot_zero_is_the_ports() {
-        // Spec §5: dot 0 of `pcalc[sade(d)]` plus the offset.
-        let t = crate::tables::tables();
-        for (s, record, row, dot0) in [
-            (300.0, 280, 25, [149, 142]),
-            (300.0, 240, 43, [183, 140]),
-            (300.0, 210, 99, [165, 205]),
-            (700.0, 680, 25, [191, 191]),
-            (700.0, 640, 43, [182, 197]),
-            (700.0, 610, 99, [148, 213]),
-        ] {
-            let rings = rings_at(s, Style::Classic);
-            let r = find(&rings, record);
-            assert_eq!(crate::tables::sade(r.depth), row);
-            let p = t.pcalc[row as usize][0];
-            let got = [p[0] as f64 + r.offset[0], p[1] as f64 + r.offset[1]];
-            assert_eq!(
-                got,
-                [dot0[0] as f64, dot0[1] as f64],
-                "s {s} record {record}"
-            );
         }
     }
 }

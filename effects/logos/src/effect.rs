@@ -7,6 +7,7 @@
 
 use srr_core::{Effect, Framing, Style, Time};
 use srr_gpu::{Gpu, Target};
+use srr_picture::art;
 
 use crate::fade::{self, Part};
 use crate::nuts_pass::NutsPass;
@@ -56,18 +57,14 @@ impl Logo {
         }
     }
 
-    /// Whether this part draws ENDLOGO's nuts (ENDLOGO in smooth).
-    pub fn draws_nuts(&self) -> bool {
-        self.kind == Kind::End && self.style == Style::Smooth
-    }
-
-    /// Builds what draws the part, once: the nuts' pass, or the part's picture (JPLOGO: its
-    /// strip) decoded, its timeline (JPLOGO: the jelly) and the picture pass. The pictures are
-    /// embedded, so their decode failing is a build defect.
+    /// Builds what draws the part, once: the nuts' pass (ENDLOGO in smooth), or the part's
+    /// picture (JPLOGO: its strip) decoded, its timeline (JPLOGO: the jelly) and the picture
+    /// pass with the bundled art. The pictures are embedded, so their decode failing is a build
+    /// defect.
     fn ensure(&mut self, gpu: &Gpu) -> &mut Draw {
-        let (kind, style, nuts) = (self.kind, self.style, self.draws_nuts());
+        let (kind, style) = (self.kind, self.style);
         self.built.get_or_insert_with(|| {
-            if nuts {
+            if kind == Kind::End && style == Style::Smooth {
                 return Draw::Nuts(Box::new(NutsPass::new(gpu)));
             }
             let picture = match kind {
@@ -78,7 +75,7 @@ impl Logo {
             .expect("the LOGOS pictures are embedded and decode");
             Draw::Pass(Box::new((
                 Timeline::new(kind, &picture),
-                LogoPass::new(gpu, kind, &picture, style),
+                LogoPass::new(gpu, kind, &picture, style, art::lookup(kind.name())),
             )))
         })
     }
@@ -95,24 +92,19 @@ impl Effect<Gpu> for Logo {
     }
 
     fn render(&mut self, gpu: &Gpu, target: &Target, t: &Time, frame: &Framing) {
-        let (style, name, last) = (self.style, self.name(), self.kind.last_tick());
-        let mut enc = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some(name) });
-        // Both clamp to [0, last tick], so the last frame holds after the end.
-        match self.ensure(gpu) {
+        let (style, kind) = (self.style, self.kind);
+        gpu.submit(kind.name(), |enc| match self.ensure(gpu) {
             Draw::Pass(built) => {
                 let (tl, pass) = &mut **built;
                 let state = tl.at(t.ticks(), style);
-                pass.draw(gpu, &mut enc, target, &state, frame);
+                pass.draw(gpu, enc, target, &state, frame);
             }
             Draw::Nuts(nuts) => {
-                let tick = t.ticks().clamp(0.0, last as f64);
+                let tick = kind.clamp_ticks(t.ticks());
                 let fade = fade::smooth_c(Part::End, tick);
-                nuts.draw(gpu, &mut enc, target, fade, tick, frame);
+                nuts.draw(gpu, enc, target, fade, tick, frame);
             }
-        }
-        gpu.queue.submit([enc.finish()]);
+        });
     }
 
     fn duration(&self) -> Time {
@@ -120,10 +112,6 @@ impl Effect<Gpu> for Logo {
     }
 
     fn name(&self) -> &'static str {
-        match self.kind {
-            Kind::Beg => "beglogo",
-            Kind::Jp => "jplogo",
-            Kind::End => "endlogo",
-        }
+        self.kind.name()
     }
 }

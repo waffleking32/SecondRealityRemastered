@@ -16,7 +16,7 @@ use sr_assets::visu::{
 
 /// A scene file table, `[(name, bytes)]`, of files under
 /// `assets/VISU/C/SCENE/`. The path is relative to the invoking file, so the
-/// invoker must sit at `effects/<crate>/src/` like visu's own modules.
+/// invoker must sit at `effects/<crate>/src/`.
 #[macro_export]
 macro_rules! scene_files {
     ($($name:literal),* $(,)?) => {

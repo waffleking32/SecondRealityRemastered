@@ -13,7 +13,8 @@ use crate::data::{Data, FONT_ROWS, NO_LIST, PICTURE_BYTES, STRIP_ROWS, STRIP_WID
 pub const SCROLL_TICK: i64 = 136;
 /// The first upload of the band's ramp, at step 0.
 pub const RAMP_TICK: i64 = 137;
-/// The ramp's last step: the source's last-upload shortfall (`bugs.md` §15.3).
+/// The ramp's last step: the source's last-upload shortfall (the port's
+/// `docs/fidelity/bugs.md` §15.3).
 pub const RAMP_CAP: i64 = 62;
 /// The cue's tick: the fade-out's first upload, every entry at its target.
 pub const FADE_OUT_TICK: i64 = 1979;
@@ -21,7 +22,8 @@ pub const FADE_OUT_TICK: i64 = 1979;
 pub const LAST_TICK: i64 = 2043;
 /// `READ2.PAS:150`: strip column 0 sits at font column 104.
 pub const FONT_OFFSET: i64 = 104;
-/// `scp`'s release bound (D24).
+/// `scp`'s bound in the release binary: past column 640 the appended column is the next row's
+/// blank column 0.
 pub const SCP_MAX: i64 = 640;
 /// `apply_bias`'s +128 on non-zero bytes.
 const BIAS: u8 = 128;
@@ -113,7 +115,8 @@ pub fn palette(data: &Data, tick: i64) -> [[u8; 3]; 256] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::data::testing::{data, hex};
+    use crate::data::testing::data;
+    use srr_gpu::golden::sha256_hex as hex;
 
     /// SHA-256 of the port's `--part mntscrl` `.idx` dumps (spec §4.3),
     /// measured from a dump of all 2,044 frames.

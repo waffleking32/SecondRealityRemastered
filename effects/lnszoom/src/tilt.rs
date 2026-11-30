@@ -11,16 +11,14 @@
 //! - At the peak angle the horizon is [`horizon_fraction`] of the frame's height from its top:
 //!   just inside the top in landscape, about 28 % down a 9:16 frame, which shows a long floor.
 //!
-//! [`ground`] is the CPU reference of `lnszoom.wgsl`'s `rotozoom_tilt` mapping.
+//! `ground` is the CPU reference of `lnszoom.wgsl`'s `rotozoom_tilt` mapping.
 
-use srr_core::Framing;
+use srr_core::{Framing, ROW_200};
 
 use crate::rotozoom::smooth_uv;
 
 /// The reference frame's centre, in units: the hinge's position.
 const CENTRE: [f64; 2] = [160.0, 120.0];
-/// A row is 1.2 units.
-const ROW: f64 = 1.2;
 
 /// The rotozoomer frames (k) of the music's order boundaries during the rotozoomer: the first
 /// tick of MUSIC1's orders 54-60 is `ROT_START + k`. Checked against the music in
@@ -61,8 +59,8 @@ pub fn tilt_deg(k: f64) -> f64 {
     up * (1.0 - smoothstep(FALL.0, FALL.1, k))
 }
 
-/// How far down the frame the horizon sits at [`PEAK_DEG`]: [`HORIZON_WIDE`] up to 4:3,
-/// easing to [`HORIZON_TALL`] at 3:2 portrait and beyond.
+/// How far down the frame the horizon sits at [`PEAK_DEG`]: `HORIZON_WIDE` up to 4:3,
+/// easing to `HORIZON_TALL` at 3:2 portrait and beyond.
 pub fn horizon_fraction(frame: &Framing) -> f64 {
     let tall = f64::from(frame.height.max(1)) / f64::from(frame.width.max(1));
     HORIZON_WIDE + (HORIZON_TALL - HORIZON_WIDE) * smoothstep(0.75, 1.5, tall)
@@ -140,7 +138,7 @@ impl Tilt {
 /// the tilted plane: the CPU reference of the shader.
 pub fn tilt_uv(params: [f64; 4], tilt: &Tilt, r: [f64; 2]) -> [f64; 2] {
     let p = tilt.ground(r).p;
-    smooth_uv(params, p[0], p[1] / ROW)
+    smooth_uv(params, p[0], p[1] / ROW_200)
 }
 
 #[cfg(test)]

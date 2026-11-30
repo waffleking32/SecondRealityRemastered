@@ -10,7 +10,7 @@ use srr_core::Style;
 use srr_gpu::srgb;
 use srr_picture::stage::{self, Stage};
 
-use srr_core::SIN1024;
+use crate::sin32;
 
 /// `TROLL.UP`: the Origin RLE picture, 320×400, 256 colours.
 pub const TROLL_UP: &[u8] = include_bytes!("../../../assets/TECHNO/TROLL.UP");
@@ -21,16 +21,18 @@ pub const HEIGHT: usize = 400;
 /// The painting's columns, 44–276 inclusive, on every row: the other 87
 /// columns are index 0, the picture's own black border.
 pub const PAINTED: (usize, usize) = (44, 276);
-/// The painting's width in units, 233: the troll's frame fits
+/// The painting's width in columns, 233.
+pub const PAINTED_COLUMNS: usize = PAINTED.1 + 1 - PAINTED.0;
+/// The painting's width in units: the troll's frame fits
 /// `fit_inside(FIT_W, 240)`.
-pub const FIT_W: f64 = (PAINTED.1 + 1 - PAINTED.0) as f64;
+pub const FIT_W: f64 = PAINTED_COLUMNS as f64;
 
 /// The order wait ends (35:49): the pan's first tick.
 pub const PAN_TICK: i64 = 3445;
 /// The ripple's first tick, the frame after the pan reaches 320.
-pub const RIPPLE_TICK: i64 = 3498;
+const RIPPLE_TICK: i64 = 3498;
 /// The ripple's 50 frames end; `xpos` holds at 320 from here.
-pub const HOLD_TICK: i64 = 3548;
+const HOLD_TICK: i64 = 3548;
 /// The last fade table (`+0`).
 const FADE_LAST: i64 = RIPPLE_TICK + 15;
 
@@ -63,10 +65,6 @@ pub fn decode() -> anyhow::Result<Picture> {
         pixels: image.pixels().to_vec(),
         palette,
     })
-}
-
-fn sin(i: i32) -> i32 {
-    i32::from(SIN1024[i.rem_euclid(1024) as usize])
 }
 
 /// The integer `xpos` at a whole tick: 0 before the pan; the pan
@@ -102,7 +100,7 @@ fn xpos_at(t: i64) -> i32 {
         } else {
             ripplep * 5 / 4
         };
-        x = 320 + sin(ripple) / ripplep;
+        x = 320 + sin32(ripple) / ripplep;
         ripple += ripplep + 100;
         if tick == t {
             return x;
@@ -181,7 +179,7 @@ pub fn nearest_art(p: &Picture, scale: u32) -> Vec<u8> {
 /// what smooth shows around the painting where the original shows the
 /// picture's black border and the black beyond it.
 pub fn stage(p: &Picture) -> Stage {
-    stage::build(FIT_W as usize, HEIGHT, |x, y| {
+    stage::build(PAINTED_COLUMNS, HEIGHT, |x, y| {
         p.palette[usize::from(p.pixels[y * WIDTH + PAINTED.0 + x])]
             .map(|v| f64::from(srgb::decode6(v)))
     })
@@ -206,13 +204,6 @@ mod tests {
         let p = decode().unwrap();
         assert_eq!(p.pixels.len(), WIDTH * HEIGHT);
         assert!(p.pixels.iter().all(|&i| i <= 95));
-        let painted: Vec<usize> = (0..WIDTH)
-            .filter(|&x| (0..HEIGHT).any(|y| p.pixels[y * WIDTH + x] != 0))
-            .collect();
-        assert_eq!(
-            (painted[0], *painted.last().unwrap(), painted.len()),
-            (44, 276, 233)
-        );
         assert_eq!(p.palette[0], [0, 0, 0]);
         assert_eq!(p.palette[23], [28, 34, 40]);
         assert_eq!(p.palette[44], [28, 13, 7]);

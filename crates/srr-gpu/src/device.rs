@@ -39,28 +39,22 @@ pub fn instance() -> &'static wgpu::Instance {
 impl Gpu {
     /// A device with no surface, for export and tests.
     pub fn headless() -> anyhow::Result<Gpu> {
-        Self::from_options(
-            instance(),
-            &wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::HighPerformance,
-                force_fallback_adapter: false,
-                compatible_surface: None,
-                ..Default::default()
-            },
-        )
+        Self::open(instance(), None)
     }
 
     /// A device that can present to `surface`.
     pub fn for_surface(instance: &wgpu::Instance, surface: &wgpu::Surface) -> anyhow::Result<Gpu> {
-        Self::from_options(
-            instance,
-            &wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::HighPerformance,
-                force_fallback_adapter: false,
-                compatible_surface: Some(surface),
-                ..Default::default()
-            },
-        )
+        Self::open(instance, Some(surface))
+    }
+
+    /// Records `record` into a new command encoder labelled `label` and submits it at once.
+    pub fn submit<R>(&self, label: &str, record: impl FnOnce(&mut wgpu::CommandEncoder) -> R) -> R {
+        let mut enc = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some(label) });
+        let out = record(&mut enc);
+        self.queue.submit([enc.finish()]);
+        out
     }
 
     /// The largest width or height a texture, and so a [`crate::Target`], may have here.
@@ -79,12 +73,17 @@ impl Gpu {
         Ok(())
     }
 
-    fn from_options(
-        instance: &wgpu::Instance,
-        options: &wgpu::RequestAdapterOptions<'_, '_>,
-    ) -> anyhow::Result<Gpu> {
+    /// The high-performance adapter (never the fallback) that can present to `surface`, if
+    /// given, and its device.
+    fn open(instance: &wgpu::Instance, surface: Option<&wgpu::Surface>) -> anyhow::Result<Gpu> {
+        let options = wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            force_fallback_adapter: false,
+            compatible_surface: surface,
+            ..Default::default()
+        };
         let adapter =
-            pollster::block_on(instance.request_adapter(options)).context("no GPU adapter")?;
+            pollster::block_on(instance.request_adapter(&options)).context("no GPU adapter")?;
         let adapter_info = adapter.get_info();
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("srr"),

@@ -20,8 +20,8 @@ pub const PICTURE: i64 = 2669;
 pub const PICTURE_STEPS: i64 = 128;
 /// The pan moves one whole pixel every 9 ticks.
 pub const PAN_TICKS: i64 = 9;
-/// The pan's last column offset.
-pub const PAN_MAX: i64 = 320;
+/// The pan's last column offset: U2A's page, where ALKU hands over.
+pub const PAN_MAX: i64 = landscape::panorama::U2A_COLUMN as i64;
 /// Batch n's text fade-in, step j = t − S_in (0–64).
 pub const S_IN: [i64; 4] = [3398, 3956, 4514, 5072];
 /// How long a batch is held before its fade-out.
@@ -204,7 +204,7 @@ mod tests {
 
     #[test]
     fn a_non_finite_time_is_the_start() {
-        for style in [Style::Classic, Style::Smooth] {
+        for style in Style::ALL {
             for t in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
                 assert_eq!(at(t, style), AlkuState::Black, "{t}");
             }
@@ -213,7 +213,7 @@ mod tests {
 
     #[test]
     fn the_phases_land_on_the_ports_ticks() {
-        for style in [Style::Classic, Style::Smooth] {
+        for style in Style::ALL {
             assert_eq!(at(1134.9, style), AlkuState::Black);
             assert_eq!(card(1135.0, style).0, 0);
             assert_eq!(card(1561.9, style).0, 0);

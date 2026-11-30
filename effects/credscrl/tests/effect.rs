@@ -1,12 +1,12 @@
-//! The `Cred` and `Endscrl` effects: driven through `Effect`, into a 4-sample target as the
-//! player and export create it.
+//! The `Cred` and `Endscrl` effects: driven through `Effect`, into a `SAMPLES`-sample target as
+//! the player and export create it.
 
 use credscrl::{Cred, Endscrl};
 use srr_core::{Effect, Style};
-use srr_gpu::golden::render_effect;
-use srr_gpu::{Gpu, SAMPLES, golden, require_adapter};
-
-const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
+use srr_gpu::golden::{
+    SHAPES, assert_end_holds, assert_pure_function_of_time, is_black, render_effect,
+};
+use srr_gpu::{Gpu, golden, require_adapter};
 
 fn make(name: &str, style: Style) -> Box<dyn Effect<Gpu>> {
     match name {
@@ -19,51 +19,27 @@ fn make(name: &str, style: Style) -> Box<dyn Effect<Gpu>> {
 #[test]
 fn rendering_is_a_pure_function_of_time() {
     let Some(gpu) = require_adapter() else { return };
-    assert_eq!(SAMPLES, 4);
-    let cases = [
-        ("cred", 3300.5, [0.0, 200.0, 7000.0]),
-        ("endscrl", 5000.5, [0.0, 22000.0, 100.0]),
-    ];
-    for (name, at, before) in cases {
-        for style in Style::ALL {
-            for (w, h) in SHAPES {
-                let mut fresh = make(name, style);
-                let direct = render_effect(&gpu, fresh.as_mut(), at, w, h);
-                let mut used = make(name, style);
-                for tick in before {
-                    render_effect(&gpu, used.as_mut(), tick, w, h);
-                }
-                let after = render_effect(&gpu, used.as_mut(), at, w, h);
-                assert!(
-                    direct.chunks(4).any(|p| p[..3] != [0, 0, 0]),
-                    "{name} {style:?} {w}x{h} is black"
-                );
-                assert!(direct == after, "{name} {style:?} {w}x{h}");
-            }
-        }
-    }
+    assert_pure_function_of_time(&gpu, Cred::new, 3300.5, &[0.0, 200.0, 7000.0]);
+    assert_pure_function_of_time(&gpu, Endscrl::new, 5000.5, &[0.0, 22000.0, 100.0]);
 }
 
 #[test]
 fn after_the_end_the_last_frame_holds() {
     let Some(gpu) = require_adapter() else { return };
-    for name in ["cred", "endscrl"] {
-        for style in Style::ALL {
-            for (w, h) in SHAPES {
-                let mut effect = make(name, style);
-                let duration = effect.duration().ticks();
-                let last = render_effect(&gpu, effect.as_mut(), duration - 0.1, w, h);
-                assert!(
-                    last.chunks(4).all(|p| p[..3] == [0, 0, 0]),
-                    "{name} {style:?} {w}x{h}: the last frame is not black"
-                );
-                for tick in [duration, 100_000.0] {
-                    let held = render_effect(&gpu, effect.as_mut(), tick, w, h);
-                    assert!(held == last, "{name} {style:?} {w}x{h} tick {tick}");
-                }
-            }
-        }
-    }
+    let black = |style, w, h, rgba: &[u8]| {
+        let black = rgba.chunks(4).all(is_black);
+        assert!(black, "{style} {w}x{h}: the last frame is not black");
+    };
+    let cred = Cred::new(Style::Smooth).duration().ticks();
+    assert_end_holds(&gpu, Cred::new, cred - 0.1, &[cred, 100_000.0], black);
+    let endscrl = Endscrl::new(Style::Smooth).duration().ticks();
+    assert_end_holds(
+        &gpu,
+        Endscrl::new,
+        endscrl - 0.1,
+        &[endscrl, 100_000.0],
+        black,
+    );
 }
 
 /// CRED 200 and ENDSCRL 1000 through `Effect::render` are the passes' own golden frames.

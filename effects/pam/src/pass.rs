@@ -14,9 +14,9 @@
 //! graded landscape. Frames and page are decoded at their own size and drawn
 //! filtered (`picture_sample`) at every tick, so the explosion never shows
 //! blocks and key frames and in-betweens are equally sharp. Under the
-//! explosion's dense cloud the landscape is the graded canvas without art, a
-//! third [`LandscapeGpu`] bound in group 0 (`pam.wgsl`'s `pam_cover`). Two
-//! [`Slot`]s hold the two frames a draw blends, each decoded when a draw first
+//! explosion's dense cloud the landscape is the graded canvas without art
+//! ([`landscape::gpu::canvas_without_art`], bound in group 0; `pam.wgsl`'s
+//! `pam_cover`). Two slots hold the two frames a draw blends, each decoded when a draw first
 //! wants it. Per draw the pass writes the uniforms ([`Params`]) and the
 //! classic copy with the queue, and binds exactly one landscape at
 //! [`LANDSCAPE_GROUP`]: HOI's before the gate, the grade's from it (the two
@@ -29,17 +29,16 @@
 use bytemuck::{Pod, Zeroable};
 use landscape::canvas::EXTEND;
 use landscape::gpu::LANDSCAPE_GROUP;
-use landscape::panorama::{PAGE_BAND_TOP, PAGE_WIDTH};
+use landscape::panorama::{PAGE_BAND_TOP, PAGE_WIDTH, U2A_COLUMN};
 use landscape::{LandscapeGpu, Panorama};
 use srr_core::Style;
-use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
+use srr_gpu::{COLOR_FORMAT, Gpu, Target, buffer_binding, srgb, texture_2d, texture_2d_array};
 use srr_picture::{Input, MaskRule, Palette, PictureTexture, art};
-use wgpu::util::DeviceExt;
 
 use crate::anim::{self, DRAWN_FRAMES, HEIGHT, WIDTH};
 use crate::grade::{LUT, background, grade_panorama};
 use crate::timeline::{GATE, classic_frame, phi};
-use crate::warp::scales_at;
+use crate::warp::{CENTRE, scales_at};
 use crate::wash::{WHITE, classic_copy, copy, smooth_wash};
 
 /// The replacement-art slot of the graded landscape's band: HOI's band in
@@ -66,7 +65,7 @@ pub struct Params {
     /// Smooth: layer k is sampled at c + (p − c)/(x, y), layer k + 1 at
     /// c + (p − c)/(z, w).
     pub scales: [f32; 4],
-    /// Smooth: the [`Slot`]s holding layers k (x) and k + 1 (y), unused ×2;
+    /// Smooth: the slots holding layers k (x) and k + 1 (y), unused ×2;
     /// [`PamPass::draw`] fills them.
     pub slots: [i32; 4],
     /// The frames' and the background page's level of detail, in their own
@@ -116,7 +115,7 @@ impl Params {
 }
 
 /// One decoded frame: `srr-picture`'s output and the frame it holds.
-pub struct Slot {
+struct Slot {
     enhanced: PictureTexture,
     frame: Option<usize>,
 }
@@ -134,6 +133,8 @@ pub struct PamPass {
     /// The 40 frames with the stars out, `Rg8Uint` ([`smooth_frame_texels`]):
     /// what smooth's slots decode.
     smooth_frames: wgpu::Texture,
+    /// `PAL.PAL`, which the slots decode through.
+    palette: Palette,
     slots: [Slot; 2],
     runs: u32,
 }
@@ -155,7 +156,7 @@ pub fn frame_texels() -> Vec<u8> {
         .collect()
 }
 
-/// Smooth's frames: [`frame_texels`] with the landscape's stars taken out, as
+/// Smooth's frames: `texels` ([`frame_texels`]) with the landscape's stars taken out, as
 /// [`starless_page`] takes them out of the background page. Outside its mask
 /// (F_k = B) a texel gets the starless page's index; inside it a star texel
 /// gets the frame's own nearest non-star texel of its row (the canvas's rule,
@@ -166,9 +167,9 @@ pub fn frame_texels() -> Vec<u8> {
 /// are drawn sharp instead, at their place, as bright as each frame leaves
 /// them ([`star_visibility`]). The masks (g) stay against B itself; classic
 /// reads [`frame_texels`].
-pub fn smooth_frame_texels(hoi: &landscape::Canvas, starless: &[u8]) -> Vec<u8> {
+pub fn smooth_frame_texels(hoi: &landscape::Canvas, starless: &[u8], texels: &[u8]) -> Vec<u8> {
     let is_star = star_texel_map(&page_stars(hoi));
-    let mut texels = frame_texels();
+    let mut texels = texels.to_vec();
     for frame in texels.chunks_mut(2 * anim::PIXELS) {
         let index: Vec<u8> = frame.chunks(2).map(|t| t[0]).collect();
         for (i, t) in frame.chunks_mut(2).enumerate() {
@@ -225,13 +226,8 @@ pub fn star_visibility(hoi: &landscape::Canvas, starless: &[u8], smooth: &[u8]) 
             };
             let v = (v / VISIBILITY_MAX * 255.0).round() as u8;
             for &i in star {
-                let (x, y) = ((i % WIDTH) as i64, (i / WIDTH) as i64);
-                for (dx, dy) in (-1..=1).flat_map(|dy| (-1..=1).map(move |dx| (dx, dy))) {
-                    let (nx, ny) = (x + dx, y + dy);
-                    if (0..WIDTH as i64).contains(&nx) && (0..HEIGHT as i64).contains(&ny) {
-                        let n = ny as usize * WIDTH + nx as usize;
-                        vis[n] = vis[n].max(v);
-                    }
+                for n in landscape::stars::around(i, WIDTH, HEIGHT) {
+                    vis[n] = vis[n].max(v);
                 }
             }
         }
@@ -240,12 +236,12 @@ pub fn star_visibility(hoi: &landscape::Canvas, starless: &[u8], smooth: &[u8]) 
 }
 
 /// The page texel (row-major index into PAM's 320 × 200 page, which is U2A's
-/// page at column 320) of the landscape star texel at 1× canvas column `x`,
-/// row `y`, if the page shows it.
+/// page at [`U2A_COLUMN`]) of the landscape star texel at 1× canvas column
+/// `x`, row `y`, if the page shows it.
 pub fn page_index(x: u16, y: u16) -> Option<usize> {
     let (x, y) = (usize::from(x), usize::from(y));
-    (y >= EXTEND && x >= PAGE_WIDTH)
-        .then(|| (y - EXTEND + PAGE_BAND_TOP) * PAGE_WIDTH + x - PAGE_WIDTH)
+    (y >= EXTEND && (U2A_COLUMN..U2A_COLUMN + PAGE_WIDTH).contains(&x))
+        .then(|| (y - EXTEND + PAGE_BAND_TOP) * PAGE_WIDTH + x - U2A_COLUMN)
 }
 
 /// The landscape's stars that fall in the page, each as its page texels
@@ -283,7 +279,7 @@ fn background_page() -> Vec<u8> {
 /// (`landscape::stars::PAM_CLOCK` + t, t within the part): the hold goes on
 /// from U2A's last frame.
 pub fn landscape_clock(t: f64) -> f64 {
-    landscape::stars::PAM_CLOCK + t.clamp(0.0, crate::DURATION_TICKS)
+    landscape::stars::PAM_CLOCK + t.clamp(0.0, crate::timeline::DURATION_TICKS)
 }
 
 /// Smooth's background page: B with the stars the landscape draws on its own
@@ -330,25 +326,8 @@ fn upload(gpu: &Gpu, label: &str, format: wgpu::TextureFormat, bytes: &[u8]) -> 
     let texel = format.block_copy_size(None).expect("a colour format") as usize;
     let layer = texel * anim::PIXELS;
     assert_eq!(bytes.len() % layer, 0, "{label}'s size");
-    gpu.device.create_texture_with_data(
-        &gpu.queue,
-        &wgpu::TextureDescriptor {
-            label: Some(label),
-            size: wgpu::Extent3d {
-                width: WIDTH as u32,
-                height: HEIGHT as u32,
-                depth_or_array_layers: (bytes.len() / layer) as u32,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        },
-        wgpu::util::TextureDataOrder::LayerMajor,
-        bytes,
-    )
+    let layers = (bytes.len() / layer) as u32;
+    srr_gpu::texture_with_data(gpu, label, format, (PICTURE.0, PICTURE.1, layers), bytes)
 }
 
 /// A view of all of `texture`'s layers.
@@ -357,11 +336,6 @@ fn array_view(texture: &wgpu::Texture) -> wgpu::TextureView {
         dimension: Some(wgpu::TextureViewDimension::D2Array),
         ..Default::default()
     })
-}
-
-/// `PAL.PAL` for the enhancer.
-fn palette() -> Palette {
-    Palette::from_6bit(&anim::palette())
 }
 
 /// The picture's size in the enhancer's terms.
@@ -403,24 +377,19 @@ impl PamPass {
         };
         // Under the explosion's cloud the landscape is the filtered picture, not the art
         // (`pam.wgsl`'s `pam_cover`): the graded canvas without art, when the grade has art.
-        let plain = graded
-            .is_some()
-            .then(|| LandscapeGpu::with_art(gpu, &grade_panorama, &graded_canvas, None));
+        let plain = graded.is_some().then(|| {
+            landscape::gpu::canvas_without_art(gpu, hoi.enhancer(), &grade_panorama, &graded_canvas)
+        });
         let grade = LandscapeGpu::with_art(gpu, &grade_panorama, &graded_canvas, graded);
         let plain_view = plain
             .as_ref()
-            .unwrap_or(&grade)
-            .canvas_texture()
+            .map_or(grade.canvas_texture(), |c| c.texture())
             .create_view(&Default::default());
 
-        let frames = upload(
-            gpu,
-            "pam frames",
-            wgpu::TextureFormat::Rg8Uint,
-            &frame_texels(),
-        );
+        let texels = frame_texels();
+        let frames = upload(gpu, "pam frames", wgpu::TextureFormat::Rg8Uint, &texels);
         let starless = starless_page(&hoi_canvas);
-        let smooth = smooth_frame_texels(&hoi_canvas, &starless);
+        let smooth = smooth_frame_texels(&hoi_canvas, &starless, &texels);
         let smooth_frames = upload(
             gpu,
             "pam smooth frames",
@@ -439,76 +408,49 @@ impl PamPass {
             wgpu::TextureFormat::R8Uint,
             &starless,
         );
+        let palette = Palette::from_6bit(&anim::palette());
         let background = PictureTexture::new(gpu, PICTURE);
-        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("pam decode"),
+        gpu.submit("pam decode", |enc| {
+            hoi.enhancer().run(
+                gpu,
+                enc,
+                &Input {
+                    index: &page.create_view(&Default::default()),
+                    size: PICTURE,
+                    mask: MaskRule::None,
+                    cutout: false,
+                },
+                &palette,
+                &background,
+            )
         });
-        hoi.enhancer().run(
-            gpu,
-            &mut enc,
-            &Input {
-                index: &page.create_view(&Default::default()),
-                size: PICTURE,
-                mask: MaskRule::None,
-                cutout: false,
-            },
-            &palette(),
-            &background,
-        );
-        gpu.queue.submit([enc.finish()]);
         let slots = [0, 1].map(|_| Slot {
             enhanced: PictureTexture::new(gpu, PICTURE),
             frame: None,
         });
 
-        let uniform = |label, size: usize| {
-            device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(label),
-                size: size as u64,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            })
-        };
-        let params = uniform("pam params", std::mem::size_of::<Params>());
-        let copy = uniform("pam copy", 256 * 16);
+        let params =
+            srr_gpu::uniform_buffer(gpu, "pam params", std::mem::size_of::<Params>() as u64);
+        let copy = srr_gpu::uniform_buffer(gpu, "pam copy", 256 * 16);
 
-        let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty,
-            count: None,
-        };
-        let buffer = wgpu::BindingType::Buffer {
-            ty: wgpu::BufferBindingType::Uniform,
-            has_dynamic_offset: false,
-            min_binding_size: None,
-        };
-        let array = |sample_type| wgpu::BindingType::Texture {
-            sample_type,
-            view_dimension: wgpu::TextureViewDimension::D2Array,
-            multisampled: false,
-        };
-        let picture = wgpu::BindingType::Texture {
-            sample_type: wgpu::TextureSampleType::Float { filterable: true },
-            view_dimension: wgpu::TextureViewDimension::D2,
-            multisampled: false,
-        };
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("pam"),
-            entries: &[
-                entry(0, buffer),
-                entry(1, buffer),
-                entry(2, array(wgpu::TextureSampleType::Uint)),
-                entry(
-                    3,
-                    array(wgpu::TextureSampleType::Float { filterable: true }),
-                ),
-                entry(4, picture),
-                entry(5, picture),
-                entry(6, picture),
-                entry(7, picture),
+        let buffer = buffer_binding(wgpu::BufferBindingType::Uniform);
+        let float = wgpu::TextureSampleType::Float { filterable: true };
+        let picture = texture_2d(float);
+        let layout = srr_gpu::bind_group_layout(
+            device,
+            "pam",
+            wgpu::ShaderStages::FRAGMENT,
+            &[
+                buffer,
+                buffer,
+                texture_2d_array(wgpu::TextureSampleType::Uint),
+                texture_2d_array(float),
+                picture,
+                picture,
+                picture,
+                picture,
             ],
-        });
+        );
         let bind = srr_gpu::bind_group(
             device,
             "pam",
@@ -525,12 +467,18 @@ impl PamPass {
             ],
         );
 
-        let source = landscape::shader(include_str!("pam.wgsl"));
+        let (cx, cy) = CENTRE;
+        let source = landscape::shader(&format!(
+            "const PAM_VIS_MAX: f32 = {VISIBILITY_MAX:?};\nconst PAM_COLUMN: i32 = {U2A_COLUMN};\n\
+             const PAM_BAND_TOP: i32 = {PAGE_BAND_TOP};\nconst PAM_WIDTH: i32 = {WIDTH};\n\
+             const PAM_HEIGHT: i32 = {HEIGHT};\n\
+             const PAM_CENTRE: vec2<f32> = vec2<f32>({cx:?}, {cy:?});\n{}",
+            include_str!("pam.wgsl")
+        ));
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("pam"),
             source: wgpu::ShaderSource::Wgsl(source.into()),
         });
-        assert_eq!(LANDSCAPE_GROUP, 1, "pam's group 0, the landscape's 1");
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("pam"),
             bind_group_layouts: &[Some(&layout), Some(hoi.layout())],
@@ -555,6 +503,7 @@ impl PamPass {
             hoi,
             grade,
             smooth_frames,
+            palette,
             slots,
             runs: 1,
         })
@@ -593,7 +542,7 @@ impl PamPass {
                     mask: MaskRule::Green,
                     cutout: false,
                 },
-                &palette(),
+                &self.palette,
                 &self.slots[s].enhanced,
             );
             self.slots[s].frame = Some(frame);

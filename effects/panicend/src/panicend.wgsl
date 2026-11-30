@@ -51,16 +51,16 @@ struct U {
 };
 
 @group(0) @binding(0) var<uniform> u: U;
-@group(0) @binding(2) var<storage, read> dac: array<vec4<i32>, 256>;
-@group(0) @binding(4) var sums: texture_2d<f32>;
-@group(0) @binding(5) var frame_pic: texture_2d<u32>;
+@group(0) @binding(1) var<storage, read> dac: array<vec4<i32>, 256>;
+@group(0) @binding(2) var sums: texture_2d<f32>;
+@group(0) @binding(3) var frame_pic: texture_2d<u32>;
 // The troll through `srr-picture`, already faded and flashed by the palette
 // it was run with (`pass.rs`); the hand-off frame equals TECHNO's.
-@group(0) @binding(6) var troll_tex: texture_2d<f32>;
-@group(0) @binding(7) var troll_sampler: sampler;
+@group(0) @binding(4) var troll_tex: texture_2d<f32>;
+@group(0) @binding(5) var troll_sampler: sampler;
 // TECHNO's stage of the troll (`techno::troll::stage`) and its sampler.
-@group(0) @binding(8) var stage_tex: texture_2d<f32>;
-@group(0) @binding(9) var stage_sampler: sampler;
+@group(0) @binding(6) var stage_tex: texture_2d<f32>;
+@group(0) @binding(7) var stage_sampler: sampler;
 
 fn grey(v: f32) -> vec3<f32> {
     return srgb_decode6(vec3<f32>(v));
@@ -146,7 +146,8 @@ fn prefix(col: i32, z: f32) -> vec4<f32> {
 // picture column), faded, flashed and decoded.
 fn box_column(x: i32, a: f32, b: f32) -> vec3<f32> {
     let k = i32(u.mean.w);
-    let col = clamp(x, 44 * k, 277 * k - 1) - 44 * k;
+    let lo = i32(PAINTED_LO.x) * k;
+    let col = clamp(x, lo, i32(PAINTED_HI.x) * k - 1) - lo;
     let avg = (prefix(col, b) - prefix(col, a)) / (b - a);
     let f = u.curves.x;
     let six = (avg.w * f * 63.0 + avg.rgb * (64.0 - f)) / 64.0

@@ -50,26 +50,22 @@ impl Effect<Gpu> for Plzpart {
     fn render(&mut self, gpu: &Gpu, target: &Target, t: &Time, frame: &Framing) {
         self.ensure(gpu, target.samples());
         let ticks = t.ticks();
-        let mut enc = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("plzpart"),
-            });
-        let cube = if ticks > CUBE_START as f64 {
-            cube_at(ticks.min(CUBE_LAST as f64))
-        } else {
-            None
-        };
-        if let Some(state) = plasma_at(ticks, self.style) {
-            let plasma = self.plasma.as_ref().expect("ensured");
-            plasma.draw(gpu, &mut enc, target, &state, frame, self.style);
-        } else if let Some(state) = cube {
-            let pass = self.cube.as_ref().expect("ensured");
-            pass.draw(gpu, &mut enc, target, &state, frame, self.style);
-        } else {
-            clear_black(&mut enc, target);
-        }
-        gpu.queue.submit([enc.finish()]);
+        gpu.submit("plzpart", |enc| {
+            let cube = || {
+                (ticks > CUBE_START as f64)
+                    .then(|| cube_at(ticks.min(CUBE_LAST as f64)))
+                    .flatten()
+            };
+            if let Some(state) = plasma_at(ticks, self.style) {
+                let plasma = self.plasma.as_ref().expect("ensured");
+                plasma.draw(gpu, enc, target, &state, frame);
+            } else if let Some(state) = cube() {
+                let pass = self.cube.as_ref().expect("ensured");
+                pass.draw(gpu, enc, target, &state, frame, self.style);
+            } else {
+                srr_gpu::clear_pass(enc, "plzpart black", &target.view);
+            }
+        });
     }
 
     fn duration(&self) -> Time {
@@ -79,9 +75,4 @@ impl Effect<Gpu> for Plzpart {
     fn name(&self) -> &'static str {
         "plzpart"
     }
-}
-
-/// Clears the target's resolved `view` to black.
-fn clear_black(enc: &mut wgpu::CommandEncoder, target: &Target) {
-    srr_gpu::clear_pass(enc, "plzpart black", &target.view);
 }

@@ -131,13 +131,6 @@ impl Live {
         self.audio.is_some()
     }
 
-    /// Callback observations seen so far (0 when silent); for diagnostics.
-    pub fn observations(&self) -> u64 {
-        self.audio
-            .as_ref()
-            .map_or(0, |a| a.shared.observed.lock().unwrap().generation)
-    }
-
     /// Seconds since the start; monotonic, clamped to `[0, duration]`.
     pub fn time(&self) -> f64 {
         let now = Instant::now();
@@ -551,10 +544,6 @@ mod tests {
             assert!(t >= last);
             last = t;
         }
-        eprintln!(
-            "has_audio = {}, observations = {}, t = {last:.3}",
-            live.has_audio(),
-            live.observations()
-        );
+        eprintln!("has_audio = {}, t = {last:.3}", live.has_audio());
     }
 }

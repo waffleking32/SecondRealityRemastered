@@ -164,7 +164,7 @@ fn pos_list(name: &str, bytes: &[u8]) -> anyhow::Result<PosList> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::hex;
+    use srr_gpu::golden::sha256_hex;
 
     /// The runs `first..=last` of the `true` positions of `flags`.
     fn runs(flags: impl IntoIterator<Item = bool>) -> Vec<(usize, usize)> {
@@ -216,7 +216,7 @@ mod tests {
         ];
         for (name, bytes, len, sha) in files {
             assert_eq!(bytes.len(), len, "{name}");
-            assert_eq!(hex(bytes), sha, "{name}");
+            assert_eq!(sha256_hex(bytes), sha, "{name}");
         }
 
         let data = Data::new().unwrap();

@@ -1,8 +1,8 @@
 //! Makes the next part of a run ready off the render thread
 //! (`docs/superpowers/specs/2026-11-29-demo-sequence-design.md` §6.3): a worker makes it,
 //! prepares it at the picture's size, gives it a `Target` of that size and renders it once at
-//! the time it will first show, so its first-frame work is done too. The render thread swaps it in at its boundary and hands
-//! the finished part back to the worker to drop.
+//! its tick 0, where it first shows, so its first-frame work is done too. The render thread swaps
+//! it in at its boundary and hands the finished part back to the worker to drop.
 //!
 //! The worker never blocks the render thread: results come back over a channel the render
 //! thread only ever `try_recv`s. One worker serves the player's whole life (a request names its
@@ -11,17 +11,14 @@
 //! never torn down under it at exit.
 
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use srr_core::{Effect, Framing, Style, Time};
+use srr_core::{Framing, Style, Time};
 use srr_gpu::{Gpu, SAMPLES, Target};
 
-use crate::registry::EffectEntry;
-
-/// An effect as the registry makes it.
-pub type BoxedEffect = Box<dyn Effect<Gpu> + Send>;
+use crate::registry::{BoxedEffect, EffectEntry};
 
 /// A part ready to go on screen.
 pub struct Ready {
@@ -43,8 +40,6 @@ pub struct Request {
     pub style: Style,
     /// The picture's size.
     pub size: (u32, u32),
-    /// The local time it will first show (its warm-up render's).
-    pub first: Time,
     /// A target to render into, if it is `size`: the part that left's. A new 4K target costs
     /// the render thread a stalled frame on some drivers (Dozen: 11-17 ms, measured), so the run
     /// passes two targets back and forth instead of making one per part.
@@ -57,7 +52,7 @@ enum Job {
 }
 
 /// Makes `entry` ready on this thread: made, prepared at `size`, a target of that size (the
-/// spare when it fits), and one render at `first` (the frame is thrown away; a test checks it
+/// spare when it fits), and one render at its tick 0 (the frame is thrown away; a test checks it
 /// changes nothing after).
 pub fn make_ready(gpu: &Gpu, request: Request) -> (BoxedEffect, Target) {
     let (w, h) = request.size;
@@ -68,7 +63,7 @@ pub fn make_ready(gpu: &Gpu, request: Request) -> (BoxedEffect, Target) {
         Some(spare) if (spare.width(), spare.height()) == (w, h) => spare,
         _ => Target::new(gpu, w, h, SAMPLES),
     };
-    effect.render(gpu, &target, &request.first, &framing);
+    effect.render(gpu, &target, &Time { seconds: 0.0 }, &framing);
     // Submit what `prepare` left queued (its uploads would otherwise ride on the render
     // thread's next submit) and wait until the GPU has done it all, so the part arrives with
     // nothing of its own still running.
@@ -120,8 +115,8 @@ impl Preloader {
     }
 
     fn send(&self, job: Job) {
-        // A failed send means the worker has stopped (it panicked); a run then holds its
-        // current part's last frame.
+        // A failed send means the worker has stopped (it panicked); the next `try_take` reports
+        // it.
         if let Some(jobs) = &self.jobs {
             let _ = jobs.send(job);
         }
@@ -132,9 +127,13 @@ impl Preloader {
         self.send(Job::Make(Box::new(request)));
     }
 
-    /// A finished part, if one has arrived (never waits).
-    pub fn try_take(&self) -> Option<Ready> {
-        self.ready.try_recv().ok()
+    /// A finished part, if one has arrived (never waits), or an error once the worker has died.
+    pub fn try_take(&self) -> anyhow::Result<Option<Ready>> {
+        match self.ready.try_recv() {
+            Ok(ready) => Ok(Some(ready)),
+            Err(TryRecvError::Empty) => Ok(None),
+            Err(TryRecvError::Disconnected) => anyhow::bail!("the preload worker stopped"),
+        }
     }
 
     /// Waits up to `timeout` for the next finished part (tests only), so a stuck worker fails a

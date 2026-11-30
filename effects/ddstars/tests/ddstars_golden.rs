@@ -4,19 +4,16 @@
 //! 4-sample target, as the player and export create it; and the golden-free
 //! checks against the CPU model.
 
-use srr_gpu::golden::display6;
-use srr_gpu::golden::is_black;
+use srr_gpu::golden::{SHAPES, display6, is_black, linear_luminance};
 use std::sync::OnceLock;
 
 use ddstars::comets;
 use ddstars::frame::{classic, classic_screen};
-use ddstars::grid::{Grid, SCANLINE, tiles};
+use ddstars::grid::{Grid, tiles};
 use ddstars::pass::DdstarsPass;
 use ddstars::timeline::Timeline;
-use srr_core::{Framing, Style};
-use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
-
-const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
+use srr_core::{Framing, ROW_400, Style};
+use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
 
 fn timeline() -> &'static Timeline {
     static T: OnceLock<Timeline> = OnceLock::new();
@@ -27,7 +24,7 @@ fn render(gpu: &Gpu, pass: &mut DdstarsPass, tick: f64, style: Style, w: u32, h:
     let state = timeline().at(tick, style);
     let frame = Framing::new(w, h);
     render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
-        pass.draw(gpu, enc, target, &state, &frame, style)
+        pass.draw(gpu, enc, target, &state, &frame)
     })
 }
 
@@ -74,7 +71,7 @@ fn classic_cells_are_the_cpu_frame() {
                 let index = screen[q * 320 + c] as usize;
                 lit += usize::from(index != 0);
                 let (px, py) = (5 * c + 2, 3 * q + 1);
-                let p = &rgba[(py * w as usize + px) * 4..][..3];
+                let p = golden::pixel(&rgba, w, px, py);
                 for k in 0..3 {
                     let want = display6(pal[index][k]);
                     assert!(
@@ -115,11 +112,7 @@ fn read_grid(gpu: &Gpu, texture: &wgpu::Texture) -> (u32, u32, Vec<u8>) {
                 rows_per_image: Some(h),
             },
         },
-        wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
+        srr_gpu::extent(w, h),
     );
     gpu.queue.submit([enc.finish()]);
     buffer.map_async(wgpu::MapMode::Read, .., |r| r.expect("map"));
@@ -197,11 +190,11 @@ fn smooth_text_rises_out_of_the_slot() {
     let (w, h) = (320, 180);
     let state = timeline().at(1600.0, Style::Smooth);
     let (_, a) = state.text.expect("a band at 1600");
-    let top = SCANLINE * (303.0 - 2.0 * a);
+    let top = ROW_400 * (303.0 - 2.0 * a);
     let frame = Framing::new(w, h);
     let mut draw = |state: &ddstars::timeline::DdstarsState| {
         render_to_rgba_samples(&gpu, w, h, SAMPLES, |enc, target| {
-            pass.draw(&gpu, enc, target, state, &frame, Style::Smooth)
+            pass.draw(&gpu, enc, target, state, &frame)
         })
     };
     let with = draw(&state);
@@ -291,7 +284,7 @@ fn a_zero_frame_draws_nothing() {
     for style in Style::ALL {
         let state = timeline().at(2900.0, style);
         render_to_rgba_samples(&gpu, 320, 180, SAMPLES, |enc, target| {
-            pass.draw(&gpu, enc, target, &state, &Framing::new(0, 0), style)
+            pass.draw(&gpu, enc, target, &state, &Framing::new(0, 0))
         });
     }
     assert_eq!(pass.builds(), (0, 0), "a 0×0 frame built something");
@@ -303,12 +296,8 @@ fn a_zero_frame_draws_nothing() {
         // Within a step: Dozen's 4-sample blending of overlapping comets
         // varies by 1/255 at a few pixels from run to run (see
         // `resolve_step` in `effect.rs`).
-        let differ = a
-            .chunks(4)
-            .zip(b.chunks(4))
-            .filter(|(p, q)| p.iter().zip(q.iter()).any(|(x, y)| x.abs_diff(*y) > 1));
         assert_eq!(
-            differ.count(),
+            golden::differing_by(&a, &b, 1),
             0,
             "{style:?}: the frame after a 0×0 one differs"
         );
@@ -350,27 +339,19 @@ fn the_grid_texture_follows_the_target() {
     assert_eq!(pass.builds().0, 3);
 }
 
-/// The mean Rec.709 linear luminance of a decoded RGBA8 frame.
-fn mean_luminance(rgba: &[u8]) -> f64 {
-    let lin = |c: u8| f64::from(srgb::decode(f32::from(c) / 255.0));
-    let sum: f64 = rgba
-        .chunks(4)
-        .map(|p| 0.2126 * lin(p[0]) + 0.7152 * lin(p[1]) + 0.0722 * lin(p[2]))
-        .sum();
-    sum / (rgba.len() / 4) as f64
-}
-
 /// Smooth does not read as noise: its mean linear luminance is within ±15% of
 /// classic's at 720p in both shapes (the 320×180 goldens are not held to it:
 /// an output pixel spans 1.33-1.78 reference units there).
 #[test]
 fn smooth_is_as_bright_as_classic() {
+    let mean_luminance =
+        |rgba: Vec<u8>| rgba.chunks(4).map(linear_luminance).sum::<f64>() / (rgba.len() / 4) as f64;
     let Some(gpu) = require_adapter() else { return };
     let mut pass = DdstarsPass::new(&gpu, timeline());
     for (w, h) in [(1280, 720), (720, 1280)] {
         for tick in [1000.0, 2900.0, 5000.0] {
-            let smooth = mean_luminance(&render(&gpu, &mut pass, tick, Style::Smooth, w, h));
-            let classic = mean_luminance(&render(&gpu, &mut pass, tick, Style::Classic, w, h));
+            let smooth = mean_luminance(render(&gpu, &mut pass, tick, Style::Smooth, w, h));
+            let classic = mean_luminance(render(&gpu, &mut pass, tick, Style::Classic, w, h));
             let ratio = smooth / classic;
             eprintln!("{w}x{h} tick {tick}: smooth / classic {ratio:.3}");
             assert!(

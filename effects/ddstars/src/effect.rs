@@ -11,17 +11,17 @@ use crate::timeline::{DURATION_TICKS, Timeline};
 /// DDSTARS remastered, in one style.
 pub struct Ddstars {
     style: Style,
-    state: Option<(Timeline, DdstarsPass)>,
+    built: Option<(Timeline, DdstarsPass)>,
 }
 
 impl Ddstars {
     pub fn new(style: Style) -> Ddstars {
-        Ddstars { style, state: None }
+        Ddstars { style, built: None }
     }
 
     /// Builds the timeline (the lives replay, run once) and the pass, once.
     fn ensure(&mut self, gpu: &Gpu) -> &mut (Timeline, DdstarsPass) {
-        self.state.get_or_insert_with(|| {
+        self.built.get_or_insert_with(|| {
             let timeline = Timeline::new();
             let pass = DdstarsPass::new(gpu, &timeline);
             (timeline, pass)
@@ -46,13 +46,7 @@ impl Effect<Gpu> for Ddstars {
         let (timeline, pass) = self.ensure(gpu);
         // `Timeline::at` holds its last instant (5,169.999) past the end.
         let state = timeline.at(t.ticks(), style);
-        let mut enc = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("ddstars"),
-            });
-        pass.draw(gpu, &mut enc, target, &state, frame, style);
-        gpu.queue.submit([enc.finish()]);
+        gpu.submit("ddstars", |enc| pass.draw(gpu, enc, target, &state, frame));
     }
 
     fn duration(&self) -> Time {

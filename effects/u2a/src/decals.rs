@@ -41,10 +41,11 @@
 use std::sync::Arc;
 
 use sr_assets::visu::ObjectData;
-use visu::coplanar::ord0;
+use visu::coplanar::{ord0, unit_normal};
 use visu::fixed::light::face_sides;
 use visu::mesh::Vertex;
 use visu::objects::{LAYER_NUDGE, NEAR};
+use visu::rotation::{cross, dot, sub};
 use visu::scene::Scene;
 
 /// Decal and base normals agree within this cosine (about 3.6°).
@@ -65,35 +66,9 @@ pub struct Decal {
 
 type V3 = [f64; 3];
 
-fn dot(a: V3, b: V3) -> f64 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-
-fn sub(a: V3, b: V3) -> V3 {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-
-fn cross(a: V3, b: V3) -> V3 {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
-}
-
 fn vertex(object: &ObjectData, i: u16) -> V3 {
     let v = &object.vertices[usize::from(i)];
     [v.x, v.y, v.z].map(f64::from)
-}
-
-/// `face`'s unit normal, if it has one.
-fn normal(object: &ObjectData, face: usize) -> Option<V3> {
-    let n = object
-        .normals
-        .get(usize::try_from(object.polys[face].normal).ok()?)?;
-    let n = [n.x, n.y, n.z].map(f64::from);
-    let length = dot(n, n).sqrt();
-    (length > 0.0).then(|| n.map(|c| c / length))
 }
 
 /// `face`'s fan triangles (as the mesh draws them).
@@ -143,7 +118,7 @@ pub fn decals(object: &ObjectData) -> Vec<Decal> {
     let order = ord0(object);
     let mut found: Vec<Decal> = Vec::new();
     for (k, &face) in order.iter().enumerate() {
-        let Some(nf) = normal(object, face) else {
+        let Some(nf) = unit_normal(object, face) else {
             continue;
         };
         let poly = &object.polys[face];
@@ -157,7 +132,7 @@ pub fn decals(object: &ObjectData) -> Vec<Decal> {
         let best = order[..k]
             .iter()
             .filter_map(|&base| {
-                let nb = normal(object, base)?;
+                let nb = unit_normal(object, base)?;
                 if dot(nb, nf) < DECAL_COS {
                     return None;
                 }
@@ -200,7 +175,7 @@ pub fn decals(object: &ObjectData) -> Vec<Decal> {
 pub fn flatten(object: &ObjectData) -> ObjectData {
     let mut out = object.clone();
     for d in decals(object) {
-        let n = normal(object, d.base).expect("a decal's base has a normal");
+        let n = unit_normal(object, d.base).expect("a decal's base has a normal");
         let poly = &object.polys[d.face];
         for &i in &poly.vertices[..face_sides(poly)] {
             let p = vertex(object, i);
@@ -317,7 +292,7 @@ mod tests {
         let flat = flatten(sippi);
         let mut deepest = 0.0f64;
         for d in decals(sippi) {
-            let n = normal(sippi, d.base).unwrap();
+            let n = unit_normal(sippi, d.base).unwrap();
             for &i in &sippi.polys[d.face].vertices[..4] {
                 let (before, _) = onto(sippi, d.base, n, vertex(sippi, i)).unwrap();
                 deepest = deepest.min(before);

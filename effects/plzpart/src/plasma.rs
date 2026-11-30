@@ -41,8 +41,9 @@
 //! pan are not reproduced; only their k/l parity swap (`swap_phase`) is, in
 //! `Classic`.
 
+use bytemuck::{Pod, Zeroable};
 use srr_core::{Framing, Style};
-use srr_gpu::{Gpu, Target, srgb};
+use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
 
 use crate::timeline::{PlasmaState, REST_LINE};
 
@@ -98,7 +99,18 @@ pub struct PlasmaPass {
     bind_group: wgpu::BindGroup,
 }
 
-const PARAMS_SIZE: u64 = 16 * 4;
+/// The uniform block (`plasma.wgsl`'s `Params`).
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct PlasmaParams {
+    k: [f32; 4],
+    l: [f32; 4],
+    /// x0, sx, y0, sy of [`PlasmaMap`].
+    map: [f32; 4],
+    /// The drop edge, the swap phase, 1 = classic, unused.
+    misc: [f32; 4],
+}
+
 const PALETTE_SIZE: u64 = 256 * 16;
 
 impl PlasmaPass {
@@ -120,7 +132,7 @@ impl PlasmaPass {
         };
         let params = buffer(
             "plzpart plasma params",
-            PARAMS_SIZE,
+            std::mem::size_of::<PlasmaParams>() as u64,
             wgpu::BufferUsages::UNIFORM,
         );
         let palette = buffer(
@@ -128,23 +140,15 @@ impl PlasmaPass {
             PALETTE_SIZE,
             wgpu::BufferUsages::STORAGE,
         );
-        let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Buffer {
-                ty,
-                has_dynamic_offset: false,
-                min_binding_size: None,
-            },
-            count: None,
-        };
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("plzpart plasma"),
-            entries: &[
-                entry(0, wgpu::BufferBindingType::Uniform),
-                entry(1, wgpu::BufferBindingType::Storage { read_only: true }),
+        let layout = srr_gpu::bind_group_layout(
+            device,
+            "plzpart plasma",
+            wgpu::ShaderStages::FRAGMENT,
+            &[
+                srr_gpu::buffer_binding(wgpu::BufferBindingType::Uniform),
+                srr_gpu::buffer_binding(wgpu::BufferBindingType::Storage { read_only: true }),
             ],
-        });
+        );
         let bind_group = srr_gpu::bind_group(
             device,
             "plzpart plasma",
@@ -162,7 +166,7 @@ impl PlasmaPass {
             Some(&pipeline_layout),
             &shader,
             "fs",
-            wgpu::TextureFormat::Rgba16Float.into(),
+            COLOR_FORMAT.into(),
         );
         PlasmaPass {
             pipeline,
@@ -172,7 +176,7 @@ impl PlasmaPass {
         }
     }
 
-    /// Draws `state` over the whole of `target.view` (single-sample).
+    /// Draws `state` in its style over the whole of `target.view` (single-sample).
     ///
     /// The parameters are written with `queue.write_buffer`, so draw at most
     /// once per submitted encoder.
@@ -183,31 +187,20 @@ impl PlasmaPass {
         target: &Target,
         state: &PlasmaState,
         frame: &Framing,
-        style: Style,
     ) {
         let map = PlasmaMap::new(frame, state.top_line);
         // The shader's fragment position is the pixel centre, as `PlasmaMap` expects.
-        let k = state.k.map(|v| v as f32);
-        let l = state.l.map(|v| v as f32);
-        let classic = if style == Style::Classic { 1.0 } else { 0.0 };
-        let params: [f32; 16] = [
-            k[0],
-            k[1],
-            k[2],
-            k[3],
-            l[0],
-            l[1],
-            l[2],
-            l[3],
-            map.x0 as f32,
-            map.sx as f32,
-            map.y0 as f32,
-            map.sy as f32,
-            map.edge as f32,
-            state.swap_phase as f32,
-            classic,
-            0.0,
-        ];
+        let classic = if state.style == Style::Classic {
+            1.0
+        } else {
+            0.0
+        };
+        let params = PlasmaParams {
+            k: state.k.map(|v| v as f32),
+            l: state.l.map(|v| v as f32),
+            map: [map.x0, map.sx, map.y0, map.sy].map(|v| v as f32),
+            misc: [map.edge as f32, state.swap_phase as f32, classic, 0.0],
+        };
         let palette: Vec<[f32; 4]> = state
             .palette
             .iter()
@@ -221,7 +214,7 @@ impl PlasmaPass {
             })
             .collect();
         gpu.queue
-            .write_buffer(&self.params, 0, bytemuck::cast_slice(&params));
+            .write_buffer(&self.params, 0, bytemuck::bytes_of(&params));
         gpu.queue
             .write_buffer(&self.palette, 0, bytemuck::cast_slice(&palette));
         let mut pass = srr_gpu::clear_pass(enc, "plzpart plasma", &target.view);

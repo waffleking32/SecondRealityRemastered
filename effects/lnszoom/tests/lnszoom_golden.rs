@@ -13,43 +13,28 @@
 
 mod common;
 
-use common::{PAINTED, interior};
-use lnszoom::classic::{classic_frame, classic_grid, grid_for};
+use common::{
+    affine_footprint, assert_black_outside_painted, classic, frame_origin, interior,
+    magnified_rot_tick, smooth,
+};
+use lnszoom::classic::classic_frame;
 use lnszoom::palette::{classic_palette, to_rgb8};
-use lnszoom::pass::{Draw, LnszoomPass, smooth_uniforms, view_transform};
+use lnszoom::pass::{LnszoomPass, smooth_uniforms};
 use lnszoom::rotozoom::{smooth_params, smooth_uv};
+use lnszoom::timeline::ROT_START;
 use srr_core::{Framing, Style};
-use srr_gpu::golden::pixel;
-use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
+use srr_gpu::golden::{SHAPES, pixel};
+use srr_gpu::{Gpu, golden, require_adapter};
 
-const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 const TICKS: [i64; 6] = [20, 530, 1000, 1500, 2448, 3100];
 /// Smooth only: the tilted floor. Classic's
 /// rotozoom is flat, and its frames at these ticks are no different from 1500's and 2448's.
 const SMOOTH_TICKS: [i64; 2] = [1896, 2796];
 
 fn render(gpu: &Gpu, pass: &mut LnszoomPass, tick: i64, style: Style, w: u32, h: u32) -> Vec<u8> {
-    let frame = Framing::new(w, h);
     match style {
-        Style::Classic => {
-            let grid = grid_for(&frame);
-            let cells = classic_grid(tick, &grid);
-            let palette = classic_palette(tick);
-            render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
-                let draw = Draw::Classic {
-                    grid: &grid,
-                    cells: &cells,
-                    palette: &palette,
-                };
-                pass.draw(gpu, enc, target, &frame, draw)
-            })
-        }
-        Style::Smooth => {
-            let u = smooth_uniforms(tick as f64, &frame, pass.face_scale());
-            render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
-                pass.draw(gpu, enc, target, &frame, Draw::Smooth(u))
-            })
-        }
+        Style::Classic => classic(gpu, pass, tick, w, h),
+        Style::Smooth => smooth(gpu, pass, tick as f64, true, w, h),
     }
 }
 
@@ -145,8 +130,7 @@ fn smooth_face_is_the_picture() {
         d.palette,
         "tick 300 is the plain palette"
     );
-    let v = view_transform(&Framing::new(w, h));
-    let upp = f64::from(v.units_per_px);
+    let (_, _, upp) = frame_origin(&Framing::new(w, h));
     let (fx, fy) = (upp, upp / 1.2);
     let smooth = render(&gpu, &mut pass, 300, Style::Smooth, w, h);
     let classic = render(&gpu, &mut pass, 300, Style::Classic, w, h);
@@ -191,30 +175,10 @@ fn the_rotozoomer_shows_rotpic_pixels() {
     let mut pass = LnszoomPass::with_art(&gpu, None);
     let (w, h) = (1600u32, 1200u32);
     let frame = Framing::new(w, h);
-    let zoom = |tick: i64| {
-        let p = smooth_params((tick - 1196) as f64);
-        p[2].hypot(p[3])
-    };
-    let limit = 0.33 * 2048.0 / f64::from(view_transform(&frame).units_per_px);
-    let quiet = |tick: &i64| {
-        let u = smooth_uniforms(*tick as f64, &frame, 1);
-        u.phase == lnszoom::pass::ROT
-            && u.flash == 0.0
-            && u.whiten == 0.0
-            && u.lod_rot == 0.0
-            && u.tilt == [0.0; 4]
-            && zoom(*tick) <= limit
-    };
-    let tick = (1196..3195i64)
-        .filter(quiet)
-        .max_by(|a, b| zoom(*a).total_cmp(&zoom(*b)))
-        .expect("a flat, magnified rotozoomer tick with no flash and no whitening");
-    let k = smooth_params((tick - 1196) as f64);
-    let upp = f64::from(view_transform(&frame).units_per_px);
-    // The footprint: the gradient lengths of the affine map (spec §4.7).
-    let q = (307.0 / 256.0) / 1.2;
-    let fx = upp / 2048.0 * k[3].hypot(k[2] * q);
-    let fy = upp / 2048.0 * k[2].hypot(k[3] * q);
+    let (_, _, upp) = frame_origin(&frame);
+    let tick = magnified_rot_tick(&frame, 1, 0.33 * 2048.0 / upp);
+    let k = smooth_params((tick - ROT_START) as f64);
+    let (fx, fy) = affine_footprint(k, upp);
     assert!(fx < 0.5 && fy < 0.5, "tick {tick}: footprint ({fx}, {fy})");
     let d = lnszoom::data::data();
     let rgba = render(&gpu, &mut pass, tick, Style::Smooth, w, h);
@@ -269,46 +233,14 @@ fn the_smooth_face_keeps_its_black_border() {
     let mut pass = LnszoomPass::with_art(&gpu, None);
     for (w, h) in [(1600u32, 900u32), (1600, 1200), (900, 900), (900, 1600)] {
         let frame = Framing::new(w, h);
-        let upp = f64::from(view_transform(&frame).units_per_px);
-        // The frame's top-left corner in units: `fit_inside(320, 240)`
-        // centred on (160, 120).
-        let left = 160.0 - upp * f64::from(w) / 2.0;
-        let top = 120.0 - upp * f64::from(h) / 2.0;
+        let (_, _, upp) = frame_origin(&frame);
+        // The pixel's footprint in picture pixels, with a margin.
+        let reach = [0.51 * upp, 0.51 * upp / 1.2];
         for tick in [20i64, 300, 1000] {
             let u = smooth_uniforms(tick as f64, &frame, pass.face_scale());
-            let ball = (u.fade_in > 0.0).then_some(u.centre.map(f64::from));
             let rgba = render(&gpu, &mut pass, tick, Style::Smooth, w, h);
-            let (mut border, mut painted) = (0usize, 0usize);
-            for py in 0..h as usize {
-                for px in 0..w as usize {
-                    let r = [
-                        left + (px as f64 + 0.5) * upp,
-                        top + (py as f64 + 0.5) * upp,
-                    ];
-                    if ball.is_some_and(|c| (r[0] - c[0]).hypot(r[1] - c[1]) < 62.0) {
-                        continue;
-                    }
-                    // The pixel's footprint in picture pixels, with a margin.
-                    let x = [r[0] - 0.51 * upp, r[0] + 0.51 * upp];
-                    let y = [(r[1] - 0.51 * upp) / 1.2, (r[1] + 0.51 * upp) / 1.2];
-                    let outside = x[1] <= PAINTED.0[0]
-                        || x[0] >= PAINTED.1[0]
-                        || y[1] <= PAINTED.0[1]
-                        || y[0] >= PAINTED.1[1];
-                    if outside {
-                        border += 1;
-                        assert_eq!(
-                            pixel(&rgba, w, px, py),
-                            [0; 3],
-                            "{w}x{h} tick {tick} ({px}, {py}) = picture ({:.1}, {:.1})",
-                            r[0],
-                            r[1] / 1.2
-                        );
-                    } else {
-                        painted += usize::from(pixel(&rgba, w, px, py) != [0; 3]);
-                    }
-                }
-            }
+            let what = format!("{w}x{h} tick {tick}");
+            let (border, painted) = assert_black_outside_painted(&rgba, &frame, &u, reach, &what);
             assert!(
                 border > 100_000,
                 "{w}x{h} tick {tick}: {border} border pixels"
@@ -328,10 +260,7 @@ fn classic_extends_the_painted_edge_in_9_16() {
     let Some(gpu) = require_adapter() else { return };
     let mut pass = LnszoomPass::new(&gpu);
     let (w, h) = (180u32, 320u32);
-    let frame = Framing::new(w, h);
-    let v = view_transform(&frame);
-    let upp = f64::from(v.units_per_px);
-    let top = 120.0 - upp * f64::from(h) / 2.0;
+    let (_, top, upp) = frame_origin(&Framing::new(w, h));
     let row_of = |j: u32| (top + (f64::from(j) + 0.5) * upp) / 1.2;
     // Classic's cell column under output column i, and row 6's colour there.
     let picture = &lnszoom::data::data().picture;

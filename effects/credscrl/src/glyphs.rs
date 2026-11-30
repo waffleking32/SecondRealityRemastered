@@ -117,17 +117,7 @@ pub fn endscrl_atlas(scroller: &Scroller) -> srr_text::Atlas {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::OnceLock;
-
-    fn credits() -> &'static Credits {
-        static CREDITS: OnceLock<Credits> = OnceLock::new();
-        CREDITS.get_or_init(|| Credits::new().unwrap())
-    }
-
-    fn scroller() -> &'static Scroller {
-        static SCROLLER: OnceLock<Scroller> = OnceLock::new();
-        SCROLLER.get_or_init(|| Scroller::new().unwrap())
-    }
+    use crate::fixtures::{credits, scroller};
 
     fn near(got: f64, want: f64, tol: f64, what: &str) {
         assert!(

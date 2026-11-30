@@ -27,6 +27,8 @@ pub const PALETTE_ENTRIES: usize = 64;
 pub const SHIPPED_PALETTE_ENTRIES: [(u8, [u8; 3]); 3] =
     [(1, [10, 10, 10]), (2, [30, 30, 30]), (3, [63, 63, 63])];
 
+/// The panorama column of U2A's page: ALKU's last pan, U2A's view and PAM's.
+pub const U2A_COLUMN: usize = 320;
 /// U2A's page: 320 × 200.
 pub const PAGE_WIDTH: usize = 320;
 pub const PAGE_HEIGHT: usize = 200;

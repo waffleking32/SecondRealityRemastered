@@ -3,6 +3,7 @@ name = "logos"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 publish.workspace = true
 rust-version.workspace = true
 
@@ -14,6 +15,3 @@ srr-gpu.workspace = true
 srr-picture.workspace = true
 wgpu.workspace = true
 bytemuck.workspace = true
-
-[dev-dependencies]
-sha2.workspace = true

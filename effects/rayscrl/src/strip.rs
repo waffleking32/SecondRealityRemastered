@@ -3,7 +3,8 @@
 //! lists' direct pixels, and the reflections' fog shift.
 //!
 //! Not adapted from the port: the port draws the lists. The definition is
-//! the spec's, and was measured with a Python model of it.
+//! the spec's; [`fit`] recomputes the stored coefficients from the lists and
+//! `the_fit_is_stored_and_exact` checks them.
 
 use crate::data::{Data, WIDTH};
 use crate::scene::{CAM_L, Path, StripHit, camera_ray, strip_path};

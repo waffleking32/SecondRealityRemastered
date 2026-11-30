@@ -18,23 +18,13 @@ use bytemuck::{Pod, Zeroable};
 use landscape::LandscapeGpu;
 use landscape::gpu::LANDSCAPE_GROUP;
 use srr_core::Style;
-use srr_gpu::{COLOR_FORMAT, Gpu, Target};
+use srr_gpu::{COLOR_FORMAT, Gpu, Target, buffer_binding, texture_2d, texture_2d_array};
 use wgpu::util::DeviceExt;
 
 use crate::Data;
-use crate::reference::TEXT_LEVELS;
-use crate::text::{Block, HEIGHT, WIDTH};
+use crate::text::{BAND_TOP_LINE, Block, HEIGHT, LINE_UNITS, TEXT_LEVELS, WIDTH};
 use crate::timeline::AlkuState;
 
-/// Maps the original screen, u ∈ [0, 320) and v ∈ [−30, 210) (lines 0–399),
-/// onto a whole 320 × 400 target: one target pixel per original pixel. On a
-/// 320 × 200 target one pixel is one row of U2A's page, which holds band row 0
-/// in its row 25.
-pub const ORIGINAL_GRID: [f32; 4] = [2.0 / 320.0, -2.0 / 240.0, -1.0, 0.75];
-
-/// Screen line l's v (spec §4.1): v = 0.6·(l − 50).
-const LINE_UNITS: f32 = 0.6;
-const BAND_TOP_LINE: i32 = 50;
 /// The coverage target's format.
 const COVERAGE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
 
@@ -121,7 +111,10 @@ fn glyph_instances(data: &Data) -> (Vec<GlyphInstance>, [std::ops::Range<u32>; 7
         for g in &data.glyphs[i] {
             let cell = atlas.cells[usize::from(g.ch)]
                 .unwrap_or_else(|| panic!("glyph {:#04x} has no atlas cell", g.ch));
-            let ink = [g.x as f32, LINE_UNITS * (g.line - BAND_TOP_LINE) as f32];
+            let ink = [
+                g.x as f32,
+                LINE_UNITS * (g.line - BAND_TOP_LINE as i32) as f32,
+            ];
             let [x, y, w, h] = cell.rect.map(|v| v as f32);
             all.push(GlyphInstance {
                 quad: [
@@ -181,11 +174,7 @@ pub struct AlkuPass {
 fn coverage_texture(gpu: &Gpu, (w, h): (u32, u32)) -> wgpu::Texture {
     gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("alku coverage"),
-        size: wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
+        size: srr_gpu::extent(w, h),
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -202,14 +191,12 @@ fn coverage_bind(
     layout: &wgpu::BindGroupLayout,
     view: &wgpu::TextureView,
 ) -> wgpu::BindGroup {
-    gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("alku coverage"),
+    srr_gpu::bind_group(
+        &gpu.device,
+        "alku coverage",
         layout,
-        entries: &[wgpu::BindGroupEntry {
-            binding: 0,
-            resource: wgpu::BindingResource::TextureView(view),
-        }],
-    })
+        &[wgpu::BindingResource::TextureView(view)],
+    )
 }
 
 /// The composite's group for the coverage target.
@@ -222,39 +209,25 @@ impl AlkuPass {
         let landscape = LandscapeGpu::new(gpu, &data.panorama, &data.canvas);
         let [t1, t2, t3] = TEXT_LEVELS;
         let source = landscape::shader(&format!(
-            "const ALKU_T1: i32 = {t1};\nconst ALKU_T2: i32 = {t2};\nconst ALKU_T3: i32 = {t3};\n{}",
+            "const ALKU_SCREEN_W: i32 = {WIDTH};\nconst ALKU_SCREEN_H: i32 = {HEIGHT};\n\
+             const ALKU_BAND_TOP: i32 = {BAND_TOP_LINE};\nconst ALKU_LINE_UNITS: f32 = {LINE_UNITS:?};\n\
+             const ALKU_T1: i32 = {t1};\nconst ALKU_T2: i32 = {t2};\nconst ALKU_T3: i32 = {t3};\n{}",
             include_str!("alku.wgsl")
         ));
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("alku"),
             source: wgpu::ShaderSource::Wgsl(source.into()),
         });
-        let params = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("alku params"),
-            size: std::mem::size_of::<Params>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let params =
+            srr_gpu::uniform_buffer(gpu, "alku params", std::mem::size_of::<Params>() as u64);
 
         let bytes: Vec<u8> = data.masks.concat();
         assert_eq!(bytes.len(), WIDTH * HEIGHT * data.masks.len(), "mask sizes");
-        let masks = device.create_texture_with_data(
-            &gpu.queue,
-            &wgpu::TextureDescriptor {
-                label: Some("alku masks"),
-                size: wgpu::Extent3d {
-                    width: WIDTH as u32,
-                    height: HEIGHT as u32,
-                    depth_or_array_layers: data.masks.len() as u32,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::R8Uint,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                view_formats: &[],
-            },
-            wgpu::util::TextureDataOrder::LayerMajor,
+        let masks = srr_gpu::texture_with_data(
+            gpu,
+            "alku masks",
+            wgpu::TextureFormat::R8Uint,
+            (WIDTH as u32, HEIGHT as u32, data.masks.len() as u32),
             &bytes,
         );
         let masks_view = masks.create_view(&wgpu::TextureViewDescriptor {
@@ -262,31 +235,15 @@ impl AlkuPass {
             ..Default::default()
         });
 
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("alku"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Uint,
-                        view_dimension: wgpu::TextureViewDimension::D2Array,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
+        let layout = srr_gpu::bind_group_layout(
+            device,
+            "alku",
+            wgpu::ShaderStages::FRAGMENT,
+            &[
+                buffer_binding(wgpu::BufferBindingType::Uniform),
+                texture_2d_array(wgpu::TextureSampleType::Uint),
             ],
-        });
+        );
         let bind = srr_gpu::bind_group(
             device,
             "alku",
@@ -296,20 +253,14 @@ impl AlkuPass {
                 wgpu::BindingResource::TextureView(&masks_view),
             ],
         );
-        assert_eq!(LANDSCAPE_GROUP, 1, "alku's group 0, the landscape's 1");
-        let coverage_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("alku coverage"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            }],
-        });
+        let coverage_layout = srr_gpu::bind_group_layout(
+            device,
+            "alku coverage",
+            wgpu::ShaderStages::FRAGMENT,
+            &[texture_2d(wgpu::TextureSampleType::Float {
+                filterable: false,
+            })],
+        );
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("alku"),
             bind_group_layouts: &[
@@ -356,8 +307,16 @@ impl AlkuPass {
         }
     }
 
-    /// Makes the coverage target `size`, if it is not already.
-    fn ensure_coverage(&mut self, gpu: &Gpu, size: (u32, u32)) -> &Coverage {
+    /// Records the glyph pass: `block`'s glyphs into the coverage target of
+    /// `size` (made anew when the size changed), cleared to 0; returns that
+    /// target. The uniforms (the xform) must already be written.
+    fn glyph_coverage(
+        &mut self,
+        gpu: &Gpu,
+        enc: &mut wgpu::CommandEncoder,
+        size: (u32, u32),
+        block: Block,
+    ) -> &Coverage {
         if self.coverage.as_ref().is_none_or(|c| c.size != size) {
             let texture = coverage_texture(gpu, size);
             let view = texture.create_view(&Default::default());
@@ -369,37 +328,14 @@ impl AlkuPass {
                 bind,
             });
         }
-        self.coverage.as_ref().expect("just made")
-    }
-
-    /// Records the glyph pass: `block`'s glyphs into the coverage target,
-    /// cleared to 0. The uniforms (the xform) must already be written.
-    fn record_glyphs(
-        &self,
-        enc: &mut wgpu::CommandEncoder,
-        view: &wgpu::TextureView,
-        block: Block,
-    ) {
-        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("alku glyphs"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
+        let coverage = self.coverage.as_ref().expect("just made");
+        // The target is `R16Float`: clearing to black stores 0.
+        let mut pass = srr_gpu::clear_pass(enc, "alku glyphs", &coverage.view);
         pass.set_pipeline(&self.glyph_pipeline);
         pass.set_bind_group(0, &self.glyph_bind, &[]);
         pass.set_vertex_buffer(0, self.instances.slice(..));
         pass.draw(0..4, self.ranges[block.index()].clone());
+        coverage
     }
 
     /// Smooth's coverage α at `state` in a `size` frame through `xform`, read
@@ -419,21 +355,15 @@ impl AlkuPass {
         let p = Params::new(state, xform, size, Style::Smooth);
         gpu.queue
             .write_buffer(&self.params, 0, bytemuck::bytes_of(&p));
-        self.ensure_coverage(gpu, size);
-        let coverage = self.coverage.as_ref().expect("made");
-        let mut enc = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("alku coverage"),
-            });
-        self.record_glyphs(&mut enc, &coverage.view, block);
-        gpu.queue.submit([enc.finish()]);
-        srr_gpu::read_f16(gpu, &coverage.texture, 0).2
+        let texture = gpu.submit("alku coverage", |enc| {
+            self.glyph_coverage(gpu, enc, size, block).texture.clone()
+        });
+        srr_gpu::read_f16(gpu, &texture, 0).2
     }
 
     /// Draws `state` over the whole of `target.view` (single-sample), with
     /// `xform` from reference units to NDC ([`landscape::band_transform`] or
-    /// [`ORIGINAL_GRID`]). A target with no pixels records
+    /// [`landscape::FULL_GRID`]). A target with no pixels records
     /// nothing.
     ///
     /// The uniforms are written with the queue, so draw at most once per
@@ -466,9 +396,7 @@ impl AlkuPass {
             self.landscape.set_clock(gpu, clock);
         }
         if let Some((block, _)) = text {
-            self.ensure_coverage(gpu, size);
-            let coverage = self.coverage.as_ref().expect("made");
-            self.record_glyphs(enc, &coverage.view, block);
+            self.glyph_coverage(gpu, enc, size, block);
         }
         let coverage_bind = match (&text, &self.coverage) {
             (Some(_), Some(c)) => &c.bind,
@@ -502,57 +430,25 @@ fn glyph_pipeline(
 ) -> (wgpu::RenderPipeline, wgpu::BindGroup) {
     let device = &gpu.device;
     let atlas = &data.atlas;
-    let texture = device.create_texture_with_data(
-        &gpu.queue,
-        &wgpu::TextureDescriptor {
-            label: Some("alku atlas"),
-            size: wgpu::Extent3d {
-                width: atlas.width,
-                height: atlas.height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::R16Float,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        },
-        wgpu::util::TextureDataOrder::LayerMajor,
+    let texture = srr_gpu::texture_with_data(
+        gpu,
+        "alku atlas",
+        wgpu::TextureFormat::R16Float,
+        (atlas.width, atlas.height, 1),
         bytemuck::cast_slice(&atlas.texels),
     );
     let view = texture.create_view(&Default::default());
-    let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("alku glyphs"),
-        entries: &[
-            wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 1,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 2,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                count: None,
-            },
+    // The vertex stage reads the uniforms, the fragment stage the atlas.
+    let layout = srr_gpu::bind_group_layout(
+        device,
+        "alku glyphs",
+        wgpu::ShaderStages::VERTEX_FRAGMENT,
+        &[
+            buffer_binding(wgpu::BufferBindingType::Uniform),
+            texture_2d(wgpu::TextureSampleType::Float { filterable: true }),
+            wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
         ],
-    });
+    );
     let bind = srr_gpu::bind_group(
         device,
         "alku glyphs",
@@ -619,18 +515,19 @@ fn glyph_pipeline(
 mod tests {
     use super::*;
     use crate::timeline;
+    use landscape::FULL_GRID;
 
     /// On the original grid every pixel centre lands inside its own line and
     /// column, with the margins the shader's floors need: l
     /// is the target row + ½, Y the band row + ¼ or ¾, u the column + ½.
     #[test]
     fn the_original_grid_lands_on_whole_lines() {
-        let [sx, sy, ox, oy] = ORIGINAL_GRID;
+        let [sx, sy, ox, oy] = FULL_GRID;
         let (w, h) = (WIDTH as f32, HEIGHT as f32);
         for r in 0..HEIGHT {
             let ndc_y = 1.0 - (r as f32 + 0.5) / h * 2.0;
             let v = (ndc_y - oy) / sy;
-            let l = v / 0.6 + 50.0;
+            let l = v / LINE_UNITS + BAND_TOP_LINE as f32;
             assert!((l - (r as f32 + 0.5)).abs() < 0.01, "line {r}: {l}");
             let y = v / 1.2;
             let want = (r as f32 - 50.0) / 2.0 + 0.25;
@@ -661,7 +558,7 @@ mod tests {
             let xform = landscape::band_transform(&srr_core::Framing::new(w, h));
             assert!(isotropic(xform, (w, h)), "{w}x{h}");
         }
-        assert!(!isotropic(ORIGINAL_GRID, (320, 400)));
+        assert!(!isotropic(FULL_GRID, (320, 400)));
     }
 
     /// Each glyph's quad is its padded atlas cell about its ink: the ink
@@ -678,7 +575,7 @@ mod tests {
                 let width = data.strip.width(g.ch) as f32;
                 let ink = [
                     g.x as f32,
-                    LINE_UNITS * (g.line - BAND_TOP_LINE) as f32,
+                    LINE_UNITS * (g.line - BAND_TOP_LINE as i32) as f32,
                     width,
                     LINE_UNITS * crate::font::CONVERTED_ROWS as f32,
                 ];
@@ -700,21 +597,21 @@ mod tests {
     fn the_params_carry_classics_whole_values() {
         let card = Params::new(
             &timeline::at(1500.0, Style::Classic),
-            ORIGINAL_GRID,
+            FULL_GRID,
             (320, 400),
             Style::Classic,
         );
         assert_eq!(card.state, [CARD, 0, 64, 0]);
         let held = Params::new(
             &timeline::at(1300.0, Style::Classic),
-            ORIGINAL_GRID,
+            FULL_GRID,
             (320, 400),
             Style::Classic,
         );
         assert_eq!(held.state, [CARD, 0, 63, 0]);
         let land = Params::new(
             &timeline::at(3426.0, Style::Classic),
-            ORIGINAL_GRID,
+            FULL_GRID,
             (320, 400),
             Style::Classic,
         );
@@ -723,7 +620,7 @@ mod tests {
         // misc.z is smooth's canvas lod (classic does not read it): a unit a
         // pixel is level 0 of the 1× canvas.
         assert_eq!(land.misc, [320.0, 400.0, 0.0, 0.0]);
-        let black = Params::new(&AlkuState::Black, ORIGINAL_GRID, (320, 400), Style::Smooth);
+        let black = Params::new(&AlkuState::Black, FULL_GRID, (320, 400), Style::Smooth);
         assert_eq!((black.state[0], black.misc[3]), (BLACK, 1.0));
     }
 }

@@ -4,6 +4,8 @@
 //!
 //! Items are indices into `registry::EFFECTS`, the menu's order (the demo's, then DDSTARS).
 
+use remastered::registry::EFFECTS;
+
 use crate::menu::MenuState;
 
 /// The player's state.
@@ -50,17 +52,17 @@ impl Flow {
         }
     }
 
-    fn menu_at(&mut self, selected: usize, len: usize) -> Command {
-        let mut state = MenuState::new(len);
-        state.selected = selected.min(len.saturating_sub(1));
+    fn menu_at(&mut self, selected: usize) -> Command {
+        let mut state = MenuState::new(EFFECTS.len());
+        state.selected = selected.min(EFFECTS.len() - 1);
         *self = Flow::Menu(state);
         Command::ShowMenu
     }
 
     /// ESC: while playing, the menu with the part on screen selected; in the menu, quit.
-    pub fn escape(&mut self, len: usize) -> Command {
+    pub fn escape(&mut self) -> Command {
         match *self {
-            Flow::Playing { on, .. } => self.menu_at(on, len),
+            Flow::Playing { on, .. } => self.menu_at(on),
             Flow::Menu(_) | Flow::Quit => {
                 *self = Flow::Quit;
                 Command::Quit
@@ -90,11 +92,11 @@ impl Flow {
 
     /// The run's last part ended. A demo run shows the menu with the item it started from
     /// selected (Enter plays it again); a `--part` run holds its last frame.
-    pub fn ended(&mut self, len: usize) -> Command {
+    pub fn ended(&mut self) -> Command {
         match *self {
             Flow::Playing {
                 from, alone: false, ..
-            } => self.menu_at(from, len),
+            } => self.menu_at(from),
             Flow::Playing { alone: true, .. } | Flow::Menu(_) | Flow::Quit => Command::Stay,
         }
     }
@@ -118,7 +120,7 @@ impl Flow {
 mod tests {
     use super::*;
 
-    const LEN: usize = 20;
+    const LEN: usize = EFFECTS.len();
 
     fn menu(selected: usize) -> Flow {
         let mut state = MenuState::new(LEN);
@@ -131,20 +133,20 @@ mod tests {
         let mut f = Flow::demo(0);
         f.part_changed(1);
         f.part_changed(2);
-        assert_eq!(f.escape(LEN), Command::ShowMenu);
+        assert_eq!(f.escape(), Command::ShowMenu);
         assert_eq!(f, menu(2));
         let mut f = Flow::part(7);
-        assert_eq!(f.escape(LEN), Command::ShowMenu);
+        assert_eq!(f.escape(), Command::ShowMenu);
         assert_eq!(f, menu(7));
     }
 
     #[test]
     fn esc_twice_quits() {
         let mut f = Flow::demo(0);
-        assert_eq!(f.escape(LEN), Command::ShowMenu);
-        assert_eq!(f.escape(LEN), Command::Quit);
+        assert_eq!(f.escape(), Command::ShowMenu);
+        assert_eq!(f.escape(), Command::Quit);
         assert_eq!(f, Flow::Quit);
-        assert_eq!(f.escape(LEN), Command::Quit);
+        assert_eq!(f.escape(), Command::Quit);
     }
 
     #[test]
@@ -191,24 +193,24 @@ mod tests {
     fn the_end_of_the_demo_shows_the_menu_on_where_the_run_started() {
         let mut f = Flow::demo(0);
         f.part_changed(18);
-        assert_eq!(f.ended(LEN), Command::ShowMenu);
+        assert_eq!(f.ended(), Command::ShowMenu);
         assert_eq!(f, menu(0));
         let mut f = Flow::demo(LEN - 1);
-        assert_eq!(f.ended(LEN), Command::ShowMenu);
+        assert_eq!(f.ended(), Command::ShowMenu);
         assert_eq!(f, menu(LEN - 1));
         // Then Enter plays the same run again, and ESC quits.
         assert_eq!(f.enter(), Command::Play { from: LEN - 1 });
         let mut f = menu(0);
-        assert_eq!(f.escape(LEN), Command::Quit);
+        assert_eq!(f.escape(), Command::Quit);
     }
 
     #[test]
     fn the_end_of_a_single_part_holds_it() {
         let mut f = Flow::part(3);
-        assert_eq!(f.ended(LEN), Command::Stay);
+        assert_eq!(f.ended(), Command::Stay);
         assert_eq!(f, Flow::part(3));
         let mut f = menu(2);
-        assert_eq!(f.ended(LEN), Command::Stay);
+        assert_eq!(f.ended(), Command::Stay);
         assert_eq!(f, menu(2));
     }
 
@@ -226,7 +228,7 @@ mod tests {
             on: 99,
             alone: false,
         };
-        f.escape(LEN);
+        f.escape();
         assert_eq!(f, menu(LEN - 1));
     }
 }

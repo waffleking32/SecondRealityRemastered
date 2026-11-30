@@ -1,6 +1,6 @@
 // The VISU object pass (U2E spec §4.8, U2A spec §4.8).
-// `NEAR`, `LAYER_NUDGE`, `TOP_ROW`, `ROW` and `decode6` are prepended by
-// `visu::objects::with_wgsl`.
+// `NEAR`, `LAYER_NUDGE`, `LIGHT`, `F_GOURAUD`, `F_SHADE32`, `TOP_ROW`, `ROW`, `decode6` and
+// `add6` are prepended by `visu::objects::with_wgsl`.
 //
 // 1. Classic: camera-space vertices projected with the original's multipliers,
 //    u = x', v = 1.2 (y' - 25), clip = (xform (u, v)) Z with z = Z - 512 and w = Z
@@ -24,15 +24,6 @@ struct ObjectParams {
 // The palette, 6-bit units in rgb.
 @group(0) @binding(1) var<uniform> pal: array<vec4<f32>, 256>;
 
-const F_GOURAUD: u32 = 0x1000u;
-const F_SHADE32: u32 = 0x0C00u;
-// `newlight` (ADRAW.ASM:46-72) in 1.14 units, fixed in camera space.
-const LIGHT: vec3<f32> = vec3<f32>(12118.0, 10603.0, 3030.0);
-// Smooth's add: every colour, in display units.
-fn add6(c: vec3<f32>) -> vec3<f32> {
-    return min(vec3<f32>(63.0), c + params.misc.x);
-}
-
 // ---------------------------------------------------------------------------------------------
 // The objects
 
@@ -51,7 +42,7 @@ struct ClassicOut {
     @location(2) @interpolate(flat) face: vec4<u32>,
 }
 
-// The projection of spec §4.1, kept homogeneous so that Z <= 0 needs no divide:
+// The projection of U2E spec §4.1, kept homogeneous so that Z <= 0 needs no divide:
 // clip.xy = (xform (u, v)) Z.
 fn project(p: vec3<f32>) -> vec4<f32> {
     let ux = params.proj.x * p.x + params.proj.z * p.z;
@@ -103,7 +94,7 @@ fn vs_smooth(in: VertexIn) -> SmoothOut {
     return out;
 }
 
-// The original's light in float (spec §4.6): b = 128 + n.L / 2^21 in [0, 255], then b / 2^k,
+// The original's light in float (U2E spec §4.6): b = 128 + n.L / 2^21 in [0, 255], then b / 2^k,
 // k = 5, 4, 3 by the shade bits, in [1, 30]; 1 with none.
 fn shade(n: vec3<f32>, flags: u32) -> f32 {
     let bits = flags & F_SHADE32;
@@ -129,5 +120,5 @@ fn fs_smooth(in: SmoothOut) -> @location(0) vec4<f32> {
     let i1 = min(i0 + 1.0, end);
     let a = pal[(base + u32(i0)) & 255u].rgb;
     let b = pal[(base + u32(i1)) & 255u].rgb;
-    return decode6(add6(mix(a, b, s - i0)));
+    return decode6(add6(mix(a, b, s - i0), params.misc.x));
 }

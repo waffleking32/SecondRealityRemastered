@@ -3,8 +3,7 @@
 //!
 //! The landscape pass is full screen. It takes each output pixel's centre to
 //! reference units (u, v) through the inverse of `xform`
-//! ([`landscape::band_transform`], equal to visu's `view_transform`, or a
-//! grid), and (u, v) to panorama position (u + 320, v/1.2): page row Y
+//! ([`landscape::band_transform`] or a grid), and (u, v) to panorama position (u + 320, v/1.2): page row Y
 //! (v = 1.2·(Y − 25)) is band row Y − 25. It samples through `landscape::WGSL`
 //! with [`LandscapeGpu`]'s bind group at [`LANDSCAPE_GROUP`], with ALKU's
 //! pixel rules, so ALKU's last frame and U2A's first match.
@@ -44,7 +43,7 @@
 use landscape::gpu::LANDSCAPE_GROUP;
 use landscape::{LandscapeGpu, Panorama};
 use srr_core::Style;
-use srr_gpu::{COLOR_FORMAT, DEPTH_FORMAT, Gpu, SAMPLES, Target};
+use srr_gpu::{COLOR_FORMAT, DEPTH_FORMAT, Gpu, SAMPLES, Target, buffer_binding};
 use visu::coplanar::Layers;
 use visu::fixed::{DrawConfig, OrderHacks};
 use visu::objects::{ObjectPass, ObjectUniforms};
@@ -53,12 +52,7 @@ use visu::scene::Scene;
 
 use crate::timeline::{Phase, Timeline, U2aState};
 
-pub use visu::objects::{ORIGINAL_GRID, view_transform};
-
-/// Maps the original's whole screen, u ∈ [0, 320) and v ∈ [−30, 210)
-/// (rows 0–199, v = 1.2·(row − 25)), onto a 320 × 200 target: one target
-/// pixel per original pixel.
-pub const FULL_GRID: [f32; 4] = [2.0 / 320.0, -2.0 / 240.0, -1.0, 0.75];
+pub use visu::objects::ORIGINAL_GRID;
 
 /// The uniform block (`u2a.wgsl`'s `U`): xform, then width, height, the
 /// canvas's level of detail and one unused float.
@@ -72,7 +66,7 @@ pub struct Frame<'a> {
     pub poses: &'a dyn PoseSource,
     pub state: &'a U2aState,
     /// Reference units to NDC: [`landscape::band_transform`],
-    /// [`ORIGINAL_GRID`] or [`FULL_GRID`].
+    /// [`ORIGINAL_GRID`] or [`landscape::FULL_GRID`].
     pub xform: [f32; 4],
 }
 
@@ -108,33 +102,14 @@ impl U2aPass {
             label: Some("u2a"),
             source: wgpu::ShaderSource::Wgsl(source.into()),
         });
-        let params = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("u2a params"),
-            size: PARAMS_BYTES,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("u2a"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            }],
-        });
-        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("u2a"),
-            layout: &layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: params.as_entire_binding(),
-            }],
-        });
+        let params = srr_gpu::uniform_buffer(gpu, "u2a params", PARAMS_BYTES);
+        let layout = srr_gpu::bind_group_layout(
+            device,
+            "u2a",
+            wgpu::ShaderStages::FRAGMENT,
+            &[buffer_binding(wgpu::BufferBindingType::Uniform)],
+        );
+        let bind = srr_gpu::bind_group(device, "u2a", &layout, &[params.as_entire_binding()]);
         assert_eq!(LANDSCAPE_GROUP, 1, "u2a's group 0, the landscape's 1");
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("u2a"),
@@ -229,7 +204,7 @@ impl U2aPass {
     }
 
     /// Draws `state` into `target` through `xform` (reference units to NDC:
-    /// [`landscape::band_transform`], [`ORIGINAL_GRID`] or [`FULL_GRID`]),
+    /// [`landscape::band_transform`], [`ORIGINAL_GRID`] or [`landscape::FULL_GRID`]),
     /// with `tl`'s poses (the stream and the lead-ins). The target may have 1
     /// or [`SAMPLES`] samples; classic draws into its 1-sample `view`, smooth
     /// into `msaa_view` (resolved into `view`) or `view`. A target with no
@@ -257,7 +232,7 @@ impl U2aPass {
 
     /// Replaces the palette the objects read (6-bit entries); [`U2aPass::new`]
     /// sets the merged palette. For tests (an index palette names each
-    /// pixel's entry).
+    /// pixel's entry). It uploads at once: U2A draws no fade through it.
     #[doc(hidden)]
     pub fn set_object_palette(&self, gpu: &Gpu, palette: &[[u8; 3]; 256]) {
         self.objects.set_palette(gpu, palette);
@@ -434,13 +409,11 @@ impl U2aPass {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     /// On the full grid every pixel centre is its page pixel's centre:
     /// u = x + ½, and v/1.2 = (row − 25) + ½, so band row = page row − 25.
     #[test]
     fn the_full_grid_is_the_page() {
-        let [sx, sy, ox, oy] = FULL_GRID;
+        let [sx, sy, ox, oy] = landscape::FULL_GRID;
         for r in 0..200 {
             let ndc_y = 1.0 - (r as f32 + 0.5) / 200.0 * 2.0;
             let y = (ndc_y - oy) / sy / 1.2;

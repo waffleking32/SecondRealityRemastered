@@ -18,17 +18,17 @@ use visu::rotation::{det, from_quat, gram_schmidt, slerp, to_quat};
 pub enum Set {
     /// The stream's on flags and the replay's poses.
     Stream,
-    /// The extended set ([`Extended::pose`]).
+    /// The extended set ([`Extended`]'s poses, spec §4.4).
     Extended,
 }
 
 /// How much wider than the exporter's 320 units a shape may be and still
 /// draw the stream set: near-16:9 shapes such as 1366 × 768 or
 /// 1920 × 1079 show at most a sliver beyond the on flags' frame.
-pub const STREAM_WIDTH_SLACK: f64 = 1.02;
+const STREAM_WIDTH_SLACK: f64 = 1.02;
 
 /// [`Set::Stream`] when the shape's `fit_inside(320, 180)` extent lies within
-/// the exporter's 320 × 240 units, its width within [`STREAM_WIDTH_SLACK`],
+/// the exporter's 320 × 240 units, its width within `STREAM_WIDTH_SLACK`,
 /// else [`Set::Extended`].
 pub fn set_for(frame: &Framing) -> Set {
     let (width, height) = frame.fit_inside(320.0, 180.0);
@@ -41,7 +41,7 @@ pub fn set_for(frame: &Framing) -> Set {
 
 /// How an instance moves while the stream has it on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
+enum Kind {
     /// `r0` never changes while on (the camera, instance 0, is also `Static`).
     Static,
     /// Moves within one span and holds its end poses outside it.
@@ -51,19 +51,19 @@ pub enum Kind {
 }
 
 /// `BuildingH` and `fcirto01`.
-pub const HOLD: [usize; 2] = [2, 57];
+const HOLD: [usize; 2] = [2, 57];
 /// `s01` and the three `Car02`s.
-pub const VEHICLES: [usize; 4] = [28, 35, 51, 52];
+const VEHICLES: [usize; 4] = [28, 35, 51, 52];
 /// The longest gap a bridge spans, in states.
-pub const MAX_GAP: u32 = 160;
+const MAX_GAP: u32 = 160;
 /// The bridged states that would enter the exporter's frame, as `(instance,
-/// first, last)`. Spec §4.4 lists the Python model's 17, whose rotation is an
-/// entrywise lerp, at whole states only. With the spec's slerp, `s01` also
+/// first, last)`. Spec §4.4's table lists 17, computed offline with an
+/// entrywise-lerped rotation at whole states only. With the spec's slerp, `s01` also
 /// enters it at 1634, one state before it reappears. The quarter states are
 /// checked too with the interpolated camera: a hit between two whole
 /// states excludes both where they are off the stream, which adds `s01`'s
 /// 790 and 1499 and instance 51's 1288 and 1344.
-pub const EXCLUDED: [(usize, u32, u32); 8] = [
+const EXCLUDED: [(usize, u32, u32); 8] = [
     (28, 648, 648),
     (28, 790, 792),
     (28, 1_498, 1_499),
@@ -77,7 +77,7 @@ pub const EXCLUDED: [(usize, u32, u32); 8] = [
 /// The kind of every instance (the camera included, as `Static`). Panics
 /// unless the instances whose `r0` changes while on are exactly [`HOLD`] and
 /// [`VEHICLES`].
-pub fn classify(replay: &Replay) -> Vec<Kind> {
+fn classify(replay: &Replay) -> Vec<Kind> {
     let count = replay.r0[0].len();
     let mut moving = Vec::new();
     let kinds = (0..count)
@@ -283,43 +283,34 @@ impl Extended {
         &self.replay
     }
 
-    /// Every instance's [`Kind`].
-    pub fn kinds(&self) -> &[Kind] {
-        &self.kinds
-    }
-
-    /// The instance's on spans, inclusive, over states 1..=1801.
-    pub fn spans(&self, instance: usize) -> &[(u32, u32)] {
-        &self.spans[instance]
-    }
-
     /// The stream's own set over the same replay.
     pub fn stream(&self) -> Stream<'_> {
         Stream(&self.replay)
     }
 
-    fn clamp(&self, s: f64) -> (u32, f64) {
-        let s = s.clamp(0.0, f64::from(self.replay.last_state()));
-        let n = s.floor();
-        (n as u32, s - n)
+    /// The whole state of `s`, clamped to the replay's states.
+    fn whole(&self, s: f64) -> u32 {
+        s.clamp(0.0, f64::from(self.replay.last_state())).floor() as u32
     }
 
     fn at(&self, instance: usize, n: u32) -> Pose {
         Pose::from_mat(&self.replay.r0[n as usize][instance])
     }
+}
 
-    /// A bridge's curve at `s` within its gap's ends, whatever the
-    /// exclusions.
-    pub fn bridge_at(&self, instance: usize, s: f64) -> Option<Pose> {
-        self.bridges[instance]
-            .iter()
-            .find(|bridge| (f64::from(bridge.a)..=f64::from(bridge.b)).contains(&s))
-            .map(|bridge| bridge.at(s))
+/// The extended set as a pose source, with the replay's camera.
+impl PoseSource for Extended {
+    fn camera(&self, s: f64) -> CameraPose {
+        camera_at(&self.replay, s)
+    }
+
+    fn camera_int(&self, n: u32) -> Mat {
+        self.replay.cam[n as usize]
     }
 
     /// The extended set's pose of `instance` at `s` (spec §4.4).
-    pub fn pose(&self, instance: usize, s: f64) -> Option<Pose> {
-        let (n, _) = self.clamp(s);
+    fn pose(&self, instance: usize, s: f64) -> Option<Pose> {
+        let n = self.whole(s);
         match self.kinds[instance] {
             Kind::Static => self.statics[instance],
             Kind::Hold => {
@@ -339,39 +330,19 @@ impl Extended {
                 self.bridges[instance]
                     .iter()
                     .find(|bridge| bridge.a < n && n < bridge.b && !bridge.excluded.contains(&n))
-                    .map(|bridge| bridge.at(s.clamp(0.0, f64::from(self.replay.last_state()))))
+                    .map(|bridge| bridge.at(s))
             }
         }
     }
 
     /// The integer pose at whole state `n`: the replay's `r0` where the
-    /// stream has the instance on, elsewhere the rounded [`Extended::pose`].
-    pub fn pose_int(&self, instance: usize, n: u32) -> Option<Mat> {
+    /// stream has the instance on, elsewhere the rounded float pose.
+    fn pose_int(&self, instance: usize, n: u32) -> Option<Mat> {
         if self.stream().on(instance, n) {
             Some(self.replay.r0[n as usize][instance])
         } else {
             self.pose(instance, f64::from(n)).map(|pose| pose.round())
         }
-    }
-}
-
-/// The extended set as a pose source: [`Extended::pose`] and
-/// [`Extended::pose_int`], the replay's camera.
-impl PoseSource for Extended {
-    fn camera(&self, s: f64) -> CameraPose {
-        camera_at(&self.replay, s)
-    }
-
-    fn camera_int(&self, n: u32) -> Mat {
-        self.replay.cam[n as usize]
-    }
-
-    fn pose(&self, instance: usize, s: f64) -> Option<Pose> {
-        Extended::pose(self, instance, s)
-    }
-
-    fn pose_int(&self, instance: usize, n: u32) -> Option<Mat> {
-        Extended::pose_int(self, instance, n)
     }
 }
 
@@ -388,6 +359,7 @@ pub fn with_source<R>(ext: &Extended, set: Set, f: impl FnOnce(&dyn PoseSource) 
 mod tests {
     use super::*;
     use crate::scene::load;
+    use visu::coplanar::{Planar, planar};
     use visu::scene::{NO_OBJECT, Scene};
 
     fn build() -> (Scene, Replay) {
@@ -415,15 +387,24 @@ mod tests {
         );
 
         let ext = Extended::new(replay.clone());
-        assert_eq!(ext.spans(28), [(14, 647), (793, 1_497), (1_635, 1_762)]);
-        assert_eq!(ext.spans(2), [(602, 720)]);
-        assert_eq!(ext.spans(57), [(167, 242)]);
-        assert_eq!(ext.spans(35), [(191, 228), (1_353, 1_450)]);
-        assert_eq!(ext.spans(51), [(177, 216), (1_271, 1_286), (1_345, 1_415)]);
+        assert_eq!(ext.spans[28], [(14, 647), (793, 1_497), (1_635, 1_762)]);
+        assert_eq!(ext.spans[2], [(602, 720)]);
+        assert_eq!(ext.spans[57], [(167, 242)]);
+        assert_eq!(ext.spans[35], [(191, 228), (1_353, 1_450)]);
+        assert_eq!(ext.spans[51], [(177, 216), (1_271, 1_286), (1_345, 1_415)]);
         assert_eq!(
-            ext.spans(52),
+            ext.spans[52],
             [(596, 642), (1_051, 1_083), (1_092, 1_096), (1_101, 1_105)]
         );
+    }
+
+    /// A bridge's curve at `s` within its gap's ends, whatever the
+    /// exclusions.
+    fn bridge_at(ext: &Extended, instance: usize, s: f64) -> Option<Pose> {
+        ext.bridges[instance]
+            .iter()
+            .find(|bridge| (f64::from(bridge.a)..=f64::from(bridge.b)).contains(&s))
+            .map(|bridge| bridge.at(s))
     }
 
     #[test]
@@ -465,7 +446,7 @@ mod tests {
             (51, 1_286.0),
             (51, 1_345.0),
         ] {
-            let (end, exact) = (ext.bridge_at(i, s).unwrap(), ext.pose(i, s).unwrap());
+            let (end, exact) = (bridge_at(&ext, i, s).unwrap(), ext.pose(i, s).unwrap());
             assert!(
                 (0..3).all(|k| (end.t[k] - exact.t[k]).abs() < 1e-9),
                 "{i} at {s}"
@@ -477,8 +458,8 @@ mod tests {
         }
         // One state into the gap moves about as far as s01's end speeds
         // (352 and 182 units a state).
-        assert!(near(ext.bridge_at(28, 648.0), ext.pose(28, 647.0)) < 400.0);
-        assert!(near(ext.bridge_at(28, 792.0), ext.pose(28, 793.0)) < 400.0);
+        assert!(near(bridge_at(&ext, 28, 648.0), ext.pose(28, 647.0)) < 400.0);
+        assert!(near(bridge_at(&ext, 28, 792.0), ext.pose(28, 793.0)) < 400.0);
         // Mid-bridge, s01's rotation stays mirrored and orthonormal.
         let mid = ext.pose(28, 720.0).unwrap();
         assert!((visu::rotation::det(&mid.m) + 1.0).abs() < 1e-9);
@@ -495,7 +476,7 @@ mod tests {
         }
         assert_eq!(ext.pose(0, 10.0), None);
         for i in 1..58 {
-            if ext.kinds()[i] == Kind::Static {
+            if ext.kinds[i] == Kind::Static {
                 assert!(ext.pose(i, 1.0).is_some(), "static instance {i} is present");
             }
         }
@@ -543,10 +524,7 @@ mod tests {
     /// The interpolated camera at `s` (spec §4.3): `X = r·(w − p)`.
     fn sub_view(replay: &Replay, s: f64) -> View {
         let pose = camera_at(replay, s);
-        Box::new(move |w| {
-            let d: [f64; 3] = std::array::from_fn(|j| w[j] - pose.p[j]);
-            std::array::from_fn(|r| (0..3).map(|j| pose.r[r * 3 + j] * d[j]).sum())
-        })
+        Box::new(move |w| pose.view(w))
     }
 
     /// The vertices of `instance` with `pose` that `view` puts in the
@@ -558,11 +536,7 @@ mod tests {
             .vertices
             .iter()
             .filter(|v| {
-                let v = [v.x as f64, v.y as f64, v.z as f64];
-                let w: [f64; 3] = std::array::from_fn(|r| {
-                    (0..3).map(|j| pose.m[r * 3 + j] * v[j]).sum::<f64>() + pose.t[r]
-                });
-                let p = view(w);
+                let p = view(pose.apply([v.x, v.y, v.z].map(f64::from)));
                 if p[2] <= 256.0 {
                     return false;
                 }
@@ -653,8 +627,8 @@ mod tests {
 
         // Without the exclusions, the bridges enter the frame at whole states
         // and quarter states; each hit excludes its neighbouring whole states
-        // that are not on. The Python model (an entrywise-lerped rotation,
-        // whole states only) found 17 (spec §4.4). With the slerp, s01 also
+        // that are not on. Spec §4.4's table (17 states, computed offline
+        // with an entrywise-lerped rotation at whole states only) has 17. With the slerp, s01 also
         // hits at 1634, and instance 52 misses 1086 and 1087, which stay
         // excluded because spec §4.4 gives instance 52 no bridge.
         let unexcluded = Extended::with_exclusions(replay.clone(), &[]);
@@ -732,5 +706,50 @@ mod tests {
         for (w, h) in [(180, 320), (2_560, 1_080), (1_960, 1_080), (1_080, 1_081)] {
             assert_eq!(set(w, h), Set::Extended, "{w}x{h}");
         }
+    }
+
+    /// Between instances, which smooth's coplanar layers
+    /// ([`visu::coplanar`]) do not separate, in world space at the extended poses of states
+    /// 300, 800, 1000 and 1400: every pair of faces that overlap in nearly
+    /// one plane (normals within 1e-2, offsets within 20 units) is at least
+    /// 3 units apart, so depth separates them (at Z = 100,000, 3 units is
+    /// 3e-5 of the depth, about 250 float steps). Measured, all horizontal
+    /// with the later instance above: `puistotie` 8 units over
+    /// `_platform0`'s face 4, and `katdetai03`'s two decals 3 and 13 units
+    /// over `talokoe`'s roof (10 apart from each other).
+    #[test]
+    fn near_coplanar_faces_between_instances_are_apart() {
+        let (scene, replay) = build();
+        let ext = Extended::new(replay);
+        let mut close = 0;
+        for s in [300.0, 800.0, 1_000.0, 1_400.0] {
+            let mut world: Vec<(usize, Planar)> = Vec::new();
+            for instance in 1..scene.instances.len() {
+                let (Some(object), Some(pose)) = (scene.object(instance), ext.pose(instance, s))
+                else {
+                    continue;
+                };
+                for face in 0..object.polys.len() {
+                    if let Some(planar) = planar(object, face, Some(&pose)) {
+                        world.push((instance, planar));
+                    }
+                }
+            }
+            for b in 0..world.len() {
+                for a in 0..b {
+                    let ((ia, pa), (ib, pb)) = (&world[a], &world[b]);
+                    let dn = pa.normal_distance(pb);
+                    let gap = (pa.offset - pb.offset).abs();
+                    if dn <= 1e-2 && gap <= 20.0 && pa.overlaps(pb) {
+                        close += 1;
+                        assert!(
+                            gap >= 3.0,
+                            "state {s}: instances {ia} and {ib}, {gap} apart"
+                        );
+                    }
+                }
+            }
+        }
+        assert!(close > 0, "the measured pairs are found");
     }
 }

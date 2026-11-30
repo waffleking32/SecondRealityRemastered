@@ -12,9 +12,17 @@ pub struct Rgb {
 }
 
 impl Rgb {
-    /// Writes an 8-bit RGB PNG with the sRGB intent (as `srr_gpu::golden` does).
+    /// Writes an 8-bit RGB PNG with the sRGB intent, as `srr_gpu::image::write_png` writes RGBA.
     pub fn write(&self, path: &Path) -> anyhow::Result<()> {
-        write_png(path, self.w, self.h, png::ColorType::Rgb, &self.data)
+        let file = File::create(path).with_context(|| format!("create {}", path.display()))?;
+        let mut enc = png::Encoder::new(BufWriter::new(file), self.w as u32, self.h as u32);
+        enc.set_color(png::ColorType::Rgb);
+        enc.set_depth(png::BitDepth::Eight);
+        enc.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
+        let mut writer = enc.write_header()?;
+        writer.write_image_data(&self.data)?;
+        writer.finish()?;
+        Ok(())
     }
 
     /// The `w` x `h` window at (`x`, `y`), clipped to the image.
@@ -60,29 +68,6 @@ impl Rgb {
         }
         Rgb { w, h, data }
     }
-}
-
-/// Writes an 8-bit RGBA PNG (straight alpha) with the sRGB intent.
-pub fn write_rgba(path: &Path, w: usize, h: usize, data: &[u8]) -> anyhow::Result<()> {
-    write_png(path, w, h, png::ColorType::Rgba, data)
-}
-
-fn write_png(
-    path: &Path,
-    w: usize,
-    h: usize,
-    color: png::ColorType,
-    data: &[u8],
-) -> anyhow::Result<()> {
-    let file = File::create(path).with_context(|| format!("create {}", path.display()))?;
-    let mut enc = png::Encoder::new(BufWriter::new(file), w as u32, h as u32);
-    enc.set_color(color);
-    enc.set_depth(png::BitDepth::Eight);
-    enc.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
-    let mut writer = enc.write_header()?;
-    writer.write_image_data(data)?;
-    writer.finish()?;
-    Ok(())
 }
 
 /// Catmull-Rom weights of the four taps around a point `t` past the second.

@@ -14,14 +14,11 @@
 //! the plate's rest, and its acceleration is lower than the source's 31/40 a
 //! frame² (0.49 at 9:16).
 
-use crate::model::{self, POINTS};
+use crate::geometry::{ADD_Y, MUL_Y, Y_OFFSET, ZPOS};
+use crate::model::POINTS;
 use crate::physics::MainFrame;
-use crate::{REF_H, ROW};
+use srr_core::{ROW_200, SCREEN_H};
 
-const ROW_CENTRE: f64 = model::ADD_Y as f64;
-const ROW_SCALE: f64 = model::MUL_Y as f64;
-const ZPOS: f64 = model::ZPOS as f64;
-const Y_OFFSET: f64 = model::Y_OFFSET as f64;
 /// The scale the first solid falls at, before the jello (`MAIN.C:281`).
 const FALL_SCALE: f64 = 120.0;
 
@@ -29,7 +26,7 @@ const FALL_SCALE: f64 = 120.0;
 /// `fit_inside(320, 240)` height is `eh` square units: 0 at 4:3 and wider,
 /// negative for a narrower frame (−137.0 at 9:16).
 pub fn top_row(eh: f64) -> f64 {
-    (REF_H - eh) / 2.0 / ROW
+    (SCREEN_H - eh) / 2.0 / ROW_200
 }
 
 /// The first solid's vertical offset at `ypos` before frame 900:
@@ -51,7 +48,7 @@ pub fn sphere_bottom_row(ypos: f64) -> f64 {
     let y = ypos + Y_OFFSET;
     let distance = y.hypot(ZPOS);
     let angle = y.atan2(ZPOS) + (radius / distance).asin();
-    ROW_CENTRE + ROW_SCALE * angle.tan()
+    ADD_Y + MUL_Y * angle.tan()
 }
 
 /// The lowest `ypos` at which the bounding sphere lies wholly above `row`.

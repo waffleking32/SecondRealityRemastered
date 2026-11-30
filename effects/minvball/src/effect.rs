@@ -11,17 +11,17 @@ use crate::timeline::{DURATION_TICKS, Timeline};
 /// MINVBALL remastered, in one style.
 pub struct Minvball {
     style: Style,
-    state: Option<(Timeline, MinvballPass)>,
+    built: Option<(Timeline, MinvballPass)>,
 }
 
 impl Minvball {
     pub fn new(style: Style) -> Minvball {
-        Minvball { style, state: None }
+        Minvball { style, built: None }
     }
 
     /// Builds the timeline (the replay, run once) and the pass, once.
     fn ensure(&mut self, gpu: &Gpu) -> &mut (Timeline, MinvballPass) {
-        self.state
+        self.built
             .get_or_insert_with(|| (Timeline::new(), MinvballPass::new(gpu)))
     }
 }
@@ -38,13 +38,9 @@ impl Effect<Gpu> for Minvball {
         let (timeline, pass) = self.ensure(gpu);
         // `Timeline::at` holds its last instant past the end.
         let state = timeline.at(t.ticks(), style);
-        let mut enc = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("minvball"),
-            });
-        pass.draw(gpu, &mut enc, target, timeline, &state, frame, style);
-        gpu.queue.submit([enc.finish()]);
+        gpu.submit("minvball", |enc| {
+            pass.draw(gpu, enc, target, timeline, &state, frame)
+        });
     }
 
     fn duration(&self) -> Time {

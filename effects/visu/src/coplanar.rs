@@ -1,4 +1,4 @@
-//! Smooth's coplanar layers (spec §4.6): the order the original's lists give
+//! Smooth's coplanar layers (U2E spec §4.6): the order the original's lists give
 //! overlapping faces in one plane, as a depth nudge.
 //!
 //! Smooth draws with a depth buffer, so faces that lie in the same plane and
@@ -18,17 +18,18 @@ use sr_assets::visu::ObjectData;
 
 use crate::fixed::light::face_sides;
 use crate::poses::Pose;
+use crate::rotation::dot;
 use crate::scene::Scene;
 
 /// Normals within this (Euclidean, after normalising) share a direction.
-pub const NORMAL_TOLERANCE: f64 = 1e-3;
+const NORMAL_TOLERANCE: f64 = 1e-3;
 /// Plane offsets within this many object units share a plane.
-pub const OFFSET_TOLERANCE: f64 = 2.0;
+const OFFSET_TOLERANCE: f64 = 2.0;
 /// Two polygons overlap when their interiors do by more than this many units
 /// along every separating axis (touching edges do not count).
 const OVERLAP_MARGIN: f64 = 0.5;
 /// The largest face layer: 16 face layers per object layer.
-pub const MAX_FACE_LAYER: u8 = 15;
+const MAX_FACE_LAYER: u8 = 15;
 
 /// One face's plane and its fan triangles in the plane's 2D basis.
 pub struct Planar {
@@ -47,32 +48,42 @@ impl Planar {
             .iter()
             .any(|ta| other.triangles.iter().any(|tb| triangles_overlap(ta, tb)))
     }
+
+    /// The Euclidean distance between the two unit normals.
+    pub fn normal_distance(&self, other: &Planar) -> f64 {
+        (0..3)
+            .map(|k| (self.normal[k] - other.normal[k]).powi(2))
+            .sum::<f64>()
+            .sqrt()
+    }
 }
 
-fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+/// `face`'s normal as stored (1.14 units), if it has one.
+fn face_normal(object: &ObjectData, face: usize) -> Option<[f64; 3]> {
+    let n = object
+        .normals
+        .get(usize::try_from(object.polys[face].normal).ok()?)?;
+    Some([n.x, n.y, n.z].map(f64::from))
+}
+
+/// `n` scaled to unit length; `None` for the zero vector.
+fn normalised(n: [f64; 3]) -> Option<[f64; 3]> {
+    let length = dot(n, n).sqrt();
+    (length > 0.0).then(|| n.map(|c| c / length))
+}
+
+/// `face`'s unit normal in object space, if it has one.
+pub fn unit_normal(object: &ObjectData, face: usize) -> Option<[f64; 3]> {
+    normalised(face_normal(object, face)?)
 }
 
 /// `object`'s `face` as a [`Planar`], in object space or, with `pose`, in
 /// world space; `None` for a face with no normal or fewer than three sides.
 pub fn planar(object: &ObjectData, face: usize, pose: Option<&Pose>) -> Option<Planar> {
-    let place = |v: [f64; 3], t: [f64; 3]| -> [f64; 3] {
-        match pose {
-            Some(pose) => std::array::from_fn(|i| {
-                (0..3).map(|j| pose.m[i * 3 + j] * v[j]).sum::<f64>() + t[i]
-            }),
-            None => v,
-        }
-    };
-    let origin = pose.map_or([0.0; 3], |pose| pose.t);
+    let place = |v: [f64; 3]| pose.map_or(v, |pose| pose.apply(v));
     let poly = &object.polys[face];
-    let n = object.normals.get(usize::try_from(poly.normal).ok()?)?;
-    let n = place([n.x, n.y, n.z].map(f64::from), [0.0; 3]);
-    let length = dot(n, n).sqrt();
-    if length == 0.0 {
-        return None;
-    }
-    let normal = n.map(|c| c / length);
+    let n = face_normal(object, face)?;
+    let normal = normalised(pose.map_or(n, |pose| pose.rotate(n)))?;
     let sides = face_sides(poly);
     let points: Vec<[f64; 3]> = poly.vertices[..sides]
         .iter()
@@ -80,7 +91,7 @@ pub fn planar(object: &ObjectData, face: usize, pose: Option<&Pose>) -> Option<P
             object
                 .vertices
                 .get(usize::from(v))
-                .map(|v| place([v.x, v.y, v.z].map(f64::from), origin))
+                .map(|v| place([v.x, v.y, v.z].map(f64::from)))
         })
         .collect::<Option<_>>()?;
     if points.len() < 3 {
@@ -129,11 +140,9 @@ fn triangles_overlap(a: &[[f64; 2]; 3], b: &[[f64; 2]; 3]) -> bool {
 }
 
 fn overlap(a: &Planar, b: &Planar) -> bool {
-    let d: f64 = (0..3)
-        .map(|k| (a.normal[k] - b.normal[k]).powi(2))
-        .sum::<f64>()
-        .sqrt();
-    d <= NORMAL_TOLERANCE && (a.offset - b.offset).abs() <= OFFSET_TOLERANCE && a.overlaps(b)
+    a.normal_distance(b) <= NORMAL_TOLERANCE
+        && (a.offset - b.offset).abs() <= OFFSET_TOLERANCE
+        && a.overlaps(b)
 }
 
 /// The `polys` indices of `object`'s `ORD0` list, in order.
@@ -147,8 +156,8 @@ pub fn ord0(object: &ObjectData) -> Vec<usize> {
 }
 
 /// Every pair `(earlier, later)` of `polys` indices, in `ORD0` order, that
-/// lies in one plane (normals within [`NORMAL_TOLERANCE`], offsets within
-/// [`OFFSET_TOLERANCE`]) and overlaps.
+/// lies in one plane (normals within `NORMAL_TOLERANCE`, offsets within
+/// `OFFSET_TOLERANCE`) and overlaps.
 pub fn pairs(object: &ObjectData) -> Vec<(usize, usize)> {
     let order = ord0(object);
     let planes: Vec<Option<Planar>> = order.iter().map(|&f| planar(object, f, None)).collect();
@@ -170,7 +179,7 @@ pub fn pairs(object: &ObjectData) -> Vec<(usize, usize)> {
 /// the highest layer among the earlier `ORD0` faces it overlaps in its plane
 /// (so every overlapping pair keeps its order), at most [`MAX_FACE_LAYER`];
 /// 0 for a face with none, or not in `ORD0`.
-pub fn layers(object: &ObjectData) -> Vec<u8> {
+fn layers(object: &ObjectData) -> Vec<u8> {
     let mut layer = vec![0u8; object.polys.len()];
     // `pairs` lists each later face's pairs after every earlier face's.
     for (earlier, later) in pairs(object) {
@@ -213,7 +222,7 @@ impl Layers {
         self.instances.get(instance).map_or(0, |i| i.1)
     }
 
-    /// `16 · object layer + face layer` (spec §4.6).
+    /// `16 · object layer + face layer` (U2E spec §4.6).
     pub fn of(&self, instance: usize, face: usize) -> u32 {
         let face_layer = self
             .instances
@@ -229,16 +238,7 @@ impl Layers {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testdata;
     use sr_assets::visu::{Face, FaceList, Normal, Vertex};
-
-    fn instance_named(scene: &Scene, name: &[u8]) -> usize {
-        scene
-            .instances
-            .iter()
-            .position(|info| info.name == name)
-            .unwrap()
-    }
 
     /// Two squares in the plane z = 0, the second shifted by `dx`, in `ORD0`
     /// order.
@@ -284,60 +284,5 @@ mod tests {
         // Touching or apart: no layer.
         assert_eq!(layers(&two_squares(100)), vec![0, 0]);
         assert_eq!(layers(&two_squares(300)), vec![0, 0]);
-    }
-
-    /// Spec §4.6 names `kulmatalot` as an object with overlapping coplanar
-    /// faces; it is not one. Its 24 faces form four disjoint boxes: the roofs
-    /// (one colour 16, three colour 96) share the plane z = 6752 and two
-    /// walls share y = −33500, 8,000 units apart, so no face overlaps another
-    /// in its plane. No object of the scene has such a pair, so every face
-    /// layer is 0.
-    #[test]
-    fn coplanar_layers_follow_the_list_order() {
-        let scene = testdata::u2e_scene();
-        let kulmatalot = scene
-            .object(instance_named(&scene, b"\"kulmatalot\""))
-            .unwrap();
-        let order = ord0(kulmatalot);
-        let planes: Vec<Planar> = order
-            .iter()
-            .map(|&f| planar(kulmatalot, f, None).unwrap())
-            .collect();
-        let coplanar = (0..planes.len())
-            .flat_map(|b| (0..b).map(move |a| (a, b)))
-            .filter(|&(a, b)| {
-                let (pa, pb) = (&planes[a], &planes[b]);
-                dot(pa.normal, pb.normal) > 1.0 - 1e-9 && (pa.offset - pb.offset).abs() < 1.0
-            })
-            .count();
-        assert_eq!(coplanar, 13, "kulmatalot's coplanar pairs");
-        assert!(layers(kulmatalot).iter().all(|&l| l == 0));
-        let building08 = scene
-            .object(instance_named(&scene, b"\"Building08\""))
-            .unwrap();
-        assert!(layers(building08).iter().all(|&l| l == 0));
-        for object in &scene.objects {
-            assert_eq!(
-                pairs(object),
-                vec![],
-                "{}",
-                String::from_utf8_lossy(&object.name)
-            );
-        }
-    }
-
-    #[test]
-    fn the_underscore_instances_get_object_layers_in_instance_order() {
-        let scene = testdata::u2e_scene();
-        let l = Layers::new(&scene);
-        let under: Vec<usize> = (0..scene.instances.len())
-            .filter(|&i| scene.instances[i].name.get(1) == Some(&b'_'))
-            .collect();
-        assert_eq!(under.len(), 9);
-        for (k, &i) in under.iter().enumerate() {
-            assert_eq!(l.object(i), k as u8);
-            assert_eq!(l.of(i, 0), 16 * k as u32);
-        }
-        assert_eq!(l.object(instance_named(&scene, b"\"s01\"")), 0);
     }
 }

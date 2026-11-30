@@ -1,5 +1,5 @@
-// U2E's own passes (spec §4.8); the objects are visu's `visu.wgsl`. `NEAR`, `TOP_ROW`, `ROW` and
-// `decode6` are prepended by `visu::objects::with_wgsl`.
+// U2E's own passes (spec §4.8); the objects are visu's `visu.wgsl`. `NEAR`, `TOP_ROW`, `ROW`,
+// `decode6` and `add6` are among what `visu::objects::with_wgsl` prepends.
 //
 // 1. The intro (ticks < 282): full screen, the column u in [68, 253) at full height in
 //    `misc.z`, the sides in `misc.w`, 6-bit display units (spec §4.2). Classic tests the pixel
@@ -73,11 +73,6 @@ fn fs_intro_smooth(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> 
     return mix(sides, column, cover);
 }
 
-// Smooth's fade: every colour, in display units, with continuous n (spec §4.7).
-fn fade6(c: vec3<f32>) -> vec3<f32> {
-    return min(vec3<f32>(63.0), c + 4.0 * params.misc.y);
-}
-
 // ---------------------------------------------------------------------------------------------
 // Smooth's world
 
@@ -112,6 +107,7 @@ fn fs_world(@builtin(position) pos: vec4<f32>) -> WorldOut {
         c = mix(HORIZON, vec3<f32>(0.0), clamp(elevation / SKY_TOP, 0.0, 1.0));
         out.depth = 0.0;
     }
-    out.colour = decode6(fade6(c));
+    // Smooth's fade, with continuous n (spec §4.7).
+    out.colour = decode6(add6(c, 4.0 * params.misc.y));
     return out;
 }

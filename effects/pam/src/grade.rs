@@ -8,7 +8,6 @@
 
 use anyhow::ensure;
 use landscape::Panorama;
-use landscape::panorama::PALETTE_ENTRIES;
 
 use crate::anim::{self, PIXELS, WIDTH};
 
@@ -78,7 +77,6 @@ pub fn grade_panorama(hoi: &Panorama) -> anyhow::Result<Panorama> {
     for (p, entry) in palette.iter_mut().enumerate().take(PANORAMA_INDICES) {
         *entry = pal[usize::from(LUT[p])];
     }
-    debug_assert_eq!(palette.len(), PALETTE_ENTRIES);
     Ok(Panorama {
         pixels: hoi.pixels.clone(),
         palette,
@@ -89,7 +87,7 @@ pub fn grade_panorama(hoi: &Panorama) -> anyhow::Result<Panorama> {
 mod tests {
     use super::*;
     use crate::anim::HEIGHT;
-    use landscape::panorama::{PAGE_BASE, WIDTH as PANORAMA_WIDTH, page};
+    use landscape::panorama::{PAGE_BASE, PALETTE_ENTRIES, WIDTH as PANORAMA_WIDTH, page};
 
     fn hoi() -> Panorama {
         Panorama::decode().unwrap()

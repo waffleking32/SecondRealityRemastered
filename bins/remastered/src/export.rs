@@ -2,15 +2,15 @@
 //! headless rendering at `t = frame / fps` exactly,
 //! piped to ffmpeg as raw RGBA with the music muxed in, or written as PNG frames plus `audio.wav`.
 //!
-//! - The WAV is rendered first, by [`srr_music::render_wav`]; for a video it is a temporary file
-//!   next to the output, removed afterwards.
+//! - The WAV is rendered first ([`srr_music::render_wav_from`] for a part,
+//!   [`srr_music::render_runs`] over [`Sequence::music_runs`] for the demo); for a video it is a
+//!   temporary file next to the output, removed afterwards.
 //! - Frames come back through [`Readback`] from the same [`RgbaOut`] the goldens use, so an
 //!   exported frame is the golden path's pixels exactly.
 //! - A writer thread takes frames over a bounded channel of 4 and writes them to ffmpeg's stdin
 //!   (or to PNGs), so the GPU, the readback ring and the encoder overlap. Nothing spins: the ring
 //!   blocks on the device, the channel blocks on the writer. Written frames' buffers go back to
-//!   the ring to be refilled, and the pipe to ffmpeg is widened to 1 MiB on Linux (spec
-//!   `2026-11-29-demo-sequence-design.md` §7: 32 to about 80 fps at 4K).
+//!   the ring to be refilled, and the pipe to ffmpeg is widened on Linux (`widen_pipe`).
 //! - `--dither` applies only when given, so a plain export's frames are the goldens'; temporal
 //!   dither is keyed on the frame index, so an export is the same on every run.
 //! - At the end a line says where the time went (render, GPU wait, unpack, hand-off, writer).
@@ -28,18 +28,18 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, anyhow, bail, ensure};
-use srr_core::{Effect, Framing, Style, Time, tick_seconds};
+use srr_core::{Framing, Style, Time, tick_seconds};
 use srr_gpu::{Dither, Gpu, Readback, RgbaOut, SAMPLES, Target};
 
 use crate::assets;
-use crate::registry::{self, EffectEntry};
+use crate::registry::{self, BoxedEffect, EffectEntry};
 use crate::sequence::Sequence;
 
 /// Why an export of the demo refuses `--at`.
 pub const AT_NEEDS_PART: &str = "--at needs --part (it is a tick of one part)";
 
 /// The message for an ffmpeg that cannot be started.
-pub const FFMPEG_NOT_FOUND: &str =
+const FFMPEG_NOT_FOUND: &str =
     "ffmpeg not found on PATH (needed for --export; use --frames to write PNGs instead)";
 
 /// `-cq` / `-crf` when `--crf` is not given.
@@ -61,15 +61,6 @@ pub enum DitherMode {
 }
 
 impl DitherMode {
-    /// What `--style` gets in the window when `--dither` is not given: smooth hides the bands,
-    /// classic keeps its pixels as they are. (An export is off unless asked: [`Job::dither`].)
-    pub fn default_for(style: Style) -> DitherMode {
-        match style {
-            Style::Smooth => DitherMode::Temporal,
-            Style::Classic => DitherMode::Off,
-        }
-    }
-
     /// The tonemap's dither for frame number `frame` (presented, or exported).
     pub fn at(self, frame: u64) -> Dither {
         match self {
@@ -141,8 +132,9 @@ pub struct Job {
     /// `--limit`: caps the length (seconds) below the effect's duration.
     pub limit_seconds: Option<f64>,
     /// `--at`: the effect tick the first frame shows (0 when `None`); the frames and the music
-    /// start there and the length counts from there.
-    pub at_tick: Option<u64>,
+    /// start there and the length counts from there. A `u32`, far past any part's length, so it
+    /// can never wrap to a negative tick.
+    pub at_tick: Option<u32>,
     /// `--dither` for an export: [`DitherMode::Off`] (the plain frames, as goldens have them)
     /// unless asked; temporal is keyed on the export's frame index, so runs are reproducible.
     pub dither: DitherMode,
@@ -152,16 +144,16 @@ pub struct Job {
 
 /// The time of frame `i` of `job`: the time of the `--at` tick plus `i / fps` (`i / fps` exactly
 /// without `--at`).
-pub fn frame_seconds(job: &Job, i: u64) -> f64 {
+fn frame_seconds(job: &Job, i: u64) -> f64 {
     let frame = i as f64 / f64::from(job.fps);
     match job.at_tick {
         None | Some(0) => frame,
-        Some(tick) => tick_seconds(tick as i64) + frame,
+        Some(tick) => tick_seconds(i64::from(tick)) + frame,
     }
 }
 
 /// Frames needed to cover `duration_s` at `fps`: `ceil(duration * fps)`.
-pub fn frame_count(duration_s: f64, fps: u32) -> u64 {
+fn frame_count(duration_s: f64, fps: u32) -> u64 {
     let n = duration_s * f64::from(fps);
     // Absorb the representation error of products such as 0.1 * 30 = 3.0000000000000004.
     (n - 1e-9).ceil().max(0.0) as u64
@@ -169,15 +161,15 @@ pub fn frame_count(duration_s: f64, fps: u32) -> u64 {
 
 /// The video encoder an export uses.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Codec {
-    pub name: String,
+struct Codec {
+    name: String,
     /// Chosen by [`choose_codec`] rather than given with `--codec`.
-    pub auto: bool,
+    auto: bool,
 }
 
 impl Codec {
     /// A line to add to an ffmpeg failure: an automatically chosen NVENC may still fail.
-    pub fn hint(&self) -> Option<&'static str> {
+    fn hint(&self) -> Option<&'static str> {
         (self.auto && self.name == "hevc_nvenc")
             .then_some("hevc_nvenc was chosen automatically; try `--codec libx264`")
     }
@@ -187,7 +179,7 @@ impl Codec {
 /// `ffmpeg -hide_banner -encoders`) lists it and `nvenc_opens` says it opens here; else
 /// `libx264`. Stock ffmpeg builds list NVENC on any hardware, hence the probe, which is only
 /// run when NVENC is listed and no codec was given.
-pub fn choose_codec(
+fn choose_codec(
     explicit: Option<&str>,
     encoders: &str,
     nvenc_opens: impl FnOnce() -> bool,
@@ -214,7 +206,7 @@ pub fn choose_codec(
 
 /// The ffmpeg command line (after the program name) that encodes raw RGBA frames from stdin
 /// with `codec`, muxed with `wav`.
-pub fn ffmpeg_args(job: &Job, wav: &Path, codec: &Codec) -> anyhow::Result<Vec<String>> {
+fn ffmpeg_args(job: &Job, wav: &Path, codec: &Codec) -> anyhow::Result<Vec<String>> {
     let Output::Video(out) = &job.out else {
         bail!("ffmpeg_args needs a video output");
     };
@@ -335,15 +327,8 @@ pub fn run(job: &Job, entry: &EffectEntry) -> anyhow::Result<u64> {
 /// prepared when the sequence reaches it and dropped when it leaves, over one audio track of the
 /// sequence's music runs back to back. `--at` is refused: it is a tick of one part.
 pub fn run_sequence(job: &Job, seq: &Sequence) -> anyhow::Result<u64> {
-    run_sequence_with_path(job, seq, std::env::var_os("PATH").as_deref())
-}
-
-/// [`run_sequence`], with ffmpeg looked up on `path`.
-pub fn run_sequence_with_path(
-    job: &Job,
-    seq: &Sequence,
-    path: Option<&OsStr>,
-) -> anyhow::Result<u64> {
+    let path = std::env::var_os("PATH");
+    let path = path.as_deref();
     ensure!(job.at_tick.is_none(), AT_NEEDS_PART);
     let codec = check_job(job, path)?;
     let (frames, audio_seconds) = plan(job, seq.seconds())?;
@@ -360,7 +345,7 @@ pub fn run_sequence_with_path(
         job.fps
     );
     let framing = Framing::new(w, h);
-    let mut current: Option<(usize, Box<dyn Effect<Gpu>>)> = None;
+    let mut current: Option<(usize, BoxedEffect)> = None;
     let mut render = |i: u64, target: &Target| {
         let seconds = i as f64 / f64::from(job.fps);
         let m = seq
@@ -382,46 +367,17 @@ pub fn run_sequence_with_path(
     write_output(job, path, codec, &gpu, frames, &mut render, &wav)
 }
 
-/// The sequence's music runs for `seconds` of audio, as `render_runs` writes them and the live
-/// playlist plays them: each run's module, `Start` (the exit fade moved onto it) and share
-/// ([`Sequence::audio`], given each run's lead, so every run's effect tick 0 is heard at its first
-/// part's begin sample).
-pub fn music_runs(
-    seq: &Sequence,
-    seconds: f64,
-) -> anyhow::Result<Vec<srr_music::wav::Run<'static>>> {
-    let mut modules = Vec::with_capacity(seq.music.len());
-    let mut leads = Vec::with_capacity(seq.music.len());
-    for m in &seq.music {
-        let module = assets::module(m.start.song)
-            .with_context(|| format!("no embedded module {}", m.start.song))?;
-        leads.push(srr_music::lead_frames(module, &m.start)?);
-        modules.push(module);
-    }
-    Ok(seq
-        .music
-        .iter()
-        .zip(modules)
-        .zip(seq.audio(seconds, &leads))
-        .map(|((m, module), a)| srr_music::wav::Run {
-            module,
-            start: m.start,
-            frames: a.frames,
-            drop_lead: a.drop_lead,
-        })
-        .collect())
-}
-
-/// The sequence's music runs ([`music_runs`]) back to back for `seconds`, as one WAV.
+/// The sequence's music runs ([`Sequence::music_runs`]) back to back for `seconds`, as one WAV.
 fn sequence_wav(seq: &Sequence, seconds: f64, to: &Path) -> anyhow::Result<()> {
     let rate = f64::from(srr_music::SAMPLE_RATE);
     let total = (seconds * rate).round() as u64;
-    let runs: Vec<_> = music_runs(seq, seconds)?
+    let runs: Vec<_> = seq
+        .music_runs(seconds)?
         .into_iter()
         .filter(|r| r.frames > 0)
         .collect();
-    let written = srr_music::wav::render_runs(&runs, to)
-        .with_context(|| format!("write {}", to.display()))?;
+    let written =
+        srr_music::render_runs(&runs, to).with_context(|| format!("write {}", to.display()))?;
     ensure!(
         written == total,
         "the audio is {written} frames, not {total}"
@@ -645,7 +601,8 @@ fn render_frames(
 /// Where an export's time went, printed at its end.
 #[derive(Debug, Default)]
 struct Spent {
-    /// Rendering thread: the effects' and the tonemap's CPU side (prepare included).
+    /// Rendering thread: the effects' and the tonemap's CPU side (a demo export's prepares
+    /// included).
     recording: Duration,
     /// Rendering thread: blocked handing frames to the writer (the writer is behind).
     handing: Duration,
@@ -1144,7 +1101,7 @@ mod tests {
                     let duration = limit.map_or(seq.seconds(), |l: f64| l.min(seq.seconds()));
                     let seconds = frame_count(duration, fps) as f64 / f64::from(fps);
                     let total = (seconds * 48_000.0).round() as u64;
-                    let runs = music_runs(&seq, seconds).unwrap();
+                    let runs = seq.music_runs(seconds).unwrap();
                     assert_eq!(runs.len(), seq.music.len());
                     let sum: u64 = runs.iter().map(|r| r.frames).sum();
                     assert_eq!(sum, total, "{start} {fps} {limit:?}");
@@ -1222,10 +1179,10 @@ mod tests {
         let u2e = begin_sample(&seq, "u2e");
         let lead = srr_music::lead_frames(assets::MUSIC0, &seq.music[1].start).unwrap() as usize;
         assert_eq!(lead, 6849);
-        let mut jplogo = music_runs(&seq, 20.0).unwrap()[0];
+        let mut jplogo = seq.music_runs(20.0).unwrap()[0];
         jplogo.frames = u2e as u64;
         let alone = dir.join("jplogo-alone.wav");
-        srr_music::wav::render_runs(&[jplogo], &alone).unwrap();
+        srr_music::render_runs(&[jplogo], &alone).unwrap();
         let alone = left_samples(&alone);
         assert!(
             alone[u2e - lead..].iter().all(|&v| v == 0),

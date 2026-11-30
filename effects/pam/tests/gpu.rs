@@ -3,30 +3,19 @@
 //! pass draws into the resolved 1-sample `view`).
 
 use landscape::Panorama;
+use landscape::panorama::U2A_COLUMN;
 use pam::pass::{PamPass, Params};
 use pam::{Pam, anim, reference, timeline};
-use srr_core::{Effect, Framing, Style, Time};
+use srr_core::{Framing, Style};
+use srr_gpu::golden::SHAPES;
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
 use u2a::U2a;
 
-const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 /// Spec §5's golden ticks: the hold, the flash, the early ring under wash 4,
 /// the mid ring, the wide band, the rising wash, the dome, the white.
 const GOLDEN_TICKS: [u32; 8] = [100, 198, 214, 262, 300, 330, 352, 370];
 /// U2A's last tick: the bare landscape PAM's hold continues.
 const U2A_LAST: f64 = 1551.0;
-
-fn render_at(gpu: &Gpu, effect: &mut dyn Effect<Gpu>, t: Time, w: u32, h: u32) -> Vec<u8> {
-    let frame = Framing::new(w, h);
-    effect.prepare(gpu, &frame);
-    render_to_rgba_samples(gpu, w, h, SAMPLES, |_, target| {
-        effect.render(gpu, target, &t, &frame)
-    })
-}
-
-fn render(gpu: &Gpu, effect: &mut dyn Effect<Gpu>, ticks: f64, w: u32, h: u32) -> Vec<u8> {
-    render_at(gpu, effect, Time::from_ticks(ticks), w, h)
-}
 
 /// Tick `t` in `style` drawn by `pass` directly into a 4-sample `w` × `h`
 /// target, through the band's view.
@@ -37,16 +26,11 @@ fn draw(gpu: &Gpu, pass: &mut PamPass, t: f64, style: Style, w: u32, h: u32) -> 
     })
 }
 
-fn pixel(rgba: &[u8], w: u32, x: u32, y: u32) -> [u8; 3] {
-    let i = ((y * w + x) * 4) as usize;
-    [rgba[i], rgba[i + 1], rgba[i + 2]]
-}
-
 /// Whether two output rows' every pixel is within 1/255 of the row's first.
 fn uniform_row(rgba: &[u8], w: u32, y: u32) -> bool {
-    let first = pixel(rgba, w, 0, y);
+    let first = golden::pixel(rgba, w, 0, y as usize);
     (0..w).all(|x| {
-        pixel(rgba, w, x, y)
+        golden::pixel(rgba, w, x as usize, y as usize)
             .iter()
             .zip(first)
             .all(|(a, b)| a.abs_diff(b) <= 1)
@@ -84,9 +68,9 @@ fn classic_cells_equal_the_reference() {
     let Some(gpu) = require_adapter() else { return };
     let (w, h) = (1600, 1200);
     let mut effect = Pam::new(Style::Classic);
-    let hold = landscape::panorama::page_rgb(&Panorama::decode().unwrap(), 320);
+    let hold = landscape::panorama::page_rgb(&Panorama::decode().unwrap(), U2A_COLUMN);
     for tick in [100i64, 201, 252, 321, 357] {
-        let rgba = render(&gpu, &mut effect, tick as f64, w, h);
+        let rgba = golden::render_effect(&gpu, &mut effect, tick as f64, w, h);
         let want: Vec<u8> = match reference::page(tick) {
             Some((_, rgb)) => rgb.to_vec(),
             None => hold.clone(),
@@ -95,7 +79,7 @@ fn classic_cells_equal_the_reference() {
         for y in 0..200u32 {
             for x in 0..320u32 {
                 let i = ((y * 320 + x) * 3) as usize;
-                let got = pixel(&rgba, w, 5 * x + 2, 6 * y + 3);
+                let got = golden::pixel(&rgba, w, (5 * x + 2) as usize, (6 * y + 3) as usize);
                 if (0..3).any(|c| got[c].abs_diff(want[i + c]) > 1) {
                     if bad < 10 {
                         eprintln!(
@@ -124,8 +108,8 @@ fn smooth_at_a_whole_frame_is_the_frame() {
     let t = 261.0;
     assert_eq!(timeline::phi(t), 15.0);
     assert_eq!(pam::wash::smooth_wash(t), 0.0);
-    let smooth = render(&gpu, &mut Pam::new(Style::Smooth), t, w, h);
-    let classic = render(&gpu, &mut Pam::new(Style::Classic), t, w, h);
+    let smooth = golden::render_effect(&gpu, &mut Pam::new(Style::Smooth), t, w, h);
+    let classic = golden::render_effect(&gpu, &mut Pam::new(Style::Classic), t, w, h);
     let frame = &anim::drawn()[15];
     let (mut checked, mut bad) = (0, 0);
     for y in 0..h {
@@ -142,7 +126,10 @@ fn smooth_at_a_whole_frame_is_the_frame() {
                 continue;
             }
             checked += 1;
-            let (s, c) = (pixel(&smooth, w, x, y), pixel(&classic, w, x, y));
+            let (s, c) = (
+                golden::pixel(&smooth, w, x as usize, y as usize),
+                golden::pixel(&classic, w, x as usize, y as usize),
+            );
             if (0..3).any(|i| s[i].abs_diff(c[i]) > 2) {
                 if bad < 10 {
                     eprintln!("({x}, {y}) frame ({fx}, {fy}): smooth {s:?}, classic {c:?}");
@@ -204,7 +191,8 @@ fn differences(rgba: &[u8], w: u32, pixels: &[(u32, u32)]) -> (f64, f64) {
         if x + 2 >= w {
             continue;
         }
-        let [a, b, c] = [x, x + 1, x + 2].map(|x| pixel(rgba, w, x, y).map(f64::from));
+        let [a, b, c] = [x, x + 1, x + 2]
+            .map(|x| golden::pixel(rgba, w, x as usize, y as usize).map(f64::from));
         for i in 0..3 {
             first += (b[i] - a[i]).abs();
             second += (c[i] - 2.0 * b[i] + a[i]).abs();
@@ -228,7 +216,7 @@ fn the_explosion_has_no_block_edges() {
     assert!(region.len() > 40_000, "{} fireball pixels", region.len());
     let mut effect = Pam::new(Style::Smooth);
     for t in [261.0, 262.0, 263.0, 264.3, 265.0] {
-        let rgba = render(&gpu, &mut effect, t, w, h);
+        let rgba = golden::render_effect(&gpu, &mut effect, t, w, h);
         let (first, second) = differences(&rgba, w, &region);
         let ratio = second / first;
         eprintln!("t {t}: Σ|Δ| {first:.0}, Σ|Δ²| {second:.0}, ratio {ratio:.3}");
@@ -253,7 +241,7 @@ fn key_frames_and_in_betweens_are_equally_sharp() {
         assert_eq!(timeline::phi(t0), k as f64);
         let region = fireball(&[k, k + 1]);
         let mut gradient = |t: f64| {
-            let rgba = render(&gpu, &mut effect, t, w, h);
+            let rgba = golden::render_effect(&gpu, &mut effect, t, w, h);
             differences(&rgba, w, &region).0 / region.len() as f64
         };
         let (a, b) = (gradient(t0), gradient(t0 + 4.0));
@@ -290,8 +278,8 @@ fn the_hold_is_u2as_last_frame() {
         let mut pam = Pam::new(style);
         let mut u2a = U2a::new(style);
         for (w, h) in SHAPES {
-            let ours = render(&gpu, &mut pam, 0.0, w, h);
-            let theirs = render(&gpu, &mut u2a, U2A_LAST, w, h);
+            let ours = golden::render_effect(&gpu, &mut pam, 0.0, w, h);
+            let theirs = golden::render_effect(&gpu, &mut u2a, U2A_LAST, w, h);
             let differing = golden::differing_pixels(&ours, &theirs);
             eprintln!("{style} {w}x{h}: {differing} pixels differ");
             assert!(
@@ -299,7 +287,7 @@ fn the_hold_is_u2as_last_frame() {
                 "{style} {w}x{h}: {differing} pixels differ from U2A's last frame"
             );
             let xform = landscape::band_transform(&Framing::new(w, h));
-            let on = landscape::stars::on_screen(&stars, xform, w, h, 320.0);
+            let on = landscape::stars::on_screen(&stars, xform, w, h, U2A_COLUMN as f32);
             let near_a_star = |x: u32, y: u32| {
                 on.iter().any(|&(_, sx, sy)| {
                     let (dx, dy) = (x as f32 + 0.5 - sx, y as f32 + 0.5 - sy);
@@ -307,7 +295,7 @@ fn the_hold_is_u2as_last_frame() {
                 })
             };
             for tick in [100.0, 195.9] {
-                let later = render(&gpu, &mut pam, tick, w, h);
+                let later = golden::render_effect(&gpu, &mut pam, tick, w, h);
                 if style == Style::Classic {
                     assert!(later == ours, "{style} {w}x{h}: tick {tick}");
                     continue;
@@ -315,7 +303,9 @@ fn the_hold_is_u2as_last_frame() {
                 let (mut off, mut twinkled) = (0, 0);
                 for y in 0..h {
                     for x in 0..w {
-                        if pixel(&later, w, x, y) == pixel(&ours, w, x, y) {
+                        if golden::pixel(&later, w, x as usize, y as usize)
+                            == golden::pixel(&ours, w, x as usize, y as usize)
+                        {
                             continue;
                         }
                         if near_a_star(x, y) {
@@ -344,12 +334,12 @@ fn smooth_is_continuous_and_classic_steps() {
     let Some(gpu) = require_adapter() else { return };
     let (w, h) = SHAPES[0];
     let mut smooth = Pam::new(Style::Smooth);
-    let a = render(&gpu, &mut smooth, 262.0, w, h);
-    let b = render(&gpu, &mut smooth, 262.5, w, h);
+    let a = golden::render_effect(&gpu, &mut smooth, 262.0, w, h);
+    let b = golden::render_effect(&gpu, &mut smooth, 262.5, w, h);
     assert!(a != b, "smooth 262.0 = 262.5");
     let mut classic = Pam::new(Style::Classic);
-    let a = render(&gpu, &mut classic, 262.0, w, h);
-    let b = render(&gpu, &mut classic, 262.5, w, h);
+    let a = golden::render_effect(&gpu, &mut classic, 262.0, w, h);
+    let b = golden::render_effect(&gpu, &mut classic, 262.5, w, h);
     assert!(a == b, "classic 262.0 ≠ 262.5");
 }
 
@@ -360,26 +350,12 @@ fn smooth_is_continuous_and_classic_steps() {
 #[test]
 fn rendering_is_a_pure_function_of_time() {
     let Some(gpu) = require_adapter() else { return };
-    for style in Style::ALL {
-        for (w, h) in SHAPES {
-            let direct = render(&gpu, &mut Pam::new(style), 300.0, w, h);
-            let mut used = Pam::new(style);
-            for tick in [360.0, 120.0] {
-                render(&gpu, &mut used, tick, w, h);
-            }
-            let after = render(&gpu, &mut used, 300.0, w, h);
-            assert!(
-                direct.chunks(4).any(|p| p[..3] != direct[..3]),
-                "{style} {w}x{h}: a flat frame"
-            );
-            assert!(direct == after, "{style} {w}x{h}: frames differ");
-        }
-    }
+    golden::assert_pure_function_of_time(&gpu, Pam::new, 300.0, &[360.0, 120.0]);
     for (w, h) in SHAPES {
         // An in-between (t = 263: frames 15 and 16 at α = ½) twice alike.
         let mut smooth = Pam::new(Style::Smooth);
-        let a = render(&gpu, &mut smooth, 263.0, w, h);
-        let b = render(&gpu, &mut Pam::new(Style::Smooth), 263.0, w, h);
+        let a = golden::render_effect(&gpu, &mut smooth, 263.0, w, h);
+        let b = golden::render_effect(&gpu, &mut Pam::new(Style::Smooth), 263.0, w, h);
         assert!(a == b, "smooth {w}x{h}: the in-between at 263 differs");
         let mut pass = PamPass::new(&gpu).unwrap();
         let first = draw(&gpu, &mut pass, 300.0, Style::Smooth, w, h);
@@ -423,14 +399,14 @@ fn slots_follow_the_frames() {
 fn smooth_portrait_has_sky_not_bars() {
     let Some(gpu) = require_adapter() else { return };
     let (w, h) = SHAPES[1];
-    let rgba = render(&gpu, &mut Pam::new(Style::Smooth), 352.0, w, h);
+    let rgba = golden::render_effect(&gpu, &mut Pam::new(Style::Smooth), 352.0, w, h);
     let above: Vec<u32> = (0..h).filter(|&y| frame_row(y, w, h) < 0.0).collect();
     assert!(above.len() > 40, "{} rows above the frame", above.len());
-    let first = pixel(&rgba, w, 0, above[0]);
+    let first = golden::pixel(&rgba, w, 0, above[0] as usize);
     assert!(
         above
             .iter()
-            .any(|&y| (0..w).any(|x| pixel(&rgba, w, x, y) != first)),
+            .any(|&y| (0..w).any(|x| golden::pixel(&rgba, w, x as usize, y as usize) != first)),
         "the rows above the frame are one colour"
     );
 }
@@ -447,7 +423,7 @@ fn held_frames_have_no_uniform_band() {
     let mut effect = Pam::new(Style::Smooth);
     for (w, h) in SHAPES {
         for tick in [100.0, 214.0, 262.0, 300.0, 330.0, 352.0] {
-            let rgba = render(&gpu, &mut effect, tick, w, h);
+            let rgba = golden::render_effect(&gpu, &mut effect, tick, w, h);
             let band = longest_uniform_band(&rgba, w, h);
             if band > 0.02 {
                 worst.push(format!("{w}x{h} at {tick}: {:.2} %", 100.0 * band));
@@ -466,7 +442,7 @@ fn the_whites_are_flat() {
         let mut effect = Pam::new(style);
         for (w, h) in SHAPES {
             for tick in [196.0, 198.0, 200.0, 361.0, 370.0, 376.9] {
-                let rgba = render(&gpu, &mut effect, tick, w, h);
+                let rgba = golden::render_effect(&gpu, &mut effect, tick, w, h);
                 assert!(
                     rgba.chunks(4).all(|p| p[..3] == [want; 3]),
                     "{style:?} {w}x{h} at {tick}: not flat {want}, first {:?}",
@@ -484,7 +460,7 @@ fn golden_frames() {
         let mut effect = Pam::new(style);
         for (w, h) in SHAPES {
             for tick in GOLDEN_TICKS {
-                let rgba = render(&gpu, &mut effect, f64::from(tick), w, h);
+                let rgba = golden::render_effect(&gpu, &mut effect, f64::from(tick), w, h);
                 golden::check(&format!("pam-{tick}-{style}-{w}x{h}"), w, h, &rgba);
             }
         }
@@ -541,7 +517,7 @@ fn smooth_frames_are_starless() {
     let b = pam::grade::background();
     let page = pam::pass::starless_page(&canvas);
     let classic = pam::pass::frame_texels();
-    let smooth = pam::pass::smooth_frame_texels(&canvas, &page);
+    let smooth = pam::pass::smooth_frame_texels(&canvas, &page, &classic);
     assert_eq!(smooth.len(), classic.len());
     let mut is_star = vec![false; anim::PIXELS];
     for &i in pam::pass::page_stars(&canvas).iter().flatten() {
@@ -580,7 +556,7 @@ fn star_visibility_is_what_each_frame_leaves_of_a_star() {
     let hoi = Panorama::decode().unwrap();
     let canvas = landscape::canvas::build(&hoi);
     let page = pam::pass::starless_page(&canvas);
-    let smooth = pam::pass::smooth_frame_texels(&canvas, &page);
+    let smooth = pam::pass::smooth_frame_texels(&canvas, &page, &pam::pass::frame_texels());
     let vis = pam::pass::star_visibility(&canvas, &page, &smooth);
     assert_eq!(vis.len(), anim::DRAWN_FRAMES * anim::PIXELS);
     let mut near = vec![false; anim::PIXELS];

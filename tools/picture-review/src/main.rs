@@ -109,6 +109,19 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args> {
     })
 }
 
+/// Fails on a crop naming no picture, which would otherwise write nothing and succeed.
+fn check_crop_names(crops: &[Crop], names: &[&str]) -> Result<()> {
+    for c in crops {
+        anyhow::ensure!(
+            names.contains(&c.name.as_str()),
+            "unknown picture {} in --crop (valid: {})",
+            c.name,
+            names.join(", ")
+        );
+    }
+    Ok(())
+}
+
 /// The output size of a `size` picture whose rows are `aspect` columns tall, at `mag` output
 /// pixels a column.
 fn output_size(size: (u32, u32), aspect: f32, mag: f32) -> (usize, usize) {
@@ -124,6 +137,9 @@ fn run() -> Result<()> {
     for dir in ["src", "art-src", "bicubic", "sharp", "pairs", "crops"] {
         std::fs::create_dir_all(out.join(dir))?;
     }
+    let sources = sources::all()?;
+    let names: Vec<&str> = sources.iter().map(|s| s.name.as_str()).collect();
+    check_crop_names(&crops, &names)?;
     if crops.is_empty() {
         art_sources(&out.join("art-src"))?;
     }
@@ -131,7 +147,7 @@ fn run() -> Result<()> {
     let review = Review::new(&gpu);
     let started = std::time::Instant::now();
     let mut failed = Vec::new();
-    for source in sources::all()? {
+    for source in sources {
         if !crops.is_empty() && !crops.iter().any(|c| c.name == source.name) {
             continue;
         }
@@ -156,7 +172,12 @@ fn art_sources(dir: &Path) -> Result<()> {
     let hill = mntscrl::data::Data::new()?;
     let (w, h) = (mntscrl::data::WIDTH, mntscrl::data::HEIGHT);
     let leaves: Vec<u8> = mntscrl::art::leaves(&hill).into_iter().flatten().collect();
-    image::write_rgba(&dir.join("hillback-leaves.png"), w, h, &leaves)?;
+    srr_gpu::image::write_png(
+        &dir.join("hillback-leaves.png"),
+        w as u32,
+        h as u32,
+        &leaves,
+    )?;
     let sky = Rgb {
         w,
         h,
@@ -174,7 +195,7 @@ fn art_sources(dir: &Path) -> Result<()> {
             h: landscape::panorama::BAND_ROWS,
             data: starless
                 .iter()
-                .flat_map(|&i| palette[usize::from(i)].map(to_8bit))
+                .flat_map(|&i| palette[usize::from(i)].map(|c| to_8bit(f32::from(c))))
                 .collect(),
         };
         band.write(&dir.join(format!("{name}.png")))?;
@@ -184,8 +205,8 @@ fn art_sources(dir: &Path) -> Result<()> {
 }
 
 /// A 6-bit palette value to 8 bits, `round(c · 255 / 63)`.
-fn to_8bit(c: u8) -> u8 {
-    ((f32::from(c) / 63.0 * 255.0).round()) as u8
+fn to_8bit(c: f32) -> u8 {
+    (c / 63.0 * 255.0).round() as u8
 }
 
 /// The sharp view: the whole picture over the whole target, through `picture_pixels` at level 0.
@@ -215,24 +236,17 @@ struct Review {
 
 impl Review {
     fn new(gpu: &Gpu) -> Review {
-        let device = &gpu.device;
         let pipe = fullscreen_pipeline(
             gpu,
             "picture-review sharp",
-            &srr_picture::with_wgsl(SHARP),
+            &format!("{}\n{SHARP}", srr_picture::WGSL),
             "fs",
             COLOR_FORMAT,
         );
         Review {
             decoder: PictureDecoder::new(gpu),
             pipe,
-            sampler: device.create_sampler(&wgpu::SamplerDescriptor {
-                label: Some("picture-review linear clamp"),
-                mag_filter: wgpu::FilterMode::Linear,
-                min_filter: wgpu::FilterMode::Linear,
-                mipmap_filter: wgpu::MipmapFilterMode::Linear,
-                ..Default::default()
-            }),
+            sampler: srr_picture::picture_sampler(gpu, "picture-review"),
         }
     }
 
@@ -243,12 +257,7 @@ impl Review {
         let view = index.create_view(&Default::default());
         let decoded = PictureTexture::new(gpu, s.size);
         let sizes = [ow as f32, oh as f32, s.size.0 as f32, s.size.1 as f32];
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("picture-review sharp"),
-            size: 16,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let buffer = srr_gpu::uniform_buffer(gpu, "picture-review sharp", 16);
         gpu.queue.write_buffer(
             &buffer,
             0,
@@ -322,14 +331,18 @@ fn dump(
 
     // 1x source in palette colours.
     let colour = |i: u8| s.palette.0[usize::from(i)];
-    let to8 = |v: f32| (v / 63.0 * 255.0).round() as u8;
     let src = Rgb {
         w,
         h,
         data: s
             .index
             .iter()
-            .flat_map(|&i| colour(i)[..3].iter().map(|&v| to8(v)).collect::<Vec<_>>())
+            .flat_map(|&i| {
+                colour(i)[..3]
+                    .iter()
+                    .map(|&v| to_8bit(v))
+                    .collect::<Vec<_>>()
+            })
             .collect(),
     };
     src.write(&file("src"))?;
@@ -403,11 +416,7 @@ fn upload(gpu: &Gpu, s: &Source) -> wgpu::Texture {
         _ => (wgpu::TextureFormat::R8Uint, s.index.clone()),
     };
     let bpp = data.len() as u32 / (s.size.0 * s.size.1);
-    let extent = wgpu::Extent3d {
-        width: s.size.0,
-        height: s.size.1,
-        depth_or_array_layers: 1,
-    };
+    let extent = srr_gpu::extent(s.size.0, s.size.1);
     let tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("picture-review index"),
         size: extent,
@@ -474,8 +483,17 @@ mod tests {
     }
 
     #[test]
-    fn the_removed_tuning_flag_and_a_missing_folder_are_usage_errors() {
-        assert!(parse(&["--tuning", "0.06,0.14,0.05,1.4", "out"]).is_err());
+    fn a_crop_of_an_unknown_picture_is_an_error() {
+        let a = parse(&["--crop", "trol:10,20,30,40:3", "out"]).unwrap();
+        let err = check_crop_names(&a.crops, &["troll", "lens"]).unwrap_err();
+        assert!(err.to_string().contains("unknown picture trol"), "{err}");
+        let a = parse(&["--crop", "troll:10,20,30,40:3", "out"]).unwrap();
+        assert!(check_crop_names(&a.crops, &["troll", "lens"]).is_ok());
+    }
+
+    #[test]
+    fn an_unknown_flag_and_a_missing_folder_are_usage_errors() {
+        assert!(parse(&["--nope", "out"]).is_err());
         assert!(parse(&[]).is_err());
         assert!(parse(&["a", "b"]).is_err());
     }

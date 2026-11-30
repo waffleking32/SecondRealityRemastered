@@ -18,14 +18,17 @@
 //! depth compare `Greater` (§4.6, §4.8) and resolves.
 
 use srr_core::{Framing, StripLayout, Style};
-use srr_gpu::{COLOR_FORMAT, DEPTH_FORMAT, Gpu, SAMPLES, Target, srgb};
+use srr_gpu::{
+    COLOR_FORMAT, DEPTH_FORMAT, Gpu, SAMPLES, Target, buffer_binding, clear_pass, clear_pass_to,
+    srgb,
+};
 use visu::mesh::Vertex;
 pub use visu::objects::{ORIGINAL_GRID, view_transform};
 use visu::objects::{ObjectPass, ObjectUniforms};
 use visu::poses::CameraPose;
 use visu::reference::CLEAR;
 
-use crate::replay::FOV;
+use crate::scene::FOV;
 use crate::timeline::{Phase, U2eState, fade_dac_of};
 
 /// The uniform block: xform, proj, misc, size, the camera's three rows and
@@ -59,7 +62,7 @@ pub struct U2ePass {
     /// Indexed by `samples > 1`: for a 1-sample target and a [`SAMPLES`] one.
     world: [wgpu::RenderPipeline; 2],
     objects: ObjectPass,
-    /// The palette [`U2ePass::set_palette`] last set; classic draws it
+    /// The palette [`U2ePass::set_object_palette`] last set; classic draws it
     /// through the fade's DAC, smooth's ramps read it.
     palette: [[u8; 3]; 256],
 }
@@ -74,33 +77,14 @@ impl U2ePass {
                 visu::objects::with_wgsl(include_str!("u2e.wgsl")).into(),
             ),
         });
-        let params = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("u2e params"),
-            size: PARAMS_BYTES,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("u2e"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            }],
-        });
-        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("u2e"),
-            layout: &layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: params.as_entire_binding(),
-            }],
-        });
+        let params = srr_gpu::uniform_buffer(gpu, "u2e params", PARAMS_BYTES);
+        let layout = srr_gpu::bind_group_layout(
+            device,
+            "u2e",
+            wgpu::ShaderStages::VERTEX_FRAGMENT,
+            &[buffer_binding(wgpu::BufferBindingType::Uniform)],
+        );
+        let bind = srr_gpu::bind_group(device, "u2e", &layout, &[params.as_entire_binding()]);
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("u2e"),
             bind_group_layouts: &[Some(&layout)],
@@ -163,10 +147,11 @@ impl U2ePass {
     }
 
     /// Replaces the palette the objects read (6-bit entries); [`U2ePass::new`]
-    /// takes the main palette. Classic shows it through the fade's DAC. For
-    /// tests (an index palette names each pixel's entry).
+    /// takes the main palette. For tests (an index palette names each
+    /// pixel's entry). Unlike U2A's, it keeps the palette and uploads it on
+    /// the next draw: classic derives the fade's DAC from it every frame.
     #[doc(hidden)]
-    pub fn set_palette(&mut self, palette: &[[u8; 3]; 256]) {
+    pub fn set_object_palette(&mut self, palette: &[[u8; 3]; 256]) {
         self.palette = *palette;
     }
 
@@ -209,7 +194,7 @@ impl U2ePass {
             .write_buffer(&self.params, 0, bytemuck::cast_slice(&params));
 
         if state.phase == Phase::Intro {
-            let mut pass = self.colour_pass(enc, &target.view, wgpu::Color::BLACK);
+            let mut pass = clear_pass(enc, "u2e intro", &target.view);
             pass.set_bind_group(0, &self.bind, &[]);
             pass.set_pipeline(match state.style {
                 Style::Classic => &self.intro,
@@ -222,7 +207,8 @@ impl U2ePass {
             Style::Classic => {
                 self.objects
                     .set_palette(gpu, &fade_dac_of(&self.palette, state.fade as u32));
-                drop(self.colour_pass(enc, &target.view, void_colour(&self.palette, state.fade)));
+                let void = void_colour(&self.palette, state.fade);
+                drop(clear_pass_to(enc, "u2e void", &target.view, void));
             }
             Style::Smooth => {
                 self.objects.set_palette(gpu, &self.palette);
@@ -235,31 +221,6 @@ impl U2ePass {
 }
 
 impl U2ePass {
-    /// A pass over the 1-sample `view`, cleared to `clear`.
-    fn colour_pass<'e>(
-        &self,
-        enc: &'e mut wgpu::CommandEncoder,
-        view: &wgpu::TextureView,
-        clear: wgpu::Color,
-    ) -> wgpu::RenderPass<'e> {
-        enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("u2e"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(clear),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        })
-    }
-
     /// Smooth's world: clears and stores the colour (`msaa_view`, or `view`
     /// with one sample) and the depth, for the object pass to load.
     fn draw_world(&self, enc: &mut wgpu::CommandEncoder, target: &Target) {

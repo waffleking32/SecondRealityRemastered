@@ -6,7 +6,7 @@
 use std::fs::File;
 use std::path::{Path, PathBuf};
 
-use srr_core::{Effect, Framing, Time};
+use srr_core::{Effect, Framing, Style, Time};
 
 use crate::{Gpu, SAMPLES, render_to_rgba_samples, srgb};
 
@@ -14,6 +14,9 @@ use crate::{Gpu, SAMPLES, render_to_rgba_samples, srgb};
 pub const CHANNEL_TOLERANCE: u8 = 3;
 /// Allowed share of differing pixels, in thousandths (5 = 0.5%).
 pub const PIXEL_SHARE_PER_MILLE: usize = 5;
+
+/// The frame sizes the effects' tests render: one landscape and one portrait 16:9 frame.
+pub const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 
 /// The workspace's `tests/golden/`, fixed at compile time so it does not depend on the cwd.
 pub fn golden_dir() -> PathBuf {
@@ -61,8 +64,9 @@ pub fn check_in(dir: &Path, name: &str, w: u32, h: u32, rgba: &[u8], bless: bool
         crate::image::write_png(&actual, w, h, rgba).expect("write png");
         panic!(
             "{name}: {:.3}% of pixels differ by more than {CHANNEL_TOLERANCE}/255 \
-             ({differing} of {total}; limit 0.5%); actual written to {}",
+             ({differing} of {total}; limit {}%); actual written to {}",
             differing as f64 * 100.0 / total as f64,
+            PIXEL_SHARE_PER_MILLE as f64 / 10.0,
             actual.display()
         );
     }
@@ -70,17 +74,44 @@ pub fn check_in(dir: &Path, name: &str, w: u32, h: u32, rgba: &[u8], bless: bool
 
 /// Pixels where any channel differs by more than [`CHANNEL_TOLERANCE`].
 pub fn differing_pixels(a: &[u8], b: &[u8]) -> usize {
+    differing_by(a, b, CHANNEL_TOLERANCE)
+}
+
+/// Pixels where any channel (alpha included) differs by more than `step`.
+pub fn differing_by(a: &[u8], b: &[u8], step: u8) -> usize {
     assert_eq!(a.len(), b.len());
     a.as_chunks::<4>()
         .0
         .iter()
         .zip(b.as_chunks::<4>().0)
-        .filter(|(p, q)| {
-            p.iter()
-                .zip(*q)
-                .any(|(x, y)| x.abs_diff(*y) > CHANNEL_TOLERANCE)
-        })
+        .filter(|(p, q)| p.iter().zip(*q).any(|(x, y)| x.abs_diff(*y) > step))
         .count()
+}
+
+/// The share of the pixels `keep` keeps (by pixel index) whose channels differ by more than `tol`
+/// in any channel, and the largest channel difference among them.
+pub fn differ(a: &[u8], b: &[u8], tol: u8, keep: impl Fn(usize) -> bool) -> (f64, u8) {
+    assert_eq!(a.len(), b.len());
+    let (mut off, mut kept, mut worst) = (0usize, 0usize, 0u8);
+    for (i, (p, q)) in a.chunks(4).zip(b.chunks(4)).enumerate() {
+        if !keep(i) {
+            continue;
+        }
+        let d = (0..3).map(|c| p[c].abs_diff(q[c])).max().unwrap();
+        worst = worst.max(d);
+        off += usize::from(d > tol);
+        kept += 1;
+    }
+    (off as f64 / kept.max(1) as f64, worst)
+}
+
+/// The SHA-256 of `bytes` as lower-case hex: how the tests pin a frame to the port's hashes.
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 /// `effect` at `ticks`, prepared for and rendered into a `w`×`h` target with the player's sample
@@ -92,11 +123,90 @@ pub fn render_effect(
     w: u32,
     h: u32,
 ) -> Vec<u8> {
+    render_effect_at(gpu, effect, Time::from_ticks(ticks), w, h)
+}
+
+/// [`render_effect`] at a [`Time`], as the exporter renders a frame time.
+pub fn render_effect_at(
+    gpu: &Gpu,
+    effect: &mut dyn Effect<Gpu>,
+    t: Time,
+    w: u32,
+    h: u32,
+) -> Vec<u8> {
     let frame = Framing::new(w, h);
     effect.prepare(gpu, &frame);
     render_to_rgba_samples(gpu, w, h, SAMPLES, |_, target| {
-        effect.render(gpu, target, &Time::from_ticks(ticks), &frame)
+        effect.render(gpu, target, &t, &frame)
     })
+}
+
+/// In both styles and both [`SHAPES`]: the effect `make` builds, rendered fresh at tick `at`, is
+/// not [flat](is_flat) and equals one that first rendered each tick of `before`, so no history
+/// (uniforms, buffers, cached targets) carries from frame to frame.
+pub fn assert_pure_function_of_time<E: Effect<Gpu>>(
+    gpu: &Gpu,
+    make: impl Fn(Style) -> E,
+    at: f64,
+    before: &[f64],
+) {
+    for style in Style::ALL {
+        for (w, h) in SHAPES {
+            let mut fresh = make(style);
+            let direct = render_effect(gpu, &mut fresh, at, w, h);
+            let mut used = make(style);
+            for &tick in before {
+                render_effect(gpu, &mut used, tick, w, h);
+            }
+            let after = render_effect(gpu, &mut used, at, w, h);
+            let name = fresh.name();
+            assert!(
+                !is_flat(&direct),
+                "{name} {style} {w}x{h} tick {at}: a flat frame"
+            );
+            assert!(
+                direct == after,
+                "{name} {style} {w}x{h} tick {at}: frames differ"
+            );
+        }
+    }
+}
+
+/// In both styles and both [`SHAPES`]: the frame the effect `make` builds renders at tick `last`
+/// is the one it renders at every tick of `later` (past the part's end), and passes `check_last`.
+pub fn assert_end_holds<E: Effect<Gpu>>(
+    gpu: &Gpu,
+    make: impl Fn(Style) -> E,
+    last: f64,
+    later: &[f64],
+    check_last: impl Fn(Style, u32, u32, &[u8]),
+) {
+    for style in Style::ALL {
+        for (w, h) in SHAPES {
+            let mut effect = make(style);
+            let frame = render_effect(gpu, &mut effect, last, w, h);
+            check_last(style, w, h, &frame);
+            for &tick in later {
+                let held = render_effect(gpu, &mut effect, tick, w, h);
+                let name = effect.name();
+                assert!(
+                    held == frame,
+                    "{name} {style} {w}x{h}: tick {tick} differs from {last}"
+                );
+            }
+        }
+    }
+}
+
+/// Whether every pixel of an RGBA frame has the first pixel's colour (alpha is not looked at).
+pub fn is_flat(rgba: &[u8]) -> bool {
+    rgba.chunks(4).all(|p| p[..3] == rgba[..3])
+}
+
+/// The Rec. 709 luminance of an RGBA8 pixel in linear light.
+pub fn linear_luminance(p: &[u8]) -> f64 {
+    let lin = |c: u8| f64::from(srgb::decode(f32::from(c) / 255.0));
+    0.2126 * lin(p[0]) + 0.7152 * lin(p[1]) + 0.0722 * lin(p[2])
 }
 
 /// Whether an RGBA pixel's colour is black (alpha is not looked at).
@@ -108,6 +218,25 @@ pub fn is_black(p: &[u8]) -> bool {
 pub fn pixel(rgba: &[u8], w: u32, x: usize, y: usize) -> [u8; 3] {
     let at = (y * w as usize + x) * 4;
     [rgba[at], rgba[at + 1], rgba[at + 2]]
+}
+
+/// The longest run of whole rows, and of whole columns, of a `w`×`h` RGBA frame whose every
+/// channel is below 4/255: how the smooth parts' tests find a dark bar.
+pub fn dark_bands(rgba: &[u8], w: u32, h: u32) -> (usize, usize) {
+    let (w, h) = (w as usize, h as usize);
+    let dark = |x: usize, y: usize| rgba[(y * w + x) * 4..][..3].iter().all(|&c| c < 4);
+    let longest = |n: usize, line_is_dark: &dyn Fn(usize) -> bool| {
+        let (mut best, mut run) = (0, 0);
+        for i in 0..n {
+            run = if line_is_dark(i) { run + 1 } else { 0 };
+            best = best.max(run);
+        }
+        best
+    };
+    (
+        longest(h, &|y| (0..w).all(|x| dark(x, y))),
+        longest(w, &|x| (0..h).all(|y| dark(x, y))),
+    )
 }
 
 /// `rgba` (`w`×`h`) averaged over `kx`×`ky` blocks.
@@ -135,6 +264,21 @@ pub fn reduce(rgba: &[u8], w: u32, h: u32, kx: u32, ky: u32) -> Vec<u8> {
 /// the tonemap's sRGB encode.
 pub fn display6(v: f32) -> f32 {
     (255.0 * srgb::encode(srgb::decode(v / 63.0))).round()
+}
+
+/// A 6-bit DAC entry as the display bytes the readback gives ([`display6`] per channel).
+pub fn display8(c: [u8; 3]) -> [u8; 3] {
+    c.map(|v| display6(f32::from(v)) as u8)
+}
+
+/// Each display byte's nearest 6-bit value, the inverse of [`display6`]: for reading an index
+/// palette back.
+pub fn nearest6() -> [u8; 256] {
+    std::array::from_fn(|byte| {
+        (0..64u8)
+            .min_by_key(|&v| (display6(f32::from(v)) as u8).abs_diff(byte as u8))
+            .unwrap()
+    })
 }
 
 /// Asserts that each channel of `got` is within 1 of the display byte of the 6-bit `want`.
@@ -193,6 +337,14 @@ mod tests {
                 .join("Cargo.lock")
                 .exists()
         );
+    }
+
+    #[test]
+    fn differ_counts_only_the_kept_pixels() {
+        let a = [0u8; 12];
+        let b = [5, 0, 0, 255, 0, 2, 0, 255, 0, 0, 9, 255];
+        assert_eq!(differ(&a, &b, 3, |_| true), (2.0 / 3.0, 9));
+        assert_eq!(differ(&a, &b, 3, |i| i < 2), (0.5, 5));
     }
 
     #[test]

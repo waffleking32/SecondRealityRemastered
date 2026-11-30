@@ -1,20 +1,18 @@
 //! Smooth's scene (spec §4.2, §4.4): the continuous camera, the spheres and
 //! their soft shadows at any fractional frame, interpolated from the replay.
 //!
-//! The camera is `drawdots`' projection (`ASM.ASM:61-141`, port
-//! `SecondRealityRust/bins/secondreality/src/parts/minvball.rs`'s
-//! `project_xz`/`project_y`) in continuous form.
+//! The camera is `drawdots`' projection (`ASM.ASM:61-141`, the port's
+//! `bins/secondreality/src/parts/minvball.rs` `project_xz`/`project_y`) in continuous form.
 
 use crate::replay::{self, Dot, GRAVITY_BOTTOM, LAST_FRAME, Replay};
+use srr_core::ROW_200;
 
 /// A sphere's radius in world units, horizontally: 4 reference units across
 /// at w 36,000, the sprite's width at the scene's centre.
 pub const BALL_RADIUS: f64 = 250.0;
-/// The radius in world Y: `250 · 15/16`, the 16/15 fold that makes the
-/// spheres round in square units (vertical focal 307.2 against 288).
-pub const BALL_RADIUS_Y: f64 = 234.375;
-/// The centre sits this far above the ball's `y`, so its bottom is at
-/// `y + 87` and a ball at the bounce line 8,105 touches the floor at 8,192.
+/// The centre sits this far above the ball's `y`: `250 · 15/16 − 87`, the sphere's radius in
+/// world Y (vertical focal 307.2 against 288) less 87, so a ball at the bounce line 8,105
+/// touches the floor at 8,192.
 pub const CENTRE_DROP: f64 = 147.375;
 /// `x = 160 + 288·u/w`.
 pub const FOCAL_X: f64 = 288.0;
@@ -26,12 +24,9 @@ pub const EYE_DEPTH: f64 = 36000.0;
 /// The screen's centre column and the horizon row.
 const CENTRE_X: f64 = 160.0;
 const HORIZON_ROW: f64 = 100.0;
-/// A 320×200 row is 1.2 reference units.
-const ROW_UNITS: f64 = 1.2;
 const FLOOR_Y: f64 = replay::FLOOR_Y as f64;
-/// A ball is hidden while its `y` is below this, and a jump in `y` larger
-/// than it is not interpolated: the five one-frame 16-bit wraps, which
-/// classic keeps.
+/// A ball is hidden while its `y` is above this (wrapped past the floor), and a jump in `y`
+/// larger than it is not interpolated: the five one-frame 16-bit wraps, which classic keeps.
 const WRAP_LIMIT: f64 = 16384.0;
 /// `rot` steps a full circle in 1,024.
 const ROT_STEPS: f64 = 1024.0;
@@ -144,7 +139,7 @@ pub fn scene_into(replay: &Replay, f: f64, balls: &mut Vec<Ball>, shadows: &mut 
         let radius = FOCAL_X * BALL_RADIUS / w * grow;
         balls.push(Ball {
             dot: k as u16,
-            centre: [cx as f32, (row * ROW_UNITS) as f32],
+            centre: [cx as f32, (row * ROW_200) as f32],
             radius: radius as f32,
             group: depth_group(w) as f32,
             w: w as f32,
@@ -185,7 +180,7 @@ fn shadow(cam: Camera, dot: u16, pos: [f64; 3], grow: f64) -> Option<Shadow> {
             .zip([(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)])
     {
         let [px, row, w] = project(cam, x + sx * r, FLOOR_Y, z + sz * r)?;
-        *c = [px as f32, (row * ROW_UNITS) as f32, w as f32];
+        *c = [px as f32, (row * ROW_200) as f32, w as f32];
     }
     Some(Shadow {
         dot,
@@ -212,7 +207,7 @@ mod tests {
             f64::from(d.z),
         )
         .unwrap();
-        [x, row * ROW_UNITS]
+        [x, row * ROW_200]
     }
 
     #[test]
@@ -269,7 +264,7 @@ mod tests {
             let got = ball(&balls, k).expect("present");
             assert!((f64::from(got.centre[0]) - x).abs() < 1e-3, "dot {k}");
             assert!(
-                (f64::from(got.centre[1]) - row * ROW_UNITS).abs() < 1e-3,
+                (f64::from(got.centre[1]) - row * ROW_200).abs() < 1e-3,
                 "dot {k}"
             );
             // And about halfway between the two frames' centres.

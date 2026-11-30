@@ -1,5 +1,7 @@
-//! The WGSL every shader shares, and a pass of one triangle that covers the viewport: how test
-//! probes and tools draw a picture over a whole target.
+//! The WGSL every shader gets prepended (sRGB functions and `vs_fullscreen`), and the helpers for
+//! the most common pass, one triangle over the viewport into one colour target: the effects build
+//! their bufferless passes with [`fullscreen_pipeline_in`] and [`clear_pass`], and probes and tools
+//! draw whole pictures with [`fullscreen_pipeline`] and [`draw_fullscreen`].
 
 use crate::{Gpu, srgb};
 
@@ -74,6 +76,16 @@ pub fn clear_pass<'e>(
     label: &str,
     view: &wgpu::TextureView,
 ) -> wgpu::RenderPass<'e> {
+    clear_pass_to(enc, label, view, wgpu::Color::BLACK)
+}
+
+/// [`clear_pass`], cleared to `colour` instead of black.
+pub fn clear_pass_to<'e>(
+    enc: &'e mut wgpu::CommandEncoder,
+    label: &str,
+    view: &wgpu::TextureView,
+    colour: wgpu::Color,
+) -> wgpu::RenderPass<'e> {
     enc.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some(label),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -81,7 +93,7 @@ pub fn clear_pass<'e>(
             depth_slice: None,
             resolve_target: None,
             ops: wgpu::Operations {
-                load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                load: wgpu::LoadOp::Clear(colour),
                 store: wgpu::StoreOp::Store,
             },
         })],

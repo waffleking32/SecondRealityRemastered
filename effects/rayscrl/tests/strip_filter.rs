@@ -94,9 +94,7 @@ struct Probe {
 impl Probe {
     fn new(gpu: &Gpu) -> Probe {
         let device = &gpu.device;
-        let source = srr_gpu::with_wgsl(&srr_picture::with_wgsl(&format!(
-            "{STRIP_FILTER_WGSL}\n{PROBE}"
-        )));
+        let source = srr_picture::shader_source(&format!("{STRIP_FILTER_WGSL}\n{PROBE}"));
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("strip filter probe"),
             source: wgpu::ShaderSource::Wgsl(source.into()),
@@ -133,23 +131,11 @@ impl Probe {
                 0.0, 0.0, 0.0, 0.0, at[0], at[1], filter, 1.0, scale0, growth, dv_dy, shear,
             ],
         };
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("strip filter probe"),
-            size: 48,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let buffer = srr_gpu::uniform_buffer(gpu, "strip filter probe", 48);
         gpu.queue
             .write_buffer(&buffer, 0, bytemuck::cast_slice(&uniform));
-        // As the pass's strip sampler.
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            address_mode_u: wgpu::AddressMode::ClampToEdge,
-            address_mode_v: wgpu::AddressMode::ClampToEdge,
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::MipmapFilterMode::Linear,
-            ..Default::default()
-        });
+        // The pass's strip sampler.
+        let sampler = srr_picture::picture_sampler(gpu, "strip filter probe");
         let group = srr_gpu::bind_group(
             device,
             "strip filter probe",
@@ -189,35 +175,14 @@ fn test_strip(gpu: &Gpu) -> PictureTexture {
     let data: Vec<u8> = (0..H)
         .flat_map(|y| (0..W).map(move |x| index(x, y)))
         .collect();
-    let tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("test strip"),
-        size: wgpu::Extent3d {
-            width: W,
-            height: H,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::R8Uint,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-    });
-    gpu.queue.write_texture(
-        tex.as_image_copy(),
+    let view = srr_gpu::texture_with_data(
+        gpu,
+        "test strip",
+        wgpu::TextureFormat::R8Uint,
+        (W, H, 1),
         &data,
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(W),
-            rows_per_image: Some(H),
-        },
-        wgpu::Extent3d {
-            width: W,
-            height: H,
-            depth_or_array_layers: 1,
-        },
-    );
-    let view = tex.create_view(&Default::default());
+    )
+    .create_view(&Default::default());
     let mut pal = [[0u8; 3]; 256];
     pal[2] = [63, 63, 63];
     let strip = PictureTexture::new(gpu, (W, H));

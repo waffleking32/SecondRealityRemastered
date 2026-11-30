@@ -43,18 +43,9 @@ impl Effect<Gpu> for U2e {
         let (tl, pass) = self.ensure(gpu);
         let state = tl.at(t.ticks(), style);
         let vertices = mesh::build(tl, &state, set_for(frame));
-        let mut enc = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("u2e") });
-        pass.draw(
-            gpu,
-            &mut enc,
-            target,
-            &state,
-            &vertices,
-            view_transform(frame),
-        );
-        gpu.queue.submit([enc.finish()]);
+        gpu.submit("u2e", |enc| {
+            pass.draw(gpu, enc, target, &state, &vertices, view_transform(frame))
+        });
     }
 
     fn duration(&self) -> Time {

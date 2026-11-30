@@ -2,53 +2,30 @@
 //! target as the player and export create it.
 
 use minvball::Minvball;
-use srr_core::{Effect, Style};
-use srr_gpu::golden::{is_black, render_effect};
-use srr_gpu::{Gpu, golden, require_adapter};
-
-const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
-
-#[test]
-fn the_effect_lasts_2580_ticks() {
-    let effect: &dyn Effect<Gpu> = &Minvball::new(Style::Smooth);
-    assert!((effect.duration().ticks() - 2580.0).abs() < 1e-9);
-}
+use srr_core::Style;
+use srr_gpu::golden::{
+    SHAPES, assert_end_holds, assert_pure_function_of_time, is_black, render_effect,
+};
+use srr_gpu::{golden, require_adapter};
 
 #[test]
 fn rendering_is_a_pure_function_of_time() {
     let Some(gpu) = require_adapter() else { return };
-    for style in Style::ALL {
-        for (w, h) in SHAPES {
-            let mut fresh = Minvball::new(style);
-            let direct = render_effect(&gpu, &mut fresh, 2200.5, w, h);
-            let mut used = Minvball::new(style);
-            for tick in [0.0, 600.0, 1500.0, 2400.0] {
-                render_effect(&gpu, &mut used, tick, w, h);
-            }
-            let after = render_effect(&gpu, &mut used, 2200.5, w, h);
-            assert!(direct.chunks(4).any(|p| !is_black(p)), "{style:?} {w}x{h}");
-            assert!(direct == after, "{style:?} {w}x{h}");
-        }
-    }
+    assert_pure_function_of_time(&gpu, Minvball::new, 2200.5, &[0.0, 600.0, 1500.0, 2400.0]);
 }
 
 #[test]
 fn after_the_end_the_last_frame_holds() {
     let Some(gpu) = require_adapter() else { return };
-    for style in Style::ALL {
-        let mut effect = Minvball::new(style);
-        let (w, h) = SHAPES[0];
-        let last = render_effect(&gpu, &mut effect, 2579.9, w, h);
-        assert!(last.chunks(4).all(is_black), "{style:?}: not black");
-        assert!(
-            render_effect(&gpu, &mut effect, 2580.0, w, h) == last,
-            "{style:?}"
-        );
-        assert!(
-            render_effect(&gpu, &mut effect, 4000.0, w, h) == last,
-            "{style:?}"
-        );
-    }
+    assert_end_holds(
+        &gpu,
+        Minvball::new,
+        2579.9,
+        &[2580.0, 4000.0],
+        |style, w, h, rgba| {
+            assert!(rgba.chunks(4).all(is_black), "{style} {w}x{h}: not black");
+        },
+    );
 }
 
 /// Tick 532 through `Effect::render` is the pass's own golden frame.

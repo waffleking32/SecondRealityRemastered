@@ -6,7 +6,7 @@
 //! (`COLLAPSE_A`, the fade tables uploaded per tick, the line loop and
 //! the pulse).
 
-use srr_core::Framing;
+use srr_core::{Framing, ROW_400};
 use techno::knots::{self, Knot};
 use techno::troll::FIT_W;
 
@@ -14,13 +14,11 @@ use crate::replay::COLLAPSE_A;
 
 /// The troll frame's height, as `techno::pass::troll_transform`'s fit.
 const FIT_H: f64 = 240.0;
-/// One troll row in units.
-const ROW_UNITS: f64 = 0.6;
 
 /// `R`: the output's half-height in troll rows,
 /// `fit_inside(233, 240).1 / (2·0.6)`.
 pub fn half_rows(frame: &Framing) -> f64 {
-    frame.fit_inside(FIT_W, FIT_H).1 / (2.0 * ROW_UNITS)
+    frame.fit_inside(FIT_W, FIT_H).1 / (2.0 * ROW_400)
 }
 
 /// The collapse's knots from tick 2: (2, 50), (k, `COLLAPSE_A[k − 3]`) for

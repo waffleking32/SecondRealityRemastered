@@ -1,4 +1,11 @@
-//! The VISU engine, shared by U2E and U2A (U2A spec §4.8).
+//! The VISU engine of Second Reality's two 3-D flights, shared by the `u2e`
+//! (the city) and `u2a` (the ships over the landscape) crates: the
+//! original's `VISU/` code (`VISU.C`, the `ACALC`, `ADRAW`, `ADRAWCLP` and
+//! `AVID*` assembly, the scene loaders of `U2A.C` and `U2E.C`), adapted
+//! from the port's
+//! `bins/secondreality/src/parts/visu`. Its design is U2E spec §4
+//! (`docs/superpowers/specs/2026-11-02-remastered-u2e-design.md`); U2A spec
+//! §4.8 describes how U2A reuses it.
 //!
 //! The data side: a packed scene from a part's file table ([`scene`]), the
 //! one-time replay of its animation stream with the field of vision per
@@ -18,6 +25,3 @@ pub mod reference;
 pub mod replay;
 pub mod rotation;
 pub mod scene;
-
-#[cfg(test)]
-mod testdata;

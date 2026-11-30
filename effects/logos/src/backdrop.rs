@@ -30,18 +30,14 @@ pub fn build(strip: &Picture) -> stage::Stage {
 mod tests {
     use super::*;
     use crate::picture;
-    use sha2::{Digest, Sha256};
+    use srr_gpu::golden::sha256_hex;
 
     /// The CPU build's bytes, pinned: the stage the GPU samples.
     #[test]
     fn the_backdrop_hash_is_pinned() {
         let b = build(&picture::jplogo_strip().unwrap());
-        let hash: String = Sha256::digest(&b.rgba)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect();
         assert_eq!(
-            hash,
+            sha256_hex(&b.rgba),
             "8db8dd92dd238e2f68c65f0a1c3d6120dff711a96ca32e8ceb78b6e27a43610a"
         );
     }

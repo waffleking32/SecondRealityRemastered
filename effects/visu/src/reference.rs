@@ -1,8 +1,8 @@
-//! The CPU reference renderer (spec §4.5): the port's `clip_and_fill`, its
+//! The CPU reference renderer (U2E spec §4.5): the port's `clip_and_fill`, its
 //! near and 2-D clippers and the flat and Gouraud fillers, drawing a whole
 //! state from a pose source into a 320 × 200 page cleared to a byte (U2E's
 //! 255) or a picture (U2A's landscape). It is the exact oracle against the
-//! port's frames (§5) and the GPU tests' reference; it is not used for
+//! port's frames (U2E spec §5) and the GPU tests' reference; it is not used for
 //! display.
 //!
 //! Adapted from the port's `bins/secondreality/src/parts/visu/draw.rs`, which
@@ -88,12 +88,11 @@ pub fn frame(
     pixels
 }
 
-/// `indices` through `dac` as RGB bytes: each 6-bit value v written as
-/// `round(v·255/63)`, i.e. `(v * 259 + 33) >> 6`.
+/// `indices` through `dac` as RGB bytes, each 6-bit value widened by `srgb::widen6`.
 pub fn rgb(indices: &[u8], dac: &[[u8; 3]; 256]) -> Vec<u8> {
     indices
         .iter()
-        .flat_map(|&index| dac[usize::from(index)].map(|v| ((u32::from(v) * 259 + 33) >> 6) as u8))
+        .flat_map(|&index| dac[usize::from(index)].map(srr_gpu::srgb::widen6))
         .collect()
 }
 
@@ -116,16 +115,16 @@ const NO_OVERSAMPLE_CENTER: i32 = 0x8000;
 /// The original draws into a VGA page with one byte per address per plane; the
 /// port draws into a linear byte page of `width` pixels per row. `pixels`
 /// holds `height * width` bytes and is indexed `pixels[y * width + x]`.
-pub struct Page<'a> {
+struct Page<'a> {
     /// The page's pixels, row-major.
-    pub pixels: &'a mut [u8],
+    pixels: &'a mut [u8],
     /// Pixels per row. The shipped parts use 320.
-    pub width: usize,
+    width: usize,
 }
 
 impl<'a> Page<'a> {
     /// A page over `pixels` with `width` pixels per row.
-    pub fn new(pixels: &'a mut [u8], width: usize) -> Page<'a> {
+    fn new(pixels: &'a mut [u8], width: usize) -> Page<'a> {
         Page { pixels, width }
     }
 
@@ -157,7 +156,7 @@ impl<'a> Page<'a> {
 /// the flat fill's already-lit colour byte (`base + calclight`). The near
 /// clip interpolates x/y in 3-D and copies the previous output vertex's
 /// colour — `ZCLIPADDVX`, `ADRAWCLP.ASM:229-242`, preserved deliberately.
-pub fn clip_and_fill(
+fn clip_and_fill(
     page: &mut Page<'_>,
     face: &Face,
     rotated: &[Rotated],

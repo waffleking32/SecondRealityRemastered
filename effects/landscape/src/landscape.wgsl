@@ -1,4 +1,4 @@
-// The landscape's sampling module (spec §4.2, §4.9), shared by ALKU, U2A and PAM:
+// The landscape's sampling module (ALKU spec §4.2, §4.9), shared by ALKU, U2A and PAM:
 // `landscape::WGSL`. `landscape::shader` prepends it to a part's shader, after
 // `srr_gpu::with_wgsl`'s shared WGSL, `srr_picture::WGSL` (`picture_sample`) and the
 // `LANDSCAPE_*` constants of `landscape::constants`; bind `LandscapeGpu::bind_group()` at

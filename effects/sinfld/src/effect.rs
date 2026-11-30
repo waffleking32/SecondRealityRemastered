@@ -11,17 +11,17 @@ use crate::timeline::{DURATION_TICKS, Timeline};
 /// 3DSINFLD remastered, in one style.
 pub struct Sinfld {
     style: Style,
-    state: Option<(Timeline, SinfldPass)>,
+    built: Option<(Timeline, SinfldPass)>,
 }
 
 impl Sinfld {
     pub fn new(style: Style) -> Sinfld {
-        Sinfld { style, state: None }
+        Sinfld { style, built: None }
     }
 
     /// Builds the timeline (the replay, run once) and the pass, once.
     fn ensure(&mut self, gpu: &Gpu) -> &mut (Timeline, SinfldPass) {
-        self.state.get_or_insert_with(|| {
+        self.built.get_or_insert_with(|| {
             let timeline = Timeline::new();
             let pass = SinfldPass::new(gpu, &timeline);
             (timeline, pass)
@@ -41,13 +41,9 @@ impl Effect<Gpu> for Sinfld {
         let (timeline, pass) = self.ensure(gpu);
         // `Timeline::at` holds its last instant (the cleared page) past the end.
         let state = timeline.at(t.ticks(), style);
-        let mut enc = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("3dsinfld"),
-            });
-        pass.draw(gpu, &mut enc, target, timeline, &state, frame, style);
-        gpu.queue.submit([enc.finish()]);
+        gpu.submit("3dsinfld", |enc| {
+            pass.draw(gpu, enc, target, timeline, &state, frame)
+        });
     }
 
     fn duration(&self) -> Time {

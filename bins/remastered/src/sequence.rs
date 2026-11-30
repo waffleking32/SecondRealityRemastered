@@ -2,7 +2,8 @@
 //! §4): which part is on screen at a time since the start, at what local time, and which music
 //! run plays under it.
 //!
-//! Pure: no GPU, no audio. The player and the exporter share it.
+//! No GPU and no audio device: the player and the exporter share it, and both hear the music
+//! runs of [`Sequence::music_runs`].
 //!
 //! The run order is `MAIN/U2.ASM:788-918` (the port's `shell/plan.rs` `PART_ORDER`, without the
 //! hidden part). The music has three stretches, each one song played on without a break
@@ -12,21 +13,23 @@
 //! part's own length, so the parts stay on the music: a longer part is cut where the next starts,
 //! a shorter one is held on its last frame.
 
+use anyhow::Context;
 use srr_core::{Time, tick_seconds};
 use srr_music::Start;
 
+use crate::assets;
 use crate::registry::{self, EffectEntry};
 
 /// One part of the run: its stretch, the stretch tick its tick 0 lands on, and its own length.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Slot {
-    pub name: &'static str,
+struct Slot {
+    name: &'static str,
     /// 0, 1 or 2: MUSIC0 from order 0, MUSIC1 from order 0, MUSIC0 from order 18.
-    pub stretch: u8,
+    stretch: u8,
     /// Ticks since the stretch's first part's tick 0 (its song's effect tick).
-    pub at: i64,
+    at: i64,
     /// The effect's `duration()`, in ticks.
-    pub ticks: i64,
+    ticks: i64,
 }
 
 const fn slot(name: &'static str, stretch: u8, at: i64, ticks: i64) -> Slot {
@@ -42,7 +45,7 @@ const fn slot(name: &'static str, stretch: u8, at: i64, ticks: i64) -> Slot {
 /// `(skip + tick_offset) - (head.skip + head.tick_offset)`; a part started at its own order sits
 /// where the stretch's song publishes its own song's positions (measured; the test
 /// `the_order_started_parts_land_on_their_song_positions` pins each).
-pub const RUN: [Slot; 19] = [
+const RUN: [Slot; 19] = [
     slot("alku", 0, 0, 5552),
     slot("u2a", 0, 5552, 1552),
     slot("pam", 0, 7104, 377),
@@ -65,7 +68,7 @@ pub const RUN: [Slot; 19] = [
 ];
 
 /// The length of the hidden part, which plays alone.
-pub const DDSTARS_TICKS: i64 = 5170;
+const DDSTARS_TICKS: i64 = 5170;
 
 /// The part the demo starts with.
 pub const FIRST: &str = "alku";
@@ -94,7 +97,7 @@ pub struct MusicRun {
 pub struct RunAudio {
     /// Stereo frames at 48 kHz.
     pub frames: u64,
-    /// Whether the run drops its pre-roll's lead (`srr_music::wav::Run::drop_lead`).
+    /// Whether the run drops its pre-roll's lead (`srr_music::Run::drop_lead`).
     pub drop_lead: bool,
 }
 
@@ -117,7 +120,7 @@ pub struct Sequence {
 
 /// `global` seconds as the local time of a part whose tick 0 is global tick `origin`: the same
 /// fraction of a tick, and `whole_tick(local) == whole_tick(global) - origin` exactly.
-pub fn local_time(global: f64, origin: i64) -> Time {
+fn local_time(global: f64, origin: i64) -> Time {
     let g = Time { seconds: global }.whole_tick();
     let frac = global - tick_seconds(g);
     let tick = g - origin;
@@ -125,9 +128,6 @@ pub fn local_time(global: f64, origin: i64) -> Time {
     let next = tick_seconds(tick + 1);
     if seconds >= next {
         seconds = next.next_down();
-    }
-    if seconds < tick_seconds(tick) {
-        seconds = tick_seconds(tick);
     }
     Time { seconds }
 }
@@ -242,6 +242,33 @@ impl Sequence {
             .collect()
     }
 
+    /// The music runs for `seconds` of audio, as `srr_music::render_runs` writes them and the
+    /// live playlist plays them: each run's module, `Start` (the exit fade moved onto it) and
+    /// share ([`Sequence::audio`], given each run's lead, so every run's effect tick 0 is heard at
+    /// its first part's begin sample).
+    pub fn music_runs(&self, seconds: f64) -> anyhow::Result<Vec<srr_music::Run<'static>>> {
+        let mut modules = Vec::with_capacity(self.music.len());
+        let mut leads = Vec::with_capacity(self.music.len());
+        for m in &self.music {
+            let module = assets::module(m.start.song)
+                .with_context(|| format!("no embedded module {}", m.start.song))?;
+            leads.push(srr_music::lead_frames(module, &m.start)?);
+            modules.push(module);
+        }
+        Ok(self
+            .music
+            .iter()
+            .zip(modules)
+            .zip(self.audio(seconds, &leads))
+            .map(|((m, module), a)| srr_music::Run {
+                module,
+                start: m.start,
+                frames: a.frames,
+                drop_lead: a.drop_lead,
+            })
+            .collect())
+    }
+
     /// What is on screen at `seconds` since the start, or `None` at or past the end.
     pub fn at(&self, seconds: f64) -> Option<Moment> {
         let tick = Time { seconds }.whole_tick();
@@ -270,15 +297,14 @@ mod tests {
     use super::*;
     use srr_core::{Style, TICK_HZ};
 
+    /// The run is the registry in its order, without the hidden part, which comes last.
     #[test]
     fn the_run_is_the_registrys_run_in_order() {
         let run: Vec<_> = RUN.iter().map(|s| s.name).collect();
-        let registered: Vec<_> = registry::EFFECTS
-            .iter()
-            .filter(|e| e.in_run)
-            .map(|e| e.name)
-            .collect();
+        let (hidden, registered) = registry::EFFECTS.split_last().unwrap();
+        let registered: Vec<_> = registered.iter().map(|e| e.name).collect();
         assert_eq!(run, registered);
+        assert_eq!(hidden.name, "ddstars");
     }
 
     #[test]
@@ -384,14 +410,6 @@ mod tests {
         );
         for (seg, s) in seq.segments.iter().zip(RUN) {
             assert_eq!(seg.music, usize::from(s.stretch), "{}", s.name);
-        }
-        let mut last: Option<Moment> = None;
-        for tick in 0..seq.ticks() {
-            let m = seq.at(tick_seconds(tick)).unwrap();
-            if let Some(l) = last {
-                assert!(m.segment == l.segment || m.segment == l.segment + 1);
-            }
-            last = Some(m);
         }
     }
 

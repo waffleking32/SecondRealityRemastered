@@ -11,10 +11,10 @@
 use srr_core::Style;
 
 use crate::knots::{self, Knot};
-use srr_core::SIN1024;
+use crate::{sin, sin_f};
 
 /// `KOEB.ASM`'s `pal0`: entry 0 is the blue, the other seven black.
-pub const PAL0: [[u8; 3]; 8] = [
+const PAL0: [[u8; 3]; 8] = [
     [0, 30, 40],
     [0, 0, 0],
     [0, 0, 0],
@@ -25,7 +25,7 @@ pub const PAL0: [[u8; 3]; 8] = [
     [0, 0, 0],
 ];
 /// `KOEA.ASM`'s `pal1`: `(v, v*8/9, v)`, the main field's colours.
-pub const PAL1: [[u8; 3]; 8] = [
+const PAL1: [[u8; 3]; 8] = [
     [30, 26, 30],
     [60, 53, 60],
     [50, 44, 50],
@@ -36,7 +36,7 @@ pub const PAL1: [[u8; 3]; 8] = [
     [0, 0, 0],
 ];
 /// `KOEA.ASM`'s `pal2`: `(v, v*7/9, v)`, the colours under the overlay's ring.
-pub const PAL2: [[u8; 3]; 8] = [
+const PAL2: [[u8; 3]; 8] = [
     [0, 0, 0],
     [10, 7, 10],
     [20, 15, 20],
@@ -50,13 +50,13 @@ pub const PAL2: [[u8; 3]; 8] = [
 /// The first pass's first tick (n = 1).
 pub const FIRST_TICK: i64 = 3;
 /// The second pass's first tick (k = 0).
-pub const SECOND_TICK: i64 = 259;
+const SECOND_TICK: i64 = 259;
 /// The first flash tick; the picture freezes at k = [`K_LAST`].
-pub const FLASH_TICK: i64 = 1247;
+const FLASH_TICK: i64 = 1247;
 /// One past the last ring tick.
 pub const END_TICK: i64 = 1250;
 /// The second pass's last k, held through the flash.
-pub const K_LAST: i64 = FLASH_TICK - 1 - SECOND_TICK;
+const K_LAST: i64 = FLASH_TICK - 1 - SECOND_TICK;
 
 /// The lookup texture's side: entries cover d² in `0..LUT_SIDE²`, every
 /// virtual pixel of a classic frame from about 1:6 to 7:1.
@@ -119,13 +119,9 @@ pub struct Params {
     pub hi: [[f32; 3]; 8],
 }
 
-fn sin(i: i64) -> i64 {
-    i64::from(SIN1024[i.rem_euclid(1024) as usize])
-}
-
 /// `power0` (`KOE.C:173-211`, the port's `power_table`): `v·sp/15` truncated
 /// toward zero, and `v` itself at sp 15.
-pub fn power0(sp: i32, v: i32) -> i32 {
+fn power0(sp: i32, v: i32) -> i32 {
     if sp == 15 { v } else { v * sp / 15 }
 }
 
@@ -144,13 +140,13 @@ fn classic_k(ticks: i64) -> i64 {
     (ticks - SECOND_TICK).min(K_LAST)
 }
 
+/// The flash: a 0 at the tick before [`FLASH_TICK`], 32, 64 and 192 on the
+/// rings' last three ticks, 256 at [`END_TICK`].
+const FLASH_KNOTS: [Knot; 5] = knots::flash((FLASH_TICK - 1) as f64);
+
+/// The flash amount at a whole tick of the rings: exact at the knots.
 fn classic_flash(ticks: i64) -> i32 {
-    match ticks {
-        1247 => 32,
-        1248 => 64,
-        1249 => 192,
-        _ => 0,
-    }
+    knots::lerp(ticks as f64, &FLASH_KNOTS) as i32
 }
 
 fn check_tick(ticks: i64) {
@@ -200,7 +196,7 @@ pub fn classic_index(ticks: i64, x: i64, y: i64) -> u8 {
 }
 
 /// The 6-bit colour of colour index `index` at a whole tick.
-pub fn classic_index_colour(ticks: i64, index: u8) -> [u8; 3] {
+fn classic_index_colour(ticks: i64, index: u8) -> [u8; 3] {
     let (lo, hi, shift) = classic_palettes(ticks);
     let e = (i64::from(index & 7) - shift).rem_euclid(8) as usize;
     if index < 8 { lo[e] } else { hi[e] }
@@ -215,22 +211,9 @@ fn to_f32(p: [[u8; 3]; 8]) -> [[f32; 3]; 8] {
     p.map(|c| c.map(f32::from))
 }
 
-/// The analytic sine on the table's scale: 256·sin(2π·i/1024).
-fn sin_f(i: f64) -> f64 {
-    256.0 * (std::f64::consts::TAU * i / 1024.0).sin()
-}
-
-/// The smooth flash amount, piecewise linear through (1246, 0), (1247, 32),
-/// (1248, 64), (1249, 192), (1250, 256).
+/// The smooth flash amount, linear through [`FLASH_KNOTS`].
 fn smooth_flash(t: f64) -> f64 {
-    const KNOTS: [Knot; 5] = [
-        (1246.0, 0.0),
-        (1247.0, 32.0),
-        (1248.0, 64.0),
-        (1249.0, 192.0),
-        (1250.0, 256.0),
-    ];
-    knots::lerp(t, &KNOTS)
+    knots::lerp(t, &FLASH_KNOTS)
 }
 
 /// The frame's ring parameters for ticks in [3, 1250).
@@ -324,7 +307,7 @@ fn smooth_params(t: f64) -> Params {
 /// e's own colour in the middle of its band, at `s = e + ½`,
 /// and a straight line from each entry to the next, around the table.
 ///
-/// [`PAL1`] and [`PAL2`] are eight samples of a triangle wave, so the lines
+/// `PAL1` and `PAL2` are eight samples of a triangle wave, so the lines
 /// meet without a corner except at its peak and its trough: `PAL1` rises 0
 /// to 60 over two bands (7½ to 9½, through entry 0's 30) and falls back over
 /// six; `PAL2` is its mirror image, six bands up and two down.

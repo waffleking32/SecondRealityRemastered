@@ -14,11 +14,11 @@
 //!
 //! The fit: two identical nuts fitted to the picture's silhouette, three corner edges, the
 //! bore's rim and the chamfer arc painted on the CREW nut's E W face, which sets the end face's
-//! radius [`TOP_RADIUS`]. Projected, the two
-//! silhouettes cover the picture's non-black pixels at intersection-over-union 0.981
-//! ([`silhouette`], tested). In depth the fit left the FUTURE nut 0.28 apothems clear of the
-//! CREW nut; scaling it about the camera by [`FUTURE_SCALE`] leaves its projection unchanged
-//! and sets it on the CREW nut's far rim, so the two touch (tested) and the contact shadows.
+//! radius [`TOP_RADIUS`]. Projected, the two silhouettes cover the picture's non-black pixels at
+//! intersection-over-union 0.981 ([`silhouette`], tested). In depth the fit left the FUTURE nut
+//! 0.28 apothems clear of the CREW nut; scaling it about the camera by [`FUTURE_SCALE`] leaves
+//! its projection unchanged and sets it on the CREW nut's far rim, so the two touch (tested) and
+//! cast contact shadows.
 
 use std::f64::consts::PI;
 
@@ -694,7 +694,7 @@ pub fn pivot() -> [f64; 3] {
 }
 
 /// The path's parameter at tick `t`.
-pub fn path(t: f64) -> f64 {
+fn path(t: f64) -> f64 {
     (PI / (2.0 * PATH_QUARTER) * (t - FIT_TICK)).sin()
 }
 
@@ -745,7 +745,7 @@ impl Camera {
     /// The fitted camera orbited about [`pivot`] by azimuth `az` (about the vertical) and
     /// elevation `el` (radians), its distance to the pivot times `k`, then turned about its own
     /// vertical by `aim`.
-    pub fn orbit(az: f64, el: f64, k: f64, aim: f64) -> Camera {
+    fn orbit(az: f64, el: f64, k: f64, aim: f64) -> Camera {
         let q = mul(&rot_y(az), &rot_x(el));
         let c = pivot();
         let back = apply(&q, c.map(|v| -v));
@@ -766,11 +766,6 @@ impl Camera {
     pub fn project(&self, p: [f64; 3]) -> (f64, f64) {
         project(self.view(p))
     }
-
-    /// A camera-frame direction in the world.
-    pub fn world_dir(&self, v: [f64; 3]) -> [f64; 3] {
-        apply(&self.r, v)
-    }
 }
 
 /// The two nuts' projected extent through `cam` in screen units: (left, right, top, bottom).
@@ -788,15 +783,16 @@ pub fn extent(cam: &Camera) -> (f64, f64, f64, f64) {
 
 // ---- The letters' highlights ----
 
-/// A lamp in the studio that the letters' polished floors reflect. The painting's letters are dark metal with crisp near-white streaks (up to
-/// (235, 255, 227)), each a fraction of a stroke wide, drawn along its stroke and fading into
-/// a softer glow: on the E's top bar and low on the W's right stroke, at the left end of the
-/// T's bar and the top of the U's right stem, down the R's leg; fainter sheens along the C, down
-/// the T's stem and on F U. A flat floor's reflection turns by only about ±5° across a face and
-/// the faces' reflections lie far apart, so a lamp a degree wide lights one place on one face:
-/// each lamp is placed where its face's floor reflects it at the painted streak's centre, and
-/// shaped (a long, narrow lobe) so that the floor reflects it as the painted streak, at the
-/// sweep's centre ([`Lamp::frame`]).
+/// A lamp in the studio that the letters' polished floors reflect.
+///
+/// The painting's letters are dark metal with crisp near-white streaks (up to (235, 255, 227)),
+/// each a fraction of a stroke wide, drawn along its stroke and fading into a softer glow: on the
+/// E's top bar and low on the W's right stroke, at the left end of the T's bar and the top of the
+/// U's right stem, down the R's leg; fainter sheens along the C, down the T's stem and on F U. A
+/// flat floor's reflection turns by only about ±5° across a face and the faces' reflections lie far
+/// apart, so a lamp a degree wide lights one place on one face: each lamp is placed where its
+/// face's floor reflects it at the painted streak's centre, and shaped (a long, narrow lobe) so
+/// that the floor reflects it as the painted streak, at the sweep's centre ([`Lamp::frame`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Lamp {
     /// The lettered face, an index into [`FACES`].
@@ -851,12 +847,11 @@ pub const LAMPS: [Lamp; 8] = [
 /// The lamps' colour: the painted streaks' near-white mint, (235, 255, 227) in linear light.
 pub const LAMP_COLOUR: [f64; 3] = [0.83, 1.0, 0.77];
 
-/// How far each lamp stands off its streak, in apothems, along the ray its floor reflects there
-/// The lamps are fixed in the world while the camera moves, so
-/// each streak glides over its floor as the view turns: a lamp at infinity would let it glide as
-/// far as the eye moves (half a face and more over the camera's path, off its letters); one this
-/// close to the face holds the glide to a fraction of a stroke's length
-/// (`each_streak_stays_on_its_letter`).
+/// How far each lamp stands off its streak, in apothems, along the ray its floor reflects there.
+/// The lamps are fixed in the world while the camera moves, so each streak glides over its floor
+/// as the view turns: a lamp at infinity would let it glide as far as the eye moves (half a face
+/// and more over the camera's path, off its letters); one this close to the face holds the glide
+/// to a fraction of a stroke's length (`each_streak_stays_on_its_letter`).
 pub const LAMP_DISTANCE: f64 = 0.2;
 
 /// A lamp's lobe in the world: the lamp's position, the axis (unit: the direction from the
@@ -1158,11 +1153,11 @@ mod tests {
         assert!(iou >= 0.95, "IoU {iou}");
     }
 
-    /// The painting's letter pixels: the dark purple-grey fill and its mint highlights (the
-    /// proposal's `classify.py`), on the 8-bit widening of the 6-bit palette.
+    /// The painting's letter pixels: the dark purple-grey fill and its mint highlights, by
+    /// colour, on the 8-bit widening of the 6-bit palette.
     fn painted_letter(pic: &crate::picture::Picture, x: usize, y: usize) -> bool {
         let e = pic.palette[usize::from(pic.pixels[y * pic.width + x])];
-        let [r, g, b] = e.map(|v| i32::from(crate::fade::widen(v)));
+        let [r, g, b] = e.map(|v| i32::from(srr_gpu::srgb::widen6(v)));
         if [r, g, b] == [0, 0, 0] {
             return false;
         }
@@ -1320,7 +1315,7 @@ mod tests {
         let col = (x.floor().max(0.0) as usize).min(pic.width - 1);
         let row = ((y / 0.6).floor().max(0.0) as usize).min(pic.height - 1);
         let [r, g, b] = pic.palette[usize::from(pic.pixels[row * pic.width + col])]
-            .map(|v| f64::from(crate::fade::widen(v)));
+            .map(|v| f64::from(srr_gpu::srgb::widen6(v)));
         0.299 * r + 0.587 * g + 0.114 * b
     }
 
@@ -1330,11 +1325,11 @@ mod tests {
         face_point(index, u, z, 0.0)
     }
 
-    /// The chamfer arc painted on the CREW nut's E W face: up each line of the face from z = 0.25 (above the letters)
-    /// the light face gives way to the dark chamfer where the luma first stays under 3/4 of the
-    /// face's for three steps. Its dip below the end face, painting against the model's
-    /// `(√(1 + u²) − TOP_RADIUS) / tan 60°`: measured 0.019–0.027 in the face's middle, 0.06–0.09
-    /// toward its corners, rms 0.010 from the model.
+    /// The chamfer arc painted on the CREW nut's E W face: up each line of the face from z = 0.25
+    /// (above the letters) the light face gives way to the dark chamfer where the luma first stays
+    /// under 3/4 of the face's for three steps. Its dip below the end face, painting against the
+    /// model's `(√(1 + u²) − TOP_RADIUS) / tan 60°`: measured 0.019–0.027 in the face's middle,
+    /// 0.06–0.09 toward its corners, rms 0.010 from the model.
     #[test]
     fn the_chamfer_is_the_paintings() {
         let pic = crate::picture::endlogo().unwrap();

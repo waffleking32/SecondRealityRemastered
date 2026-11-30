@@ -1,4 +1,5 @@
-//! Headless GPU tests: clears go through the float target, tonemap and readback.
+//! Headless GPU tests of the target, the tonemap (plain, dithered, 10-bit, letterboxed with
+//! `run_at`) and readback (the ring and `read_f16`).
 
 use srr_gpu::f16::f32_to_f16;
 use srr_gpu::{
@@ -361,11 +362,7 @@ fn recycled_buffers_hold_exactly_the_new_frame() {
 fn rgba8_texture(gpu: &Gpu, w: u32, h: u32, format: wgpu::TextureFormat) -> wgpu::Texture {
     gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("test out"),
-        size: wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
+        size: srr_gpu::extent(w, h),
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -418,11 +415,7 @@ fn rgba_through(
 fn f16_texture(gpu: &Gpu, format: wgpu::TextureFormat, w: u32, h: u32, mips: u32) -> wgpu::Texture {
     gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("read_f16 test"),
-        size: wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
+        size: srr_gpu::extent(w, h),
         mip_level_count: mips,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -441,11 +434,7 @@ fn write_level0(gpu: &Gpu, t: &wgpu::Texture, w: u32, h: u32, channels: u32, tex
             bytes_per_row: Some(w * channels * 2),
             rows_per_image: Some(h),
         },
-        wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
+        srr_gpu::extent(w, h),
     );
 }
 
@@ -820,7 +809,7 @@ fn placed_through(
     ring.next_ready(gpu, true).expect("frame").1
 }
 
-/// The live player's letterbox (`--fullscreen --aspect`): the picture lands one to one in its
+/// The live player's letterbox (fullscreen, the default, with `--aspect`): the picture lands one to one in its
 /// rectangle, dithered exactly as a plain run at its own size, and everything else is black.
 #[test]
 fn run_at_places_the_picture_unscaled_and_leaves_the_rest_black() {

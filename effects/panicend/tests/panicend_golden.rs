@@ -10,13 +10,12 @@ use panicend::pass::{PanicendPass, classic_transform};
 use panicend::replay::Replay;
 use panicend::timeline;
 use srr_core::{Framing, Style};
-use srr_gpu::golden::{display6, pixel, reduce};
-use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
+use srr_gpu::golden::{SHAPES, display6, pixel, reduce};
+use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
 use techno::pass::TechnoPass;
 use techno::timeline::Timeline;
 use techno::troll::{Picture, decode};
 
-const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 const TICKS: [(f64, &str); 4] = [(1.5, "1.5"), (4.0, "4"), (30.0, "30"), (61.0, "61")];
 
 struct Rig {
@@ -546,8 +545,8 @@ fn the_art_takes_the_palettes_fade_exactly() {
                 let got = pixel(&rgba, w, px, py);
                 let theirs = pixel(index, w, px, py);
                 for c in 0..3 {
-                    let v = (f * 63.0 + f64::from(entry[c]) * (64.0 - f)) / 64.0 / 63.0;
-                    let want = (255.0 * srgb::encode(srgb::decode(v as f32))).round();
+                    let want =
+                        display6(((f * 63.0 + f64::from(entry[c]) * (64.0 - f)) / 64.0) as f32);
                     assert!(
                         (f32::from(got[c]) - want).abs() <= 1.0 && got[c].abs_diff(theirs[c]) <= 1,
                         "t {t} ({px}, {py}) source ({sx:.3}, {sy:.3}): art {got:?}, \

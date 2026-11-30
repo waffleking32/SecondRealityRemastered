@@ -4,22 +4,19 @@
 //! not as the frames' star texel filtered and scaled into a soft blob.
 
 use landscape::Panorama;
+use landscape::panorama::U2A_COLUMN;
 use pam::anim;
 use pam::pass::{
     PamPass, Params, VISIBILITY_MAX, frame_texels, page_index, smooth_frame_texels,
     star_visibility, starless_page,
 };
 use srr_core::{Framing, Style};
-use srr_gpu::{SAMPLES, render_to_rgba_samples, require_adapter, srgb};
+use srr_gpu::golden::linear_luminance;
+use srr_gpu::{SAMPLES, render_to_rgba_samples, require_adapter};
 
 /// Linear luminance of each pixel.
 fn luminance(rgba: &[u8]) -> Vec<f32> {
-    rgba.chunks(4)
-        .map(|p| {
-            let c = [p[0], p[1], p[2]].map(|v| srgb::decode(f32::from(v) / 255.0));
-            0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
-        })
-        .collect()
+    rgba.chunks(4).map(|p| linear_luminance(p) as f32).collect()
 }
 
 /// At three ticks where two frames blend at different scales, at 2560 × 1440
@@ -37,11 +34,15 @@ fn stars_under_the_explosion_stay_sharp_points() {
     let canvas = landscape::canvas::build(&Panorama::decode().unwrap());
     let masks = frame_texels();
     let starless = starless_page(&canvas);
-    let vis = star_visibility(&canvas, &starless, &smooth_frame_texels(&canvas, &starless));
+    let vis = star_visibility(
+        &canvas,
+        &starless,
+        &smooth_frame_texels(&canvas, &starless, &masks),
+    );
     let at_least = (0.9 / VISIBILITY_MAX * 255.0) as u8;
     let (w, h) = (2560u32, 1440u32);
     let xform = landscape::band_transform(&Framing::new(w, h));
-    let on = landscape::stars::on_screen(&canvas.smooth.stars, xform, w, h, 320.0);
+    let on = landscape::stars::on_screen(&canvas.smooth.stars, xform, w, h, U2A_COLUMN as f32);
     let mut sharp = Vec::new();
     for tick in [266.5, 276.0, 287.3] {
         let (p, _) = Params::at(tick, Style::Smooth, xform, (w, h));

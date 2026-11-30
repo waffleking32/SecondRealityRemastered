@@ -39,13 +39,13 @@ fn the_folder_is_valid() {
         let name = art_stem(&file).unwrap_or_else(|| {
             panic!("{p:?}: only README.md and <name>.png (lowercase) belong here")
         });
-        let size = art::expected_size(name)
-            .unwrap_or_else(|| panic!("{p:?}: {name} is not one of the art names"));
+        let slot =
+            art::slot(name).unwrap_or_else(|| panic!("{p:?}: {name} is not one of the art names"));
         validate_art(
             &std::fs::read(&p).unwrap(),
-            size,
-            art::has_alpha(name),
-            art::allowed_scales(name),
+            slot.picture,
+            slot.alpha,
+            slot.scales,
         )
         .unwrap_or_else(|e| panic!("{p:?}: {e:#}"));
     }
@@ -108,26 +108,6 @@ fn hoi_at_six_times_is_rejected_and_four_times_passes() {
     let four = encode(2560, 600, png::ColorType::Rgb, 3);
     let ok = validate_art(&four, (640, 150), false, art::allowed_scales("hoi")).unwrap();
     assert_eq!(ok.scale, 4);
-    assert_eq!(art::allowed_scales("troll"), &[2, 3, 4, 5, 6, 7, 8]);
-}
-
-/// The folder test's name rule, as a function so it can be shown to reject bad names.
-fn name_ok(file: &str) -> bool {
-    file == "README.md" || art_stem(file).is_some_and(|s| art::expected_size(s).is_some())
-}
-
-#[test]
-fn only_lowercase_png_names_pass_the_name_rule() {
-    assert!(name_ok("troll.png") && name_ok("cred-07.png") && name_ok("README.md"));
-    for bad in [
-        "TROLL.PNG",
-        "troll.PNG",
-        "troll.jpg",
-        "troll.png.bak",
-        "nope.png",
-    ] {
-        assert!(!name_ok(bad), "{bad}");
-    }
 }
 
 #[test]
@@ -137,7 +117,7 @@ fn lookup_matches_the_folder() {
     let mut stems: Vec<String> = pngs().iter().map(|p| stem(p)).collect();
     stems.sort();
     assert_eq!(
-        art::names(),
+        art::TABLE.iter().map(|(n, _)| *n).collect::<Vec<_>>(),
         stems.iter().map(String::as_str).collect::<Vec<_>>()
     );
     for s in &stems {
@@ -151,8 +131,8 @@ fn lookup_matches_the_folder() {
 fn the_mntscrl_layers_ship_at_four_times() {
     for n in ["hillback-leaves", "hillback-sky"] {
         let png = art::lookup(n).unwrap_or_else(|| panic!("{n}.png is not embedded"));
-        let size = art::expected_size(n).unwrap();
-        let img = validate_art(png, size, art::has_alpha(n), art::allowed_scales(n)).unwrap();
+        let slot = art::slot(n).unwrap();
+        let img = validate_art(png, slot.picture, slot.alpha, slot.scales).unwrap();
         assert_eq!(img.scale, 4, "{n}");
     }
 }

@@ -50,3 +50,31 @@ impl Palette {
         Palette(out)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn palettes_are_six_bit_clamped_padded_and_rotated() {
+        let mut p = [[0.0f32; 3]; 256];
+        p[0] = [70.0, -3.0, 11.5];
+        assert_eq!(Palette::from_6bit_f32(&p).0[0], [63.0, 0.0, 11.5, 0.0]);
+
+        let mut bytes = [[0u8; 3]; 256];
+        bytes[0] = [64, 63, 7];
+        assert_eq!(Palette::from_6bit(&bytes).0[0], [63.0, 63.0, 7.0, 0.0]);
+
+        let pal = Palette::from_entries(&[[1u8, 2, 3]; 64]);
+        assert_eq!(pal.0[63], [1.0, 2.0, 3.0, 0.0]);
+        assert!(pal.0[64..].iter().all(|c| *c == [0.0; 4]));
+
+        let mut ramp = [[0u8; 3]; 256];
+        for (i, c) in ramp.iter_mut().enumerate() {
+            *c = [(i % 64) as u8, 0, 0];
+        }
+        let pal = Palette::from_6bit(&ramp);
+        let s = pal.shifted(16);
+        assert_eq!((s.0[0], s.0[250]), (pal.0[16], pal.0[10]));
+    }
+}

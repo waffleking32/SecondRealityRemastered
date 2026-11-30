@@ -3,12 +3,10 @@
 use std::path::PathBuf;
 
 use clap::Parser;
-use remastered::export::{Job, Output, PixFmt};
+use remastered::export::{DitherMode, Job, Output, PixFmt};
 use remastered::registry::{self, EffectEntry};
 use remastered::sequence::{self, Sequence};
 use srr_core::Style;
-
-pub use remastered::export::DitherMode;
 
 /// `--bit-depth`: the bits per channel of the window's surface.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, clap::ValueEnum)]
@@ -64,11 +62,11 @@ pub struct Cli {
     /// out for that shape (9:16 on a landscape monitor is the portrait demo); without it,
     /// fullscreen fills the display in its own shape. With --windowed, the window's shape
     /// (default 16:9).
-    #[arg(long, value_parser = parse_aspect)]
+    #[arg(long, value_parser = parse_aspect, conflicts_with_all = ["export", "frames"])]
     pub aspect: Option<(u32, u32)>,
 
     /// Play in a window instead of borderless fullscreen on the current monitor.
-    #[arg(long)]
+    #[arg(long, conflicts_with_all = ["export", "frames"])]
     pub windowed: bool,
 
     /// Rendering style: smooth or classic.
@@ -87,7 +85,7 @@ pub struct Cli {
     /// 8, with a dither of one 8-bit step unless the display reports 10 bits), 8, or 10 (a
     /// display known to show 10 bits: a dither of one 10-bit step; bands there mean it does
     /// not). Exported frames are 8-bit (see --pix-fmt for the video).
-    #[arg(long, value_enum, default_value = "auto")]
+    #[arg(long, value_enum, default_value = "auto", conflicts_with_all = ["export", "frames"])]
     pub bit_depth: BitDepth,
 
     /// Play without sound (time from the system clock).
@@ -137,7 +135,7 @@ pub struct Cli {
     /// Export from this tick of the part (70.086 a second) instead of its start: the first
     /// frame shows that tick, and the music starts there too. Needs --part.
     #[arg(long, value_name = "TICK", requires = "output")]
-    pub at: Option<u64>,
+    pub at: Option<u32>,
 }
 
 /// What an export renders.
@@ -167,10 +165,13 @@ impl Cli {
         self.export.is_some() || self.frames.is_some()
     }
 
-    /// The live player's dither: `--dither` when given, else the style's default.
+    /// The live player's dither: `--dither` when given, else the style's: smooth hides the
+    /// bands, classic keeps its pixels as they are. (An export is undithered unless asked.)
     pub fn dither_mode(&self) -> DitherMode {
-        self.dither
-            .unwrap_or_else(|| DitherMode::default_for(self.style))
+        self.dither.unwrap_or(match self.style {
+            Style::Smooth => DitherMode::Temporal,
+            Style::Classic => DitherMode::Off,
+        })
     }
 
     /// The export these options ask for.
@@ -241,6 +242,8 @@ mod tests {
         assert_eq!(cli.style, Style::Smooth);
         assert_eq!(cli.size, (3840, 2160));
         assert_eq!(cli.fps, 120);
+        assert_eq!(cli.bit_depth, BitDepth::Auto);
+        assert_eq!(cli.pix_fmt, PixFmt::Yuv420p);
         assert!(!cli.wants_export());
 
         let cli = Cli::try_parse_from([
@@ -294,6 +297,30 @@ mod tests {
         }
     }
 
+    /// The window's options mean nothing to an export, so it refuses them too.
+    #[test]
+    fn window_options_with_an_export_are_refused() {
+        for more in [
+            &["--aspect", "9:16"][..],
+            &["--windowed"],
+            &["--bit-depth", "10"],
+        ] {
+            let mut args = vec!["remastered", "--part", "plzpart"];
+            args.extend_from_slice(more);
+            assert!(Cli::try_parse_from(&args).is_ok(), "{more:?}");
+            for output in ["--frames", "--export"] {
+                let mut args = args.clone();
+                args.extend_from_slice(&[output, "f"]);
+                let e = Cli::try_parse_from(&args).unwrap_err();
+                assert_eq!(
+                    e.kind(),
+                    clap::error::ErrorKind::ArgumentConflict,
+                    "{args:?}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn the_export_job_takes_the_options_and_the_limit() {
         let cli = Cli::try_parse_from([
@@ -320,6 +347,10 @@ mod tests {
         let at = Cli::try_parse_from(["remastered", "--frames", "f", "--at", "4656"]).unwrap();
         assert_eq!(at.export_job().unwrap().at_tick, Some(4656));
         assert!(Cli::try_parse_from(["remastered", "--frames", "f", "--at", "-3"]).is_err());
+        // Far past any part, and never wrapped to a negative tick.
+        for huge in ["4294967296", "9223372036854775808", "18446744073709551615"] {
+            assert!(Cli::try_parse_from(["remastered", "--frames", "f", "--at", huge]).is_err());
+        }
         let cli = Cli::try_parse_from(["remastered", "--frames", "f", "--limit", "2.5"]).unwrap();
         let job = cli.export_job().unwrap();
         assert_eq!(job.out, Output::Frames("f".into()));
@@ -374,56 +405,11 @@ mod tests {
             Cli::try_parse_from(all).map(|cli| cli.dither_mode())
         };
         assert_eq!(mode(&[]).unwrap(), DitherMode::Temporal);
-        assert_eq!(mode(&["--style", "smooth"]).unwrap(), DitherMode::Temporal);
         assert_eq!(mode(&["--style", "classic"]).unwrap(), DitherMode::Off);
-        for (name, want) in [
-            ("off", DitherMode::Off),
-            ("static", DitherMode::Static),
-            ("temporal", DitherMode::Temporal),
-        ] {
-            assert_eq!(mode(&["--dither", name]).unwrap(), want);
-            assert_eq!(
-                mode(&["--style", "classic", "--dither", name]).unwrap(),
-                want
-            );
-            assert_eq!(
-                mode(&["--dither", name, "--style", "smooth"]).unwrap(),
-                want
-            );
-        }
-        assert!(mode(&["--dither", "bayer"]).is_err());
-        assert!(mode(&["--dither"]).is_err());
-    }
-
-    #[test]
-    fn bit_depth_defaults_to_auto_and_takes_8_or_10() {
-        let depth = |args: &[&str]| {
-            let mut all = vec!["remastered"];
-            all.extend_from_slice(args);
-            Cli::try_parse_from(all).map(|cli| cli.bit_depth)
-        };
-        assert_eq!(depth(&[]).unwrap(), BitDepth::Auto);
-        assert_eq!(depth(&["--bit-depth", "auto"]).unwrap(), BitDepth::Auto);
-        assert_eq!(depth(&["--bit-depth", "8"]).unwrap(), BitDepth::Eight);
-        assert_eq!(depth(&["--bit-depth", "10"]).unwrap(), BitDepth::Ten);
-        assert!(depth(&["--bit-depth", "12"]).is_err());
-        assert!(depth(&["--bit-depth"]).is_err());
-    }
-
-    #[test]
-    fn the_pix_fmt_is_8_bit_unless_asked() {
-        let job = |more: &[&str]| {
-            let mut all = vec!["remastered", "--export", "a.mp4"];
-            all.extend_from_slice(more);
-            Cli::try_parse_from(all).map(|c| c.export_job().unwrap().pix_fmt)
-        };
-        assert_eq!(job(&[]).unwrap(), PixFmt::Yuv420p);
-        assert_eq!(job(&["--pix-fmt", "yuv420p"]).unwrap(), PixFmt::Yuv420p);
         assert_eq!(
-            job(&["--pix-fmt", "yuv420p10le"]).unwrap(),
-            PixFmt::Yuv420p10le
+            mode(&["--style", "classic", "--dither", "temporal"]).unwrap(),
+            DitherMode::Temporal
         );
-        assert!(job(&["--pix-fmt", "p010le"]).is_err());
     }
 
     #[test]

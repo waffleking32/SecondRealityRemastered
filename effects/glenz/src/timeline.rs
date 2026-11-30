@@ -2,12 +2,13 @@
 //! §3), the wipe, the plate's band, the erase, the low palette, the solids'
 //! projections and the glass groups' bases.
 
-use srr_core::{Framing, Style};
+use srr_core::{Framing, SCREEN_H, SCREEN_W, Style};
 
 use crate::entry::{self, Fall};
+use crate::geometry::{self, lerp};
 use crate::model::{POINTS, POINTSB, TRIANGLES, WORDS1};
 use crate::physics::{self, MainFrame};
-use crate::{REF_H, REF_W, fixed, geometry, intro, palette, slots};
+use crate::{fixed, intro, palette, slots};
 
 /// Wipe body 1's tick (`musplus` reaches −19).
 pub const WIPE_FIRST: i64 = 709;
@@ -60,7 +61,7 @@ pub struct GlenzState {
 }
 
 /// A 400-line row is 0.6 square units; the frame's centre is row 200.
-const WIPE_ROW: f64 = REF_H / 400.0;
+const WIPE_ROW: f64 = SCREEN_H / 400.0;
 const WIPE_CENTRE: f64 = 200.0;
 /// Where the closing bands meet: the top band's last row and the bottom
 /// band's first, at `zy` 260 and `zy2` 125.
@@ -81,11 +82,7 @@ const ERASE_DONE_ROW: f64 = 200.0;
 const EARLIEST_FALL: f64 = (BOUNCE_FIRST - 1 + intro::BOUNCE_BODIES as i64 - MAIN_ORIGIN) as f64;
 
 /// The last instant `at` evaluates.
-const LAST_TICK: f64 = DURATION_TICKS - 0.001;
-
-fn lerp(a: f64, b: f64, t: f64) -> f64 {
-    a + (b - a) * t
-}
+const LAST_INSTANT: f64 = DURATION_TICKS - 0.001;
 
 fn f32s(pal: [[u8; 3]; 16]) -> [[f32; 3]; 16] {
     pal.map(|rgb| rgb.map(f32::from))
@@ -96,7 +93,7 @@ fn f32s(pal: [[u8; 3]; 16]) -> [[f32; 3]; 16] {
 /// above `lerp(out_top, 261, zy/260)`, the bottom band everything below
 /// `lerp(out_bottom, 274, zy2/125)`.
 pub fn wipe_edges(zy: f64, zy2: f64, frame: &Framing) -> (f64, f64) {
-    let (_, height) = frame.fit_inside(REF_W, REF_H);
+    let (_, height) = frame.fit_inside(SCREEN_W, SCREEN_H);
     let half = height / 2.0 / WIPE_ROW;
     let (out_top, out_bottom) = (WIPE_CENTRE - half, WIPE_CENTRE + half);
     (
@@ -137,12 +134,12 @@ impl Timeline {
         if style != Style::Smooth {
             return None;
         }
-        let (_, eh) = frame.fit_inside(REF_W, REF_H);
+        let (_, eh) = frame.fit_inside(SCREEN_W, SCREEN_H);
         Fall::new(&self.frames, entry::top_row(eh), EARLIEST_FALL)
     }
 
     fn at_with(&self, ticks: f64, style: Style, fall: Option<&Fall>) -> GlenzState {
-        let ticks = ticks.min(LAST_TICK);
+        let ticks = ticks.min(LAST_INSTANT);
         let mut state = GlenzState {
             phase: Phase::Black,
             wipe: (0.0, 0.0, 0.0),

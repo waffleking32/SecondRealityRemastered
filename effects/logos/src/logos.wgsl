@@ -5,23 +5,19 @@
 // of the 320×400 screen. Every colour is a 6-bit display value, faded in
 // 6-bit units, then decoded to linear (`srgb_decode(v/63)`).
 
-// One 320×400 row in units.
-const ROW_UNITS: f32 = 0.6;
-// TECHNO's tie nudge for classic's cell lookups (`techno.wgsl`).
+// `pass.rs` prepends the constants it shares with this shader: ROW_UNITS (one
+// 320×400 row in units); the jelly's row table, ROWS rows from ROW_MIN; the
+// strip's rest width REST_WIDTH and its STRIP_WIDTH (= STRIP_BYTES) by
+// STRIP_HEIGHT bytes; PICTURE_SIZE, the smooth picture (its own pixels, or
+// replacement art at a multiple), of which JPLOGO's strip is the columns from
+// STRIP_LEFT.
+
+// A pixel centre exactly on a cell edge goes to the same cell on every GPU
+// (as `effects/techno/src/pass.rs`'s TIE_BIAS).
 const TIE_BIAS: f32 = 1.0 / 256.0;
-// The jelly's row table starts at row −160 (`jelly::ROW_MIN`), 560 rows.
-const ROW_MIN: i32 = -160;
-const ROWS: i32 = 560;
-// The strip at rest: width 184, centred on x 160.5, 185 bytes.
-const REST_WIDTH: i32 = 184;
-const STRIP_BYTES: f32 = 185.0;
+// The strip at rest is centred on x 160.5.
 const CENTRE_X: f32 = 160.5;
 const PI: f32 = 3.14159265358979;
-const STRIP_HEIGHT: f32 = 400.0;
-// The smooth picture, 320×400 (its own pixels, or replacement art at a
-// multiple); JPLOGO's strip is its columns 70..254.
-const PICTURE_SIZE: vec2<f32> = vec2<f32>(320.0, 400.0);
-const STRIP_LEFT: f32 = 70.0;
 
 struct U {
     // [kx, ky, cx, cy]: units = p·k + c.
@@ -36,7 +32,8 @@ struct U {
     // bottom rows on screen (y1 − s·k, y2 − s·k); w = xsc.
     jelly: vec4<f32>,
     // xy: the output's width and height in pixels; zw: the replacement-art fade
-    // (k, t), out = mix(k, picture, t); (0, 1) for everything else.
+    // (k, t), applied to the display value as the palette's fade is:
+    // display = mix(k, picture, t); (0, 1) for everything else.
     size: vec4<f32>,
     // The linear colour of JPLOGO's strip border (palette entry 65).
     border: vec4<f32>,
@@ -44,7 +41,7 @@ struct U {
 
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var<storage, read> pal: array<vec4<u32>, 256>;
-@group(0) @binding(2) var<storage, read> rows: array<vec2<i32>, 560>;
+@group(0) @binding(2) var<storage, read> rows: array<vec2<i32>, ROWS>;
 @group(0) @binding(3) var pic: texture_2d<u32>;
 @group(0) @binding(4) var backdrop_tex: texture_2d<f32>;
 @group(0) @binding(5) var backdrop_sampler: sampler;
@@ -93,7 +90,10 @@ fn picture_mode(p: vec2<f32>) -> vec3<f32> {
     // pixel's footprint in picture pixels is known.
     let fw = vec2<f32>(u.view.x, u.view.y / ROW_UNITS);
     let c = picture_pixels(picture_tex, picture_sampler, s / PICTURE_SIZE, fw, u.fade.w, PICTURE_SIZE).rgb;
-    return mix(vec3<f32>(u.size.z), c, u.size.w);
+    if (all(u.size.zw == vec2<f32>(0.0, 1.0))) {
+        return c;
+    }
+    return srgb_decode(mix(vec3<f32>(u.size.z), srgb_encode(c), u.size.w));
 }
 
 // ---- Jelly mode (JPLOGO) ----
@@ -114,7 +114,7 @@ fn zoom_byte(b: i32, a: i32, x: i32) -> u32 {
     if (x < le || x > ri) {
         return 0u;
     }
-    return strip_index(vec2<i32>(((x - le) * 185 + c / 2) / c, b));
+    return strip_index(vec2<i32>(((x - le) * STRIP_WIDTH + c / 2) / c, b));
 }
 
 fn jelly_classic(p: vec2<f32>) -> vec3<f32> {

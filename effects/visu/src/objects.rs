@@ -13,6 +13,7 @@
 use srr_core::{Framing, Style};
 use srr_gpu::{COLOR_FORMAT, DEPTH_FORMAT, Gpu, SAMPLES, Target};
 
+use crate::fixed::light::{F_GOURAUD, F_SHADE32, NEWLIGHT};
 use crate::fixed::math::Projection;
 use crate::mesh::Vertex;
 
@@ -23,20 +24,27 @@ pub const NEAR: f64 = 512.0;
 /// layer L has depth `NEAR·(1 + L·LAYER_NUDGE)/Z`.
 pub const LAYER_NUDGE: f64 = 1.0 / 1_048_576.0;
 
-/// `shader` with what both VISU shaders share prepended: `srgb.wgsl`,
-/// [`NEAR`] and [`LAYER_NUDGE`] as WGSL constants, the window's `TOP_ROW`
-/// and `ROW`, and `decode6` (a 6-bit colour to linear light).
+/// `shader` with what both VISU shaders share prepended: `srgb.wgsl`;
+/// [`NEAR`], [`LAYER_NUDGE`], the light ([`NEWLIGHT`]) and the flags
+/// [`F_GOURAUD`] and [`F_SHADE32`] as WGSL constants; and `prelude.wgsl`
+/// (the window's `TOP_ROW` and `ROW`, `decode6` and `add6`).
 pub fn with_wgsl(shader: &str) -> String {
+    let [lx, ly, lz] = NEWLIGHT.map(|c| c as f32);
     srr_gpu::with_wgsl(&format!(
-        "const NEAR: f32 = {NEAR:?};\nconst LAYER_NUDGE: f32 = {LAYER_NUDGE:?};\n{}\n{shader}",
+        "const NEAR: f32 = {NEAR:?};\n\
+         const LAYER_NUDGE: f32 = {LAYER_NUDGE:?};\n\
+         const LIGHT: vec3<f32> = vec3<f32>({lx:?}, {ly:?}, {lz:?});\n\
+         const F_GOURAUD: u32 = {F_GOURAUD}u;\n\
+         const F_SHADE32: u32 = {F_SHADE32}u;\n\
+         {}\n{shader}",
         include_str!("prelude.wgsl")
     ))
 }
 
 /// The original's window width in square units: 320 pixels.
-pub const WINDOW_W: f64 = 320.0;
+const WINDOW_W: f64 = 320.0;
 /// The original's window height in square units: 150 rows of 1.2.
-pub const WINDOW_H: f64 = 180.0;
+const WINDOW_H: f64 = 180.0;
 
 /// Maps the window, u ∈ [0, 320) and v ∈ [0, 180) in square units
 /// (v = 1.2·(row − 25)), onto a whole 320 × 150 target: one target pixel per
@@ -111,34 +119,17 @@ impl ObjectPass {
             label: Some("visu objects"),
             source: wgpu::ShaderSource::Wgsl(with_wgsl(include_str!("visu.wgsl")).into()),
         });
-        let params = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("visu params"),
-            size: PARAMS_BYTES,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let palette = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("visu palette"),
-            size: 256 * 16,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let params = srr_gpu::uniform_buffer(gpu, "visu params", PARAMS_BYTES);
+        let palette = srr_gpu::uniform_buffer(gpu, "visu palette", 256 * 16);
         let vertices = vertex_buffer(gpu, INITIAL_VERTICES);
 
-        let uniform = |binding| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Uniform,
-                has_dynamic_offset: false,
-                min_binding_size: None,
-            },
-            count: None,
-        };
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("visu objects"),
-            entries: &[uniform(0), uniform(1)],
-        });
+        let uniform = srr_gpu::buffer_binding(wgpu::BufferBindingType::Uniform);
+        let layout = srr_gpu::bind_group_layout(
+            device,
+            "visu objects",
+            wgpu::ShaderStages::VERTEX_FRAGMENT,
+            &[uniform, uniform],
+        );
         let bind = srr_gpu::bind_group(
             device,
             "visu objects",
@@ -362,27 +353,10 @@ mod tests {
     }
 
     #[test]
-    fn the_window_fills_16_9_and_the_grid() {
-        let t = view_transform(&Framing::new(3840, 2160));
-        for g in [t, ORIGINAL_GRID] {
-            let (x0, y0) = apply(g, 0.0, 0.0);
-            let (x1, y1) = apply(g, 320.0, 180.0);
-            assert!((x0 + 1.0).abs() < 1e-6 && (y0 - 1.0).abs() < 1e-6);
-            assert!((x1 - 1.0).abs() < 1e-6 && (y1 + 1.0).abs() < 1e-6);
-        }
-    }
-
-    #[test]
-    fn other_shapes_keep_the_window_centred() {
-        for (w, h, ew, eh) in [(320, 240, 320.0, 240.0), (180, 320, 320.0, 568.888_9)] {
-            let t = view_transform(&Framing::new(w, h));
-            let (cx, cy) = apply(t, 160.0, 90.0);
-            assert!(cx.abs() < 1e-6 && cy.abs() < 1e-6);
-            let (x1, y1) = apply(t, 160.0 + ew / 2.0, 90.0 + eh / 2.0);
-            assert!(
-                (x1 - 1.0).abs() < 1e-4 && (y1 + 1.0).abs() < 1e-4,
-                "{w}x{h}"
-            );
-        }
+    fn the_original_grid_is_the_window() {
+        let (x0, y0) = apply(ORIGINAL_GRID, 0.0, 0.0);
+        let (x1, y1) = apply(ORIGINAL_GRID, 320.0, 180.0);
+        assert!((x0 + 1.0).abs() < 1e-6 && (y0 - 1.0).abs() < 1e-6);
+        assert!((x1 - 1.0).abs() < 1e-6 && (y1 + 1.0).abs() < 1e-6);
     }
 }

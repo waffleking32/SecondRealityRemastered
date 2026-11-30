@@ -77,6 +77,8 @@ pub struct PlasmaState {
     /// `pompi & 1`: 1 on the ticks `pompota` writes line 61 and pan 0, 0 on
     /// those it writes line 60 and pan 4. Alternates every tick.
     pub swap_phase: u32,
+    /// The style the state was evaluated for.
+    pub style: Style,
 }
 
 /// The plasma at `ticks` original ticks from the part's start, or `None`
@@ -126,6 +128,7 @@ pub fn plasma_at(ticks: f64, style: Style) -> Option<PlasmaState> {
         top_line,
         // `pompi` starts at 1 and `pompota` adds one each retrace.
         swap_phase: ((1 + tick) & 1) as u32,
+        style,
     })
 }
 

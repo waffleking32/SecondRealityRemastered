@@ -163,7 +163,6 @@ fn pos_list(name: &str, bytes: &[u8]) -> anyhow::Result<PosList> {
 #[cfg(test)]
 pub(crate) mod testing {
     use super::Data;
-    use sha2::{Digest, Sha256};
     use std::sync::OnceLock;
 
     /// The decoded assets, built once.
@@ -171,20 +170,12 @@ pub(crate) mod testing {
         static DATA: OnceLock<Data> = OnceLock::new();
         DATA.get_or_init(|| Data::new().unwrap())
     }
-
-    /// The SHA-256 of `bytes` in lower-case hex.
-    pub fn hex(bytes: &[u8]) -> String {
-        Sha256::digest(bytes)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect()
-    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::testing::hex;
     use super::*;
+    use srr_gpu::golden::sha256_hex as hex;
 
     #[test]
     fn the_assets_are_the_ports() {

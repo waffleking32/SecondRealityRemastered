@@ -12,19 +12,10 @@ use logos::pass::{LogoPass, entry_scale, transform};
 use logos::picture::{self, Picture};
 use logos::timeline::{Kind, Timeline};
 use srr_core::{Framing, Style};
-use srr_gpu::golden::{display6, pixel};
+use srr_gpu::golden::{SHAPES, dark_bands, display6, pixel};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
 
-const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 const KINDS: [Kind; 3] = [Kind::Beg, Kind::Jp, Kind::End];
-
-fn name(kind: Kind) -> &'static str {
-    match kind {
-        Kind::Beg => "beglogo",
-        Kind::Jp => "jplogo",
-        Kind::End => "endlogo",
-    }
-}
 
 fn load(kind: Kind) -> Picture {
     match kind {
@@ -44,7 +35,9 @@ struct Part3 {
 }
 
 /// One pass per part and style the pass draws: ENDLOGO's smooth frames are the nuts
-/// (`nuts_3d.rs`), so ENDLOGO's pass draws in classic only.
+/// (`nuts_3d.rs`), so ENDLOGO's pass draws in classic only. No pass has replacement art, so the
+/// smooth pictures take the index path whatever `assets/art` holds
+/// (`replacement_art_draws_as_the_picture` checks the art path).
 struct Rig {
     gpu: Gpu,
     parts: Vec<Part3>,
@@ -58,7 +51,7 @@ impl Rig {
             for &style in pass_styles(kind) {
                 let picture = load(kind);
                 let timeline = Timeline::new(kind, &picture);
-                let pass = LogoPass::new(&gpu, kind, &picture, style);
+                let pass = LogoPass::new(&gpu, kind, &picture, style, None);
                 parts.push(Part3 {
                     kind,
                     style,
@@ -72,32 +65,44 @@ impl Rig {
     }
 
     fn part(&mut self, kind: Kind, style: Style) -> &mut Part3 {
-        self.parts
-            .iter_mut()
-            .find(|p| p.kind == kind && p.style == style)
-            .unwrap()
+        find(&mut self.parts, kind, style)
     }
 
     fn render(&mut self, kind: Kind, t: f64, style: Style, w: u32, h: u32) -> Vec<u8> {
-        let frame = Framing::new(w, h);
-        let gpu = &self.gpu;
-        let part = self
-            .parts
-            .iter_mut()
-            .find(|p| p.kind == kind && p.style == style)
-            .unwrap();
-        let state = part.timeline.at(t, style);
-        let pass = &mut part.pass;
-        render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
-            pass.draw(gpu, enc, target, &state, &frame)
-        })
+        let Rig { gpu, parts } = self;
+        let part = find(parts, kind, style);
+        render_part(gpu, &part.timeline, &mut part.pass, t, style, w, h)
     }
+}
+
+fn find(parts: &mut [Part3], kind: Kind, style: Style) -> &mut Part3 {
+    parts
+        .iter_mut()
+        .find(|p| p.kind == kind && p.style == style)
+        .unwrap()
+}
+
+/// `pass` drawing `timeline` at `t` into a `w`×`h` target.
+fn render_part(
+    gpu: &Gpu,
+    timeline: &Timeline,
+    pass: &mut LogoPass,
+    t: f64,
+    style: Style,
+    w: u32,
+    h: u32,
+) -> Vec<u8> {
+    let frame = Framing::new(w, h);
+    let state = timeline.at(t, style);
+    render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
+        pass.draw(gpu, enc, target, &state, &frame)
+    })
 }
 
 /// The styles the pass draws `kind` in.
 fn pass_styles(kind: Kind) -> &'static [Style] {
     match kind {
-        Kind::End => &Style::ALL[1..],
+        Kind::End => &[Style::Classic],
         _ => &Style::ALL,
     }
 }
@@ -116,7 +121,7 @@ fn logos_frames_match_their_goldens() {
                 for (w, h) in SHAPES {
                     let rgba = rig.render(kind, tick as f64, style, w, h);
                     golden::check(
-                        &format!("{}-{tick}-{style}-{w}x{h}", name(kind)),
+                        &format!("{}-{tick}-{style}-{w}x{h}", kind.name()),
                         w,
                         h,
                         &rgba,
@@ -163,6 +168,42 @@ fn only_the_smooth_pictures_are_decoded() {
     }
 }
 
+/// Smooth BEGLOGO with replacement art: its own picture enlarged ×2 as a PNG is drawn where and
+/// as the index path draws the picture, held and fading in: every 16 × 16 block of a 640 × 480
+/// frame has the same mean within 2/255 (pixel by pixel the two differ at the picture's edges,
+/// which art, always filtered, softens). The enhancer never runs for art.
+#[test]
+fn replacement_art_draws_as_the_picture() {
+    let Some(gpu) = require_adapter() else { return };
+    let pic = load(Kind::Beg);
+    let rgba: Vec<[u8; 4]> = pic
+        .pixels
+        .iter()
+        .map(|&i| {
+            let c =
+                pic.palette[usize::from(i)].map(|v| (f32::from(v) * 255.0 / 63.0).round() as u8);
+            [c[0], c[1], c[2], 255]
+        })
+        .collect();
+    let png = srr_picture::art::nearest_png(320, 400, &rgba, 2);
+    let timeline = Timeline::new(Kind::Beg, &pic);
+    let mut art = LogoPass::new(&gpu, Kind::Beg, &pic, Style::Smooth, Some(&png));
+    let mut index = LogoPass::new(&gpu, Kind::Beg, &pic, Style::Smooth, None);
+    let (w, h) = (640, 480);
+    for t in [300.0, 100.0] {
+        let a = render_part(&gpu, &timeline, &mut art, t, Style::Smooth, w, h);
+        let b = render_part(&gpu, &timeline, &mut index, t, Style::Smooth, w, h);
+        let block = |rgba: &[u8]| golden::reduce(rgba, w, h, 16, 16);
+        let (share, worst) = golden::differ(&block(&a), &block(&b), 2, |_| true);
+        assert!(
+            worst <= 2,
+            "tick {t}: {:.1}% of the blocks over 2/255, worst {worst}",
+            share * 100.0
+        );
+    }
+    assert_eq!(art.runs(), 0, "art is not decoded");
+}
+
 #[test]
 fn whites_and_blacks() {
     let Some(mut rig) = Rig::new() else { return };
@@ -183,7 +224,7 @@ fn whites_and_blacks() {
                     bad,
                     None,
                     "{} {t} {style} {w}x{h}: not all {want}",
-                    name(kind)
+                    kind.name()
                 );
             }
         }
@@ -236,7 +277,7 @@ fn classic_cells_are_the_cpu_model() {
                     assert!(
                         (f32::from(got[c]) - want).abs() <= 1.0,
                         "{} {tick} cell ({x}, {y}): {got:?}, index {index}, want {want} in {c}",
-                        name(kind)
+                        kind.name()
                     );
                 }
             }
@@ -474,22 +515,6 @@ fn the_portrait_entry_reaches_the_top() {
     }
 }
 
-/// The longest run of whole rows (or, with `columns`, whole columns) whose
-/// every pixel is below 4/255 in every channel.
-fn black_band(rgba: &[u8], w: u32, h: u32, columns: bool) -> u32 {
-    let (outer, inner) = if columns { (w, h) } else { (h, w) };
-    let (mut best, mut run) = (0, 0);
-    for a in 0..outer as usize {
-        let black = (0..inner as usize).all(|b| {
-            let (x, y) = if columns { (a, b) } else { (b, a) };
-            pixel(rgba, w, x, y).iter().all(|&c| c < 4)
-        });
-        run = if black { run + 1 } else { 0 };
-        best = best.max(run);
-    }
-    best
-}
-
 /// Smooth JPLOGO has no black stage (the backdrop fills it). In held frames no
 /// full-width row band over 2% of the height, and no full-height column band
 /// over 2% of the width, is uniformly below 4/255, in 16:9 and 9:16. Classic
@@ -500,16 +525,18 @@ fn smooth_jplogo_has_no_black_stage() {
     for (w, h) in [(640u32, 360u32), (360, 640)] {
         for t in [175.0, 300.0, 635.0] {
             let rgba = rig.render(Kind::Jp, t, Style::Smooth, w, h);
-            let rows = black_band(&rgba, w, h, false);
-            let cols = black_band(&rgba, w, h, true);
+            let (rows, cols) = dark_bands(&rgba, w, h);
             assert!(
-                rows * 50 <= h && cols * 50 <= w,
+                rows * 50 <= h as usize && cols * 50 <= w as usize,
                 "jplogo {t} smooth {w}x{h}: black rows {rows}, columns {cols}"
             );
         }
         let rgba = rig.render(Kind::Jp, 635.0, Style::Classic, w, h);
-        let bands = black_band(&rgba, w, h, false) + black_band(&rgba, w, h, true);
-        assert!(bands > 0, "jplogo 635 classic {w}x{h}: no black stage");
+        let (rows, cols) = dark_bands(&rgba, w, h);
+        assert!(
+            rows + cols > 0,
+            "jplogo 635 classic {w}x{h}: no black stage"
+        );
     }
 }
 
@@ -604,7 +631,7 @@ fn smooth_pixels_are_the_picture() {
                 assert!(
                     (f32::from(got[c]) - want).abs() <= 2.0,
                     "{} ({x}, {y}) source ({sx:.3}, {sy:.3}): {got:?}, want {want} in {c}",
-                    name(kind)
+                    kind.name()
                 );
             }
         }
@@ -612,7 +639,7 @@ fn smooth_pixels_are_the_picture() {
     assert!(
         checked * 10 >= area,
         "{}: {checked} interior of {area}",
-        name(kind)
+        kind.name()
     );
 }
 

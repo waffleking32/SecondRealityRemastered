@@ -11,23 +11,18 @@ use crate::timeline::{DURATION_TICKS, Timeline};
 /// GLENZ remastered, in one style.
 pub struct Glenz {
     style: Style,
-    timeline: Option<Timeline>,
-    pass: Option<GlenzPass>,
+    built: Option<(Timeline, GlenzPass)>,
 }
 
 impl Glenz {
     pub fn new(style: Style) -> Glenz {
-        Glenz {
-            style,
-            timeline: None,
-            pass: None,
-        }
+        Glenz { style, built: None }
     }
 
     /// Builds the timeline (the replays) and the pass, once.
-    fn ensure(&mut self, gpu: &Gpu) {
-        self.timeline.get_or_insert_with(Timeline::new);
-        self.pass.get_or_insert_with(|| GlenzPass::new(gpu));
+    fn ensure(&mut self, gpu: &Gpu) -> &mut (Timeline, GlenzPass) {
+        self.built
+            .get_or_insert_with(|| (Timeline::new(), GlenzPass::new(gpu)))
     }
 }
 
@@ -40,20 +35,12 @@ impl Effect<Gpu> for Glenz {
     }
 
     fn render(&mut self, gpu: &Gpu, target: &Target, t: &Time, frame: &Framing) {
-        self.ensure(gpu);
-        let state = self
-            .timeline
-            .as_ref()
-            .expect("ensured")
-            .at_in(t.ticks(), self.style, frame);
-        let mut enc = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("glenz"),
-            });
-        let pass = self.pass.as_mut().expect("ensured");
-        pass.draw(gpu, &mut enc, target, &state, frame, self.style);
-        gpu.queue.submit([enc.finish()]);
+        let style = self.style;
+        let (timeline, pass) = self.ensure(gpu);
+        let state = timeline.at_in(t.ticks(), style, frame);
+        gpu.submit("glenz", |enc| {
+            pass.draw(gpu, enc, target, &state, frame, style)
+        });
     }
 
     fn duration(&self) -> Time {

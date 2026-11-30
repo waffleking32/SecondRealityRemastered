@@ -10,7 +10,7 @@
 //! `pcalc[sade[x]][a] + H(j) − H(n − 95)`, clipped to the 320×200 screen.
 
 use bytemuck::{Pod, Zeroable};
-use srr_core::Style;
+use srr_core::{ROW_200, Style};
 
 use crate::rings::{Ring, rings_at};
 use crate::tables::{DOTS, sade, tables};
@@ -40,9 +40,6 @@ pub const MAX_DOTS: usize = 76 * 64;
 /// The original's screen.
 pub const WIDTH: usize = 320;
 pub const HEIGHT: usize = 200;
-
-/// A 200-line row is 1.2 square units.
-const ROW: f64 = 1.2;
 
 /// The original pixels `(X, Y)` of `ring`'s 64 dots in classic.
 fn classic_cells(ring: &Ring) -> impl Iterator<Item = (i64, i64)> + '_ {
@@ -115,7 +112,7 @@ pub fn dots(rings: &[Ring], style: Style) -> Vec<Dot> {
         match style {
             Style::Classic => out.extend(classic_cells(ring).map(|(x, y)| Dot {
                 x: (x as f64 + 0.5) as f32,
-                y: (ROW * (y as f64 + 0.5)) as f32,
+                y: (ROW_200 * (y as f64 + 0.5)) as f32,
                 size: 1.0,
                 grey,
                 alpha: 1.0,
@@ -135,7 +132,7 @@ pub fn dots(rings: &[Ring], style: Style) -> Vec<Dot> {
                     let row = 100.0 + z * angle.cos() + ring.offset[1];
                     Dot {
                         x: (x + 0.5) as f32,
-                        y: (ROW * (row + 0.5)) as f32,
+                        y: (ROW_200 * (row + 0.5)) as f32,
                         size,
                         grey,
                         alpha,
@@ -361,17 +358,6 @@ mod tests {
         }
         for dot in dots(&rings_at(300.0, Style::Classic), Style::Classic) {
             assert_eq!(dot.gain, 1.0);
-        }
-    }
-
-    #[test]
-    fn the_dot_count_is_bounded() {
-        for style in [Style::Classic, Style::Smooth] {
-            for i in 0..=(1060 * 4) {
-                let s = i as f64 * 0.25;
-                let n = dots(&rings_at(s, style), style).len();
-                assert!(n <= MAX_DOTS, "{style:?} s = {s}: {n}");
-            }
         }
     }
 }

@@ -3,18 +3,8 @@
 
 use ddstars::Ddstars;
 use srr_core::{Effect, Framing, Style, Time};
-use srr_gpu::golden::{is_black, render_effect};
-use srr_gpu::{Gpu, SAMPLES, golden, require_adapter};
-
-const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
-
-/// The pixels whose channels differ by more than `step`/255.
-fn differing(a: &[u8], b: &[u8], step: u8) -> usize {
-    a.chunks(4)
-        .zip(b.chunks(4))
-        .filter(|(p, q)| p.iter().zip(q.iter()).any(|(x, y)| x.abs_diff(*y) > step))
-        .count()
-}
+use srr_gpu::golden::{SHAPES, differing_by, is_black, render_effect};
+use srr_gpu::{SAMPLES, golden, require_adapter};
 
 /// The per-channel step two renders of one instant may differ by. Smooth
 /// blends overlapping comets into 4 samples, and on Dozen (RTX 3090) two
@@ -28,14 +18,6 @@ fn resolve_step(style: Style) -> u8 {
         Style::Smooth => 1,
         Style::Classic => 0,
     }
-}
-
-#[test]
-fn the_effect_is_ddstars_and_lasts_5170_ticks() {
-    let effect = Ddstars::new(Style::Smooth);
-    let effect: &dyn Effect<Gpu> = &effect;
-    assert_eq!(effect.name(), "ddstars");
-    assert!((effect.duration().ticks() - 5170.0).abs() < 1e-9);
 }
 
 /// Equal, within [`resolve_step`].
@@ -52,7 +34,7 @@ fn rendering_is_a_pure_function_of_time() {
             }
             let after = render_effect(&gpu, &mut used, 4000.5, w, h);
             assert!(direct.chunks(4).any(|p| !is_black(p)), "{style:?} {w}x{h}");
-            let differ = differing(&direct, &after, resolve_step(style));
+            let differ = differing_by(&direct, &after, resolve_step(style));
             assert_eq!(differ, 0, "{style:?} {w}x{h}: {differ} pixels differ");
         }
     }
@@ -69,7 +51,7 @@ fn after_the_end_the_last_frame_holds() {
         assert!(last.chunks(4).any(|p| !is_black(p)), "{style:?}: black");
         for t in [5170.0, 9000.0] {
             let other = render_effect(&gpu, &mut effect, t, w, h);
-            let differ = differing(&last, &other, resolve_step(style));
+            let differ = differing_by(&last, &other, resolve_step(style));
             assert_eq!(differ, 0, "{style:?} tick {t}: {differ} pixels differ");
         }
     }

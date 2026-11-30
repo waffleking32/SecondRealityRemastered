@@ -52,7 +52,7 @@ const HALF_WIDTH: i32 = 160;
 /// degrees"), verbatim. Entry `i` is `256/tan(i * 90/256°)`, saturating at
 /// 32767 for the two zero-angle entries.
 #[rustfmt::skip]
-pub const AVISTAN: [u16; 256] = [
+const AVISTAN: [u16; 256] = [
     32767, 32767, 20859, 13905, 10428, 8341, 6950, 5956, 5210, 4631, 4166, 3787,
     3470, 3202, 2972, 2773, 2599, 2445, 2308, 2185, 2075, 1975, 1884, 1801,
     1725, 1655, 1591, 1531, 1475, 1423, 1374, 1329, 1286, 1246, 1209, 1173,

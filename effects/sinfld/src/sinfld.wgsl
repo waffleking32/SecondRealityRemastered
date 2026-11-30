@@ -1,6 +1,7 @@
 // 3DSINFLD's passes (spec §4.3, §4.6, §4.8). `srgb_decode` comes from srr-gpu's `srgb.wgsl`,
-// prepended by `srr_gpu::with_wgsl`. Reference units are (x, 1.2·row) of the 320×200
-// screen; colours are 6-bit display values.
+// prepended by `srr_gpu::with_wgsl`; ROW_UNITS, SIN_PHI, COS_PHI and the march's constants
+// (STEP_BYTES … PATCH_SIDE) are prepended by `SinfldPass::new` from `world.rs`. Reference units
+// are (x, ROW_UNITS·row) of the 320×200 screen; colours are 6-bit display values.
 //
 // - classic: `fs_classic`, one full-screen pass into the target: the grid's index under the pixel
 //   centre, its palette entry, /63, decoded.
@@ -31,8 +32,6 @@ struct U {
 }
 
 @group(0) @binding(0) var<uniform> u: U;
-
-const ROW_UNITS: f32 = 1.2;
 
 fn to_reference(frag: vec2<f32>) -> vec2<f32> {
     return frag * u.to_ref.xy + u.to_ref.zw;
@@ -70,24 +69,8 @@ fn fs_classic(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
 
 const WORDS: f32 = 32768.0;
 const PI: f32 = 3.14159265358979;
-// φ = 2π·177/1024: W2 is walked at `r + 177`.
-const SIN_PHI: f32 = 0.884797098431;
-const COS_PHI: f32 = 0.465976495768;
-const STEP_BYTES: f32 = 160.0;
-const Z_PER_H: f32 = 15.36;
-const FOCAL: f32 = 320.0;
-const PRINCIPAL_X: f32 = 161.0;
-const HORIZON_ROW: f32 = 79.5;
-const GROUND_OFFSET: f32 = 240.0;
-const COLOUR_OFFSET: f32 = 140.0;
-const MAX_INDEX: f32 = 127.0;
-const J_FADE: f32 = 168.0;
-const J_MAX: f32 = 192.0;
 const NEAR: f32 = 50.0;
 const FAR: f32 = 31000.0;
-// The mesh: 48-byte squares, 33 vertices a patch side.
-const CELL_BYTES: f32 = 48.0;
-const PATCH_SIDE: u32 = 33u;
 
 // `THELOOP.INC`'s zwave, continuous: `16·sin(2π·3j/192)`.
 fn zwave(j: f32) -> f32 {

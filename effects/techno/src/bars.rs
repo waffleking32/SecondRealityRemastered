@@ -11,7 +11,7 @@
 
 use srr_core::Style;
 
-use srr_core::SIN1024;
+use crate::{sin_f, sin32};
 
 /// doit1's first draw tick.
 pub const DOIT1_TICK: i64 = 1438;
@@ -22,9 +22,9 @@ pub const DOIT3_TICK: i64 = 2700;
 /// One past doit3's last draw: the music frame counter cuts it.
 pub const BARS_END_TICK: i64 = 3396;
 /// `KOE.C:328-330`: doit1 draws 420 frames, doit2 840; doit3 is cut at 696.
-pub const DOIT_LENS: [usize; 3] = [420, 840, 696];
+const DOIT_LENS: [usize; 3] = [420, 840, 696];
 /// doit3's countdown (`doit_count < 333`) first steps the scroll here.
-pub const SCROLL_TICK: i64 = 3347;
+const SCROLL_TICK: i64 = 3347;
 
 /// One drawn stripe: `rot` picks the axes, `vm` the box spacing (the value
 /// drawn, so doit2's and doit3's `vm/64`), and the centre in reference pixels.
@@ -51,10 +51,6 @@ impl From<Stripe> for StripeF {
             centre: s.centre.map(f64::from),
         }
     }
-}
-
-fn sin(i: i32) -> i32 {
-    i32::from(SIN1024[i.rem_euclid(1024) as usize])
 }
 
 /// doit1 (`KOE.C:340-390`): rot 45, +2 a frame; vm 50 bouncing above 25.
@@ -134,9 +130,12 @@ pub fn doit3() -> Vec<Stripe> {
             let rot2 = 17 * j;
             // C's `/` truncates toward zero, as Rust's does.
             let centre = if rot2 < 32 {
-                [sin(rot2) * rot2 / 8 + 160, sin(rot2 + 256) * rot2 / 8 + 100]
+                [
+                    sin32(rot2) * rot2 / 8 + 160,
+                    sin32(rot2 + 256) * rot2 / 8 + 100,
+                ]
             } else {
-                [sin(rot2) / 4 + 160, sin(rot2 + 256) / 4 + 100]
+                [sin32(rot2) / 4 + 160, sin32(rot2 + 256) / 4 + 100]
             };
             let s = Stripe {
                 rot: m.rot,
@@ -154,10 +153,10 @@ pub fn doit3() -> Vec<Stripe> {
 /// order (−h−v), (−h+v), (+h+v), (+h−v).
 pub fn corners(s: &Stripe) -> [[[i32; 2]; 4]; 11] {
     let (rot, vm) = (s.rot, s.vm);
-    let hx = sin(rot) * 16 * 6 / 5;
-    let hy = sin(rot + 256) * 16;
-    let vx = sin(rot + 256) * 6 / 5 * vm / 100;
-    let vy = sin(rot + 512) * vm / 100;
+    let hx = sin32(rot) * 16 * 6 / 5;
+    let hy = sin32(rot + 256) * 16;
+    let vx = sin32(rot + 256) * 6 / 5 * vm / 100;
+    let vy = sin32(rot + 512) * vm / 100;
     std::array::from_fn(|i| {
         let c = 2 * i as i32 - 10;
         let corner = |sh: i32, sv: i32| {
@@ -168,11 +167,6 @@ pub fn corners(s: &Stripe) -> [[[i32; 2]; 4]; 11] {
         };
         [corner(-1, -1), corner(-1, 1), corner(1, 1), corner(1, -1)]
     })
-}
-
-/// The analytic sine on the table's scale: 256·sin(2π·i/1024).
-fn sin_f(i: f64) -> f64 {
-    256.0 * (std::f64::consts::TAU * i / 1024.0).sin()
 }
 
 /// A stripe's centre and half-axes h, v in reference pixels, unrounded: a
@@ -271,7 +265,7 @@ impl Schedule {
 
 /// The first ticks of the rows with `row & 7 == 7`, from 1464 to 3372.
 #[rustfmt::skip]
-pub const BEATS: [i64; 60] = [
+const BEATS: [i64; 60] = [
     1464, 1497, 1529, 1561, 1594, 1626, 1658, 1691, 1723, 1755, 1788, 1820, 1852, 1885, 1917,
     1949, 1982, 2014, 2046, 2079, 2111, 2143, 2176, 2208, 2240, 2273, 2305, 2337, 2370, 2402,
     2434, 2467, 2499, 2531, 2564, 2596, 2629, 2661, 2693, 2726, 2758, 2790, 2823, 2855, 2887,

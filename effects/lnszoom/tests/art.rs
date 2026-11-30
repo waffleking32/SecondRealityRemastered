@@ -5,56 +5,33 @@
 
 mod common;
 
-use common::{PAINTED, interior};
+use common::{
+    PAINTED, affine_footprint, assert_black_outside_painted, classic, frame_origin, interior,
+    magnified_rot_tick, smooth,
+};
 use lnszoom::data::data;
-use lnszoom::pass::{Draw, LnszoomPass, ROT, smooth_uniforms, view_transform};
+use lnszoom::palette::to_rgb8;
+use lnszoom::pass::{LnszoomPass, smooth_uniforms};
 use lnszoom::rotozoom::{smooth_params, smooth_uv};
 use lnszoom::textures::rotpic_row;
 use lnszoom::timeline::ROT_START;
 use srr_core::Framing;
-use srr_gpu::golden::pixel;
-use srr_gpu::golden::reduce;
-use srr_gpu::{Gpu, SAMPLES, render_to_rgba_samples, require_adapter};
+use srr_gpu::golden::{differ, pixel, reduce};
+use srr_gpu::require_adapter;
 use srr_picture::art;
-
-fn smooth(gpu: &Gpu, pass: &mut LnszoomPass, tick: f64, w: u32, h: u32) -> Vec<u8> {
-    let frame = Framing::new(w, h);
-    let u = smooth_uniforms(tick, &frame, pass.face_scale());
-    render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
-        pass.draw(gpu, enc, target, &frame, Draw::Smooth(u))
-    })
-}
-
-fn classic(gpu: &Gpu, pass: &mut LnszoomPass, tick: i64, w: u32, h: u32) -> Vec<u8> {
-    let frame = Framing::new(w, h);
-    let grid = lnszoom::classic::grid_for(&frame);
-    let cells = lnszoom::classic::classic_grid(tick, &grid);
-    let palette = lnszoom::palette::classic_palette(tick);
-    render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
-        let draw = Draw::Classic {
-            grid: &grid,
-            cells: &cells,
-            palette: &palette,
-        };
-        pass.draw(gpu, enc, target, &frame, draw)
-    })
-}
-
-fn to8(v: u8) -> u8 {
-    (f32::from(v) / 63.0 * 255.0).round() as u8
-}
 
 /// The picture's palette colours with the channels turned (`[r, g, b]` to `[g, b, r]`) when
 /// `turned`: a different picture of the same shapes.
 fn colour(index: u8, turned: bool) -> [u8; 3] {
-    let [r, g, b] = data().palette[usize::from(index)].map(to8);
+    let [r, g, b] = data().palette[usize::from(index)].map(to_rgb8);
     if turned { [g, b, r] } else { [r, g, b] }
 }
 
 /// The face as 4x replacement art, enlarged by nearest neighbour: the picture itself, or with its
 /// channels turned.
 fn nearest_art(turned: bool) -> Vec<u8> {
-    let rgba: Vec<[u8; 4]> = data().picture[..64_000]
+    let rgba: Vec<[u8; 4]> = data()
+        .picture
         .iter()
         .map(|&i| {
             let [r, g, b] = colour(i, turned);
@@ -62,48 +39,6 @@ fn nearest_art(turned: bool) -> Vec<u8> {
         })
         .collect();
     art::nearest_png(320, 200, &rgba, 4)
-}
-
-/// The share of pixels any of whose channels differ by more than `tol`, and the largest
-/// difference, over the pixels `keep` keeps.
-fn compare(
-    a: &[u8],
-    b: &[u8],
-    w: u32,
-    tol: u8,
-    keep: impl Fn(usize, usize) -> bool,
-) -> (f64, u8, usize) {
-    let (mut n, mut off, mut worst) = (0usize, 0usize, 0u8);
-    for (i, (p, q)) in a.chunks(4).zip(b.chunks(4)).enumerate() {
-        if !keep(i % w as usize, i / w as usize) {
-            continue;
-        }
-        let d = (0..3).map(|c| p[c].abs_diff(q[c])).max().unwrap();
-        n += 1;
-        off += usize::from(d > tol);
-        worst = worst.max(d);
-    }
-    (off as f64 / n.max(1) as f64, worst, n)
-}
-
-/// The flat rotozoomer's most zoomed-out tick, in a `w` x `h` frame, at which 4x art is still at
-/// its level 0 (a tile texel at least four output pixels), with no flash and no whitening.
-fn magnified_rot_tick(frame: &Framing) -> i64 {
-    let zoom = |tick: i64| {
-        let p = smooth_params((tick - ROT_START) as f64);
-        p[2].hypot(p[3])
-    };
-    (ROT_START..3195)
-        .filter(|&t| {
-            let u = smooth_uniforms(t as f64, frame, 4);
-            u.phase == ROT
-                && u.flash == 0.0
-                && u.whiten == 0.0
-                && u.lod_rot == 0.0
-                && u.tilt == [0.0; 4]
-        })
-        .max_by(|a, b| zoom(*a).total_cmp(&zoom(*b)))
-        .expect("a flat, magnified rotozoomer tick with no flash and no whitening")
 }
 
 /// The shipped face (`assets/art/lens.png`) is 4x art that keeps the picture's black border
@@ -155,9 +90,8 @@ fn the_shipped_face_keeps_its_black_border() {
 ///   output pixel whose centre is in the middle quarter of a painted pixel on both axes (all the
 ///   filter's taps read that pixel's texels) is the index path's colour within 2 levels;
 /// - the ball at tick 1000, reduced to 1x (a picture pixel is 5 x 6 output pixels): at most 3 %
-///   of blocks off by more than 3, none by more than 40 (measured 0.96 %, worst 20; the art is
-///   filtered and the index path sharp, so where neighbouring pixels differ a block mixes them a
-///   little differently);
+///   of blocks off by more than 3, none by more than 40 (the art is filtered and the index path
+///   sharp, so where neighbouring pixels differ a block mixes them a little differently);
 /// - the flat, magnified rotozoomer: every output pixel inside one texel of the original's tile
 ///   (the interior rule) whose filter taps on the art's tile all read that same picture pixel is
 ///   the index path's colour within 2 levels. The art's tile maps its rows at the art's scale
@@ -172,10 +106,10 @@ fn the_art_path_is_the_index_path() {
     assert_eq!((index.face_scale(), ours.face_scale()), (1, 4));
     let (w, h) = (1600u32, 1200u32);
     let frame = Framing::new(w, h);
-    let upp = f64::from(view_transform(&frame).units_per_px);
+    let (_, _, upp) = frame_origin(&frame);
     let (a, b) = (
-        smooth(&gpu, &mut index, 300.0, w, h),
-        smooth(&gpu, &mut ours, 300.0, w, h),
+        smooth(&gpu, &mut index, 300.0, true, w, h),
+        smooth(&gpu, &mut ours, 300.0, true, w, h),
     );
     let middle = |s: f64| (0.375..0.625).contains(&(s - s.floor()));
     let mut checked = 0;
@@ -196,30 +130,22 @@ fn the_art_path_is_the_index_path() {
     assert!(checked > 50_000, "{checked} pixels checked");
 
     let (a, b) = (
-        smooth(&gpu, &mut index, 1000.0, w, h),
-        smooth(&gpu, &mut ours, 1000.0, w, h),
+        smooth(&gpu, &mut index, 1000.0, true, w, h),
+        smooth(&gpu, &mut ours, 1000.0, true, w, h),
     );
     let (ra, rb) = (reduce(&a, w, h, 5, 6), reduce(&b, w, h, 5, 6));
-    let (share, worst, n) = compare(&ra, &rb, w / 5, 3, |_, _| true);
-    eprintln!(
-        "tick 1000: at 1x {:.3} % of {n} blocks off by more than 3, worst {worst}",
-        100.0 * share
-    );
+    let (share, worst) = differ(&ra, &rb, 3, |_| true);
     assert!(
         share <= 0.03 && worst <= 40,
         "tick 1000: {share} off, worst {worst}"
     );
 
-    let tick = magnified_rot_tick(&frame);
+    let tick = magnified_rot_tick(&frame, 4, f64::INFINITY);
     let k = smooth_params((tick - ROT_START) as f64);
-    let q = (307.0 / 256.0) / 1.2;
-    let (fx, fy) = (
-        upp / 2048.0 * k[3].hypot(k[2] * q),
-        upp / 2048.0 * k[2].hypot(k[3] * q),
-    );
+    let (fx, fy) = affine_footprint(k, upp);
     let (a, b) = (
-        smooth(&gpu, &mut index, tick as f64, w, h),
-        smooth(&gpu, &mut ours, tick as f64, w, h),
+        smooth(&gpu, &mut index, tick as f64, true, w, h),
+        smooth(&gpu, &mut ours, tick as f64, true, w, h),
     );
     let (mut inside, mut checked) = (0usize, 0usize);
     for py in 0..h as usize {
@@ -245,7 +171,6 @@ fn the_art_path_is_the_index_path() {
             );
         }
     }
-    eprintln!("tick {tick}: {checked} of {inside} interior pixels compared");
     assert!(
         checked * 2 >= inside && checked > 100_000,
         "{checked} of {inside}"
@@ -281,10 +206,10 @@ fn the_rotozoomer_reads_the_art() {
     let mut pass = LnszoomPass::with_art(&gpu, Some(&art));
     let (w, h) = (1600u32, 1200u32);
     let frame = Framing::new(w, h);
-    let upp = f64::from(view_transform(&frame).units_per_px);
-    let tick = magnified_rot_tick(&frame);
+    let (_, _, upp) = frame_origin(&frame);
+    let tick = magnified_rot_tick(&frame, 4, f64::INFINITY);
     let k = smooth_params((tick - ROT_START) as f64);
-    let rgba = smooth(&gpu, &mut pass, tick as f64, w, h);
+    let rgba = smooth(&gpu, &mut pass, tick as f64, true, w, h);
     let d = data();
     let (mut checked, mut changed) = (0usize, 0usize);
     for py in (0..h as usize).step_by(3) {
@@ -309,7 +234,7 @@ fn the_rotozoomer_reads_the_art() {
         "{checked} checked, {changed} changed"
     );
     // The face in the lens phase is the turned picture too.
-    let face = smooth(&gpu, &mut pass, 300.0, w, h);
+    let face = smooth(&gpu, &mut pass, 300.0, true, w, h);
     let (sx, sy) = (160.5, 100.5);
     let (px, py) = ((sx / upp) as usize, (sy * 1.2 / upp) as usize);
     let i = d.picture[100 * 320 + 160];
@@ -352,40 +277,13 @@ fn the_bundled_face_keeps_its_black_border() {
     assert_eq!(pass.face_scale(), 4);
     for (w, h) in [(1600u32, 900u32), (900, 1600)] {
         let frame = Framing::new(w, h);
-        let upp = f64::from(view_transform(&frame).units_per_px);
-        let left = 160.0 - upp * f64::from(w) / 2.0;
-        let top = 120.0 - upp * f64::from(h) / 2.0;
+        let (_, _, upp) = frame_origin(&frame);
+        let reach = 0.51 * upp + 1.0;
         for tick in [20i64, 300, 1000] {
             let u = smooth_uniforms(tick as f64, &frame, pass.face_scale());
-            let ball = (u.fade_in > 0.0).then_some(u.centre.map(f64::from));
-            let rgba = smooth(&gpu, &mut pass, tick as f64, w, h);
-            let mut border = 0usize;
-            for py in 0..h as usize {
-                for px in 0..w as usize {
-                    let r = [
-                        left + (px as f64 + 0.5) * upp,
-                        top + (py as f64 + 0.5) * upp,
-                    ];
-                    if ball.is_some_and(|c| (r[0] - c[0]).hypot(r[1] - c[1]) < 62.0) {
-                        continue;
-                    }
-                    let reach = 0.51 * upp + 1.0;
-                    let x = [r[0] - reach, r[0] + reach];
-                    let y = [r[1] / 1.2 - reach, r[1] / 1.2 + reach];
-                    let outside = x[1] <= PAINTED.0[0]
-                        || x[0] >= PAINTED.1[0]
-                        || y[1] <= PAINTED.0[1]
-                        || y[0] >= PAINTED.1[1];
-                    if outside {
-                        border += 1;
-                        assert_eq!(
-                            pixel(&rgba, w, px, py),
-                            [0; 3],
-                            "{w}x{h} tick {tick} ({px}, {py})"
-                        );
-                    }
-                }
-            }
+            let rgba = smooth(&gpu, &mut pass, tick as f64, true, w, h);
+            let what = format!("{w}x{h} tick {tick}");
+            let (border, _) = assert_black_outside_painted(&rgba, &frame, &u, [reach; 2], &what);
             assert!(border > 100_000, "{w}x{h} tick {tick}: {border}");
         }
     }

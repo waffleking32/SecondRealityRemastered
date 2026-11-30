@@ -1,4 +1,4 @@
-//! Adapted from the port: `SecondRealityRust/bins/secondreality/src/parts/msrand.rs`.
+//! Adapted from the port's `bins/secondreality/src/parts/msrand.rs`.
 //!
 //! Microsoft C 6.0's `rand()`, the generator DOTS links (`DOTS/MAKEFILE:10-16`,
 //! `cl /qc /AL`): a 32-bit LCG, modulus 2³², seed 1,

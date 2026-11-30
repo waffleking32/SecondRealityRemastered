@@ -15,10 +15,9 @@ use rayscrl::scene::{CAM_L, Path, camera_ray, shade, strip_path};
 use rayscrl::smooth;
 use rayscrl::timeline::Timeline;
 use srr_core::{Framing, Style};
-use srr_gpu::golden::{display6, pixel};
+use srr_gpu::golden::{SHAPES, display6, pixel};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
 
-const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 const TICKS: [i64; 5] = [20, 500, 1000, 1500, 2010];
 
 /// The golden's tick: smooth's 1500 at 1500.5, between whole ticks.
@@ -71,10 +70,12 @@ fn rayscrl_frames_match_their_goldens() {
     }
 }
 
+/// Black from the start until the fade-in begins at tick 8. The black end
+/// is `tests/effect.rs`' `after_the_end_the_last_frame_holds`.
 #[test]
-fn black_frames() {
+fn black_before_the_fade_in() {
     let Some(mut rig) = Rig::new() else { return };
-    for tick in [0.0, 6.0, 8.0, 2052.0, 2100.0] {
+    for tick in [0.0, 6.0, 8.0] {
         for style in Style::ALL {
             for (w, h) in SHAPES {
                 let rgba = rig.render(tick, style, w, h);

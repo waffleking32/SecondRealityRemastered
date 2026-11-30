@@ -41,7 +41,7 @@ pub struct Strip {
 impl std::fmt::Debug for Strip {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Strip")
-            .field("runs", &self.runs())
+            .field("runs", &FONT_ORDER.len())
             .finish_non_exhaustive()
     }
 }
@@ -84,12 +84,6 @@ impl Strip {
             run_of,
             width,
         })
-    }
-
-    /// The strip's ink runs: 76, one per [`FONT_ORDER`] entry ([`Strip::load`]
-    /// checks).
-    pub fn runs(&self) -> usize {
-        FONT_ORDER.len()
     }
 
     /// Run `index`: [`ROWS`] rows of its own width, the strip's raw 2-bit values.
@@ -147,7 +141,7 @@ impl Strip {
 
 /// The text palette's brightness per level, T_k/63 (spec §4.7 step 1).
 pub const COVERAGE: [f32; 4] = {
-    let t = crate::reference::TEXT_LEVELS;
+    let t = crate::text::TEXT_LEVELS;
     [
         0.0,
         t[0] as f32 / 63.0,
@@ -155,8 +149,8 @@ pub const COVERAGE: [f32; 4] = {
         t[2] as f32 / 63.0,
     ]
 };
-/// One font pixel in reference units: 1 wide, a 400-line screen line (0.6) tall.
-pub const PIXEL: [f32; 2] = [1.0, 0.6];
+/// One font pixel in reference units: 1 wide, a 400-line screen line tall.
+pub const PIXEL: [f32; 2] = [1.0, crate::text::LINE_UNITS];
 
 /// The coverage `srr_text` builds the distance fields from: per character of `chars` that
 /// has a glyph, its width × [`CONVERTED_ROWS`] rows of [`COVERAGE`]. Repeats and characters
@@ -193,9 +187,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_strip_has_76_runs_and_the_releases_row_29() {
+    fn the_strips_runs_have_their_widths_and_the_releases_row_29() {
         let strip = Strip::load().unwrap();
-        assert_eq!(strip.runs(), 76);
         let width = |i: usize| strip.run(i).unwrap().len() / ROWS;
         assert_eq!(width(0), 20);
         assert_eq!(width(74), 215);

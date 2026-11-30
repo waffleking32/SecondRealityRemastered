@@ -5,20 +5,29 @@
 use credscrl::cred::{self, Credits};
 use credscrl::endscrl::{self, GREYS, Scroller};
 use credscrl::pass::{ArtBytes, CredPass, EndscrlPass, bundled_art, endscrl_height_rows};
-use srr_core::{Framing, Style};
-use srr_gpu::golden::{assert_colour, display6, pixel};
+use srr_core::{Framing, ROW_200, Style};
+use srr_gpu::golden::{SHAPES, assert_colour, dark_bands, display6, pixel};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
 
-const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 const CRED_TICKS: [i64; 4] = [50, 200, 330, 3417];
 const ENDSCRL_TICKS: [i64; 4] = [183, 1000, 5000, 21900];
 
+/// One pass per part and style, each built on first use, as the player builds one per effect.
 struct Rig {
     gpu: Gpu,
     credits: Credits,
     scroller: Scroller,
-    cred: CredPass,
-    endscrl: EndscrlPass,
+    art: Vec<ArtBytes>,
+    creds: [Option<CredPass>; 2],
+    endscrls: [Option<EndscrlPass>; 2],
+}
+
+/// `style`'s place in a [`Rig`]'s passes.
+fn slot(style: Style) -> usize {
+    match style {
+        Style::Classic => 0,
+        Style::Smooth => 1,
+    }
 }
 
 impl Rig {
@@ -34,17 +43,23 @@ impl Rig {
 
     fn with_art(art: Vec<ArtBytes>) -> Option<Rig> {
         let gpu = require_adapter()?;
-        let credits = Credits::new().expect("credits");
-        let scroller = Scroller::new().expect("scroller");
-        let cred = CredPass::with_art(&gpu, &credits, art);
-        let endscrl = EndscrlPass::new(&gpu, &scroller);
         Some(Rig {
             gpu,
-            credits,
-            scroller,
-            cred,
-            endscrl,
+            credits: Credits::new().expect("credits"),
+            scroller: Scroller::new().expect("scroller"),
+            art,
+            creds: [None, None],
+            endscrls: [None, None],
         })
+    }
+
+    /// CRED's pass in `style`.
+    fn cred_pass(&mut self, style: Style) -> &mut CredPass {
+        let Rig {
+            gpu, credits, art, ..
+        } = self;
+        self.creds[slot(style)]
+            .get_or_insert_with(|| CredPass::with_art(gpu, credits, art.clone(), style))
     }
 
     fn cred(&mut self, t: f64, style: Style, w: u32, h: u32) -> Vec<u8> {
@@ -53,9 +68,10 @@ impl Rig {
             Style::Classic => cred::classic_state(t.floor() as i64),
             Style::Smooth => cred::smooth_state(t),
         };
-        let (gpu, pass) = (&self.gpu, &mut self.cred);
+        self.cred_pass(style);
+        let (gpu, pass) = (&self.gpu, self.creds[slot(style)].as_mut().unwrap());
         render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
-            pass.draw(gpu, enc, target, &state, &frame, style)
+            pass.draw(gpu, enc, target, &state, &frame)
         })
     }
 
@@ -65,9 +81,16 @@ impl Rig {
             Style::Classic => endscrl::steps(t.floor() as i64) as f64,
             Style::Smooth => endscrl::smooth_steps(t),
         };
-        let (gpu, pass) = (&self.gpu, &mut self.endscrl);
+        let Rig {
+            gpu,
+            scroller,
+            endscrls,
+            ..
+        } = self;
+        let pass =
+            endscrls[slot(style)].get_or_insert_with(|| EndscrlPass::new(gpu, scroller, style));
         render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
-            pass.draw(gpu, enc, target, steps, &frame, style)
+            pass.draw(gpu, enc, target, steps, &frame)
         })
     }
 }
@@ -216,24 +239,6 @@ fn portrait_recomposes() {
     }
 }
 
-/// The longest run of full-width rows, and of full-height columns, whose every channel is
-/// below 4/255, as shares of the height and width.
-fn bands(rgba: &[u8], w: u32, h: u32) -> (f64, f64) {
-    let dark = |x: usize, y: usize| pixel(rgba, w, x, y).iter().all(|&c| c < 4);
-    let longest = |n: usize, f: &dyn Fn(usize) -> bool| {
-        let (mut best, mut run) = (0, 0);
-        for i in 0..n {
-            run = if f(i) { run + 1 } else { 0 };
-            best = best.max(run);
-        }
-        best
-    };
-    let (wu, hu) = (w as usize, h as usize);
-    let rows = longest(hu, &|y| (0..wu).all(|x| dark(x, y)));
-    let cols = longest(wu, &|x| (0..hu).all(|y| dark(x, y)));
-    (rows as f64 / hu as f64, cols as f64 / wu as f64)
-}
-
 /// The backdrop leaves no bars: every screen's smooth hold, 16:9 and 9:16, has no dark
 /// full-width or full-height band over 2%.
 #[test]
@@ -244,7 +249,8 @@ fn smooth_cred_has_no_bars() {
             for tau in [cred::HOLD_FIRST, 200, cred::CLOSE_FIRST - 1] {
                 let tick = screen * cred::SCREEN_TICKS + tau;
                 let rgba = rig.cred(tick as f64, Style::Smooth, w, h);
-                let (rows, cols) = bands(&rgba, w, h);
+                let (rows, cols) = dark_bands(&rgba, w, h);
+                let (rows, cols) = (rows as f64 / f64::from(h), cols as f64 / f64::from(w));
                 assert!(
                     rows <= 0.02 && cols <= 0.02,
                     "screen {screen} τ {tau} {w}x{h}: bands {:.1}% rows, {:.1}% columns",
@@ -279,7 +285,7 @@ fn the_smooth_picture_is_its_pixels() {
     };
     let k = credscrl::pass::cred_transform(&Framing::new(w, h)).map(f64::from);
     // The picture's left edge at the hold is unit 80; a row is 1.2 units.
-    let (fx, fy) = (k[0], k[1] / cred::ROW_UNITS);
+    let (fx, fy) = (k[0], k[1] / ROW_200);
     let interior = |s: f64, f: f64| {
         let fr = s - s.floor();
         fr >= f / 2.0 + 0.02 && fr <= 1.0 - f / 2.0 - 0.02
@@ -288,7 +294,7 @@ fn the_smooth_picture_is_its_pixels() {
     for py in 0..h as usize {
         for px in 0..w as usize {
             let sx = (px as f64 + 0.5) * k[0] + k[2] - 80.0;
-            let sy = ((py as f64 + 0.5) * k[1] + k[3]) / cred::ROW_UNITS;
+            let sy = ((py as f64 + 0.5) * k[1] + k[3]) / ROW_200;
             let (x, y) = (sx.floor() as i64, sy.floor() as i64);
             let whole = artwork(x, y)
                 && artwork(x - 1, y)
@@ -324,13 +330,12 @@ fn the_smooth_picture_is_its_pixels() {
     assert!(checked * 10 >= area, "{checked} interior of {area}");
 }
 
-/// Each of the 21 screens has its own enhanced picture (so two screens' holds differ), and
-/// a classic draw between two smooth draws of one tick leaves the smooth frame untouched.
+/// Each of the 21 screens has its own enhanced picture, so two screens' holds differ.
 #[test]
 fn every_screen_has_its_own_enhanced_picture() {
     let Some(mut rig) = Rig::new() else { return };
     assert!(
-        rig.cred.resident_screens().is_empty(),
+        rig.cred_pass(Style::Smooth).resident_screens().is_empty(),
         "nothing loaded before a draw"
     );
     let (w, h) = (320, 180);
@@ -341,10 +346,6 @@ fn every_screen_has_its_own_enhanced_picture() {
         differing * 100 > (w * h) as usize,
         "screens 5 and 6 differ in {differing} pixels"
     );
-    let tick = (5 * cred::SCREEN_TICKS + 200) as f64;
-    rig.cred(tick, Style::Classic, w, h);
-    let again = rig.cred(tick, Style::Smooth, w, h);
-    assert!(a == again, "a classic draw changed the next smooth frame");
 }
 
 /// Smooth holds at most the screen on show and the next: a
@@ -357,7 +358,7 @@ fn smooth_keeps_two_screens_resident() {
     for s in [0usize, 1, 2, 9, 4, 20] {
         let tick = s as i64 * cred::SCREEN_TICKS + 200;
         rig.cred(tick as f64, Style::Smooth, w, h);
-        let resident = rig.cred.resident_screens();
+        let resident = rig.cred_pass(Style::Smooth).resident_screens();
         assert!(resident.contains(&s), "screen {s}: {resident:?}");
         assert!(
             resident.iter().all(|&r| r == s || r == s + 1),
@@ -370,12 +371,12 @@ fn smooth_keeps_two_screens_resident() {
         .sum();
     if credscrl::pass::bundled_art()[20].is_some() {
         assert_eq!(
-            rig.cred.resident_bytes(),
+            rig.cred_pass(Style::Smooth).resident_bytes(),
             art_bytes,
             "screen 20 alone, k = 8"
         );
     }
-    assert!(rig.cred.uploads() >= 6);
+    assert!(rig.cred_pass(Style::Smooth).uploads() >= 6);
 }
 
 /// Classic reads only the index pictures: a pass whose art is not even a PNG draws every
@@ -399,8 +400,9 @@ fn classic_never_reads_art() {
             }
         }
     }
-    assert!(junk.cred.resident_screens().is_empty());
-    assert_eq!(junk.cred.uploads(), 0);
+    let classic = junk.cred_pass(Style::Classic);
+    assert!(classic.resident_screens().is_empty());
+    assert_eq!(classic.uploads(), 0);
 }
 
 /// Lazy loading changes nothing on screen: frames drawn in sequence across screen changes

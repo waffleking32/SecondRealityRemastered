@@ -14,20 +14,22 @@
 //!   [`smooth_palette`]; classic's is the port's integers. Before the terrain,
 //!   in the same pass, a full-screen night sky, so the terrain's horizon
 //!   does not end against flat black: near-black at the top rising to a
-//!   faint deep-blue glow at the horizon row, scaled by [`sky_fade`] so it is
+//!   faint deep-blue glow at the horizon row, scaled by `sky_fade` so it is
 //!   black whenever the risen terrain is.
 //!
 //! Before tick 2 (`picture` is `None`) both styles clear to black; classic's
 //! sky stays black.
 
-use bytemuck::{Pod, Zeroable};
-use srr_core::{Framing, Style};
+use srr_core::{Framing, ROW_200, SCREEN_H, SCREEN_W, Style};
 use srr_gpu::{COLOR_FORMAT, DEPTH_FORMAT, Gpu, Target};
 
 use crate::palette::{DRAWN, palette, smooth_palette};
 use crate::raster::{self, Grid};
 use crate::timeline::{SinfldState, Timeline};
-use crate::world::{self, MAX_PATCHES, PATCH_QUADS, REF_H, REF_W};
+use crate::world::{
+    self, CELL_BYTES, COLOUR_OFFSET, Camera, FOCAL, GROUND_OFFSET, HORIZON_ROW, J_FADE, J_MAX,
+    MAX_INDEX, MAX_PATCHES, PATCH_QUADS, PHI, PRINCIPAL_X, STEP_BYTES, Z_PER_H,
+};
 
 /// The tables' (P, Q) period in bytes.
 const PQ_PERIOD: f64 = 65_536.0;
@@ -35,8 +37,6 @@ const PQ_PERIOD: f64 = 65_536.0;
 const PATCH_SIDE: u32 = PATCH_QUADS + 1;
 /// Two triangles a quad.
 const PATCH_INDICES: u32 = PATCH_QUADS * PATCH_QUADS * 6;
-/// The palette entries the march can reach (`dl >> 1`).
-const ENTRIES: usize = DRAWN;
 /// The light, in (right, forward, up) before normalising (spec §4.6).
 const LIGHT: [f64; 3] = [-0.4, -0.45, 0.8];
 /// The `startrise` at and above which smooth's sky is black: the screen is
@@ -51,19 +51,17 @@ const EYE: usize = 3;
 const MISC: usize = 4;
 const LIGHT_SLOT: usize = 5;
 const PAL: usize = 6;
-const SLOTS: usize = PAL + ENTRIES;
+const SLOTS: usize = PAL + DRAWN;
 
 type Uniforms = [[f32; 4]; SLOTS];
 
 /// One patch instance: its eye-relative world origin in bytes.
-#[repr(C)]
-#[derive(Clone, Copy, Pod, Zeroable)]
-struct PatchInstance([f32; 2]);
+type PatchInstance = [f32; 2];
 
-/// The light in world (X, Y, up) for heading `psi`, unit length, and
+/// The light in world (X, Y, up) for `cam`'s heading, unit length, and
 /// `1 / up` (flat ground keeps the palette's value).
-fn light(psi: f64) -> [f32; 4] {
-    let (right, forward) = ([psi.cos(), -psi.sin()], [psi.sin(), psi.cos()]);
+fn light(cam: &Camera) -> [f32; 4] {
+    let (right, forward) = (cam.right(), cam.forward());
     let v = [
         LIGHT[0] * right[0] + LIGHT[1] * forward[0],
         LIGHT[0] * right[1] + LIGHT[1] * forward[1],
@@ -77,7 +75,7 @@ fn light(psi: f64) -> [f32; 4] {
 /// Smooth's sky brightness for `startrise` `sr`: 1 when fully risen,
 /// falling linearly to 0 at `sr` 112 (the terrain's black-out) and above, so
 /// the sky rises and sinks with the terrain.
-pub fn sky_fade(sr: f64) -> f64 {
+fn sky_fade(sr: f64) -> f64 {
     (1.0 - sr / SKY_BLACK_SR).clamp(0.0, 1.0)
 }
 
@@ -109,10 +107,9 @@ pub struct SinfldPass {
     uniforms: Box<Uniforms>,
     /// The uniform block's palette slots for classic (the port's integers)
     /// and for smooth (the same construction in real arithmetic).
-    classic_palette: Box<[[f32; 4]; ENTRIES]>,
-    smooth_palette: Box<[[f32; 4]; ENTRIES]>,
-    patch_list: Vec<[f32; 2]>,
-    patch_data: Vec<PatchInstance>,
+    classic_palette: Box<[[f32; 4]; DRAWN]>,
+    smooth_palette: Box<[[f32; 4]; DRAWN]>,
+    patches: Vec<PatchInstance>,
 }
 
 impl SinfldPass {
@@ -122,16 +119,10 @@ impl SinfldPass {
         let device = &gpu.device;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("sinfld"),
-            source: wgpu::ShaderSource::Wgsl(
-                srr_gpu::with_wgsl(include_str!("sinfld.wgsl")).into(),
-            ),
+            source: wgpu::ShaderSource::Wgsl(srr_gpu::with_wgsl(&shader_source()).into()),
         });
-        let params = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("sinfld params"),
-            size: std::mem::size_of::<Uniforms>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let params =
+            srr_gpu::uniform_buffer(gpu, "sinfld params", std::mem::size_of::<Uniforms>() as u64);
         let init = |label, contents: &[u8], usage: wgpu::BufferUsages| {
             let buffer = device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
@@ -182,60 +173,34 @@ impl SinfldPass {
             mapped_at_creation: false,
         });
 
-        let params_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("sinfld params"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            }],
-        });
-        let params_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("sinfld params"),
-            layout: &params_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: params.as_entire_binding(),
-            }],
-        });
-        let storage = |binding| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Storage { read_only: true },
-                has_dynamic_offset: false,
-                min_binding_size: None,
-            },
-            count: None,
-        };
-        let heights_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("sinfld heights"),
-            entries: &[storage(0), storage(1)],
-        });
+        let both = wgpu::ShaderStages::VERTEX_FRAGMENT;
+        let params_layout = srr_gpu::bind_group_layout(
+            device,
+            "sinfld params",
+            both,
+            &[srr_gpu::buffer_binding(wgpu::BufferBindingType::Uniform)],
+        );
+        let params_group = srr_gpu::bind_group(
+            device,
+            "sinfld params",
+            &params_layout,
+            &[params.as_entire_binding()],
+        );
+        let storage = srr_gpu::buffer_binding(wgpu::BufferBindingType::Storage { read_only: true });
+        let heights_layout =
+            srr_gpu::bind_group_layout(device, "sinfld heights", both, &[storage, storage]);
         let heights_group = srr_gpu::bind_group(
             device,
             "sinfld heights",
             &heights_layout,
             &[w1.as_entire_binding(), w2.as_entire_binding()],
         );
-        let grid_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("sinfld grid"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Uint,
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            }],
-        });
+        let grid_layout = srr_gpu::bind_group_layout(
+            device,
+            "sinfld grid",
+            wgpu::ShaderStages::FRAGMENT,
+            &[srr_gpu::texture_2d(wgpu::TextureSampleType::Uint)],
+        );
         let layout = |label, groups: &[Option<&wgpu::BindGroupLayout>]| {
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some(label),
@@ -273,10 +238,9 @@ impl SinfldPass {
             grid: None,
             grid_builds: 0,
             uniforms: Box::new([[0.0; 4]; SLOTS]),
-            classic_palette: Box::new([[0.0; 4]; ENTRIES]),
-            smooth_palette: Box::new([[0.0; 4]; ENTRIES]),
-            patch_list: Vec::with_capacity(MAX_PATCHES),
-            patch_data: Vec::with_capacity(MAX_PATCHES),
+            classic_palette: Box::new([[0.0; 4]; DRAWN]),
+            smooth_palette: Box::new([[0.0; 4]; DRAWN]),
+            patches: Vec::with_capacity(MAX_PATCHES),
         };
         // The player's and export's sample count, built up front.
         pass.terrain_pipeline(gpu, srr_gpu::SAMPLES);
@@ -382,11 +346,11 @@ impl SinfldPass {
         self.terrain.len() - 1
     }
 
-    /// Draws `state` into `target`'s resolved `view` (any sample count).
+    /// Draws `state`, in its own style, into `target`'s resolved `view` (any
+    /// sample count).
     ///
     /// The uniforms, instances and grid are written with the queue, so draw
     /// at most once per submitted encoder.
-    #[allow(clippy::too_many_arguments)]
     pub fn draw(
         &mut self,
         gpu: &Gpu,
@@ -395,19 +359,18 @@ impl SinfldPass {
         timeline: &Timeline,
         state: &SinfldState,
         frame: &Framing,
-        style: Style,
     ) {
         let picture = match state.picture {
             Some(p) if frame.width > 0 && frame.height > 0 => p,
             // The cleared page (or nothing to draw into).
             _ => {
-                clear(enc, &target.view);
+                srr_gpu::clear_pass(enc, "sinfld clear", &target.view);
                 return;
             }
         };
-        self.uniforms[VIEW] = frame.reference_to_ndc(REF_W, REF_H);
-        self.uniforms[TO_REF] = frame.pixel_to_reference(REF_W, REF_H);
-        match style {
+        self.uniforms[VIEW] = frame.reference_to_ndc(SCREEN_W, SCREEN_H);
+        self.uniforms[TO_REF] = frame.pixel_to_reference(SCREEN_W, SCREEN_H);
+        match state.style {
             Style::Classic => self.draw_classic(gpu, enc, target, timeline, picture, frame),
             Style::Smooth => self.draw_smooth(gpu, enc, target, timeline, state, frame),
         }
@@ -450,12 +413,12 @@ impl SinfldPass {
                     bytes_per_row: Some(grid.cols),
                     rows_per_image: Some(grid.rows),
                 },
-                extent(grid.cols, grid.rows),
+                tex.texture.size(),
             );
             tex.holds = Some((k, grid));
         }
         let tex = self.grid.as_ref().expect("ensured above");
-        let mut pass = begin(enc, "sinfld classic", &target.view, None, None);
+        let mut pass = srr_gpu::clear_pass(enc, "sinfld classic", &target.view);
         pass.set_pipeline(&self.classic);
         pass.set_bind_group(0, &self.params_group, &[]);
         pass.set_bind_group(1, &tex.bind_group, &[]);
@@ -481,43 +444,30 @@ impl SinfldPass {
         ];
         let fade = sky_fade(state.sr);
         self.uniforms[MISC] = [cam.shift as f32, fade as f32, 0.0, 0.0];
-        self.uniforms[LIGHT_SLOT] = light(cam.psi);
+        self.uniforms[LIGHT_SLOT] = light(&cam);
         self.uniforms[PAL..].copy_from_slice(&self.smooth_palette[..]);
         gpu.queue
             .write_buffer(&self.params, 0, bytemuck::cast_slice(&self.uniforms[..]));
-        world::patches_into(&cam, frame, &mut self.patch_list);
-        self.patch_data.clear();
-        self.patch_data
-            .extend(self.patch_list.iter().map(|&o| PatchInstance(o)));
-        if !self.patch_data.is_empty() {
+        world::patches_into(&cam, frame, &mut self.patches);
+        if !self.patches.is_empty() {
             gpu.queue
-                .write_buffer(&self.instances, 0, bytemuck::cast_slice(&self.patch_data));
+                .write_buffer(&self.instances, 0, bytemuck::cast_slice(&self.patches));
         }
         let pipeline = self.terrain_pipeline(gpu, target.samples());
-        let (view, resolve) = match &target.msaa_view {
-            Some(msaa) => (msaa, Some(&target.view)),
-            None => (&target.view, None),
-        };
-        let mut pass = begin(
-            enc,
-            "sinfld terrain",
-            view,
-            resolve,
-            Some(&target.depth_view),
-        );
+        let mut pass = target.clear_pass(enc, "sinfld terrain", true);
         pass.set_bind_group(0, &self.params_group, &[]);
         pass.set_bind_group(1, &self.heights_group, &[]);
         if fade > 0.0 {
             pass.set_pipeline(&self.terrain[pipeline].1);
             pass.draw(0..3, 0..1);
         }
-        if self.patch_data.is_empty() {
+        if self.patches.is_empty() {
             return;
         }
         pass.set_pipeline(&self.terrain[pipeline].2);
         pass.set_vertex_buffer(0, self.instances.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
-        pass.draw_indexed(0..PATCH_INDICES, 0, 0..self.patch_data.len() as u32);
+        pass.draw_indexed(0..PATCH_INDICES, 0, 0..self.patches.len() as u32);
     }
 
     /// Classic's `w`×`h` grid texture, rebuilt only when the size changes.
@@ -527,7 +477,7 @@ impl SinfldPass {
         }
         let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("sinfld grid"),
-            size: extent(w, h),
+            size: srr_gpu::extent(w, h),
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -536,14 +486,12 @@ impl SinfldPass {
             view_formats: &[],
         });
         let view = texture.create_view(&Default::default());
-        let bind_group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("sinfld grid"),
-            layout: &self.grid_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(&view),
-            }],
-        });
+        let bind_group = srr_gpu::bind_group(
+            &gpu.device,
+            "sinfld grid",
+            &self.grid_layout,
+            &[wgpu::BindingResource::TextureView(&view)],
+        );
         self.grid = Some(GridTexture {
             size: (w, h),
             texture,
@@ -554,61 +502,39 @@ impl SinfldPass {
     }
 }
 
-fn extent(width: u32, height: u32) -> wgpu::Extent3d {
-    wgpu::Extent3d {
-        width,
-        height,
-        depth_or_array_layers: 1,
-    }
-}
-
-/// Clears `view` to black.
-fn clear(enc: &mut wgpu::CommandEncoder, view: &wgpu::TextureView) {
-    begin(enc, "sinfld clear", view, None, None);
-}
-
-/// A render pass into `view` (resolving into `resolve`), cleared to black,
-/// with `depth` cleared to 1 when given.
-fn begin<'e>(
-    enc: &'e mut wgpu::CommandEncoder,
-    label: &str,
-    view: &wgpu::TextureView,
-    resolve: Option<&wgpu::TextureView>,
-    depth: Option<&wgpu::TextureView>,
-) -> wgpu::RenderPass<'e> {
-    enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-        label: Some(label),
-        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-            view,
-            depth_slice: None,
-            resolve_target: resolve,
-            ops: wgpu::Operations {
-                load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                store: if resolve.is_some() {
-                    wgpu::StoreOp::Discard
-                } else {
-                    wgpu::StoreOp::Store
-                },
-            },
-        })],
-        depth_stencil_attachment: depth.map(|view| wgpu::RenderPassDepthStencilAttachment {
-            view,
-            depth_ops: Some(wgpu::Operations {
-                load: wgpu::LoadOp::Clear(1.0),
-                store: wgpu::StoreOp::Discard,
-            }),
-            stencil_ops: None,
-        }),
-        timestamp_writes: None,
-        occlusion_query_set: None,
-        multiview_mask: None,
-    })
+/// `sinfld.wgsl` behind the constants it shares with [`world`].
+fn shader_source() -> String {
+    format!(
+        "const ROW_UNITS: f32 = {:?};\n\
+         const SIN_PHI: f32 = {:?};\nconst COS_PHI: f32 = {:?};\n\
+         const STEP_BYTES: f32 = {:?};\nconst Z_PER_H: f32 = {:?};\n\
+         const FOCAL: f32 = {:?};\nconst PRINCIPAL_X: f32 = {:?};\n\
+         const HORIZON_ROW: f32 = {:?};\nconst GROUND_OFFSET: f32 = {:?};\n\
+         const COLOUR_OFFSET: f32 = {:?};\nconst MAX_INDEX: f32 = {:?};\n\
+         const J_FADE: f32 = {:?};\nconst J_MAX: f32 = {:?};\n\
+         const CELL_BYTES: f32 = {:?};\nconst PATCH_SIDE: u32 = {}u;\n{}",
+        ROW_200 as f32,
+        PHI.sin() as f32,
+        PHI.cos() as f32,
+        STEP_BYTES as f32,
+        Z_PER_H as f32,
+        FOCAL as f32,
+        PRINCIPAL_X as f32,
+        HORIZON_ROW as f32,
+        GROUND_OFFSET as f32,
+        COLOUR_OFFSET as f32,
+        MAX_INDEX as f32,
+        J_FADE as f32,
+        J_MAX as f32,
+        CELL_BYTES as f32,
+        PATCH_SIDE,
+        include_str!("sinfld.wgsl")
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::PHI;
     use std::f64::consts::TAU;
 
     #[test]
@@ -623,18 +549,22 @@ mod tests {
     #[test]
     fn the_light_leaves_flat_ground_unchanged() {
         for psi in [0.0, 0.3, TAU * 165.0 / 1024.0] {
-            let l = light(psi);
+            let cam = Camera {
+                eye: [0.0; 2],
+                psi,
+                shift: 0.0,
+            };
+            let l = light(&cam);
             let norm = l[..3].iter().map(|c| c * c).sum::<f32>().sqrt();
             assert!((norm - 1.0).abs() < 1e-6);
             // Flat ground: n = up, n·L / L_up = 1.
             assert!((l[2] * l[3] - 1.0).abs() < 1e-6);
             // Behind and to the left: against forward and right.
-            let (right, forward) = ([psi.cos(), -psi.sin()], [psi.sin(), psi.cos()]);
             let dot = |a: [f64; 2]| f64::from(l[0]) * a[0] + f64::from(l[1]) * a[1];
-            assert!(dot(right) < 0.0 && dot(forward) < 0.0, "psi {psi}");
+            assert!(
+                dot(cam.right()) < 0.0 && dot(cam.forward()) < 0.0,
+                "psi {psi}"
+            );
         }
-        // The shader's φ constants.
-        assert!((PHI.sin() - 0.884_797_098_431).abs() < 1e-12);
-        assert!((PHI.cos() - 0.465_976_495_768).abs() < 1e-12);
     }
 }

@@ -1,11 +1,30 @@
-//! Second Reality Remastered: the live player (window, menu, CLI).
+//! Second Reality Remastered: the player. It plays the 1993 demo in a window, one part or the
+//! whole run with its music, or exports it as a video or PNG frames.
+//!
+//! The binary's modules, from the command line to the screen:
+//!
+//! - `cli`: the options (clap).
+//! - `app`: the winit window, the surface and each redraw.
+//! - `flow`: what the player is doing (a run, the menu, quitting), as a pure state machine.
+//! - `menu`: the part menu, drawn into a CPU image and blitted.
+//!
+//! The library half (`remastered`), which the integration tests and `tools/cred-stills` use too:
+//!
+//! - `registry`: every part by name, and how to make its effect.
+//! - `sequence`: the demo's timeline: which part shows when, and the music under it.
+//! - `preload`: makes the next part ready on a worker thread.
+//! - `export`: offline rendering to ffmpeg or PNGs.
+//! - `assets`: the original songs, embedded.
+//!
+//! The run, the menu and the preload are designed in
+//! `docs/superpowers/specs/2026-11-29-demo-sequence-design.md`.
 
 mod app;
 mod cli;
 mod flow;
 mod menu;
 
-use remastered::{assets, export, registry, sequence};
+use remastered::{export, registry, sequence};
 
 use std::process::ExitCode;
 
@@ -14,18 +33,13 @@ use clap::Parser;
 fn main() -> ExitCode {
     let cli = cli::Cli::parse();
     if cli.wants_export() {
-        return export(&cli);
+        return run_export(&cli);
     }
+    // clap accepts only registered names for --part and --start.
+    let index = |name| registry::index(name).expect("a registered part");
     let begin = match (cli.part.as_deref(), cli.start.as_deref()) {
-        (Some(name), _) => registry::index(name).map(flow::Flow::part),
-        (None, start) => registry::index(start.unwrap_or(sequence::FIRST)).map(flow::Flow::demo),
-    };
-    let begin = match begin {
-        Ok(begin) => begin,
-        Err(e) => {
-            eprintln!("remastered: {e}");
-            return ExitCode::from(2);
-        }
+        (Some(name), _) => flow::Flow::part(index(name)),
+        (None, start) => flow::Flow::demo(index(start.unwrap_or(sequence::FIRST))),
     };
     let options = app::Options {
         begin,
@@ -47,16 +61,9 @@ fn main() -> ExitCode {
 
 /// `--export` / `--frames`: headless, no window. `--part` exports that part; without it, the
 /// demo from `--start` (spec `2026-11-29-demo-sequence-design.md` §5).
-fn export(cli: &cli::Cli) -> ExitCode {
-    let source = match cli.export_source() {
-        Ok(source) => source,
-        Err(e) => {
-            eprintln!("remastered: {e}");
-            return ExitCode::from(2);
-        }
-    };
-    let job = match cli.export_job() {
-        Ok(job) => job,
+fn run_export(cli: &cli::Cli) -> ExitCode {
+    let (source, job) = match cli.export_source().and_then(|s| Ok((s, cli.export_job()?))) {
+        Ok(both) => both,
         Err(e) => {
             eprintln!("remastered: {e}");
             return ExitCode::from(2);

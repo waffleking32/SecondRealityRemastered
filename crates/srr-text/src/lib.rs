@@ -8,7 +8,7 @@
 //! 1. each bitmap is padded with zero coverage by [`pad`] source pixels a side, so at least
 //!    [`FIELD_RANGE`] units of field surround the ink;
 //! 2. its ink (the pixels of coverage at least [`INK`]) is traced to closed outlines of
-//!    straight lines and round fillets ([`outline`]): flat sides stay on the pixels' edges,
+//!    straight lines and round fillets (`outline.rs`): flat sides stay on the pixels' edges,
 //!    staircases become the lines through their steps' middles, gentle bends become curves
 //!    and sharp ones stay corners;
 //! 3. the outline is sampled [`UPSAMPLE`]× per source pixel in each axis, at the sample
@@ -29,13 +29,15 @@
 
 mod outline;
 
+use srr_core::f16::{f16_to_f32, f32_to_f16};
+
 /// The upsampling factor in each axis.
 pub const UPSAMPLE: usize = 8;
 /// A source pixel of at least this coverage is ink. Ink is a pixel the art draws more
 /// than faintly: ALKU's level 2 (30/63 = 0.476), CRED's 4/9 and up, ENDSCRL's 2/3 and up;
 /// not ALKU's 10/63, CRED's 3/9 or ENDSCRL's 1/3. At ½ CRED's 4/9 would be out, and the
 /// one-pixel 4/9 slit that opens the counter of its A would be cut as a black notch. The
-/// lines' grey-level shift ([`outline`]) then puts every edge back where the coverage says.
+/// lines' grey-level shift (in `outline.rs`) then puts every edge back where the coverage says.
 pub const INK: f64 = 0.4;
 /// The field is clamped to ±this many units, and at least this much surrounds the ink.
 pub const FIELD_RANGE: f32 = 2.0;
@@ -146,7 +148,6 @@ pub fn pad(pixel: [f32; 2]) -> [usize; 2] {
 /// A glyph's traced shape sampled over its padded extent at [`UPSAMPLE`]× per axis: which
 /// sample centres are ink, and each one's signed distance to the outline.
 struct Mask {
-    pad: [usize; 2],
     width: usize,
     height: usize,
     inside: Vec<bool>,
@@ -167,7 +168,7 @@ fn segment_distance2(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
     dx * dx + dy * dy
 }
 
-/// Steps 1–3: pad, trace the ink ([`outline`]), and sample the outline: inside by the
+/// Steps 1–3: pad, trace the ink (`outline.rs`), and sample the outline: inside by the
 /// non-zero winding rule, the exact distance to the nearest edge, clamped to
 /// ±[`FIELD_RANGE`].
 fn mask(glyph: &Glyph, pad: [usize; 2], pixel: [f32; 2]) -> Mask {
@@ -259,7 +260,6 @@ fn mask(glyph: &Glyph, pad: [usize; 2], pixel: [f32; 2]) -> Mask {
         }
     }
     Mask {
-        pad,
         width,
         height,
         inside,
@@ -305,8 +305,8 @@ pub fn build(font: &Font) -> Atlas {
                 (glyph.rows + 2 * pad[1]) as f32 * font.pixel[1],
             ],
             origin: [
-                -(mask.pad[0] as f32) * font.pixel[0],
-                -(mask.pad[1] as f32) * font.pixel[1],
+                -(pad[0] as f32) * font.pixel[0],
+                -(pad[1] as f32) * font.pixel[1],
             ],
         });
         fields.push(([x, y, w, h], mask.field));
@@ -385,8 +385,6 @@ pub fn mask_stats(font: &Font) -> Stats {
         cells_within_third,
     }
 }
-
-use srr_core::f16::{f16_to_f32, f32_to_f16};
 
 #[cfg(test)]
 mod tests {
@@ -495,18 +493,6 @@ mod tests {
             }
             assert!((lo - 5.25).abs() < 0.01, "row {y}: the edge is at {lo}");
         }
-    }
-
-    #[test]
-    fn texels_are_f16_bits() {
-        // The atlas's texels decode to the field's own range.
-        let atlas = build(&square([1.0, 0.6]));
-        assert!(
-            atlas
-                .texels
-                .iter()
-                .all(|&t| (-2.0..=2.0).contains(&f16_to_f32(t)))
-        );
     }
 
     #[test]

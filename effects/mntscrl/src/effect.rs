@@ -49,13 +49,7 @@ impl Effect<Gpu> for Mntscrl {
         let (tl, pass) = self.ensure(gpu);
         // `at` clamps to [0, 2043], so the last frame holds after the end.
         let state = tl.at(t.ticks(), style);
-        let mut enc = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("mntscrl"),
-            });
-        pass.draw(gpu, &mut enc, target, &state, frame);
-        gpu.queue.submit([enc.finish()]);
+        gpu.submit("mntscrl", |enc| pass.draw(gpu, enc, target, &state, frame));
     }
 
     fn duration(&self) -> Time {

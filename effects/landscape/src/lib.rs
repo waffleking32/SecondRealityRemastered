@@ -21,9 +21,16 @@ pub use panorama::Panorama;
 use srr_core::Framing;
 
 /// The sampling module over [`LandscapeGpu`]'s bindings at
-/// [`gpu::LANDSCAPE_GROUP`]: classic's `landscape_classic_at` (a view position,
-/// nudged off cell ties by `LANDSCAPE_TIE_BIAS`) and `landscape_classic_index`,
-/// `landscape_palette`, and smooth's `landscape_view` and `landscape_smooth`.
+/// [`gpu::LANDSCAPE_GROUP`]. What the parts call:
+///
+/// - classic: `landscape_classic_at` (a view position, nudged off cell ties
+///   by `LANDSCAPE_TIE_BIAS`), `landscape_classic_row`,
+///   `landscape_classic_index` and `landscape_palette`;
+/// - smooth: `landscape_view`, `landscape_view_stars`, `landscape_smooth`,
+///   `landscape_smooth_canvas` and `landscape_smooth_canvas_of`;
+/// - both: `landscape_reference_at` (an output pixel's reference position)
+///   and the `landscape_linear_clamp` sampler.
+///
 /// ALKU and U2A both look up through these, so the hand-over between them
 /// matches pixel for pixel. It needs [`constants`] and `srr_picture`'s
 /// `picture_sample`: build a part's shader with [`shader`].
@@ -59,10 +66,7 @@ const LANDSCAPE_NEAR_INDEX: u32 = {index:#010x}u;
 /// A part's shader over the landscape: `srr_gpu::srgb`'s and `srr_picture`'s
 /// WGSL, then [`constants`] and [`WGSL`], then `effect_wgsl`.
 pub fn shader(effect_wgsl: &str) -> String {
-    srr_gpu::with_wgsl(&srr_picture::with_wgsl(&format!(
-        "{}{WGSL}\n{effect_wgsl}",
-        constants()
-    )))
+    srr_picture::shader_source(&format!("{}{WGSL}\n{effect_wgsl}", constants()))
 }
 
 /// The band in reference units: u ∈ [0, 320), v ∈ [0, 180) (spec §4.1).
@@ -77,6 +81,12 @@ pub const BAND_H: f64 = 180.0;
 pub fn band_transform(frame: &Framing) -> [f32; 4] {
     frame.reference_to_ndc(BAND_W, BAND_H)
 }
+
+/// Scale and offset `[sx, sy, ox, oy]` that map the original's whole screen, u ∈ [0, 320) and
+/// v ∈ [−30, 210) (v = 1.2·(row − 25) on a 200-row page, or 0.6·(line − 50) on 400 lines), onto
+/// a whole target: on a 320 × 400 or 320 × 200 target, one target pixel per original pixel. ALKU
+/// and U2A draw their classic frames on it; U2A's page holds band row 0 in its row 25.
+pub const FULL_GRID: [f32; 4] = [2.0 / 320.0, -2.0 / 240.0, -1.0, 0.75];
 
 /// `landscape_smooth`'s level of detail for a view `xform` (as
 /// [`band_transform`]'s) on a target `width` pixels wide: log2 of the
@@ -111,7 +121,6 @@ mod tests {
         let tall = band_transform(&Framing::new(180, 320));
         let eh = 320.0f32 * 320.0 / 180.0;
         assert!((to_ndc(tall, 0.0, 90.0 - eh / 2.0).1 - 1.0).abs() < 1e-5);
-        assert!(((eh - 180.0) / 2.0 - 194.44).abs() < 0.01);
     }
 
     #[test]

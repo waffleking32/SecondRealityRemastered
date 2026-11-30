@@ -40,11 +40,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # The channel rust-toolchain.toml pins, so rustup installs no second toolchain.
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: '1.99'
-          components: rustfmt, clippy
+      # The channel and components rust-toolchain.toml pins (rustup 1.28 and later install them
+      # when given no toolchain), so the version is written in one place.
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
 
       - uses: Swatinem/rust-cache@v2
 

@@ -1,10 +1,10 @@
 //! Classic's index raster (spec §4.3).
 //!
 //! Original mode adapts the port's `drawdots`
-//! (`SecondRealityRust/bins/secondreality/src/parts/minvball.rs`); extended
+//! (`bins/secondreality/src/parts/minvball.rs`); extended
 //! mode is the same erase-then-draw sequence in 2-D cells clipped to a grid.
 
-use srr_core::Framing;
+use srr_core::{Framing, ROW_200, SCREEN_H, SCREEN_W, middle_cells};
 
 use crate::replay::{
     DEPTH, DOTS, Dot, LAST_FRAME, Replay, SHADOW, VIDEO_BYTES, bgpic, depth_entry, drawdots,
@@ -20,10 +20,6 @@ pub struct Grid {
     pub height: u32,
 }
 
-/// The reference frame in units: 320 × 240, a row 1.2 units tall.
-const REF_W: f64 = 320.0;
-const REF_H: f64 = 240.0;
-const ROW_UNITS: f64 = 1.2;
 /// Centred on (160, row 100), the horizon.
 const CENTRE_X: f64 = 160.0;
 const CENTRE_ROW: f64 = 100.0;
@@ -42,8 +38,8 @@ impl Grid {
     /// The smallest whole-cell rectangle covering `framing` under
     /// `fit_inside(320, 240)`, centred on (160, row 100).
     pub fn for_framing(framing: &Framing) -> Grid {
-        let (w, h) = framing.fit_inside(REF_W, REF_H);
-        let (half_x, half_rows) = (w / 2.0, h / 2.0 / ROW_UNITS);
+        let (w, h) = framing.fit_inside(SCREEN_W, SCREEN_H);
+        let (half_x, half_rows) = (w / 2.0, h / 2.0 / ROW_200);
         let x0 = (CENTRE_X - half_x + EPS).floor() as i32;
         let x1 = (CENTRE_X + half_x - EPS).ceil() as i32;
         let row0 = (CENTRE_ROW - half_rows + EPS).floor() as i32;
@@ -56,17 +52,12 @@ impl Grid {
         }
     }
 
-    /// The middle `max_side × max_side` cells at most: a grid texture may be
-    /// no larger, and the shader repeats the edge cells beyond it (the floor
-    /// is the same along a row). Only frames wider or taller than about 50:1
-    /// lose cells.
+    /// The middle `max_side × max_side` cells at most ([`middle_cells`]): a grid texture may
+    /// be no larger, and the shader repeats the edge cells beyond it (the floor is the same
+    /// along a row).
     pub fn within(self, max_side: u32) -> Grid {
-        let cut = |start: i32, len: u32| {
-            let kept = len.min(max_side);
-            (start + ((len - kept) / 2) as i32, kept)
-        };
-        let (x0, width) = cut(self.x0, self.width);
-        let (row0, height) = cut(self.row0, self.height);
+        let (x0, width) = middle_cells(self.x0, self.width, max_side);
+        let (row0, height) = middle_cells(self.row0, self.height, max_side);
         Grid {
             x0,
             row0,
@@ -196,8 +187,8 @@ fn extended(replay: &Replay, f: usize, grid: &Grid) -> Vec<u8> {
 mod tests {
     use super::*;
     use crate::replay::{LAST_FRAME, replay};
-    use sha2::{Digest, Sha256};
     use srr_core::Framing;
+    use srr_gpu::golden::sha256_hex;
 
     /// The frame shown at tick `t`: the background before 130.
     fn frame_at(t: usize) -> usize {
@@ -242,11 +233,7 @@ mod tests {
         ] {
             let idx = classic(replay(), frame_at(t), &Grid::ORIGINAL);
             assert_eq!(idx.len(), 64_000);
-            let hex: String = Sha256::digest(&idx)
-                .iter()
-                .map(|b| format!("{b:02x}"))
-                .collect();
-            assert_eq!(hex, want, "tick {t}");
+            assert_eq!(sha256_hex(&idx), want, "tick {t}");
         }
     }
 

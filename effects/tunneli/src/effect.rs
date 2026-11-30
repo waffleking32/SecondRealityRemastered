@@ -21,8 +21,8 @@ impl Tunneli {
     }
 
     /// Builds the pass, once.
-    fn ensure(&mut self, gpu: &Gpu) {
-        self.pass.get_or_insert_with(|| TunneliPass::new(gpu));
+    fn ensure(&mut self, gpu: &Gpu) -> &TunneliPass {
+        self.pass.get_or_insert_with(|| TunneliPass::new(gpu))
     }
 }
 
@@ -35,17 +35,13 @@ impl Effect<Gpu> for Tunneli {
     }
 
     fn render(&mut self, gpu: &Gpu, target: &Target, t: &Time, frame: &Framing) {
-        self.ensure(gpu);
+        let style = self.style;
+        let pass = self.ensure(gpu);
         // `rings_at` holds the last tick, `veke`, after the end.
-        let dots = dots(&rings_at(t.ticks(), self.style), self.style);
-        let mut enc = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("tunneli"),
-            });
-        let pass = self.pass.as_ref().expect("ensured");
-        pass.draw(gpu, &mut enc, target, &dots, frame, self.style);
-        gpu.queue.submit([enc.finish()]);
+        let dots = dots(&rings_at(t.ticks(), style), style);
+        gpu.submit("tunneli", |enc| {
+            pass.draw(gpu, enc, target, &dots, frame, style)
+        });
     }
 
     fn duration(&self) -> Time {

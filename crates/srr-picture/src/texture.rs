@@ -82,13 +82,6 @@ pub struct ArtLevels {
     pub levels: Vec<Vec<u8>>,
 }
 
-impl ArtLevels {
-    /// The bytes the texture holds (every level), which is also its GPU memory.
-    pub fn bytes(&self) -> usize {
-        self.levels.iter().map(Vec::len).sum()
-    }
-}
-
 /// Decodes and checks a replacement-art PNG without a GPU: 8-bit RGB or RGBA (after expansion),
 /// a non-empty `picture`, and a size that is a whole multiple of it with the multiple in
 /// `allowed`. Alpha is read only when `alpha`, else 1.
@@ -190,26 +183,13 @@ fn texture_2d(
 ) -> wgpu::Texture {
     gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some(label),
-        size: wgpu::Extent3d {
-            width: size.0,
-            height: size.1,
-            depth_or_array_layers: 1,
-        },
+        size: srr_gpu::extent(size.0, size.1),
         mip_level_count: mips,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format,
         usage,
         view_formats: &[],
-    })
-}
-
-fn uniform(gpu: &Gpu, label: &str, size: u64) -> wgpu::Buffer {
-    gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some(label),
-        size,
-        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
     })
 }
 
@@ -242,8 +222,8 @@ impl PictureTexture {
             level_views,
             picture,
             scale,
-            params: uniform(gpu, "srr-picture params", 32),
-            palette: uniform(gpu, "srr-picture palette", 256 * 16),
+            params: srr_gpu::uniform_buffer(gpu, "srr-picture params", 32),
+            palette: srr_gpu::uniform_buffer(gpu, "srr-picture palette", 256 * 16),
         }
     }
 
@@ -293,11 +273,7 @@ impl PictureTexture {
                     bytes_per_row: Some(lw * 8),
                     rows_per_image: Some(lh),
                 },
-                wgpu::Extent3d {
-                    width: lw,
-                    height: lh,
-                    depth_or_array_layers: 1,
-                },
+                srr_gpu::extent(lw, lh),
             );
         }
         out
@@ -344,10 +320,5 @@ impl PictureTexture {
     /// The number of mip levels.
     pub fn mip_levels(&self) -> u32 {
         self.level_views.len() as u32
-    }
-
-    /// `log2(scale)`: the lod at which one source texel is one texel.
-    pub fn lod_bias(&self) -> f32 {
-        (self.scale as f32).log2()
     }
 }

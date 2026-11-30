@@ -8,13 +8,15 @@
 //! single-sample into the resolved `view`).
 
 use alku::Data;
-use alku::pass::{AlkuPass, ORIGINAL_GRID};
+use alku::pass::AlkuPass;
 use alku::reference;
 use alku::timeline;
+use landscape::FULL_GRID;
+use landscape::panorama::to_8bit;
 use srr_core::{Framing, Style};
+use srr_gpu::golden::SHAPES;
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
 
-const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 /// Spec §5's golden ticks: card 1, card 3 (the Dolby logo), the picture
 /// fading in, batches 0, 2 and 3, the bare late pan and the end.
 const GOLDEN_TICKS: [i64; 8] = [1296, 2296, 2730, 3550, 4600, 5200, 5420, 5551];
@@ -92,7 +94,7 @@ fn classic_is_the_reference_on_the_original_grid() {
             t as f64,
             Style::Classic,
             (320, 400),
-            ORIGINAL_GRID,
+            FULL_GRID,
         );
         let (count, first) = mismatches(&rgba, &reference::rgb(&data, t), 1);
         assert_eq!(count, 0, "tick {t}: {count} pixels differ, first {first:?}");
@@ -112,7 +114,7 @@ fn classic_ends_on_u2as_page() {
         5551.0,
         Style::Classic,
         (320, 200),
-        ORIGINAL_GRID,
+        FULL_GRID,
     );
     let page = landscape::panorama::page_rgb(&data.panorama, 320);
     let (count, first) = mismatches(&rgba, &page, 1);
@@ -138,7 +140,7 @@ fn black_before_the_cards_and_between_card_3_and_the_picture() {
     let Some((gpu, _, mut pass)) = setup() else {
         return;
     };
-    for style in [Style::Classic, Style::Smooth] {
+    for style in Style::ALL {
         for (w, h) in SHAPES {
             for tick in [600.0, 2600.0] {
                 let xform = landscape::band_transform(&Framing::new(w, h));
@@ -158,7 +160,7 @@ fn the_end_holds() {
     let Some((gpu, _, mut pass)) = setup() else {
         return;
     };
-    for style in [Style::Classic, Style::Smooth] {
+    for style in Style::ALL {
         for (w, h) in SHAPES {
             let xform = landscape::band_transform(&Framing::new(w, h));
             let end = draw(&gpu, &mut pass, 5549.0, style, (w, h), xform);
@@ -235,30 +237,29 @@ fn classic_flashes_at_1500() {
 }
 
 /// Classic in wider shapes shows the panorama's real neighbouring columns.
-/// At 420 × 180 the 50 columns left of the band are columns 270–319 at the
-/// end's pan of 320.
+/// At 420 × 180 (a reference unit a pixel) the 50 columns left of the band are
+/// panorama columns 270–319 at the end's pan of 320, pixel row y band row
+/// ⌊(y + 0.5) / 1.2⌋.
 #[test]
 fn classic_wide_shows_the_panoramas_columns() {
-    let Some((gpu, _, mut pass)) = setup() else {
+    let Some((gpu, data, mut pass)) = setup() else {
         return;
     };
     let (w, h) = (420u32, 180u32);
     let rgba = classic(&gpu, &mut pass, 5551.0, w, h);
-    let mut margin = Vec::new();
+    let p = &data.panorama;
     for y in 0..h as usize {
+        let row = ((y as f64 + 0.5) / 1.2) as usize;
         for x in 0..50usize {
-            let at = (y * w as usize + x) * 4;
-            margin.push([rgba[at], rgba[at + 1], rgba[at + 2]]);
+            let want = p.palette[usize::from(p.at(270 + x, row))].map(to_8bit);
+            let got = golden::pixel(&rgba, w, x, y);
+            assert!(
+                (0..3).all(|c| got[c].abs_diff(want[c]) <= 1),
+                "({x}, {y}): {got:?}, panorama ({}, {row}) is {want:?}",
+                270 + x
+            );
         }
     }
-    assert!(
-        margin.iter().any(|p| *p != margin[0]),
-        "the left margin is constant"
-    );
-    assert!(
-        margin.iter().filter(|p| **p != [0; 3]).count() > margin.len() / 2,
-        "the left margin is mostly black"
-    );
 }
 
 #[test]

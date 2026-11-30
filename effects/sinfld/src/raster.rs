@@ -7,12 +7,12 @@
 //! march the extra columns the same way and the extra rows below by a
 //! second, lower-starting march.
 
-use srr_core::Framing;
+use srr_core::{Framing, ROW_200, SCREEN_H, SCREEN_W};
 
 use crate::march::{FIRST_RAY_DIR, WRAPPED, dirs, march, wflip};
 use crate::replay::Shot;
 use crate::tables::Waves;
-use crate::world::{CENTRE_ROW, CENTRE_X, REF_H, REF_W, ROW_UNITS, SINK_ROWS, TOP_ROW};
+use crate::world::{CENTRE_ROW, CENTRE_X, SINK_ROWS, TOP_ROW};
 
 /// A cell is one original column: 2 units wide.
 const CELL_W: f64 = 2.0;
@@ -62,8 +62,8 @@ impl Grid {
     /// The smallest whole-cell rectangle covering `framing` under
     /// `fit_inside(320, 240)`, centred on (160, row 100).
     pub fn for_framing(framing: &Framing) -> Grid {
-        let (w, h) = framing.fit_inside(REF_W, REF_H);
-        let (half_x, half_rows) = (w / 2.0, h / 2.0 / ROW_UNITS);
+        let (w, h) = framing.fit_inside(SCREEN_W, SCREEN_H);
+        let (half_x, half_rows) = (w / 2.0, h / 2.0 / ROW_200);
         let a0 = ((CENTRE_X - half_x) / CELL_W + EPS).floor() as i32;
         let a1 = ((CENTRE_X + half_x) / CELL_W - EPS).ceil() as i32;
         let row0 = (CENTRE_ROW - half_rows + EPS).floor() as i32;
@@ -169,21 +169,21 @@ pub fn classic(waves: &Waves, shot: &Shot, grid: &Grid) -> Vec<u8> {
     out
 }
 
-/// The 320-pixel frame: each cell doubled horizontally (the port's
-/// `compose` of `docopy`'s plane pairs).
-pub fn to_320(cells: &[u8], grid: &Grid) -> Vec<u8> {
-    assert_eq!(cells.len(), grid.cols as usize * grid.rows as usize);
-    cells.iter().flat_map(|&c| [c, c]).collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::replay::{RISE_FIRST, Shot, replay, shown, tick};
     use crate::tables::Waves;
-    use sha2::{Digest, Sha256};
     use srr_core::Framing;
+    use srr_gpu::golden::sha256_hex;
     use std::sync::OnceLock;
+
+    /// The 320-pixel frame: each cell doubled horizontally (the port's
+    /// `compose` of `docopy`'s plane pairs).
+    fn to_320(cells: &[u8], grid: &Grid) -> Vec<u8> {
+        assert_eq!(cells.len(), grid.cols as usize * grid.rows as usize);
+        cells.iter().flat_map(|&c| [c, c]).collect()
+    }
 
     fn waves() -> &'static Waves {
         static W: OnceLock<Waves> = OnceLock::new();
@@ -257,11 +257,7 @@ mod tests {
             };
             let frame = to_320(&c, &g);
             assert_eq!(frame.len(), 64_000);
-            let hex: String = Sha256::digest(&frame)
-                .iter()
-                .map(|b| format!("{b:02x}"))
-                .collect();
-            assert_eq!(hex, want, "tick {t}");
+            assert_eq!(sha256_hex(&frame), want, "tick {t}");
         }
     }
 

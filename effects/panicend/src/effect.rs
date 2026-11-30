@@ -52,13 +52,9 @@ impl Effect<Gpu> for Panicend {
         let style = self.style;
         let pass = self.ensure(gpu);
         let ticks = t.ticks().clamp(0.0, LAST_TICK);
-        let mut enc = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("panicend"),
-            });
-        pass.draw(gpu, &mut enc, target, ticks, frame, style);
-        gpu.queue.submit([enc.finish()]);
+        gpu.submit("panicend", |enc| {
+            pass.draw(gpu, enc, target, ticks, frame, style)
+        });
     }
 
     fn duration(&self) -> Time {

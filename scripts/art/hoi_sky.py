@@ -30,7 +30,7 @@ The source, upscaled 2x by the canvas's own filter (a Catmull-Rom in linear ligh
    row's gain). The corrected model is C = model * (1 + w (g - 1)), w = clamp((d - 0.5) / 2, 0, 1)
    with d the distance in 2x pixels from the pixel's centre to the nearest texel that is not
    sky, so the mountains are the model's and its silhouette keeps its own edge.
-2. The flat sky is the source's, as before: R = w B + (1 - w) model (the sky more than 2.5 2x
+2. The flat sky is the source's: R = w B + (1 - w) model (the sky more than 2.5 2x
    pixels from the mountains is B exactly, the model's silhouette fades into it over two 2x
    pixels).
 3. Each sky pixel is f R + (1 - f) C, f = clamp((e - 0.5) / 4, 0, 1), e the distance in 2x pixels
@@ -46,26 +46,11 @@ Python's standard library only.
 import math
 import sys
 
+from rgb import decode, encode, read
+
 W, H = 640, 150
 K = 2
 OW, OH = W * K, H * K
-
-
-def read(path, w, h):
-    data = open(path, "rb").read()
-    assert len(data) == w * h * 3, (path, len(data))
-    return data
-
-
-def decode(v):
-    c = v / 255.0
-    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
-
-
-def encode(l):
-    l = min(max(l, 0.0), 1.0)
-    c = l * 12.92 if l <= 0.0031308 else 1.055 * l ** (1 / 2.4) - 0.055
-    return int(c * 255.0 + 0.5)
 
 
 def catmull(t):

@@ -6,7 +6,7 @@
 //! `:261-275`, `:330-357`).
 
 use crate::data::data;
-use crate::timeline::{LENS_START, Phase, ROT_START, phase_at};
+use crate::timeline::{LENS_START, Phase, ROT_FRAMES, ROT_START, phase_at};
 
 /// `MAIN.C:146`: the lens frames whose fade2 block is uploaded.
 const LENS_FADE_FRAMES: i64 = 96;
@@ -49,7 +49,7 @@ pub fn classic_palette(tick: i64) -> [[u8; 3]; 256] {
             }
             out
         }
-        Phase::Rot { .. } if tick >= ROT_START + 1999 => [[63; 3]; 256],
+        Phase::Rot { .. } if tick >= ROT_START + ROT_FRAMES - 1 => [[63; 3]; 256],
         Phase::Rot { k } => {
             let k = i64::from(k);
             let (flash, a) = (flash_step(k) as i32, whiten_block(k) as i32);

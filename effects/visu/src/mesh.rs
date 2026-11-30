@@ -6,13 +6,10 @@
 use sr_assets::visu::ObjectData;
 
 use crate::coplanar::Layers;
-use crate::fixed::light::{F_2SIDE, F_SHADE8, F_SHADE16, F_SHADE32, poly_flags};
+use crate::fixed::light::{F_2SIDE, F_SHADE8, F_SHADE16, F_SHADE32, NEWLIGHT, poly_flags};
 use crate::fixed::{DrawConfig, F_DEFAULT, draw_list};
 use crate::poses::{CameraPose, Pose, PoseSource};
 use crate::scene::Scene;
-
-/// `newlight` (`ADRAW.ASM:46-72`) in 1.14 units, fixed in camera space.
-pub const LIGHT: [f64; 3] = [12118.0, 10603.0, 3030.0];
 
 /// One corner of a drawn triangle.
 #[repr(C)]
@@ -31,15 +28,18 @@ pub struct Vertex {
     /// its shade bits, 1 with none), the combined polygon flags
     /// ([`poly_flags`], `F_GOURAUD` marks a Gouraud face) and smooth's
     /// coplanar layer, `16 · object layer + face layer`
-    /// ([`crate::coplanar::Layers::of`]; classic ignores it).
+    /// ([`crate::coplanar::Layers::of`]; classic ignores it). A part may
+    /// raise the layer per vertex for a relative depth nudge of
+    /// `layer · LAYER_NUDGE` (U2A's decals); the shader reads it in the
+    /// vertex stage only, and f32 holds it exactly below 2²⁴.
     pub face: [u32; 4],
     /// Smooth's continuous flat shade, `clamp(b / 2^k, 1, 30)` with
-    /// `b = 128 + n·L / 2²¹` (spec §4.6); 1 with no shade bits.
+    /// `b = 128 + n·L / 2²¹` (U2E spec §4.6); 1 with no shade bits.
     pub flat_shade: f32,
 }
 
 /// The last ramp offset a face with combined `flags` reads.
-pub fn ramp_end(flags: u16) -> u32 {
+fn ramp_end(flags: u16) -> u32 {
     match flags & F_SHADE32 {
         F_SHADE8 => 7,
         F_SHADE16 => 15,
@@ -48,14 +48,14 @@ pub fn ramp_end(flags: u16) -> u32 {
     }
 }
 
-/// The original's light in float (spec §4.6): the shade for rotated normal
+/// The original's light in float (U2E spec §4.6): the shade for rotated normal
 /// `n` (1.14 units) under combined `flags`.
-pub fn shade(n: [f64; 3], flags: u16) -> f64 {
+fn shade(n: [f64; 3], flags: u16) -> f64 {
     let bits = flags & F_SHADE32;
     if bits == 0 {
         return 1.0;
     }
-    let dot: f64 = (0..3).map(|i| n[i] * LIGHT[i]).sum();
+    let dot: f64 = (0..3).map(|i| n[i] * f64::from(NEWLIGHT[i])).sum();
     let b = (128.0 + dot / 2_097_152.0).clamp(0.0, 255.0);
     let shift = 6 - i32::from(bits >> 10);
     (b / 2f64.powi(shift)).clamp(1.0, 30.0)
@@ -68,7 +68,7 @@ struct Placed {
 }
 
 impl Placed {
-    /// `R·(M0·v + t0 − p)` (spec §4.3), with `M0` the pose's matrix, already
+    /// `R·(M0·v + t0 − p)` (U2E spec §4.3), with `M0` the pose's matrix, already
     /// divided by 16384 (1.0 = unit).
     fn new(camera: &CameraPose, pose: &Pose) -> Placed {
         let r = &camera.r;

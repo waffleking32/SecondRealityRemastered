@@ -1,4 +1,4 @@
-//! Smooth's canvas (spec §4.2, §4.5): the panorama widened by [`EXTEND`] rows
+//! Smooth's canvas (ALKU spec §4.2; sharp-pixels spec §4.9): the panorama widened by [`EXTEND`] rows
 //! of star-field sky above and, below, the painted ice rows to continue the
 //! ground from: `landscape_smooth` samples them in perspective toward the
 //! viewer, so taller windows show more sky and ground instead of bars.
@@ -8,8 +8,9 @@
 //! statistics are the panorama's sky ([`STAR_COUNTS`]), and the star field is
 //! in panorama columns, so it pans with the band.
 //!
-//! The CPU keeps only what the GPU composes it from: the 1× star indices, the
-//! ground rows' gains and the stars ([`Canvas`]). `LandscapeGpu` decodes the band
+//! The CPU keeps only what the GPU composes it from ([`Canvas`]): the sky grid
+//! without its stars and the stars themselves ([`Canvas::smooth`]), and the
+//! ground rows' gains. `LandscapeGpu` decodes the band
 //! through `srr-picture` and draws the canvas in one pass, `canvas.wgsl`'s
 //! `fs_canvas`; `srr-picture`'s mip pass builds its chain. The canvas is 1×
 //! (640 × 950: every texel an original, star-field or gained ground pixel)
@@ -112,14 +113,12 @@ pub fn ground_gains(p: &Panorama) -> Vec<[f32; 3]> {
         .collect()
 }
 
-/// Smooth's canvas, as the CPU keeps it: the 1× star indices of the sky, the
-/// ground rows' gains, and the stars found in the sky and the band.
-/// `LandscapeGpu` composes the canvas from the sky and
-/// the band without their stars and draws the stars on their own.
+/// Smooth's canvas, as the CPU keeps it: the ground rows' gains, and the
+/// stars found in the star field (`sky_index`) and the band with both
+/// without them. `LandscapeGpu` composes the canvas from the starless star
+/// field and band and draws the stars on their own.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Canvas {
-    /// [`EXTEND`] rows of [`WIDTH`] star indices, row-major, from [`sky_index`].
-    pub sky: Vec<u8>,
     /// [`EXTEND`] ground rows' gains, from [`ground_gains`].
     pub gains: Vec<[f32; 3]>,
     /// The stars of the sky and the band, and both without them
@@ -149,7 +148,7 @@ fn sky_histogram(p: &Panorama) -> ([(u8, u32); 11], u32) {
 }
 
 /// The lowbias32 integer finaliser (C. Wellons): a fixed 32-bit mix.
-pub fn lowbias32(mut x: u32) -> u32 {
+pub(crate) fn lowbias32(mut x: u32) -> u32 {
     x ^= x >> 16;
     x = x.wrapping_mul(0x7feb_352d);
     x ^= x >> 15;
@@ -161,7 +160,7 @@ pub fn lowbias32(mut x: u32) -> u32 {
 /// The sky's index at panorama column `col`, canvas row `row` (0 is the
 /// top): a star when `lowbias32(col | row << 16) % SKY_CELLS` falls below
 /// the cumulative [`STAR_COUNTS`], else [`SKY`].
-pub fn sky_index(col: usize, row: usize) -> u8 {
+pub(crate) fn sky_index(col: usize, row: usize) -> u8 {
     let h = lowbias32(col as u32 | (row as u32) << 16) % SKY_CELLS;
     let mut below = 0;
     for &(index, n) in &STAR_COUNTS {
@@ -183,7 +182,6 @@ pub fn build(p: &Panorama) -> Canvas {
         .collect();
     let smooth = stars::find(&sky, p);
     Canvas {
-        sky,
         gains: ground_gains(p),
         smooth,
     }
@@ -192,7 +190,6 @@ pub fn build(p: &Panorama) -> Canvas {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::panorama::{Panorama, WIDTH};
 
     #[test]
     fn the_star_counts_are_the_pictures() {
@@ -210,14 +207,10 @@ mod tests {
         let p = Panorama::decode().unwrap();
         let gains = ground_gains(&p);
         assert_eq!(gains.len(), EXTEND);
-        assert_eq!(gains.len(), 400);
         for k in 0..3 {
             assert!((gains[0][k] - 1.0).abs() <= 1e-6, "{:?}", gains[0]);
         }
-        let c = build(&p);
-        assert_eq!(c.gains, gains);
-        assert_eq!(c.sky.len(), WIDTH * EXTEND);
-        assert_eq!(c.sky[5 * WIDTH + 50], sky_index(50, 5));
+        assert_eq!(build(&p).gains, gains);
     }
 
     /// Rows 149 down to 122, then back up, mirror-repeating.

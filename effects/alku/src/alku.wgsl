@@ -25,13 +25,12 @@ struct U {
 // Smooth's text coverage α per output pixel, from the glyph pass (`glyphs.wgsl`).
 @group(2) @binding(0) var coverage: texture_2d<f32>;
 
-const SCREEN_W: i32 = 320;
-const SCREEN_H: i32 = 400;
-// The band's lines: 50-349, two per band row.
-const BAND_TOP: i32 = 50;
-const BAND_BOTTOM: i32 = 350;
+// `AlkuPass` prepends the screen's size (`ALKU_SCREEN_W`, `ALKU_SCREEN_H`), its band's first
+// line (`ALKU_BAND_TOP`), a line's height in units (`ALKU_LINE_UNITS`) and the text colours
+// (`ALKU_T1..3`) from `text.rs`. The band's lines: 50-349, two per band row.
+const BAND_BOTTOM: i32 = ALKU_BAND_TOP + 2 * LANDSCAPE_ROWS;
 
-// The text colours T1, T2, T3, 6-bit (`reference::TEXT_LEVELS`, prepended by `AlkuPass`).
+// The text colours T1, T2, T3, 6-bit.
 fn text_level(level: u32) -> i32 {
     return select(select(ALKU_T3, ALKU_T2, level == 2u), ALKU_T1, level == 1u);
 }
@@ -43,7 +42,7 @@ fn decode6(c: vec3<u32>) -> vec3<f32> {
 
 // The mask level at screen pixel (x, l) of layer `layer`; 0 off the screen.
 fn mask_level(x: i32, l: i32, layer: i32) -> u32 {
-    if (layer < 0 || x < 0 || x >= SCREEN_W || l < 0 || l >= SCREEN_H) {
+    if (layer < 0 || x < 0 || x >= ALKU_SCREEN_W || l < 0 || l >= ALKU_SCREEN_H) {
         return 0u;
     }
     return textureLoad(masks, vec2<i32>(x, l), layer, 0).r;
@@ -53,7 +52,7 @@ fn mask_level(x: i32, l: i32, layer: i32) -> u32 {
 fn classic(r: vec2<f32>) -> vec3<f32> {
     // The mask's cell, nudged off ties as the landscape's (LANDSCAPE_TIE_BIAS).
     let x = i32(floor(r.x + LANDSCAPE_TIE_BIAS));
-    let l = i32(floor(r.y / 0.6 + 50.0 + LANDSCAPE_TIE_BIAS));
+    let l = i32(floor(r.y / ALKU_LINE_UNITS + f32(ALKU_BAND_TOP) + LANDSCAPE_TIE_BIAS));
     let phase = u.state.x;
     if (phase == 1) {
         // Cards: ⌊T·a/64⌋, a already 64 - a6 while fading out.
@@ -77,7 +76,7 @@ fn classic(r: vec2<f32>) -> vec3<f32> {
     // The picture's fade, ⌊P·k/128⌋.
     let p = landscape_palette(index) * u32(u.land.y) / 128u;
     var level = 0u;
-    if (l >= BAND_TOP && l < BAND_BOTTOM) {
+    if (l >= ALKU_BAND_TOP && l < BAND_BOTTOM) {
         level = mask_level(x, l, u.state.y);
     }
     if (level == 0u) {

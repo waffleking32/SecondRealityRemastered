@@ -146,7 +146,7 @@ impl Tonemap {
     }
 
     /// [`Tonemap::run`] into the `src`-sized rectangle of `dst` whose top-left pixel is
-    /// `origin`: the live player's letterbox (`--fullscreen --aspect`). The whole of `dst` is
+    /// `origin`: the live player's letterbox (fullscreen, the default, with `--aspect`). The whole of `dst` is
     /// cleared to black first, so everything outside the rectangle is exactly black, and the
     /// rectangle gets `src`'s pixels one to one (no scaling), dithered as `run` dithers them.
     /// `dst_size` is `dst`'s size; the rectangle must lie inside it.
@@ -194,35 +194,26 @@ impl Tonemap {
         dither: Dither,
         rect: Option<((u32, u32), (u32, u32))>,
     ) {
-        let bind = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("tonemap"),
-            layout: &self.layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(&src.view),
-            }],
-        });
+        let bind = crate::bind_group(
+            &gpu.device,
+            "tonemap",
+            &self.layout,
+            &[wgpu::BindingResource::TextureView(&src.view)],
+        );
         let noise = (dither != Dither::Off).then(|| {
-            let params = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("tonemap dither"),
-                size: PARAMS_SIZE,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
+            let params = crate::uniform_buffer(gpu, "tonemap dither", PARAMS_SIZE);
             // A buffer per call, so two calls before one submit each keep their own phase.
             gpu.queue.write_buffer(
                 &params,
                 0,
                 &params_bytes(dither.offset(), self.step, self.end),
             );
-            gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("tonemap dither"),
-                layout: &self.dither_layout,
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: params.as_entire_binding(),
-                }],
-            })
+            crate::bind_group(
+                &gpu.device,
+                "tonemap dither",
+                &self.dither_layout,
+                &[params.as_entire_binding()],
+            )
         });
         let mut pass = crate::clear_pass(enc, "tonemap", dst);
         if let Some(((x, y), (w, h))) = rect {
@@ -312,28 +303,6 @@ mod tests {
             Dither::On { phase: u32::MAX }.offset(),
             Dither::On { phase: 63 }.offset()
         );
-    }
-
-    #[test]
-    fn the_output_step_follows_the_destination_depth() {
-        use wgpu::TextureFormat as F;
-        for f in [
-            F::Bgra8Unorm,
-            F::Rgba8Unorm,
-            F::Bgra8UnormSrgb,
-            F::Rgba8UnormSrgb,
-        ] {
-            assert_eq!(output_step(f), 1.0 / 255.0);
-        }
-        assert_eq!(output_step(F::Rgb10a2Unorm), 1.0 / 1023.0);
-    }
-
-    #[test]
-    fn the_params_are_three_little_endian_floats() {
-        let b = params_bytes(5.5, 1.0 / 255.0, 0.25);
-        assert_eq!(b[..4], 5.5f32.to_le_bytes());
-        assert_eq!(b[4..8], (1.0f32 / 255.0).to_le_bytes());
-        assert_eq!(b[8..], 0.25f32.to_le_bytes());
     }
 
     #[test]

@@ -1,7 +1,7 @@
-// The landscape's canvas (spec §4.5; sharp-pixels spec §4.9), composed once by
+// The landscape's canvas (ALKU spec §4.2; sharp-pixels spec §4.9), composed once by
 // `LandscapeGpu` into level 0 of an `Rgba16Float` target; `srr-picture`'s mip pass builds
 // the rest. `LandscapeGpu` prepends `srr_gpu::with_wgsl`'s transfer functions and the
-// `CANVAS_*` constants (the panorama's columns, the sky's and the band's rows, and
+// `CANVAS_*` constants (the panorama's columns, the sky's, the ground's and the band's rows, and
 // `canvas::GROUND_TOP`).
 //
 // The canvas's scale `s` is the band's width over the panorama's 640 columns: 1 (the
@@ -15,7 +15,7 @@
 @group(0) @binding(0) var canvas_sky: texture_2d<u32>;
 @group(0) @binding(1) var<uniform> canvas_pal: array<vec4<u32>, 64>;
 @group(0) @binding(2) var canvas_band: texture_2d<f32>;
-@group(0) @binding(3) var<uniform> canvas_gains: array<vec4<f32>, CANVAS_SKY_ROWS>;
+@group(0) @binding(3) var<uniform> canvas_gains: array<vec4<f32>, CANVAS_GROUND_ROWS>;
 
 // The band row (in the band's own rows, `s` a 1× row) that ground row `g` (0 just below
 // the band) holds: 150·s − 1 down to 122·s, then back up, mirror-repeating

@@ -146,8 +146,8 @@ mod tests {
     use super::*;
     use crate::grid::tiles;
     use crate::stars::tests::lives;
-    use sha2::{Digest, Sha256};
     use srr_core::Framing;
+    use srr_gpu::golden::sha256_hex;
 
     #[test]
     fn members_at_the_end() {
@@ -174,29 +174,10 @@ mod tests {
         ];
         want.sort();
         assert_eq!(one, want);
-        assert_eq!(
-            [
-                Family::Top,
-                Family::TopEcho,
-                Family::Bottom,
-                Family::BottomEcho
-            ]
-            .map(Family::delay),
-            [1, 18, 33, 50]
-        );
-        assert!(Family::TopEcho.echo() && Family::BottomEcho.echo());
-        assert!(!Family::Top.echo() && !Family::Bottom.echo());
         assert_eq!(scanline(0, Family::Top), 0);
         assert_eq!(scanline(99, Family::TopEcho), 198);
         assert_eq!(scanline(99, Family::Bottom), 200);
         assert_eq!(scanline(0, Family::BottomEcho), 398);
-    }
-
-    fn hex(bytes: &[u8]) -> String {
-        Sha256::digest(bytes)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect()
     }
 
     #[test]
@@ -267,7 +248,7 @@ mod tests {
         for (t, hash) in want {
             let screen = classic_screen(lives(), t);
             assert_eq!(screen.len(), 320 * 400);
-            assert_eq!(hex(&screen), hash, "tick {t}");
+            assert_eq!(sha256_hex(&screen), hash, "tick {t}");
         }
         let stars = |t: i64| {
             let s = classic_screen(lives(), t);

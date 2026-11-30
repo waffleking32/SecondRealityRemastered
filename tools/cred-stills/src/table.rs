@@ -62,9 +62,6 @@ use Mask::Opaque;
 /// [`Mask::EdgeBlack`] without closing.
 const EDGE_BLACK: Mask = Mask::EdgeBlack { close: 0 };
 
-/// Slot 05's closing radius, in render pixels.
-pub const CLOSE_05: usize = 16;
-
 /// The recursive slot: CRED's own screen 20, rendered with its own previous still.
 pub const RECURSIVE: usize = 20;
 
@@ -96,7 +93,7 @@ pub const SLOTS: [Slot; 21] = [
         5,
         "tunneli",
         745,
-        Mask::EdgeBlack { close: CLOSE_05 },
+        Mask::EdgeBlack { close: 16 },
         "the dot tunnel; the black between its dots kept, as the original's",
     ),
     slot(

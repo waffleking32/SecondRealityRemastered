@@ -284,14 +284,7 @@ fn endscrl_from(image: &LoadImage) -> anyhow::Result<EndscrlImage> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sha2::{Digest, Sha256};
-
-    fn hex(bytes: &[u8]) -> String {
-        Sha256::digest(bytes)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect()
-    }
+    use srr_gpu::golden::sha256_hex;
 
     /// Port `cred.rs` tests' `RELEASE_SCREENS`: `main`'s 21 calls' caption lines.
     const RELEASE_SCREENS: [&[&str]; SCREEN_COUNT] = [
@@ -352,21 +345,21 @@ mod tests {
     fn the_assets_are_the_ports() {
         // `assets/PROVENANCE.md`'s rows (spec §2).
         assert_eq!(
-            (CRED_EXE.len(), hex(CRED_EXE).as_str()),
+            (CRED_EXE.len(), sha256_hex(CRED_EXE).as_str()),
             (
                 148_711,
                 "aa6d3d6d977259ada269ccc89e770ba4185840e98852f8bd74e76da0468a586f"
             )
         );
         assert_eq!(
-            (ENDSCRL_EXE.len(), hex(ENDSCRL_EXE).as_str()),
+            (ENDSCRL_EXE.len(), sha256_hex(ENDSCRL_EXE).as_str()),
             (
                 9_965,
                 "9fc42d30e5c34c4c943e557482c8a63795e3f95d861770b65d361a6b09c23236"
             )
         );
         assert_eq!(
-            (ENDSCROL_TXT.len(), hex(ENDSCROL_TXT).as_str()),
+            (ENDSCROL_TXT.len(), sha256_hex(ENDSCROL_TXT).as_str()),
             (
                 6_141,
                 "11067c5f245a22d6a50ad366f312e562caad6958d1f73147eb667c8f2de37bed"
@@ -378,7 +371,8 @@ mod tests {
     fn the_images_are_the_shipped_builds() {
         // Port `cred.rs` tests `the_images_font_and_order_are_where_init_reads_them`,
         // `the_screens_are_mains_twenty_one_calls_read_from_the_image`; `endscrl.rs`
-        // `the_image_is_the_build_these_offsets_name`, `the_strip_and_its_order_are_read_from_the_image`,
+        // `the_image_is_the_build_these_offsets_name`,
+        // `the_strip_and_its_order_are_read_from_the_image`,
         // `the_text_is_read_in_text_mode_without_its_carriage_returns`.
         let cred_image = unpack(CRED_EXE, "CRED.EXE").unwrap();
         let endscrl_image = unpack(ENDSCRL_EXE, "ENDSCRL.EXE").unwrap();

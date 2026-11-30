@@ -201,8 +201,7 @@ impl Scroller {
     /// text (port `Endscrl::init`, `do_scroll`).
     pub fn new() -> anyhow::Result<Scroller> {
         let image = image::endscrl()?;
-        let (stride, scan_rows, blank) = ENDSCRL_SCAN;
-        let metrics = strip::scan(&image.raster, stride, scan_rows, &image.order, blank);
+        let metrics = strip::scan(&image.raster, ENDSCRL_SCAN, &image.order);
         let mut text = image.text;
         read_text_mode(ENDSCROL_TXT, &mut text);
         let raster = image.raster;
@@ -233,7 +232,7 @@ impl Scroller {
             // A control line's `line` counts 0..count but draws nothing; a text line's is the
             // raster row, 0..25.
             ensure!(
-                reader.chars == 0 || count <= scan_rows,
+                reader.chars == 0 || count <= ENDSCRL_SCAN.rows,
                 "a {count}-row text line"
             );
             let chars = reader.textline[..reader.chars].to_vec();
@@ -333,26 +332,14 @@ pub fn classic_frame(scroller: &Scroller, tick: i64) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sha2::{Digest, Sha256};
-    use std::sync::OnceLock;
-
-    fn scroller() -> &'static Scroller {
-        static SCROLLER: OnceLock<Scroller> = OnceLock::new();
-        SCROLLER.get_or_init(|| Scroller::new().unwrap())
-    }
-
-    fn hex(bytes: &[u8]) -> String {
-        Sha256::digest(bytes)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect()
-    }
+    use crate::fixtures::scroller;
+    use srr_gpu::golden::sha256_hex;
 
     fn rgb(frame: &[u8]) -> Vec<u8> {
         frame
             .iter()
             .flat_map(|&v| [GREYS[usize::from(v.min(3))]; 3])
-            .map(|v| ((u32::from(v) * 259 + 33) >> 6) as u8)
+            .map(srr_gpu::srgb::widen6)
             .collect()
     }
 
@@ -508,7 +495,7 @@ mod tests {
         for (ticks, expected) in table {
             for &tick in *ticks {
                 assert_eq!(
-                    hex(&classic_frame(scroller, tick)),
+                    sha256_hex(&classic_frame(scroller, tick)),
                     *expected,
                     "tick {tick}"
                 );
@@ -534,7 +521,7 @@ mod tests {
         ];
         for &(tick, expected) in rgbs {
             assert_eq!(
-                hex(&rgb(&classic_frame(scroller, tick))),
+                sha256_hex(&rgb(&classic_frame(scroller, tick))),
                 expected,
                 "tick {tick}"
             );

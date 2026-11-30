@@ -24,6 +24,8 @@ pub struct MinvballState {
     pub frame: Option<f64>,
     /// The palette effect.
     pub fx: Fx,
+    /// The style the state was evaluated for.
+    pub style: Style,
 }
 
 /// The replay and the times it is shown at.
@@ -59,6 +61,7 @@ impl Timeline {
         MinvballState {
             frame,
             fx: fx_at(t, style),
+            style,
         }
     }
 
@@ -74,7 +77,7 @@ mod tests {
     #[test]
     fn the_timeline_follows_the_ports_ticks() {
         let t = Timeline::new();
-        for style in [Style::Classic, Style::Smooth] {
+        for style in Style::ALL {
             assert_eq!(t.at(129.0, style).frame, None, "{style:?}");
             assert_eq!(t.at(130.0, style).frame, Some(1.0), "{style:?}");
             assert_eq!(t.at(2579.0, style).frame, Some(2450.0), "{style:?}");

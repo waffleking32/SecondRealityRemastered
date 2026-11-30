@@ -89,7 +89,7 @@ fn run() -> Result<()> {
     for slot in SLOTS.iter().filter(|s| wanted(s.screen)) {
         let t = Instant::now();
         let result = if slot.screen == RECURSIVE {
-            recursive(&gpu, slot, &args)
+            recursive(&gpu, slot, &credits, &args)
         } else {
             let entry = registry::find(slot.part).map_err(anyhow::Error::msg)?;
             let mut effect = (entry.make)(Style::Smooth);
@@ -119,15 +119,14 @@ fn run() -> Result<()> {
 
 /// The recursive slot: CRED's screen at the slot's tick, its picture first the original's
 /// own (no art), then each pass's still.
-fn recursive(gpu: &Gpu, slot: &Slot, args: &Args) -> Result<()> {
-    let credits = credscrl::cred::Credits::new()?;
+fn recursive(gpu: &Gpu, slot: &Slot, credits: &credscrl::cred::Credits, args: &Args) -> Result<()> {
     let mut own: ArtBytes = None;
     for pass in 0..RECURSION_PASSES {
         let mut art = credscrl::pass::bundled_art();
         art[slot.screen] = own.take();
         let mut effect = credscrl::Cred::with_art(Style::Smooth, art);
         let frame = render(gpu, &mut effect, slot.tick);
-        let png = finish(slot, &frame, &credits, args)?;
+        let png = finish(slot, &frame, credits, args)?;
         eprintln!(
             "cred-{:02}: pass {} of {RECURSION_PASSES}",
             slot.screen,

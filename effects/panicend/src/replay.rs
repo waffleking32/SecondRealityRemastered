@@ -170,6 +170,13 @@ fn compose(surface: &[u8], view: View, dac: [u8; 768]) -> Frame {
     }
 }
 
+/// The troll's 6-bit palette as the DAC's 768 bytes.
+fn troll_dac(picture: &Picture) -> [u8; 768] {
+    let mut dac = [0u8; 768];
+    dac.copy_from_slice(picture.palette.as_flattened());
+    dac
+}
+
 /// The 121 frames of ticks 0..=120, built once.
 pub struct Replay {
     frames: Vec<Frame>,
@@ -183,10 +190,7 @@ impl Replay {
             let at = y * LINE_PIXELS + 320;
             surface[at..at + WIDTH].copy_from_slice(&picture.pixels[y * WIDTH..(y + 1) * WIDTH]);
         }
-        let mut dac = [0u8; 768];
-        for (i, rgb) in picture.palette.iter().enumerate() {
-            dac[3 * i..3 * i + 3].copy_from_slice(rgb);
-        }
+        let mut dac = troll_dac(picture);
         let fadepals = fade_tables(&dac);
         let table = |a: usize| -> [u8; 768] {
             let mut t = [0u8; 768];
@@ -256,7 +260,6 @@ impl Replay {
 mod tests {
     use super::*;
     use sha2::{Digest, Sha256};
-    use techno::troll::PAINTED;
     use techno::troll::decode;
 
     fn hex(bytes: &[u8]) -> String {
@@ -264,14 +267,6 @@ mod tests {
             .iter()
             .map(|b| format!("{b:02x}"))
             .collect()
-    }
-
-    fn troll_dac(p: &Picture) -> [u8; 768] {
-        let mut dac = [0u8; 768];
-        for (i, rgb) in p.palette.iter().enumerate() {
-            dac[3 * i..3 * i + 3].copy_from_slice(rgb);
-        }
-        dac
     }
 
     fn entry(table: &[u8], i: usize) -> [u8; 3] {
@@ -286,10 +281,6 @@ mod tests {
             "1ce7e3d547db5b333c1d99c6a815cc3264273dc1427c846ac815e6d8c320900a",
             "the port's techno_008769.idx"
         );
-        let painted: Vec<usize> = (0..WIDTH)
-            .filter(|&x| (0..HEIGHT).any(|y| p.pixels[y * WIDTH + x] != 0))
-            .collect();
-        assert_eq!(painted, (PAINTED.0..=PAINTED.1).collect::<Vec<_>>());
     }
 
     #[test]

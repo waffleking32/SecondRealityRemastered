@@ -10,7 +10,7 @@
 struct Frame {
     // Output pixel to reference units: ref = p · view.xy + view.zw.
     view: vec4<f32>,
-    // Smooth: t (ticks), N_s, 1 when N_s exists, φ (wavelengths).
+    // Smooth: 0, N_s, 1 when N_s exists, φ (wavelengths).
     time: vec4<f32>,
     // Smooth's fade, 6-bit units: displayed = max(0, min(C, limit) − sub).
     fade_limit: vec4<f32>,
@@ -77,7 +77,7 @@ struct Palettes {
 const TAU: f32 = 6.283185307179586;
 // Some output pixel centres land exactly on a cell boundary (180×320 is
 // 40/27 rows a pixel), where f32 rounding would pick the cell differently per
-// GPU. Classic nudges its cell lookups off such ties, as TECHNO's.
+// GPU. Classic nudges its cell lookups off such ties.
 const TIE_BIAS: f32 = 1.0 / 256.0;
 
 // Output pixel position to reference cell space (x, row).

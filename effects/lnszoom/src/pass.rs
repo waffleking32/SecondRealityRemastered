@@ -10,32 +10,25 @@
 //! ([`crate::textures::rotpic_from_art`]); classic never reads either.
 
 use bytemuck::{Pod, Zeroable};
-use srr_core::Framing;
-use srr_gpu::{COLOR_FORMAT, Gpu, Target, f16::f32_to_f16};
+use srr_core::{Framing, ROW_200, SCREEN_H, SCREEN_W};
+use srr_gpu::{COLOR_FORMAT, Gpu, Target, extent};
 use srr_picture::{
-    Input, MaskRule, Palette, PictureDecoder, PictureTexture, art, mips, validate_art,
+    ArtImage, Input, MaskRule, Palette, PictureDecoder, PictureTexture, art, validate_art,
 };
 
 use crate::classic::Grid;
-use crate::data::{HEIGHT, WIDTH, data};
+use crate::data::{HEIGHT, TINTS, WIDTH, data};
 use crate::lens::smooth_centre;
 use crate::palette::{flash_add, lens_fade, whiten};
 use crate::rotozoom::smooth_params;
 use crate::sphere;
-use crate::textures::{ROT_SIDE, face_indices, rotpic_from_art, rotpic_linear};
+use crate::textures::{ROT_SIDE, rotpic_from_art, rotpic_linear};
 use crate::tilt::{self, tilt_at};
-use crate::timeline::{LENS_START, ROT_START};
+use crate::timeline::{LENS_FRAMES, LENS_START, ROT_FRAMES, ROT_START};
 
-/// The reference frame, 320 × 240 square units (a row is 1.2 units).
-const REF_W: f64 = 320.0;
-const REF_H: f64 = 240.0;
-const ROW: f64 = 1.2;
-/// The lens's frames, and the ticks its effect fades in over: smooth draws the
-/// whole ball, which a 9:16 frame shows above the picture before it enters.
-const LENS_FRAMES: f64 = 715.0;
+/// The ticks the lens's effect fades in over: smooth draws the whole ball, which a 9:16 frame
+/// shows above the picture before it enters.
 const LENS_FADE_IN: f64 = 16.0;
-/// `MAIN.C:211`: the rotozoomer's last frame; white from it.
-const ROT_LAST: f64 = 1999.0;
 
 /// The smooth phase codes.
 pub const BLACK: f32 = 0.0;
@@ -55,11 +48,11 @@ pub struct ViewTransform {
 /// `fit_inside(320, 240)` centred on (160, 120), with no rotation in any
 /// shape.
 pub fn view_transform(frame: &Framing) -> ViewTransform {
-    let (ew, eh) = frame.fit_inside(REF_W, REF_H);
+    let (ew, eh) = frame.fit_inside(SCREEN_W, SCREEN_H);
     let (sx, sy) = (2.0 / ew, -2.0 / eh);
     ViewTransform {
         scale: [sx as f32, sy as f32],
-        offset: [(-REF_W / 2.0 * sx) as f32, (-REF_H / 2.0 * sy) as f32],
+        offset: [(-SCREEN_W / 2.0 * sx) as f32, (-SCREEN_H / 2.0 * sy) as f32],
         units_per_px: (ew / f64::from(frame.width.max(1))) as f32,
     }
 }
@@ -126,15 +119,15 @@ pub fn smooth_uniforms_with(
         u.phase = PICTURE;
         u.wipe_n = s as f32;
         let f = s - LENS_START as f64;
-        if (0.0..LENS_FRAMES).contains(&f) {
+        if (0.0..LENS_FRAMES as f64).contains(&f) {
             let [x, y] = smooth_centre(f);
             u.phi = lens_fade(f) as f32;
-            u.centre = [x as f32, (ROW * y) as f32];
+            u.centre = [x as f32, (ROW_200 * y) as f32];
             u.fade_in = (f / LENS_FADE_IN).clamp(0.0, 1.0) as f32;
         }
     } else {
         let k = s - rot_from;
-        if k >= ROT_LAST {
+        if k >= (ROT_FRAMES - 1) as f64 {
             u.phase = WHITE;
         } else {
             u.phase = ROT;
@@ -191,7 +184,7 @@ pub struct LnszoomPass {
     params: wgpu::Buffer,
     palette: wgpu::Buffer,
     face: PictureTexture,
-    rotpic: wgpu::TextureView,
+    rotpic: PictureTexture,
     clamp: wgpu::Sampler,
     repeat: wgpu::Sampler,
     /// Built on the first draw, and again whenever classic's grid changes size.
@@ -219,28 +212,32 @@ impl LnszoomPass {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("lnszoom"),
             source: wgpu::ShaderSource::Wgsl(
-                srr_gpu::with_wgsl(&srr_picture::with_wgsl(&format!(
+                srr_picture::shader_source(&format!(
                     "const RADIUS: f32 = {:?};\nconst IOR: f32 = {:?};\n\
-                     const TILT_Z_MAX: f32 = {:?};\nconst FOG: f32 = {:?};\n{}",
+                     const TILT_Z_MAX: f32 = {:?};\nconst FOG: f32 = {:?};\n{}{}",
                     sphere::RADIUS as f32,
                     sphere::IOR as f32,
                     tilt::Z_MAX as f32,
                     tilt::FOG as f32,
+                    tints(),
                     include_str!("lnszoom.wgsl")
-                )))
+                ))
                 .into(),
             ),
         });
-        let uniform = |label, size: usize| {
-            device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(label),
-                size: size as u64,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            })
+        let params =
+            srr_gpu::uniform_buffer(gpu, "lnszoom params", std::mem::size_of::<Params>() as u64);
+        let palette = srr_gpu::uniform_buffer(gpu, "lnszoom palette", 256 * 16);
+        let tile = |scale: u32, texels: Vec<[f32; 4]>| {
+            let side = ROT_SIDE * scale;
+            let image = ArtImage {
+                width: side,
+                height: side,
+                scale,
+                texels,
+            };
+            PictureTexture::from_levels(gpu, &image.levels())
         };
-        let params = uniform("lnszoom params", std::mem::size_of::<Params>());
-        let palette = uniform("lnszoom palette", 256 * 16);
         let (face, rotpic) = match art {
             Some(png) => {
                 let img = validate_art(
@@ -250,20 +247,10 @@ impl LnszoomPass {
                     art::allowed_scales("lens"),
                 )
                 .unwrap_or_else(|e| panic!("the face's replacement art is unusable: {e:#}"));
-                let side = (ROT_SIDE * img.scale) as usize;
-                let tile = rotpic_from_art(&img.texels, img.scale);
-                (
-                    PictureTexture::from_levels(gpu, &img.levels()),
-                    upload_mips(gpu, "lnszoom rotpic", &tile, side, side),
-                )
+                let rotpic = tile(img.scale, rotpic_from_art(&img.texels, img.scale));
+                (PictureTexture::from_levels(gpu, &img.levels()), rotpic)
             }
-            None => {
-                let side = ROT_SIDE as usize;
-                (
-                    decode_face(gpu),
-                    upload_mips(gpu, "lnszoom rotpic", &rotpic_linear(), side, side),
-                )
-            }
+            None => (decode_face(gpu), tile(1, rotpic_linear())),
         };
         let sampler = |label, mode| {
             device.create_sampler(&wgpu::SamplerDescriptor {
@@ -280,36 +267,23 @@ impl LnszoomPass {
         let clamp = sampler("lnszoom picture", wgpu::AddressMode::ClampToEdge);
         let repeat = sampler("lnszoom rotpic", wgpu::AddressMode::Repeat);
 
-        let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty,
-            count: None,
-        };
-        let buffer = wgpu::BindingType::Buffer {
-            ty: wgpu::BufferBindingType::Uniform,
-            has_dynamic_offset: false,
-            min_binding_size: None,
-        };
-        let texture = |sample_type| wgpu::BindingType::Texture {
-            sample_type,
-            view_dimension: wgpu::TextureViewDimension::D2,
-            multisampled: false,
-        };
+        let buffer = srr_gpu::buffer_binding(wgpu::BufferBindingType::Uniform);
+        let float = srr_gpu::texture_2d(wgpu::TextureSampleType::Float { filterable: true });
         let filtering = wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering);
-        let float = wgpu::TextureSampleType::Float { filterable: true };
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("lnszoom"),
-            entries: &[
-                entry(0, buffer),
-                entry(1, buffer),
-                entry(2, texture(wgpu::TextureSampleType::Uint)),
-                entry(3, texture(float)),
-                entry(4, filtering),
-                entry(5, texture(float)),
-                entry(6, filtering),
+        let layout = srr_gpu::bind_group_layout(
+            device,
+            "lnszoom",
+            wgpu::ShaderStages::FRAGMENT,
+            &[
+                buffer,
+                buffer,
+                srr_gpu::texture_2d(wgpu::TextureSampleType::Uint),
+                float,
+                filtering,
+                float,
+                filtering,
             ],
-        });
+        );
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("lnszoom"),
             bind_group_layouts: &[Some(&layout)],
@@ -371,7 +345,7 @@ impl LnszoomPass {
                 wgpu::BindingResource::TextureView(&view),
                 wgpu::BindingResource::TextureView(self.face.view()),
                 wgpu::BindingResource::Sampler(&self.clamp),
-                wgpu::BindingResource::TextureView(&self.rotpic),
+                wgpu::BindingResource::TextureView(self.rotpic.view()),
                 wgpu::BindingResource::Sampler(&self.repeat),
             ],
         );
@@ -441,12 +415,19 @@ impl LnszoomPass {
     }
 }
 
-fn extent(w: u32, h: u32) -> wgpu::Extent3d {
-    wgpu::Extent3d {
-        width: w,
-        height: h,
-        depth_or_array_layers: 1,
-    }
+/// `data::TINTS` as the shader's `T1`–`T3`.
+fn tints() -> String {
+    TINTS
+        .iter()
+        .enumerate()
+        .map(|(i, t)| {
+            let [r, g, b] = t.map(f32::from);
+            format!(
+                "const T{}: vec3<f32> = vec3<f32>({r:?}, {g:?}, {b:?});\n",
+                i + 1
+            )
+        })
+        .collect()
 }
 
 fn grid_texture(gpu: &Gpu, w: u32, h: u32) -> wgpu::Texture {
@@ -480,92 +461,34 @@ fn write_grid(gpu: &Gpu, texture: &wgpu::Texture, w: u32, h: u32, cells: &[u8]) 
     );
 }
 
-/// A `w`×`h` linear image as an `Rgba16Float` texture with its full mip
-/// chain.
-fn upload_mips(
-    gpu: &Gpu,
-    label: &str,
-    image: &[[f32; 4]],
-    w: usize,
-    h: usize,
-) -> wgpu::TextureView {
-    let chain = mips::mip_chain(image, w as u32, h as u32);
-    let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some(label),
-        size: extent(w as u32, h as u32),
-        mip_level_count: chain.len() as u32,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba16Float,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-    });
-    let (mut lw, mut lh) = (w as u32, h as u32);
-    for (level, texels) in chain.iter().enumerate() {
-        gpu.queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: &texture,
-                mip_level: level as u32,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            &half_bytes(texels),
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(lw * 8),
-                rows_per_image: Some(lh),
-            },
-            extent(lw, lh),
-        );
-        (lw, lh) = ((lw / 2).max(1), (lh / 2).max(1));
-    }
-    texture.create_view(&Default::default())
-}
-
-/// A level's texels as `Rgba16Float` bytes.
-fn half_bytes(level: &[[f32; 4]]) -> Vec<u8> {
-    level
-        .iter()
-        .flat_map(|t| t.iter().flat_map(|&v| f32_to_f16(v).to_le_bytes()))
-        .collect()
-}
-
 /// The face without art, made once: the picture's indices decoded through
 /// the palette at their own size, with mips.
 fn decode_face(gpu: &Gpu) -> PictureTexture {
     let size = (WIDTH as u32, HEIGHT as u32);
-    let index = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("lnszoom face indices"),
-        size: extent(size.0, size.1),
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::R8Uint,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-    });
-    write_grid(gpu, &index, size.0, size.1, &face_indices());
+    let index = srr_gpu::texture_with_data(
+        gpu,
+        "lnszoom face indices",
+        wgpu::TextureFormat::R8Uint,
+        (size.0, size.1, 1),
+        &data().picture,
+    );
     let view = index.create_view(&Default::default());
     let enhancer = PictureDecoder::new(gpu);
     let face = PictureTexture::new(gpu, size);
-    let mut enc = gpu
-        .device
-        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("lnszoom decode"),
-        });
-    enhancer.run(
-        gpu,
-        &mut enc,
-        &Input {
-            index: &view,
-            size,
-            mask: MaskRule::None,
-            cutout: false,
-        },
-        &Palette::from_6bit(&data().palette),
-        &face,
-    );
-    gpu.queue.submit([enc.finish()]);
+    gpu.submit("lnszoom decode", |enc| {
+        enhancer.run(
+            gpu,
+            enc,
+            &Input {
+                index: &view,
+                size,
+                mask: MaskRule::None,
+                cutout: false,
+            },
+            &Palette::from_6bit(&data().palette),
+            &face,
+        )
+    });
     face
 }
 

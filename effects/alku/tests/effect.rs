@@ -3,32 +3,14 @@
 
 use alku::Alku;
 use srr_core::Style;
-use srr_gpu::golden::render_effect;
+use srr_gpu::golden::{assert_end_holds, assert_pure_function_of_time, render_effect};
 use srr_gpu::{require_adapter, srgb};
 
-const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
-
-/// Tick 4600 rendered cold equals tick 4600 rendered after other ticks: no
-/// history (uniforms, the coverage target) carries between frames.
+/// No history (uniforms, the coverage target) carries between frames.
 #[test]
 fn rendering_is_a_pure_function_of_time() {
     let Some(gpu) = require_adapter() else { return };
-    for style in Style::ALL {
-        for (w, h) in SHAPES {
-            let mut fresh = Alku::new(style);
-            let direct = render_effect(&gpu, &mut fresh, 4600.0, w, h);
-            let mut used = Alku::new(style);
-            for tick in [0.0, 3550.0, 4599.0] {
-                render_effect(&gpu, &mut used, tick, w, h);
-            }
-            let after = render_effect(&gpu, &mut used, 4600.0, w, h);
-            assert!(
-                direct.chunks(4).any(|p| p[..3] != direct[..3]),
-                "{style:?} {w}x{h}: a flat frame"
-            );
-            assert!(direct == after, "{style:?} {w}x{h}: frames differ");
-        }
-    }
+    assert_pure_function_of_time(&gpu, Alku::new, 4600.0, &[0.0, 3550.0, 4599.0]);
 }
 
 /// From `END` (5549) the frame holds, through the part's end and past it.
@@ -39,16 +21,13 @@ fn rendering_is_a_pure_function_of_time() {
 #[test]
 fn after_the_end_the_last_frame_holds() {
     let Some(gpu) = require_adapter() else { return };
-    for style in Style::ALL {
-        for (w, h) in SHAPES {
-            let mut effect = Alku::new(style);
-            let last = render_effect(&gpu, &mut effect, 5550.0, w, h);
-            for t in [5551.9, 5552.0, 9000.0] {
-                let other = render_effect(&gpu, &mut effect, t, w, h);
-                assert!(last == other, "{style:?} {w}x{h} tick {t}: frames differ");
-            }
-        }
-    }
+    assert_end_holds(
+        &gpu,
+        Alku::new,
+        5550.0,
+        &[5551.9, 5552.0, 9000.0],
+        |_, _, _, _| {},
+    );
 }
 
 /// The sky at viewing distance: `rgba` (`w` × `h`)
@@ -97,28 +76,25 @@ fn sky_at_a_distance(rgba: &[u8], w: u32, h: u32, sky: u32) -> (usize, f64) {
 
 /// At viewing distance smooth's sky is as rich a star field as the picture's
 /// own block stars (classic): at 45 s, 1920 × 1080 boxed down 4×, smooth
-/// lights 60–130% as many sky pixels over the sky as classic and carries at
-/// least 40% of its light (75% and 46% on Dozen). Points of 2.8 px at 4K in
-/// the source colour light about 10% and carry about 10%. (9:16 has no
-/// classic sky to compare with: classic letterboxes its picture there.)
+/// lights 60–130% as many sky pixels as classic and carries at least 40% of
+/// its light. (9:16 has no classic sky to compare with: classic letterboxes
+/// its picture there.)
 #[test]
 fn the_sky_is_a_rich_star_field_at_a_distance() {
     let Some(gpu) = require_adapter() else { return };
     let tick = 45.0 * srr_core::TICK_HZ;
-    {
-        let (w, h, sky) = (1920u32, 1080u32, 640u32);
-        let smooth = render_effect(&gpu, &mut Alku::new(Style::Smooth), tick, w, h);
-        let classic = render_effect(&gpu, &mut Alku::new(Style::Classic), tick, w, h);
-        let (s_lit, s_light) = sky_at_a_distance(&smooth, w, h, sky);
-        let (c_lit, c_light) = sky_at_a_distance(&classic, w, h, sky);
-        let lit = s_lit as f64 / c_lit as f64;
-        let light = s_light / c_light;
-        eprintln!(
-            "{w}x{h}: lit {s_lit} against classic's {c_lit} ({lit:.3}), light {s_light:.6} \
-             against {c_light:.6} ({light:.3})"
-        );
-        assert!(c_lit > 1000, "{w}x{h}: classic lights only {c_lit}");
-        assert!((0.6..=1.3).contains(&lit), "{w}x{h}: lit {lit}");
-        assert!(light >= 0.4, "{w}x{h}: light {light}");
-    }
+    let (w, h, sky) = (1920u32, 1080u32, 640u32);
+    let smooth = render_effect(&gpu, &mut Alku::new(Style::Smooth), tick, w, h);
+    let classic = render_effect(&gpu, &mut Alku::new(Style::Classic), tick, w, h);
+    let (s_lit, s_light) = sky_at_a_distance(&smooth, w, h, sky);
+    let (c_lit, c_light) = sky_at_a_distance(&classic, w, h, sky);
+    let lit = s_lit as f64 / c_lit as f64;
+    let light = s_light / c_light;
+    eprintln!(
+        "{w}x{h}: lit {s_lit} against classic's {c_lit} ({lit:.3}), light {s_light:.6} \
+         against {c_light:.6} ({light:.3})"
+    );
+    assert!(c_lit > 1000, "{w}x{h}: classic lights only {c_lit}");
+    assert!((0.6..=1.3).contains(&lit), "{w}x{h}: lit {lit}");
+    assert!(light >= 0.4, "{w}x{h}: light {light}");
 }

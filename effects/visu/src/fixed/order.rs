@@ -38,7 +38,7 @@ pub enum OrderHacks {
 }
 
 /// The distance `name[1] == '_'` forces (`U2E.C:408`).
-pub const UNDERSCORE_DISTANCE: i32 = 1_000_000_000;
+const UNDERSCORE_DISTANCE: i32 = 1_000_000_000;
 
 /// `order[]` (`U2E.C:399-424`): each candidate's `r` is `r0` after
 /// `calc_applyrmatrix(r, &cam)`, its distance the `single_z` of its `ORD0`

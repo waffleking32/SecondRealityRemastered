@@ -47,8 +47,8 @@ pub struct ReadbackStats {
 
 impl Readback {
     pub fn new(gpu: &Gpu, width: u32, height: u32) -> Readback {
-        let padded_row = (width * BYTES_PER_PIXEL).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
-            * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let padded_row =
+            (width * BYTES_PER_PIXEL).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
         let buffers = (0..RING)
             .map(|_| {
                 gpu.device.create_buffer(&wgpu::BufferDescriptor {
@@ -104,26 +104,13 @@ impl Readback {
         }
         let slot = self.free.pop_front().expect("a free slot");
         let buffer = &self.buffers[slot];
-        enc.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo {
-                texture: src,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            wgpu::TexelCopyBufferInfo {
-                buffer,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(self.padded_row),
-                    rows_per_image: Some(self.height),
-                },
-            },
-            wgpu::Extent3d {
-                width: self.width,
-                height: self.height,
-                depth_or_array_layers: 1,
-            },
+        copy_to_buffer(
+            &mut enc,
+            src,
+            0,
+            buffer,
+            self.padded_row,
+            (self.width, self.height),
         );
         let submission = gpu.queue.submit([enc.finish()]);
         let (tx, mapped) = mpsc::channel();
@@ -271,11 +258,7 @@ impl RgbaOut {
         let encode_as = shader_encode_format(format);
         let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("srr rgba out"),
-            size: wgpu::Extent3d {
-                width: w,
-                height: h,
-                depth_or_array_layers: 1,
-            },
+            size: crate::extent(w, h),
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -317,6 +300,35 @@ impl RgbaOut {
     }
 }
 
+/// Records a copy of `texture`'s mip `mip` (`w` x `h`) into `buffer`, rows `padded_row` bytes
+/// apart.
+fn copy_to_buffer(
+    enc: &mut wgpu::CommandEncoder,
+    texture: &wgpu::Texture,
+    mip: u32,
+    buffer: &wgpu::Buffer,
+    padded_row: u32,
+    (w, h): (u32, u32),
+) {
+    enc.copy_texture_to_buffer(
+        wgpu::TexelCopyTextureInfo {
+            texture,
+            mip_level: mip,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        wgpu::TexelCopyBufferInfo {
+            buffer,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(padded_row),
+                rows_per_image: Some(h),
+            },
+        },
+        crate::extent(w, h),
+    );
+}
+
 /// Reads one mip level of a float texture back as `f32` values.
 ///
 /// Returns the level's width and height, then `channels × width × height` values in row-major
@@ -352,27 +364,7 @@ pub fn read_f16(gpu: &Gpu, texture: &wgpu::Texture, mip: u32) -> (u32, u32, Vec<
         .create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("read_f16"),
         });
-    enc.copy_texture_to_buffer(
-        wgpu::TexelCopyTextureInfo {
-            texture,
-            mip_level: mip,
-            origin: wgpu::Origin3d::ZERO,
-            aspect: wgpu::TextureAspect::All,
-        },
-        wgpu::TexelCopyBufferInfo {
-            buffer: &buffer,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(padded_row),
-                rows_per_image: Some(h),
-            },
-        },
-        wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
-    );
+    copy_to_buffer(&mut enc, texture, mip, &buffer, padded_row, (w, h));
     let submission = gpu.queue.submit([enc.finish()]);
     let (tx, rx) = mpsc::channel();
     buffer.map_async(wgpu::MapMode::Read, .., move |r| {

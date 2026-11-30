@@ -3,10 +3,10 @@
 //! Adapted from the port's `bins/secondreality/src/parts/plzpart/copper.rs`:
 //! `build_pals` (`:33-95`, `PLZ.C:181-217`), and the `fadepal` accumulation
 //! of `do_drop` (`:244-273`, `COPPER.ASM:189-268`) with the colour-half clear
-//! of `clear_colour_half` (`PLZ.C:81`, `bugs.md` §1).
+//! of `clear_colour_half` (`PLZ.C:81`, the port's `docs/fidelity/bugs.md` §1).
 //!
 //! The original fades through 768 8.8 accumulators: each fade step adds the
-//! table's step value, and the DAC shows six bits of the high byte. pals[0]'s
+//! table's step value, and the DAC shows six bits of the high byte. `pals[0]`'s
 //! steps are `(v − 63)·2`, so its accumulators run down from 0, which the DAC
 //! reads as 63, 62, …: a fade from white. The others' steps are `v·8`, from
 //! black. A palette switch zeroes only the high bytes, so each fade starts
@@ -25,7 +25,7 @@ const PTAU_INC: &str = include_str!("../../../assets/PLZPART/PTAU.INC");
 /// The number of palette tables `init_plz` builds (`pals[5]` is never built).
 pub const TABLES: usize = 5;
 
-/// The fade steps of each table's fade: pals[0] runs at drop counter
+/// The fade steps of each table's fade: `pals[0]` runs at drop counter
 /// 129–255, the others at drop steps 66–96.
 pub fn fade_steps(n: usize) -> u32 {
     if n == 0 { 127 } else { 31 }
@@ -37,13 +37,13 @@ pub type Rgb256 = [[f32; 3]; 256];
 /// The palette tables, built once.
 #[derive(Clone)]
 pub struct Palettes {
-    /// The 6-bit target colours, pals[0..5], entry order.
+    /// The 6-bit target colours, `pals[0..5]`, entry order.
     targets: [[[u8; 3]; 256]; TABLES],
     /// The same tables in real arithmetic, in 0–1: the smooth style's.
     smooth: [Rgb256; TABLES],
     /// The per-step accumulator increments, as `PLZ.C:215-217` scales them.
     steps: [[u16; 768]; TABLES],
-    /// The accumulators each table's fade starts from: zero for pals[0], then
+    /// The accumulators each table's fade starts from: zero for `pals[0]`, then
     /// the previous fade's full run with its colour half cleared.
     starts: [[u16; 768]; TABLES],
 }
@@ -55,7 +55,7 @@ struct Arithmetic<'a, T> {
     p: &'a dyn Fn(f64) -> T,
     /// `v * num / den`.
     scale: &'a dyn Fn(T, i32, i32) -> T,
-    /// pals[4]'s index `a * 64 / 75`.
+    /// `pals[4]`'s index `a * 64 / 75`.
     index75: &'a dyn Fn(usize) -> f64,
 }
 
@@ -194,7 +194,7 @@ impl Palettes {
             for (i, &v) in raw[n].iter().enumerate() {
                 assert!((0..=63).contains(&v), "pals[{n}][{i}] = {v} is not 6-bit");
                 targets[n][i / 3][i % 3] = v as u8;
-                // `PLZ.C:215-217`: `(v-63)*2` over pals[0], `*8` over the rest.
+                // `PLZ.C:215-217`: `(v-63)*2` over `pals[0]`, `*8` over the rest.
                 let step = if n == 0 { (v - 63) * 2 } else { v * 8 };
                 steps[n][i] = step as i16 as u16;
             }
@@ -217,19 +217,19 @@ impl Palettes {
         }
     }
 
-    /// pals[n]'s 6-bit target colours divided by 63.
+    /// `pals[n]`'s 6-bit target colours divided by 63.
     pub fn target(&self, n: usize) -> Rgb256 {
         self.targets[n].map(|rgb| rgb.map(six_bit))
     }
 
-    /// pals[n] built from the real-valued formula behind `PTAU.INC`, with
-    /// real halving, scaling and (pals[4]) indexing, and centred on the
+    /// `pals[n]` built from the real-valued formula behind `PTAU.INC`, with
+    /// real halving, scaling and (`pals[4]`) indexing, and centred on the
     /// truncated original ([`ease`]): no ramp entry repeats its neighbour.
     pub fn smooth_target(&self, n: usize) -> Rgb256 {
         self.smooth[n]
     }
 
-    /// The original's accumulators for pals[n] after `step` fade steps.
+    /// The original's accumulators for `pals[n]` after `step` fade steps.
     pub fn accumulators(&self, n: usize, step: u32) -> [u16; 768] {
         let step = step.min(fade_steps(n));
         std::array::from_fn(|i| accumulate(self.starts[n][i], self.steps[n][i], step))
@@ -251,13 +251,13 @@ pub fn palettes() -> &'static Palettes {
     PALETTES.get_or_init(Palettes::build)
 }
 
-/// pals[n]'s fade after `step` steps, counted from the fade's start (and
-/// clamped to its length). pals[0] fades from white over 127 steps, the
+/// `pals[n]`'s fade after `step` steps, counted from the fade's start (and
+/// clamped to its length). `pals[0]` fades from white over 127 steps, the
 /// others from black over 31.
 ///
 /// - `Classic` shows the DAC's six bits of the original's accumulators,
 ///   including the leftover fractions carried across each switch. Its step 0
-///   of pals[0] is the white `init_plz` sets (`PLZ.C:179`) before the first
+///   of `pals[0]` is the white `init_plz` sets (`PLZ.C:179`) before the first
 ///   upload.
 /// - `Smooth` interpolates linearly from white or black to the real-valued
 ///   target ([`Palettes::smooth_target`]); nothing rounds to six bits.
@@ -286,9 +286,9 @@ pub fn fade(n: usize, step: u32, style: Style) -> Rgb256 {
 mod tests {
     use super::*;
 
-    /// The classic tables' equal neighbouring entries, pals[0..5].
+    /// The classic tables' equal neighbouring entries, `pals[0..5]`.
     const CLASSIC_FLATS: [usize; TABLES] = [45, 39, 193, 102, 152];
-    /// pals[4]'s largest distance from the classic, in 6-bit steps.
+    /// `pals[4]`'s largest distance from the classic, in 6-bit steps.
     const PALS4_WORST: f32 = 2.2;
 
     #[test]
@@ -319,7 +319,7 @@ mod tests {
     #[test]
     fn the_built_tables_are_the_originals() {
         let pals = Palettes::build();
-        // Entry 0 stays black; pals[0] entry 63 is ptau[63] red (62: PTAU.INC's
+        // Entry 0 stays black; `pals[0]` entry 63 is ptau[63] red (62: PTAU.INC's
         // 63 is entry 64), entry 64 the descending run's start.
         assert_eq!(pals.targets[0][0], [0, 0, 0]);
         assert_eq!(pals.targets[0][63], [62, 0, 0]);
@@ -366,7 +366,7 @@ mod tests {
                 }
             }
         }
-        // The leak is real on these tables: some accumulator starts pals[1]'s
+        // The leak is real on these tables: some accumulator starts `pals[1]`'s
         // fade with a non-zero fraction, so its colour differs from a clean
         // start's somewhere along the fade.
         let leaked = (1..=31).any(|step| {
@@ -421,7 +421,7 @@ mod tests {
         range.filter(|&e| pal[e] == pal[e + 1]).count()
     }
 
-    /// pals[2]'s rising ramp is entries 64–127 and its falling ramp 128–191,
+    /// `pals[2]`'s rising ramp is entries 64–127 and its falling ramp 128–191,
     /// meeting in one flat interval at the top (both ends are `p(63)/2`).
     #[test]
     fn the_smooth_grey_ramps_have_no_flat_interval() {
@@ -486,7 +486,7 @@ mod tests {
                 worst(n)
             );
         }
-        // pals[4] is never shown (the plasma exits before its fade). Its
+        // `pals[4]` is never shown (the plasma exits before its fade). Its
         // integer index `a·64/75` and `·8/10`, `·9/10` are real-valued in
         // smooth, which moves an entry by up to two steps.
         assert!(worst(4) <= PALS4_WORST, "pals[4] is {} steps off", worst(4));
@@ -524,7 +524,7 @@ mod tests {
                 }
             }
         }
-        // pals[2] is `PTAU/2` in integers.
+        // `pals[2]` is `PTAU/2` in integers.
         let ptau = parse_inc(PTAU_INC).unwrap();
         for (a, &v) in ptau.iter().enumerate().take(64) {
             assert_eq!(pals.targets[2][64 + a], [(v / 2) as u8; 3]);

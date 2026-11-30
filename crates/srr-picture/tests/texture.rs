@@ -18,7 +18,6 @@ fn new_is_the_pictures_size_with_a_full_chain() {
     assert_eq!(e.picture(), (320, 400));
     assert_eq!(e.scale(), 1);
     assert_eq!(e.mip_levels(), 9);
-    assert_eq!(e.lod_bias(), 0.0);
     assert_eq!(PictureTexture::new(&gpu, (1280, 1900)).mip_levels(), 11);
     assert_eq!(PictureTexture::new(&gpu, (1, 1)).mip_levels(), 1);
 }
@@ -93,7 +92,7 @@ fn fs_outside(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
 
 fn probe(gpu: &Gpu, e: &PictureTexture, entry: &str) -> Vec<u8> {
     let device = &gpu.device;
-    let source = srr_picture::with_wgsl(PROBE);
+    let source = format!("{}\n{PROBE}", srr_picture::WGSL);
     let pipe = fullscreen_pipeline(gpu, "picture probe", &source, entry, COLOR_FORMAT);
     let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
         mag_filter: wgpu::FilterMode::Linear,
@@ -226,29 +225,43 @@ fn picture_lod_is_the_log_of_the_larger_footprint() {
     }
 }
 
+/// A 2x2 picture at 2x: 4x4 art whose texels all differ (red across columns, blue down rows,
+/// alpha 255 on the upper two rows and 128 on the lower two), so a flip, a transpose or a wrong
+/// row stride shows; colour is premultiplied only when alpha is read.
 #[test]
-fn from_art_premultiplies_only_when_alpha_is_wanted() {
+fn from_art_keeps_each_texel_in_place_and_premultiplies_only_when_alpha_is_wanted() {
     let Some(gpu) = require_adapter() else { return };
-    // One picture texel, 2x2 art: all four texels (200, 100, 50) at alpha 128.
-    let data: Vec<u8> = [200u8, 100, 50, 128].repeat(4);
-    let png = encode_png(2, 2, &data);
-    let a = 128.0 / 255.0;
-    let rgb = [200.0, 100.0, 50.0].map(|v| srgb::decode(v / 255.0));
-    let check = |alpha: bool, want: [f32; 4]| {
-        let e = PictureTexture::from_art(&gpu, &png, (1, 1), alpha, ALL_SCALES).unwrap();
+    let texel = |x: usize, y: usize| -> [u8; 4] {
+        let a = if y < 2 { 255 } else { 128 };
+        [
+            (40 * x + 10 * y) as u8,
+            200 - 40 * x as u8,
+            (30 + 20 * y) as u8,
+            a,
+        ]
+    };
+    let data: Vec<u8> = (0..16).flat_map(|i| texel(i % 4, i / 4)).collect();
+    let png = encode_png(4, 4, &data);
+    for alpha in [true, false] {
+        let e = PictureTexture::from_art(&gpu, &png, (2, 2), alpha, ALL_SCALES).unwrap();
+        assert_eq!((e.size(), e.scale()), ((4, 4), 2));
         let (w, h, v) = read_f16(&gpu, e.texture(), 0);
-        assert_eq!((w, h), (2, 2));
-        for t in 0..4 {
+        assert_eq!((w, h), (4, 4));
+        for i in 0..16 {
+            let p = texel(i % 4, i / 4);
+            let a = if alpha { f32::from(p[3]) / 255.0 } else { 1.0 };
+            let rgb = [0, 1, 2].map(|c| srgb::decode(f32::from(p[c]) / 255.0) * a);
+            let want = [rgb[0], rgb[1], rgb[2], a];
             for c in 0..4 {
                 assert!(
-                    (v[t * 4 + c] - want[c]).abs() < 1.0 / 1024.0,
-                    "alpha={alpha} texel {t} channel {c}: {} vs {}",
-                    v[t * 4 + c],
+                    (v[i * 4 + c] - want[c]).abs() < 1.0 / 1024.0,
+                    "alpha={alpha} texel ({}, {}) channel {c}: {} vs {}",
+                    i % 4,
+                    i / 4,
+                    v[i * 4 + c],
                     want[c]
                 );
             }
         }
-    };
-    check(true, [rgb[0] * a, rgb[1] * a, rgb[2] * a, a]);
-    check(false, [rgb[0], rgb[1], rgb[2], 1.0]);
+    }
 }

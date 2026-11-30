@@ -551,7 +551,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "bytemuck",
- "sha2",
  "sr-assets",
  "srr-core",
  "srr-gpu",
@@ -599,7 +598,6 @@ name = "ddstars"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
- "sha2",
  "srr-core",
  "srr-gpu",
  "wgpu",
@@ -1168,7 +1166,6 @@ name = "lnszoom"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
- "sha2",
  "srr-core",
  "srr-gpu",
  "srr-music",
@@ -1197,7 +1194,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "bytemuck",
- "sha2",
  "sr-assets",
  "srr-core",
  "srr-gpu",
@@ -1251,7 +1247,6 @@ name = "minvball"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
- "sha2",
  "srr-core",
  "srr-gpu",
  "wgpu",
@@ -1275,7 +1270,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "bytemuck",
- "sha2",
  "sr-assets",
  "srr-core",
  "srr-gpu",
@@ -2050,7 +2044,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "bytemuck",
- "sha2",
  "sr-assets",
  "srr-core",
  "srr-gpu",
@@ -2286,7 +2279,6 @@ name = "sinfld"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
- "sha2",
  "srr-core",
  "srr-gpu",
  "wgpu",
@@ -2388,6 +2380,7 @@ dependencies = [
  "anyhow",
  "png",
  "pollster",
+ "sha2",
  "srr-core",
  "wgpu",
 ]

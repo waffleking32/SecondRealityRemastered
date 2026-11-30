@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use remastered::preload::{Preloader, Request};
-use remastered::registry::EFFECTS;
+use remastered::registry::{EFFECTS, EffectEntry};
 use srr_core::{Framing, Style, Time};
 use srr_gpu::{Gpu, Readback, RgbaOut, SAMPLES, Target, require_adapter};
 
@@ -53,7 +53,6 @@ fn a_preloaded_part_renders_as_a_fresh_one() {
                 entry,
                 style,
                 size: SIZE,
-                first: times[0],
                 spare: spare.take(),
             });
             let mut ready = preloader
@@ -83,4 +82,29 @@ fn waiting_on_a_silent_worker_times_out() {
     let Some(gpu) = require_adapter() else { return };
     let preloader = Preloader::new(Arc::new(gpu)).unwrap();
     assert!(preloader.wait(Duration::from_millis(50)).is_none());
+}
+
+/// A worker that died (a panic in an effect) is reported, so a run does not hold its last frame
+/// for good while the music plays on.
+#[test]
+fn a_dead_worker_is_reported() {
+    let Some(gpu) = require_adapter() else { return };
+    static BROKEN: EffectEntry = EffectEntry {
+        name: "broken",
+        title: "BROKEN",
+        music: srr_music::ALKU_START,
+        make: |_| panic!("this effect cannot be made"),
+    };
+    let preloader = Preloader::new(Arc::new(gpu)).unwrap();
+    preloader.request(Request {
+        run: 1,
+        segment: 0,
+        entry: &BROKEN,
+        style: Style::Smooth,
+        size: SIZE,
+        spare: None,
+    });
+    // Returns as soon as the dead worker's channel closes.
+    assert!(preloader.wait(Duration::from_secs(120)).is_none());
+    assert!(preloader.try_take().is_err());
 }

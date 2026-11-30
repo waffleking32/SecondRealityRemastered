@@ -22,7 +22,7 @@ const ROT_TURN: f64 = 8192.0;
 
 /// Smooth's continuous picture index κ(t): picture k is reached at
 /// `tick(k + 1)`, linear between, clamped to 1,004; none before tick 2.
-pub fn kappa(ticks: f64) -> Option<f64> {
+fn kappa(ticks: f64) -> Option<f64> {
     let k = if ticks < 2.0 {
         return None;
     } else if ticks < 4.0 {
@@ -38,6 +38,7 @@ pub fn kappa(ticks: f64) -> Option<f64> {
 /// What the screen shows at one instant.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SinfldState {
+    pub style: Style,
     /// The picture: whole in classic, κ in smooth; `None` before tick 2
     /// (the cleared page).
     pub picture: Option<f64>,
@@ -75,31 +76,21 @@ impl Timeline {
     }
 
     /// The state at `ticks` (effect ticks, 70.086 a second). From 2,015 on
-    /// this is the state at 2,014.999.
+    /// this is the state at 2,014.999; for NaN, the state at 0.
     pub fn at(&self, ticks: f64, style: Style) -> SinfldState {
-        let t = ticks.min(LAST_INSTANT);
-        match style {
-            Style::Classic => match shown(t.floor() as i64) {
-                Some(k) => SinfldState {
-                    picture: Some(k as f64),
-                    sr: f64::from(self.shots[k].sr),
-                },
-                None => SinfldState {
-                    picture: None,
-                    sr: SR_BEFORE,
-                },
-            },
-            Style::Smooth => match kappa(t) {
-                Some(kappa) => SinfldState {
-                    picture: Some(kappa),
-                    sr: self.lerp(kappa, |s| f64::from(s.sr)),
-                },
-                None => SinfldState {
-                    picture: None,
-                    sr: SR_BEFORE,
-                },
-            },
-        }
+        let t = if ticks.is_nan() {
+            0.0
+        } else {
+            ticks.min(LAST_INSTANT)
+        };
+        let at = match style {
+            Style::Classic => {
+                shown(t.floor() as i64).map(|k| (k as f64, f64::from(self.shots[k].sr)))
+            }
+            Style::Smooth => kappa(t).map(|kappa| (kappa, self.lerp(kappa, |s| f64::from(s.sr)))),
+        };
+        let (picture, sr) = at.map_or((None, SR_BEFORE), |(k, sr)| (Some(k), sr));
+        SinfldState { style, picture, sr }
     }
 
     /// `value` of shots ⌊κ⌋ and ⌊κ⌋ + 1, linear between.
@@ -190,6 +181,7 @@ mod tests {
         assert_eq!(t.at(1839.0, Style::Smooth).sr, 3.0);
         for style in [Style::Classic, Style::Smooth] {
             assert_eq!(t.at(5000.0, style), t.at(2014.999, style), "{style:?}");
+            assert_eq!(t.at(f64::NAN, style), t.at(0.0, style), "{style:?}");
         }
     }
 
@@ -199,6 +191,7 @@ mod tests {
         let frame = Framing::new(320, 240);
         let at = |k: f64| {
             let state = SinfldState {
+                style: Style::Smooth,
                 picture: Some(k),
                 sr: 0.0,
             };
@@ -230,6 +223,7 @@ mod tests {
     fn the_shift_is_anchored_to_the_bottom_edge() {
         let t = Timeline::new();
         let state = SinfldState {
+            style: Style::Smooth,
             picture: Some(10.0),
             sr: 130.0,
         };

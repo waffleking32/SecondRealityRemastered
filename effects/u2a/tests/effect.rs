@@ -2,71 +2,26 @@
 //! as the player and export create it.
 
 use alku::Alku;
-use srr_core::{Effect, Framing, Style, TICK_HZ, Time};
-use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
+use srr_core::{Style, TICK_HZ, Time};
+use srr_gpu::golden::{
+    SHAPES, assert_end_holds, assert_pure_function_of_time, render_effect as render,
+    render_effect_at,
+};
+use srr_gpu::{golden, require_adapter};
 use u2a::U2a;
 
-const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
-
-fn render_at(gpu: &Gpu, effect: &mut dyn Effect<Gpu>, t: Time, w: u32, h: u32) -> Vec<u8> {
-    let frame = Framing::new(w, h);
-    effect.prepare(gpu, &frame);
-    render_to_rgba_samples(gpu, w, h, SAMPLES, |_, target| {
-        effect.render(gpu, target, &t, &frame)
-    })
-}
-
-fn render(gpu: &Gpu, effect: &mut dyn Effect<Gpu>, ticks: f64, w: u32, h: u32) -> Vec<u8> {
-    render_at(gpu, effect, Time::from_ticks(ticks), w, h)
-}
-
-#[test]
-fn the_effect_is_u2a_and_lasts_1552_ticks() {
-    let effect = U2a::new(Style::Smooth);
-    let effect: &dyn Effect<Gpu> = &effect;
-    assert_eq!(effect.name(), "u2a");
-    assert!((effect.duration().ticks() - 1552.0).abs() < 1e-9);
-}
-
-/// Tick 1400 rendered cold equals tick 1400 rendered after other ticks: no
-/// history (vertex buffer growth, uniforms, the decal mesh) carries between
-/// frames.
+/// No history (vertex buffer growth, uniforms, the decal mesh) carries between frames.
 #[test]
 fn rendering_is_a_pure_function_of_time() {
     let Some(gpu) = require_adapter() else { return };
-    for style in Style::ALL {
-        for (w, h) in SHAPES {
-            let mut fresh = U2a::new(style);
-            let direct = render(&gpu, &mut fresh, 1400.0, w, h);
-            let mut used = U2a::new(style);
-            for tick in [0.0, 1100.0, 1300.0] {
-                render(&gpu, &mut used, tick, w, h);
-            }
-            let after = render(&gpu, &mut used, 1400.0, w, h);
-            assert!(
-                direct.chunks(4).any(|p| p[..3] != direct[..3]),
-                "{style:?} {w}x{h}: a flat frame"
-            );
-            assert!(direct == after, "{style:?} {w}x{h}: frames differ");
-        }
-    }
+    assert_pure_function_of_time(&gpu, U2a::new, 1400.0, &[0.0, 1100.0, 1300.0]);
 }
 
-/// From the teardown (1551) the bare landscape holds, through the part's end
-/// and past it.
+/// From the teardown (1551) the bare landscape holds, through the part's end and past it.
 #[test]
 fn after_the_end_the_last_frame_holds() {
     let Some(gpu) = require_adapter() else { return };
-    for style in Style::ALL {
-        for (w, h) in SHAPES {
-            let mut effect = U2a::new(style);
-            let last = render(&gpu, &mut effect, 1551.5, w, h);
-            for t in [1552.0, 3000.0] {
-                let other = render(&gpu, &mut effect, t, w, h);
-                assert!(last == other, "{style:?} {w}x{h} tick {t}: frames differ");
-            }
-        }
-    }
+    assert_end_holds(&gpu, U2a::new, 1551.5, &[1552.0, 3000.0], |_, _, _, _| {});
 }
 
 /// Export determinism over a lead-in (spec §5): the exporter's frame times
@@ -90,7 +45,7 @@ fn two_fresh_effects_render_the_lead_in_identically() {
                     let t = Time {
                         seconds: i as f64 / FPS,
                     };
-                    render_at(&gpu, &mut effect, t, w, h)
+                    render_effect_at(&gpu, &mut effect, t, w, h)
                 })
                 .collect();
             runs.push(frames);
