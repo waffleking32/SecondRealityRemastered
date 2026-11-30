@@ -1,6 +1,10 @@
 //! The deterministic music: `sr-audio`'s player, started and polled by the caller.
 //! Adapted from the port's `bins/secondreality/src/audio.rs` (`load_player`) and
 //! `shell/music.rs` (`MusicStart`, restart table).
+//!
+//! Each part's [`Start`] is derived in §3 of its design document,
+//! `docs/superpowers/specs/2026-11-02-remastered-<part>-design.md`; the tests below hold the
+//! measurements it was fitted to.
 
 use anyhow::{Context, Result};
 use sr_audio::{Player, PlayerOptions, Quality, Song};
@@ -28,7 +32,7 @@ pub struct Start {
     pub fade_from: Option<i64>,
 }
 
-/// PLZPART: MUSIC1 from order 62 (port `music_for_part`), 8 pre-rolled polls (spec).
+/// PLZPART: MUSIC1 from order 62 (port `music_for_part`), 8 pre-rolled polls.
 /// `tick_offset` is set so effect tick 0 matches the port's part frame 0, found by trying
 /// 0..=20 against the port's measured positions: the four ANCHORS admit 9..=12, but the
 /// per-tick CSV (first rows at ticks 10 and 18) leaves exactly 9.
@@ -42,7 +46,7 @@ pub const PLZPART_START: Start = Start {
 };
 
 /// GLENZ: MUSIC1 from order 0 (port `music_for_part("glenz")`), no part pre-roll.
-/// `tick_offset` found by trying 0..=20 against the port's per-tick CSV (spec section 3).
+/// `tick_offset` found by trying 0..=20 against the port's per-tick CSV.
 pub const GLENZ_START: Start = Start {
     song: "MUSIC1",
     order: 0,
@@ -52,10 +56,10 @@ pub const GLENZ_START: Start = Start {
     fade_from: None,
 };
 
-/// TUNNELI: the demo's block-2 music, where TUNNELI's tick 0 is GLENZ's tick 3313 (spec section
-/// 3.1), so MUSIC1 from order 0 with 3,313 silent polls skipped. The port's
-/// `music_for_part("tunneli")` (order 0) is not used: that order is unmeasured and TUNNELI reads
-/// no cue. `tick_offset` was found by search: 0..=20 against the block-2 anchors.
+/// TUNNELI: the demo's block-2 music, where TUNNELI's tick 0 is GLENZ's tick 3313, so MUSIC1 from
+/// order 0 with 3,313 silent polls skipped. The port's `music_for_part("tunneli")` (order 0) is not
+/// used: that order is unmeasured and TUNNELI reads no cue. `tick_offset` was found by search:
+/// 0..=20 against the block-2 anchors.
 pub const TUNNELI_START: Start = Start {
     song: "MUSIC1",
     order: 0,
@@ -82,8 +86,7 @@ pub const PANICEND_START: Start = Start {
 /// TECHNO: MUSIC1 from order 18 (the port's `music_for_part("techno")`). The 255 pre-roll is the
 /// port's 253 entry polls plus its two `extra_polls` on ticks 1 and 2, folded together. It
 /// overflows the player's ring, as the port's does. `tick_offset` was found by search against the
-/// port's per-tick CSV (spec section 3.2). No `skip`: block 2's music is this music shifted by 20
-/// ticks (spec section 3.1).
+/// port's per-tick CSV. No `skip`: block 2's music is this music shifted by 20 ticks.
 pub const TECHNO_START: Start = Start {
     song: "MUSIC1",
     order: 18,
@@ -96,8 +99,8 @@ pub const TECHNO_START: Start = Start {
 /// MINVBALL: MUSIC1 from order 75 (the port's `music_for_part("minvball")`). The 256 pre-roll is
 /// the port's `MUSIC_PRE_ROLL`, fitted to the original's trace (75:61 at the part's tick 0); it
 /// overflows the player's ring, as the port's does. `tick_offset` was found by search against the
-/// port's per-tick CSV (spec section 3.1). No `skip`: the port's block-3 chain starts the part 3
-/// ticks early (A53), so the `--part` alignment is the original's.
+/// port's per-tick CSV. No `skip`: the port's block-3 chain starts the part 3 ticks early, so the
+/// `--part` alignment is the original's.
 pub const MINVBALL_START: Start = Start {
     song: "MUSIC1",
     order: 75,
@@ -110,8 +113,8 @@ pub const MINVBALL_START: Start = Start {
 /// 3DSINFLD: MUSIC1 from order 91 (the port's `music_for_part("3dsinfld")`). The 527 pre-roll is
 /// the port's `coman::MUSIC_PRE_ROLL`: it leaves the published row at 91:63, and the effect's
 /// tick 0 reads 93:0, where `MAIN.C:56`'s gate opens. It overflows the player's ring, as the
-/// port's does. `tick_offset` was found by search against the port's per-tick CSV (spec section
-/// 3.1). No `skip`: block 3 is the `--part` run shifted by 14,615 ticks (spec section 3.1).
+/// port's does. `tick_offset` was found by search against the port's per-tick CSV. No
+/// `skip`: block 3 is the `--part` run shifted by 14,615 ticks.
 pub const SINFLD_START: Start = Start {
     song: "MUSIC1",
     order: 91,
@@ -125,8 +128,8 @@ pub const SINFLD_START: Start = Start {
 /// `MUSIC_PRE_ROLL`. The original's block-3 trace resets `zframe` (the part's `setmframe(0)`) at
 /// boot 2452, at 45:59, the `--part` run's tick 0, and the `--part` run follows the trace within
 /// +-2 ticks. No `skip`: the port's block-3 chain reaches the part 12-13 ticks late against the
-/// music (the full run's seam is +14, a residual A53 does not attribute to the loader), so the
-/// `--part` run is the original's alignment (spec section 3.1). `tick_offset` was found by search.
+/// music (the full run's seam is +14, a residual not due to the loader), so the `--part`
+/// run is the original's alignment. `tick_offset` was found by search.
 pub const LNSZOOM_START: Start = Start {
     song: "MUSIC1",
     order: 45,
@@ -139,7 +142,7 @@ pub const LNSZOOM_START: Start = Start {
 /// DDSTARS: MUSIC0 from order 70, the port's `music_for_part("ddstars")` (`SECOND U`'s restart,
 /// `MAIN/U2.ASM:889-894`). No pre-roll: the port's `MusicStart::for_part("ddstars", None)` starts
 /// the music with frame 0, and `--block U` is identical. `tick_offset` was found by search
-/// against the port's per-tick CSV (spec section 3.1). No `skip` (ruling DS1).
+/// against the port's per-tick CSV. No `skip`: the `--part` and `--block U` runs are identical.
 pub const DDSTARS_START: Start = Start {
     song: "MUSIC0",
     order: 70,
@@ -151,9 +154,9 @@ pub const DDSTARS_START: Start = Start {
 
 /// U2E: MUSIC0 from order 18, the port's `music_for_part("u2e")`. The 10 pre-polls are
 /// `MusicStart::for_part("u2e", Some(418))` (the clock starts at 408). `tick_offset` was found by
-/// search against the port's per-tick CSV (spec section 3.2). No `skip`: this is the demo's own
-/// `SECOND 4` run exactly (`--block 4`); mid-chain runs land 14 ticks later, which ruling U1
-/// accepts.
+/// search against the port's per-tick CSV. No `skip`: this is the demo's own
+/// `SECOND 4` run exactly (`--block 4`); a run from earlier in the chain lands 14 ticks later
+/// against the intro, and from the gate on every variant is the same.
 pub const U2E_START: Start = Start {
     song: "MUSIC0",
     order: 18,
@@ -167,7 +170,7 @@ pub const U2E_START: Start = Start {
 /// frame is boot 404, so four polls are skipped (silent, uncounted). In the port,
 /// `--part alku` and `--block 1` are the same run through effect tick 5551, ALKU's last;
 /// after it the two diverge. `tick_offset` was found by search against the port's per-tick
-/// CSV (spec section 3.1).
+/// CSV.
 pub const ALKU_START: Start = Start {
     song: "MUSIC0",
     order: 0,
@@ -179,9 +182,9 @@ pub const ALKU_START: Start = Start {
 
 /// U2A: block 1's MUSIC0 from order 0 (`music_for_part("u2a")`, `MAIN/U2.ASM:766-786`). U2A's
 /// tick 0 is block-1 boot 5956 and block 1's clock starts at frame 400, so 5,556 polls are skipped
-/// silently (as TUNNELI does, ruling T2). `tick_offset` was found by search against the port's
-/// `--block 1` per-tick CSV (spec section 3.2). The port's `--part u2a` run is not used: its gate
-/// would open at tick 6,586 (ruling UA1).
+/// silently, as TUNNELI's are. `tick_offset` was found by search against the port's
+/// `--block 1` per-tick CSV. The port's `--part u2a` run is not used: its gate
+/// would open at tick 6,586.
 pub const U2A_START: Start = Start {
     song: "MUSIC0",
     order: 0,
@@ -193,7 +196,7 @@ pub const U2A_START: Start = Start {
 
 /// PAM: block 1's MUSIC0 continued from U2A. PAM's tick 0 is block-1 boot 7508 = 400 + 7108,
 /// and block 1's clock first polls on frame 400, so 7,108 polls are skipped silently; 7108 =
-/// U2A's 5556 + its 1,552 ticks, and BEGLOGO's skip is this plus PAM's 377 (ruling PM1). The
+/// U2A's 5556 + its 1,552 ticks, and BEGLOGO's skip is this plus PAM's 377. The
 /// port's `--part pam` entry is not used (its pictures are 4 ticks later). `tick_offset` was
 /// found by search against the `--block 1` per-tick CSV.
 pub const PAM_START: Start = Start {
@@ -207,9 +210,9 @@ pub const PAM_START: Start = Start {
 
 /// MNTSCRL: MUSIC1 from order 42, block 3's `restartmus` row (`MAIN/U2.ASM:856-863`), the port's
 /// `music_for_part("mntscrl")`. The 11 pre-roll is the port's `MUSIC_PRE_ROLL` (boot 419 minus
-/// the clock's 408). `tick_offset` was found by search against the port's per-tick CSV (spec
-/// section 3.2). No `skip`: the `--part` run is the port's `--block 3` run, which matches the
-/// reference's `second3` trace (ruling MS1).
+/// the clock's 408). `tick_offset` was found by search against the port's per-tick CSV. No
+/// `skip`: the `--part` run is the port's `--block 3` run, which matches the reference's
+/// `second3` trace.
 pub const MNTSCRL_START: Start = Start {
     song: "MUSIC1",
     order: 42,
@@ -223,10 +226,10 @@ pub const MNTSCRL_START: Start = Start {
 /// `254` marker at order-list entry 87 sets `zplus` bit 1, which the part's init gate
 /// (`musplus >= 0`) needs. The 268 pre-roll is the port's `MUSIC_PRE_ROLL`: `play_song(86)`
 /// publishes 88:0 on its 269th poll, the part's tick 0; the pre-roll overflows the player's ring,
-/// as TECHNO's does (`Music::opening` handles it). `tick_offset` was found by search against the
-/// port's per-tick CSV (spec section 3.2). No `skip`: the port's fidelity doc pins the `--part`
-/// start to the reference trace, and block 3 is the same music shifted by the gate's wait
-/// (ruling RS1).
+/// as TECHNO's does, so export and live take what is pending before the first poll.
+/// `tick_offset` was found by search against the port's per-tick CSV. No `skip`: the port's
+/// fidelity doc pins the `--part` start to the reference trace, and block 3 is the same music
+/// shifted by the gate's wait.
 pub const RAYSCRL_START: Start = Start {
     song: "MUSIC1",
     order: 86,
@@ -237,7 +240,7 @@ pub const RAYSCRL_START: Start = Start {
 };
 
 /// BEGLOGO: block 1 plays it over PAM's MUSIC0, first polled at frame 400 and not restarted
-/// before GLENZ, so tick 0 (boot 7885) is 7,485 polls in (spec 3.1, ruling BL1); the port's
+/// before GLENZ, so tick 0 (boot 7885) is 7,485 polls in; the port's
 /// `--part beglogo` (block 2, MUSIC1 from 0) is not used. `tick_offset` found by search against
 /// the `--block 1` per-tick CSV.
 pub const BEGLOGO_START: Start = Start {
@@ -251,7 +254,7 @@ pub const BEGLOGO_START: Start = Start {
 
 /// JPLOGO: the port's `music_for_part("jplogo")` and `MUSIC_PRE_ROLL`, fitted to the original's
 /// trace; it overflows the ring, as TECHNO's; no skip, the block-3 chain is 11 ticks later
-/// (spec 3.3, JL1). `tick_offset` found by search against the `--part jplogo` per-tick CSV.
+/// . `tick_offset` found by search against the `--part jplogo` per-tick CSV.
 pub const JPLOGO_START: Start = Start {
     song: "MUSIC1",
     order: 96,
@@ -261,9 +264,9 @@ pub const JPLOGO_START: Start = Start {
     fade_from: None,
 };
 
-/// ENDLOGO: U2E's music continued, its 10 pre-polls plus its 3,899 ticks (blocks 1-4; spec 3.2,
-/// EL1); `--part endlogo` (`SECOND 5`) is not used. `tick_offset` found by search against the
-/// `--block 4` per-tick CSV.
+/// ENDLOGO: U2E's music continued, its 10 pre-polls plus its 3,899 ticks (blocks 1-4); `--part
+/// endlogo` (`SECOND 5`) is not used. `tick_offset` found by search against the `--block 4`
+/// per-tick CSV.
 pub const ENDLOGO_START: Start = Start {
     song: "MUSIC0",
     order: 18,
@@ -274,7 +277,7 @@ pub const ENDLOGO_START: Start = Start {
 };
 
 /// CRED: blocks 1-4 play MUSIC0 on from U2E through ENDLOGO and CRED with no restart, so CRED's
-/// tick 0 is ENDLOGO's 608: `skip` = `ENDLOGO_START.skip` + 608 (spec 3.1, ruling CS1). The port's
+/// tick 0 is ENDLOGO's 608: `skip` = `ENDLOGO_START.skip` + 608. The port's
 /// `--part cred` (MUSIC0@26) is not used. `tick_offset` found by search against the `--block 4`
 /// per-tick CSV: 0..=20 over all 7,623 CRED ticks leaves exactly 1 (0 and 2 each miss 864).
 pub const CRED_START: Start = Start {
@@ -287,7 +290,7 @@ pub const CRED_START: Start = Start {
 };
 
 /// ENDSCRL: CRED's chain continued by its 7,623 ticks. The fade is the demo's exit stage, 64
-/// ticks from the tick after the `%` line (spec 3.2-3.3, rulings CS1, ES1). `tick_offset` found
+/// ticks from the tick after the `%` line. `tick_offset` found
 /// by search against the `--block 4` per-tick CSV: 0..=20 over ticks 0..=23,051 leaves exactly 1
 /// (0 and 2 each miss 2,030).
 pub const ENDSCRL_START: Start = Start {
@@ -335,14 +338,9 @@ impl Music {
             tick_offset: start.tick_offset,
             fade_from: start.fade_from,
         };
-        let mut scratch = [0i16; 4096];
         for _ in 0..start.skip {
             music.player.poll();
-            while music.player.pending_samples() > 0 {
-                if music.player.take_samples(&mut scratch) == 0 {
-                    break;
-                }
-            }
+            music.discard_pending();
         }
         for _ in 0..start.pre_roll {
             music.poll();
@@ -362,15 +360,6 @@ impl Music {
         }
     }
 
-    /// The module's global volume (64 for MUSIC0 until a fade lowers it).
-    pub fn global_volume(&self) -> u8 {
-        self.player.global_volume()
-    }
-
-    pub fn polls(&self) -> u64 {
-        self.polls
-    }
-
     pub fn effect_tick(&self) -> i64 {
         self.polls as i64 - self.tick_offset
     }
@@ -385,11 +374,12 @@ impl Music {
         musplus_from(self.player.zplus(), i32::from(self.player.state().row))
     }
 
-    /// The song's opening samples, as both the export and Live's first callback hear them: drain
-    /// what `new` left pending (the pre-roll's), then poll and drain until `out` holds at least
-    /// `target` samples. Draining first matters when the pre-roll overflows the player's ring
-    /// (TECHNO): polling first would push out one more poll's worth of the oldest samples.
-    /// Stops early on a silent poll.
+    /// The song's opening samples, the reference the export and the live ring are tested against:
+    /// drain what `new` left pending (the pre-roll's), then poll and drain until `out` holds at
+    /// least `target` samples. Draining first matters when the pre-roll overflows the player's ring
+    /// (TECHNO): polling first would push out one more poll's worth of the oldest samples. Stops
+    /// early on a silent poll.
+    #[cfg(test)]
     pub(crate) fn opening(&mut self, out: &mut Vec<i16>, target: usize) {
         self.drain(out);
         while out.len() < target {
@@ -410,8 +400,8 @@ impl Music {
     /// Throws away what is pending: right after [`Music::new`], the pre-roll's samples, so the
     /// next samples are effect tick 0's poll's (spec `2026-11-29-demo-sequence-design.md` §8.1).
     pub fn discard_pending(&mut self) {
-        let mut scratch = Vec::new();
-        self.drain(&mut scratch);
+        let mut scratch = [0i16; 4096];
+        while self.player.pending_samples() > 0 && self.player.take_samples(&mut scratch) > 0 {}
     }
 
     /// Append every pending sample (interleaved stereo) to `out`.
@@ -434,6 +424,56 @@ mod tests {
     const MUSIC0: &[u8] = include_bytes!("../../../assets/MAIN/MUSIC0.S3M");
     const MUSIC1: &[u8] = include_bytes!("../../../assets/MAIN/MUSIC1.S3M");
 
+    /// Polls `start`'s music and checks the published (order, row) at each anchor tick.
+    fn check_positions(module: &[u8], start: &Start, anchors: &[(i64, (u8, u8))]) {
+        let mut m = Music::new(module, start).unwrap();
+        for &(tick, pos) in anchors {
+            while m.effect_tick() < tick {
+                m.poll();
+            }
+            assert_eq!(m.position(), pos, "at effect tick {tick}");
+        }
+    }
+
+    /// A long pre-roll fills the player's ring: the oldest samples are dropped, as in the port.
+    #[test]
+    fn long_pre_rolls_fill_the_ring() {
+        for start in [
+            MINVBALL_START,
+            SINFLD_START,
+            LNSZOOM_START,
+            RAYSCRL_START,
+            JPLOGO_START,
+        ] {
+            let mut m = Music::new(MUSIC1, &start).unwrap();
+            let mut s = Vec::new();
+            m.drain(&mut s);
+            assert_eq!(s.len(), m.player.ring_capacity(), "order {}", start.order);
+        }
+    }
+
+    /// Skipped polls leave nothing pending and do not count as effect ticks.
+    #[test]
+    fn skips_are_silent_and_uncounted() {
+        for (module, start) in [
+            (MUSIC1, TUNNELI_START),
+            (MUSIC0, ALKU_START),
+            (MUSIC0, U2A_START),
+            (MUSIC0, PAM_START),
+        ] {
+            let mut m = Music::new(module, &start).unwrap();
+            assert_eq!(m.polls, 0, "skip {}", start.skip);
+            let mut out = Vec::new();
+            m.drain(&mut out);
+            assert!(
+                out.is_empty(),
+                "skip {}: {} samples leaked",
+                start.skip,
+                out.len()
+            );
+        }
+    }
+
     // The port's `--part plzpart --headless --positions` run (measured 2026-11-01) publishes
     // these positions at these part ticks; the remaster's effect tick must line up with them.
     const ANCHORS: [(i64, (u8, u8)); 4] = [
@@ -445,25 +485,17 @@ mod tests {
 
     #[test]
     fn effect_ticks_publish_the_ports_positions() {
-        let mut m = Music::new(MUSIC1, &PLZPART_START).unwrap();
-        for (tick, pos) in ANCHORS {
-            while m.effect_tick() < tick {
-                m.poll();
-            }
-            assert_eq!(m.position(), pos, "at effect tick {tick}");
-        }
+        check_positions(MUSIC1, &PLZPART_START, &ANCHORS);
     }
 
     // The port's per-tick CSV: (0,0) through tick 9, (62,1) first at 10, (62,2) first at 18.
     #[test]
     fn the_first_rows_start_on_the_ports_ticks() {
-        let mut m = Music::new(MUSIC1, &PLZPART_START).unwrap();
-        for (tick, pos) in [(9, (0, 0)), (10, (62, 1)), (17, (62, 1)), (18, (62, 2))] {
-            while m.effect_tick() < tick {
-                m.poll();
-            }
-            assert_eq!(m.position(), pos, "at effect tick {tick}");
-        }
+        check_positions(
+            MUSIC1,
+            &PLZPART_START,
+            &[(9, (0, 0)), (10, (62, 1)), (17, (62, 1)), (18, (62, 2))],
+        );
     }
 
     #[test]
@@ -496,13 +528,7 @@ mod tests {
 
     #[test]
     fn glenz_effect_ticks_publish_the_ports_positions() {
-        let mut m = Music::new(MUSIC1, &GLENZ_START).unwrap();
-        for (tick, pos) in GLENZ_ANCHORS {
-            while m.effect_tick() < tick {
-                m.poll();
-            }
-            assert_eq!(m.position(), pos, "at effect tick {tick}");
-        }
+        check_positions(MUSIC1, &GLENZ_START, &GLENZ_ANCHORS);
     }
 
     #[test]
@@ -544,22 +570,7 @@ mod tests {
 
     #[test]
     fn tunneli_effect_ticks_publish_the_demos_positions() {
-        let mut m = Music::new(MUSIC1, &TUNNELI_START).unwrap();
-        for (tick, pos) in TUNNELI_ANCHORS {
-            while m.effect_tick() < tick {
-                m.poll();
-            }
-            assert_eq!(m.position(), pos, "at effect tick {tick}");
-        }
-    }
-
-    #[test]
-    fn the_skip_is_silent_and_uncounted() {
-        let mut m = Music::new(MUSIC1, &TUNNELI_START).unwrap();
-        assert_eq!(m.polls(), 0);
-        let mut out = Vec::new();
-        m.drain(&mut out);
-        assert!(out.is_empty(), "skipped samples leaked: {}", out.len());
+        check_positions(MUSIC1, &TUNNELI_START, &TUNNELI_ANCHORS);
     }
 
     // One enhanced poll yields about 1,370 i16, so compare three whole polls' drains, exactly.
@@ -615,7 +626,7 @@ mod tests {
     #[test]
     fn panicend_publishes_the_demos_positions_and_the_cue_ends_on_tick_451() {
         let mut m = Music::new(MUSIC1, &PANICEND_START).unwrap();
-        assert_eq!(m.polls(), 0);
+        assert_eq!(m.polls, 0);
         let mut out = Vec::new();
         m.drain(&mut out);
         assert!(out.is_empty(), "skipped samples leaked: {}", out.len());
@@ -698,13 +709,7 @@ mod tests {
 
     #[test]
     fn techno_effect_ticks_publish_the_ports_positions() {
-        let mut m = Music::new(MUSIC1, &TECHNO_START).unwrap();
-        for (tick, pos) in TECHNO_ANCHORS {
-            while m.effect_tick() < tick {
-                m.poll();
-            }
-            assert_eq!(m.position(), pos, "at effect tick {tick}");
-        }
+        check_positions(MUSIC1, &TECHNO_START, &TECHNO_ANCHORS);
     }
 
     #[test]
@@ -731,7 +736,7 @@ mod tests {
     }
 
     // The first ticks of rows with row & 7 == 7 between the second gate and the troll: the wipe
-    // beats and the bars' BEATS (spec sections 4.4, 4.5).
+    // beats and the bars' BEATS (TECHNO's spec, §4.4 and §4.5).
     #[test]
     fn the_beats_are_the_rows_ending_in_seven() {
         let mut m = Music::new(MUSIC1, &TECHNO_START).unwrap();
@@ -814,13 +819,7 @@ mod tests {
 
     #[test]
     fn minvball_effect_ticks_publish_the_ports_positions() {
-        let mut m = Music::new(MUSIC1, &MINVBALL_START).unwrap();
-        for (tick, pos) in MINVBALL_ANCHORS {
-            while m.effect_tick() < tick {
-                m.poll();
-            }
-            assert_eq!(m.position(), pos, "at effect tick {tick}");
-        }
+        check_positions(MUSIC1, &MINVBALL_START, &MINVBALL_ANCHORS);
     }
 
     #[test]
@@ -844,14 +843,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_minvball_pre_roll_fills_the_ring() {
-        let mut m = Music::new(MUSIC1, &MINVBALL_START).unwrap();
-        let mut s = Vec::new();
-        m.drain(&mut s);
-        assert_eq!(s.len(), m.player.ring_capacity());
-    }
-
     // The port's `--part 3dsinfld --headless --positions` run (measured 2026-11-02): the published
     // position at these effect ticks. Each pair is the last tick of a row, then the first of the next.
     const SINFLD_ANCHORS: [(i64, (u8, u8)); 14] = [
@@ -873,13 +864,7 @@ mod tests {
 
     #[test]
     fn sinfld_effect_ticks_publish_the_ports_positions() {
-        let mut m = Music::new(MUSIC1, &SINFLD_START).unwrap();
-        for (tick, pos) in SINFLD_ANCHORS {
-            while m.effect_tick() < tick {
-                m.poll();
-            }
-            assert_eq!(m.position(), pos, "at effect tick {tick}");
-        }
+        check_positions(MUSIC1, &SINFLD_START, &SINFLD_ANCHORS);
     }
 
     #[test]
@@ -907,14 +892,6 @@ mod tests {
         assert_eq!(m.musplus(), -7); // tick 2013: 96:57; the render at 2014 breaks
     }
 
-    #[test]
-    fn the_sinfld_pre_roll_fills_the_ring() {
-        let mut m = Music::new(MUSIC1, &SINFLD_START).unwrap();
-        let mut s = Vec::new();
-        m.drain(&mut s);
-        assert_eq!(s.len(), m.player.ring_capacity());
-    }
-
     // The port's `--part ddstars --headless --positions` run (measured 2026-11-02; `--block U` is
     // identical): the published position at these effect ticks. Each pair is the last tick of a
     // row, then the first of the next.
@@ -933,13 +910,7 @@ mod tests {
 
     #[test]
     fn ddstars_effect_ticks_publish_the_ports_positions() {
-        let mut m = Music::new(MUSIC0, &DDSTARS_START).unwrap();
-        for (tick, pos) in DDSTARS_ANCHORS {
-            while m.effect_tick() < tick {
-                m.poll();
-            }
-            assert_eq!(m.position(), pos, "at effect tick {tick}");
-        }
+        check_positions(MUSIC0, &DDSTARS_START, &DDSTARS_ANCHORS);
     }
 
     #[test]
@@ -971,13 +942,7 @@ mod tests {
 
     #[test]
     fn lnszoom_effect_ticks_publish_the_ports_positions() {
-        let mut m = Music::new(MUSIC1, &LNSZOOM_START).unwrap();
-        for (tick, pos) in LNSZOOM_ANCHORS {
-            while m.effect_tick() < tick {
-                m.poll();
-            }
-            assert_eq!(m.position(), pos, "at effect tick {tick}");
-        }
+        check_positions(MUSIC1, &LNSZOOM_START, &LNSZOOM_ANCHORS);
     }
 
     #[test]
@@ -1006,14 +971,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_lnszoom_pre_roll_overflows_the_ring() {
-        let mut m = Music::new(MUSIC1, &LNSZOOM_START).unwrap();
-        let mut out = Vec::new();
-        m.drain(&mut out);
-        assert_eq!(out.len(), m.player.ring_capacity());
-    }
-
     // The port's `--part u2e --headless --positions` run (measured 2026-11-02), boot - 418: the
     // published position at these effect ticks; each pair is the last tick of a row, then the
     // first of the next.
@@ -1035,13 +992,7 @@ mod tests {
 
     #[test]
     fn u2e_effect_ticks_publish_the_ports_positions() {
-        let mut m = Music::new(MUSIC0, &U2E_START).unwrap();
-        for (tick, pos) in U2E_ANCHORS {
-            while m.effect_tick() < tick {
-                m.poll();
-            }
-            assert_eq!(m.position(), pos, "at effect tick {tick}");
-        }
+        check_positions(MUSIC0, &U2E_START, &U2E_ANCHORS);
     }
 
     #[test]
@@ -1080,22 +1031,7 @@ mod tests {
 
     #[test]
     fn alku_effect_ticks_publish_the_ports_positions() {
-        let mut m = Music::new(MUSIC0, &ALKU_START).unwrap();
-        for (tick, pos) in ALKU_ANCHORS {
-            while m.effect_tick() < tick {
-                m.poll();
-            }
-            assert_eq!(m.position(), pos, "at effect tick {tick}");
-        }
-    }
-
-    #[test]
-    fn alkus_skip_is_silent() {
-        let mut m = Music::new(MUSIC0, &ALKU_START).unwrap();
-        assert_eq!(m.polls(), 0);
-        let mut out = Vec::new();
-        m.drain(&mut out);
-        assert!(out.is_empty(), "skipped samples leaked: {}", out.len());
+        check_positions(MUSIC0, &ALKU_START, &ALKU_ANCHORS);
     }
 
     // The port's `--block 1 --headless --positions` run (measured 2026-11-02), boot - 5956: the
@@ -1117,13 +1053,7 @@ mod tests {
 
     #[test]
     fn u2a_effect_ticks_publish_the_demos_positions() {
-        let mut m = Music::new(MUSIC0, &U2A_START).unwrap();
-        for (tick, pos) in U2A_ANCHORS {
-            while m.effect_tick() < tick {
-                m.poll();
-            }
-            assert_eq!(m.position(), pos, "at effect tick {tick}");
-        }
+        check_positions(MUSIC0, &U2A_START, &U2A_ANCHORS);
     }
 
     #[test]
@@ -1139,20 +1069,6 @@ mod tests {
             m.poll();
         }
         assert_eq!(m.position(), (11, 47));
-    }
-
-    #[test]
-    fn the_u2a_skip_is_silent() {
-        let mut m = Music::new(MUSIC0, &U2A_START).unwrap();
-        assert_eq!(m.polls(), 0);
-        let mut out = Vec::new();
-        m.drain(&mut out);
-        assert!(out.is_empty());
-    }
-
-    #[test]
-    fn u2a_continues_alkus_music() {
-        assert_eq!(U2A_START.skip, ALKU_START.skip + 5552);
     }
 
     // The port's `--part mntscrl --headless --positions` run (measured 2026-11-02): the published
@@ -1172,13 +1088,7 @@ mod tests {
 
     #[test]
     fn mntscrl_effect_ticks_publish_the_ports_positions() {
-        let mut m = Music::new(MUSIC1, &MNTSCRL_START).unwrap();
-        for (tick, pos) in MNTSCRL_ANCHORS {
-            while m.effect_tick() < tick {
-                m.poll();
-            }
-            assert_eq!(m.position(), pos, "at effect tick {tick}");
-        }
+        check_positions(MUSIC1, &MNTSCRL_START, &MNTSCRL_ANCHORS);
     }
 
     #[test]
@@ -1218,13 +1128,7 @@ mod tests {
 
     #[test]
     fn rayscrl_effect_ticks_publish_the_ports_positions() {
-        let mut m = Music::new(MUSIC1, &RAYSCRL_START).unwrap();
-        for (tick, pos) in RAYSCRL_ANCHORS {
-            while m.effect_tick() < tick {
-                m.poll();
-            }
-            assert_eq!(m.position(), pos, "at effect tick {tick}");
-        }
+        check_positions(MUSIC1, &RAYSCRL_START, &RAYSCRL_ANCHORS);
     }
 
     #[test]
@@ -1255,14 +1159,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_rayscrl_pre_roll_fills_the_ring() {
-        let mut m = Music::new(MUSIC1, &RAYSCRL_START).unwrap();
-        let mut s = Vec::new();
-        m.drain(&mut s);
-        assert_eq!(s.len(), m.player.ring_capacity());
-    }
-
     // `--block 1 --headless --positions` run (measured 2026-11-02): PAM tick = boot - 7508.
     const PAM_ANCHORS: [(i64, (u8, u8)); 12] = [
         (0, (12, 42)),
@@ -1281,7 +1177,7 @@ mod tests {
 
     #[test]
     fn pam_effect_ticks_publish_the_demos_positions() {
-        check_logo(MUSIC0, &PAM_START, &PAM_ANCHORS);
+        check_positions(MUSIC0, &PAM_START, &PAM_ANCHORS);
     }
 
     #[test]
@@ -1299,21 +1195,14 @@ mod tests {
         assert_eq!(m.position(), (13, 1));
     }
 
-    #[test]
-    fn the_pam_skip_is_silent() {
-        let mut m = Music::new(MUSIC0, &PAM_START).unwrap();
-        assert_eq!(m.polls(), 0);
-        let mut out = Vec::new();
-        m.drain(&mut out);
-        assert!(out.is_empty());
-    }
-
-    /// Block 1's skips chain with no gap and no overlap: U2A 5556 + its 1552 ticks = PAM 7108,
-    /// and PAM 7108 + its 377 ticks = BEGLOGO 7485.
+    /// Block 1's skips chain with no gap and no overlap: ALKU 4 + its 5552 ticks = U2A 5556,
+    /// U2A 5556 + its 1552 ticks = PAM 7108, and PAM 7108 + its 377 ticks = BEGLOGO 7485.
     #[test]
     fn block_ones_skips_chain() {
+        const ALKU_TICKS: u32 = 5552;
         const U2A_TICKS: u32 = 1552;
         const PAM_TICKS: u32 = 377;
+        assert_eq!(U2A_START.skip, ALKU_START.skip + ALKU_TICKS);
         assert_eq!(PAM_START.skip, U2A_START.skip + U2A_TICKS);
         assert_eq!(BEGLOGO_START.skip, PAM_START.skip + PAM_TICKS);
         assert_eq!(PAM_START.tick_offset, U2A_START.tick_offset);
@@ -1362,29 +1251,19 @@ mod tests {
         (607, (26, 56)),
     ];
 
-    fn check_logo(module: &[u8], start: &Start, anchors: &[(i64, (u8, u8))]) {
-        let mut m = Music::new(module, start).unwrap();
-        for &(tick, pos) in anchors {
-            while m.effect_tick() < tick {
-                m.poll();
-            }
-            assert_eq!(m.position(), pos, "at effect tick {tick}");
-        }
-    }
-
     #[test]
     fn beglogo_ticks_publish_block_ones_positions() {
-        check_logo(MUSIC0, &BEGLOGO_START, &BEGLOGO_ANCHORS);
+        check_positions(MUSIC0, &BEGLOGO_START, &BEGLOGO_ANCHORS);
     }
 
     #[test]
     fn jplogo_ticks_publish_the_ports_positions() {
-        check_logo(MUSIC1, &JPLOGO_START, &JPLOGO_ANCHORS);
+        check_positions(MUSIC1, &JPLOGO_START, &JPLOGO_ANCHORS);
     }
 
     #[test]
     fn endlogo_ticks_publish_block_fours_positions() {
-        check_logo(MUSIC0, &ENDLOGO_START, &ENDLOGO_ANCHORS);
+        check_positions(MUSIC0, &ENDLOGO_START, &ENDLOGO_ANCHORS);
     }
 
     #[test]
@@ -1408,14 +1287,6 @@ mod tests {
         assert_eq!(m.musplus(), 3);
         m.poll();
         assert_eq!(m.musplus(), 4); // tick 76; doit's first tick is 85
-    }
-
-    #[test]
-    fn the_jplogo_pre_roll_fills_the_ring() {
-        let mut m = Music::new(MUSIC1, &JPLOGO_START).unwrap();
-        let mut s = Vec::new();
-        m.drain(&mut s);
-        assert_eq!(s.len(), m.player.ring_capacity());
     }
 
     // `--block 4` positions (measured 2026-11-02): CRED tick = boot - 4925, ENDSCRL tick =
@@ -1453,7 +1324,7 @@ mod tests {
 
     #[test]
     fn cred_ticks_publish_block_fours_positions() {
-        check_logo(MUSIC0, &CRED_START, &CRED_ANCHORS);
+        check_positions(MUSIC0, &CRED_START, &CRED_ANCHORS);
     }
 
     /// Block 4's skips chain: ENDLOGO's 608 ticks, then CRED's 7,623, on one tick numbering.
@@ -1473,11 +1344,15 @@ mod tests {
             while m.effect_tick() < tick {
                 m.poll();
                 match m.effect_tick() {
-                    t if t < 22968 => assert_eq!(m.global_volume(), 64, "tick {t}"),
+                    t if t < 22968 => assert_eq!(m.player.global_volume(), 64, "tick {t}"),
                     t if t < 23032 => {
-                        assert_eq!(m.global_volume(), (64 - (t - 22967)) as u8, "tick {t}")
+                        assert_eq!(
+                            m.player.global_volume(),
+                            (64 - (t - 22967)) as u8,
+                            "tick {t}"
+                        )
                     }
-                    t => assert_eq!(m.global_volume(), 0, "tick {t}"),
+                    t => assert_eq!(m.player.global_volume(), 0, "tick {t}"),
                 }
             }
             assert_eq!(m.position(), pos, "at effect tick {tick}");

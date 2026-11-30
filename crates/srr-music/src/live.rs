@@ -223,8 +223,8 @@ impl Audio {
 }
 
 /// Songs played back to back: each for its number of stereo frames (the last may have none: it
-/// plays on), from its own sample 0, exactly as [`crate::wav::render_runs`] writes them. With one
-/// song and no limit it is that song's [`Music::opening`] and then a poll at a time.
+/// plays on), from its own sample 0, exactly as [`crate::wav::render_runs`] writes them: what
+/// `Music::new` left pending first, then a poll at a time.
 pub struct Playlist {
     runs: VecDeque<PlaylistRun>,
     buf: Vec<i16>,
@@ -276,7 +276,7 @@ impl Playlist {
                     return false;
                 }
             } else {
-                // `Music::opening`'s order: what `new` left pending first.
+                // What `new` left pending comes first.
                 run.opened = true;
                 run.music.drain(&mut self.buf);
             }
@@ -291,7 +291,7 @@ impl Playlist {
 }
 
 /// The ring's first contents, the samples the first callback plays: the export's opening
-/// (drain-then-poll, [`Music::opening`]), so live and `render_wav` start on the same sample.
+/// (drain, then poll), so live and `render_wav` start on the same sample.
 fn primed_ring(music: &mut Playlist) -> VecDeque<i16> {
     let mut primed = VecDeque::new();
     music.fill(&mut primed, MIN_TARGET_SAMPLES, &AtomicBool::new(false));
@@ -399,6 +399,16 @@ mod tests {
         assert!(live.time() > a);
     }
 
+    fn wav_samples(path: &std::path::Path) -> Vec<i16> {
+        let bytes = std::fs::read(path).unwrap();
+        bytes[44..]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&b| i16::from_le_bytes(b))
+            .collect()
+    }
+
     // Live's first samples are the export's: the pre-rolled samples are drained before the first
     // poll (drain-then-poll), so a pre-roll that overflows the ring (TECHNO) loses nothing more.
     #[test]
@@ -412,13 +422,7 @@ mod tests {
             let path = dir.join(format!("{name}.wav"));
             let seconds = primed.len() as f64 / 2.0 / f64::from(SAMPLE_RATE) + 0.01;
             render_wav(MUSIC1, &start, seconds, &path).unwrap();
-            let bytes = std::fs::read(&path).unwrap();
-            let wav: Vec<i16> = bytes[44..]
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|&b| i16::from_le_bytes(b))
-                .collect();
+            let wav = wav_samples(&path);
             assert!(wav.len() >= primed.len());
             assert!(
                 primed == wav[..primed.len()],
@@ -428,19 +432,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    fn wav_samples(path: &std::path::Path) -> Vec<i16> {
-        let bytes = std::fs::read(path).unwrap();
-        bytes[44..]
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|&b| i16::from_le_bytes(b))
-            .collect()
-    }
-
     /// The live stream of a playlist is `render_runs`'s WAV, sample for sample, filled in the
     /// ring-sized pieces the audio thread asks for; a one-song playlist with no limit is the
-    /// song's own `render_wav` (what `Live::start` played before playlists).
+    /// song's own `render_wav`, which `Live::start` plays.
     #[test]
     fn a_playlist_plays_the_runs_as_render_runs_writes_them() {
         use crate::wav::{Run, render_runs};
