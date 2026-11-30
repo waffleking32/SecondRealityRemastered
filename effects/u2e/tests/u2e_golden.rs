@@ -12,6 +12,8 @@ use u2e::pass::{ORIGINAL_GRID, U2ePass, view_transform};
 use u2e::reference;
 use u2e::scene::palette;
 use u2e::timeline::{Timeline, U2eState};
+use visu::mesh::Vertex;
+use visu::reference::CLEAR;
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 
@@ -34,7 +36,7 @@ fn draw(
     gpu: &Gpu,
     pass: &mut U2ePass,
     state: &U2eState,
-    mesh: &[mesh::Vertex],
+    mesh: &[Vertex],
     w: u32,
     h: u32,
     xform: [f32; 4],
@@ -77,7 +79,7 @@ fn index_palette() -> [[u8; 3]; 256] {
 /// The index an [`index_palette`] pixel shows.
 fn index_of(p: &[u8], inverse: &[u8; 256]) -> u8 {
     if p[2] < 128 {
-        return reference::CLEAR;
+        return CLEAR;
     }
     let (lo, hi) = (inverse[usize::from(p[0])], inverse[usize::from(p[1])]);
     (hi << 6) | lo
@@ -108,10 +110,10 @@ fn shares(gpu: &Gpu, pass: &mut U2ePass, tl: &Timeline) -> Vec<Share> {
             assert_eq!(state.s, f64::from(s));
             let mesh = mesh::build(tl, &state, Set::Stream);
             let rgba = draw(gpu, pass, &state, &mesh, 320, 150, ORIGINAL_GRID);
-            pass.upload_palette(gpu, &index_palette());
+            pass.set_palette(&index_palette());
             let indices = draw(gpu, pass, &state, &mesh, 320, 150, ORIGINAL_GRID);
-            pass.upload_palette(gpu, &pal);
-            let page = reference::frame(tl.scene(), tl.extended(), s);
+            pass.set_palette(&pal);
+            let page = reference::frame(tl.scene(), tl.replay(), s);
             let (mut colour, mut index) = (0, 0);
             for row in 0..150 {
                 for x in 0..320 {

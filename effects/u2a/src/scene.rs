@@ -101,6 +101,10 @@ mod tests {
             [&b"\"s01\""[..], &b"\"Sippi\""[..], &b"\"moottori\""[..]]
         );
         assert_eq!(scene.master.city, 0, "U2A's city hacks never run");
+        // No object has an overlapping coplanar pair: every face layer is 0.
+        for object in &scene.objects {
+            assert_eq!(visu::coplanar::pairs(object), []);
+        }
 
         let frames = &scene.animation.frames;
         assert_eq!(frames.len(), 522);

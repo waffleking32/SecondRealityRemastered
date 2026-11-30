@@ -3,11 +3,11 @@
 //! (`secondreality --part u2e --headless --no-audio --dump-frames <698+2s>`).
 
 use sha2::{Digest, Sha256};
-use u2e::extended::Extended;
 use u2e::reference;
-use u2e::replay::Replay;
-use u2e::scene::{Scene, load};
+use u2e::scene::load;
 use u2e::timeline::fade_dac;
+use visu::replay::Replay;
+use visu::scene::Scene;
 
 fn sha(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
@@ -16,10 +16,10 @@ fn sha(bytes: &[u8]) -> String {
         .collect()
 }
 
-fn build() -> (Scene, Extended) {
+fn build() -> (Scene, Replay) {
     let scene = load().unwrap();
-    let extended = Extended::new(&Replay::new(&scene));
-    (scene, extended)
+    let replay = Replay::new(&scene);
+    (scene, replay)
 }
 
 /// Spec §5's state table: state s shows at boot 698 + 2s.
@@ -64,10 +64,10 @@ const STATES: [(u32, &str); 9] = [
 
 #[test]
 fn the_reference_matches_the_ports_frames() {
-    let (scene, ext) = build();
+    let (scene, replay) = build();
     let mut failed = Vec::new();
     for (s, expected) in STATES {
-        let page = reference::frame(&scene, &ext, s);
+        let page = reference::frame(&scene, &replay, s);
         assert_eq!(page.len(), 64_000);
         let got = sha(&page);
         if got != expected {
@@ -86,17 +86,17 @@ fn the_reference_matches_the_ports_frames() {
 /// `--dump-frames 2758`, is this one.
 #[test]
 fn the_name_hack_shows_in_the_ports_frame() {
-    let (scene, ext) = build();
+    let (scene, replay) = build();
     assert_eq!(
-        sha(&reference::frame(&scene, &ext, 1_030)),
+        sha(&reference::frame(&scene, &replay, 1_030)),
         "5dcd0b55773d22e51bf33741992774e585ccfe881d8841fc0df01db27be05626"
     );
 }
 
 #[test]
 fn the_fade_matches_the_ports_rgb() {
-    let (scene, ext) = build();
-    let page = reference::frame(&scene, &ext, 1_801);
+    let (scene, replay) = build();
+    let page = reference::frame(&scene, &replay, 1_801);
     for (n, expected) in [
         (
             0,
@@ -111,7 +111,7 @@ fn the_fade_matches_the_ports_rgb() {
             "20f3d62fced3ac8938933a1f3aca1dbe92b058808f88bdea2937ce5d788f9df8",
         ),
     ] {
-        let rgb = reference::rgb(&page, &fade_dac(n));
+        let rgb = visu::reference::rgb(&page, &fade_dac(n));
         assert_eq!(rgb.len(), 192_000);
         assert_eq!(sha(&rgb), expected, "fade step {n}");
     }

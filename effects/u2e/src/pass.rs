@@ -19,12 +19,13 @@
 
 use srr_core::{Framing, StripLayout, Style};
 use srr_gpu::{COLOR_FORMAT, DEPTH_FORMAT, Gpu, SAMPLES, Target, srgb};
+use visu::mesh::Vertex;
 pub use visu::objects::{ORIGINAL_GRID, view_transform};
 use visu::objects::{ObjectPass, ObjectUniforms};
 use visu::poses::CameraPose;
+use visu::reference::CLEAR;
 
-use crate::fixed;
-use crate::mesh::Vertex;
+use crate::replay::FOV;
 use crate::timeline::{Phase, U2eState, fade_dac_of};
 
 /// The uniform block: xform, proj, misc, size, the camera's three rows and
@@ -58,7 +59,7 @@ pub struct U2ePass {
     /// Indexed by `samples > 1`: for a 1-sample target and a [`SAMPLES`] one.
     world: [wgpu::RenderPipeline; 2],
     objects: ObjectPass,
-    /// The palette [`U2ePass::upload_palette`] last set; classic draws it
+    /// The palette [`U2ePass::set_palette`] last set; classic draws it
     /// through the fade's DAC, smooth's ramps read it.
     palette: [[u8; 3]; 256],
 }
@@ -160,8 +161,10 @@ impl U2ePass {
     }
 
     /// Replaces the palette the objects read (6-bit entries); [`U2ePass::new`]
-    /// takes the main palette. Classic shows it through the fade's DAC.
-    pub fn upload_palette(&mut self, _gpu: &Gpu, palette: &[[u8; 3]; 256]) {
+    /// takes the main palette. Classic shows it through the fade's DAC. For
+    /// tests (an index palette names each pixel's entry).
+    #[doc(hidden)]
+    pub fn set_palette(&mut self, palette: &[[u8; 3]; 256]) {
         self.palette = *palette;
     }
 
@@ -182,7 +185,7 @@ impl U2ePass {
         mesh: &[Vertex],
         xform: [f32; 4],
     ) {
-        let projection = fixed::projection();
+        let projection = visu::fixed::projection(FOV);
         let objects = ObjectUniforms::new(xform, &projection, 4.0 * state.fade);
         let [cam0, cam1, cam2] = camera_rows(&state.camera);
         let params: [[f32; 4]; 8] = [
@@ -305,7 +308,7 @@ fn camera_rows(camera: &CameraPose) -> [[f32; 4]; 3] {
 /// The page clear, index 255, through classic's DAC over `palette` at fade
 /// step `fade`, in linear light.
 fn void_colour(palette: &[[u8; 3]; 256], fade: f32) -> wgpu::Color {
-    let entry = fade_dac_of(palette, fade as u32)[usize::from(crate::reference::CLEAR)];
+    let entry = fade_dac_of(palette, fade as u32)[usize::from(CLEAR)];
     let c = |v: u8| f64::from(srgb::decode(f32::from(v) / 63.0));
     wgpu::Color {
         r: c(entry[0]),
@@ -318,12 +321,6 @@ fn void_colour(palette: &[[u8; 3]; 256], fade: f32) -> wgpu::Color {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_shader_projects_with_the_originals_multipliers() {
-        let p = fixed::projection();
-        assert_eq!((p.mul_x, p.mul_y, p.add_x, p.add_y), (446, 391, 159, 99));
-    }
 
     /// Smooth's intro stands in the frame's strip layout: the target's own
     /// transform in landscape, 4:3 and square frames and in classic; the

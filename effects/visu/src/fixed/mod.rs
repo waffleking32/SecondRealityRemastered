@@ -9,7 +9,7 @@
 //!
 //! Adapted from the port's `bins/secondreality/src/parts/visu/mod.rs`
 //! (`Driver::draw_instance`, `F_DEFAULT`); the maths is [`math`], the face
-//! decisions [`light`] and the order [`order`].
+//! decisions [`mod@light`] and the order [`order`].
 
 pub mod light;
 pub mod math;

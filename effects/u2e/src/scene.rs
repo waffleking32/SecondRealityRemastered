@@ -7,7 +7,7 @@
 
 use anyhow::Result;
 use sr_assets::visu::read_master;
-pub use visu::scene::{InstanceInfo, NO_OBJECT, Scene, file};
+use visu::scene::{Scene, file};
 
 macro_rules! scene_file {
     ($name:literal) => {
@@ -97,6 +97,7 @@ pub fn palette() -> [[u8; 3]; 256] {
 mod tests {
     use super::*;
     use sha2::{Digest, Sha256};
+    use visu::scene::NO_OBJECT;
 
     fn sha(bytes: &[u8]) -> String {
         Sha256::digest(bytes)

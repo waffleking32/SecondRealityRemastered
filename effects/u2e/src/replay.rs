@@ -1,7 +1,4 @@
-//! U2E's replay: [`visu::replay`], whose field of vision is [`FOV`] at every
-//! state.
-
-pub use visu::replay::{Mat, Replay};
+//! U2E's field of vision, and the facts of its replay ([`visu::replay`]).
 
 /// U2E's field of vision, `0x1c` (`<< 8`) in every drawable frame
 /// (`U2E.C:397`).
@@ -10,13 +7,14 @@ pub const FOV: u8 = 0x1c;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rotation::{angle_between, from_quat, gram_schmidt, mat3, slerp, to_quat};
+    use visu::poses::camera_at;
+    use visu::replay::{Mat, Replay};
+    use visu::rotation::{angle_between, from_quat, gram_schmidt, mat3, slerp, to_quat};
 
     fn replay() -> Replay {
         Replay::new(&crate::scene::load().unwrap())
     }
 
-    /// The assertion `Replay::new` made before the move to `visu`.
     #[test]
     fn u2es_field_of_vision_is_constant() {
         let r = replay();
@@ -37,17 +35,6 @@ mod tests {
         assert_ne!(r.cam[1_801], Mat::default());
     }
 
-    /// The camera's world position `p = -Rᵀ·t` at state `n`.
-    fn position(cam: &Mat) -> [f64; 3] {
-        let r = mat3(cam);
-        let t = [cam.x as f64, cam.y as f64, cam.z as f64];
-        let mut p = [0.0; 3];
-        for (j, pj) in p.iter_mut().enumerate() {
-            *pj = -(0..3).map(|i| r[i * 3 + j] * t[i]).sum::<f64>();
-        }
-        p
-    }
-
     #[test]
     fn the_replay_has_1801_states_and_a_smooth_camera() {
         let r = replay();
@@ -56,7 +43,7 @@ mod tests {
         let mut worst = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
         for n in 1..1_801 {
             let (a, b) = (&r.cam[n], &r.cam[n + 1]);
-            let (pa, pb) = (position(a), position(b));
+            let (pa, pb) = (camera_at(&r, n as f64).p, camera_at(&r, (n + 1) as f64).p);
             let step = (0..3).map(|i| (pb[i] - pa[i]).powi(2)).sum::<f64>().sqrt();
             let (ra, rb) = (gram_schmidt(mat3(a)), gram_schmidt(mat3(b)));
             let forward = (0..3).map(|i| ra[6 + i] * rb[6 + i]).sum::<f64>();
@@ -87,10 +74,10 @@ mod tests {
         assert!(worst.2 <= 4.5, "{worst:?}");
         assert!(worst.3 <= 1e-3, "{worst:?}");
 
-        let z1 = position(&r.cam[1])[2];
+        let z1 = camera_at(&r, 1.0).p[2];
         assert!((z1 - 1_250.0).abs() <= 50.0, "z at state 1 is {z1}");
         let (at, zmin) = (1..=1_801)
-            .map(|n| (n, position(&r.cam[n])[2]))
+            .map(|n| (n, camera_at(&r, n as f64).p[2]))
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .unwrap();
         assert_eq!(at, 1_515);
