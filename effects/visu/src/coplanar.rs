@@ -18,6 +18,7 @@ use sr_assets::visu::ObjectData;
 
 use crate::fixed::light::face_sides;
 use crate::poses::Pose;
+use crate::rotation::dot;
 use crate::scene::Scene;
 
 /// Normals within this (Euclidean, after normalising) share a direction.
@@ -57,30 +58,32 @@ impl Planar {
     }
 }
 
-fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+/// `face`'s normal as stored (1.14 units), if it has one.
+fn face_normal(object: &ObjectData, face: usize) -> Option<[f64; 3]> {
+    let n = object
+        .normals
+        .get(usize::try_from(object.polys[face].normal).ok()?)?;
+    Some([n.x, n.y, n.z].map(f64::from))
+}
+
+/// `n` scaled to unit length; `None` for the zero vector.
+fn normalised(n: [f64; 3]) -> Option<[f64; 3]> {
+    let length = dot(n, n).sqrt();
+    (length > 0.0).then(|| n.map(|c| c / length))
+}
+
+/// `face`'s unit normal in object space, if it has one.
+pub fn unit_normal(object: &ObjectData, face: usize) -> Option<[f64; 3]> {
+    normalised(face_normal(object, face)?)
 }
 
 /// `object`'s `face` as a [`Planar`], in object space or, with `pose`, in
 /// world space; `None` for a face with no normal or fewer than three sides.
 pub fn planar(object: &ObjectData, face: usize, pose: Option<&Pose>) -> Option<Planar> {
-    let place = |v: [f64; 3], t: [f64; 3]| -> [f64; 3] {
-        match pose {
-            Some(pose) => std::array::from_fn(|i| {
-                (0..3).map(|j| pose.m[i * 3 + j] * v[j]).sum::<f64>() + t[i]
-            }),
-            None => v,
-        }
-    };
-    let origin = pose.map_or([0.0; 3], |pose| pose.t);
+    let place = |v: [f64; 3]| pose.map_or(v, |pose| pose.apply(v));
     let poly = &object.polys[face];
-    let n = object.normals.get(usize::try_from(poly.normal).ok()?)?;
-    let n = place([n.x, n.y, n.z].map(f64::from), [0.0; 3]);
-    let length = dot(n, n).sqrt();
-    if length == 0.0 {
-        return None;
-    }
-    let normal = n.map(|c| c / length);
+    let n = face_normal(object, face)?;
+    let normal = normalised(pose.map_or(n, |pose| pose.rotate(n)))?;
     let sides = face_sides(poly);
     let points: Vec<[f64; 3]> = poly.vertices[..sides]
         .iter()
@@ -88,7 +91,7 @@ pub fn planar(object: &ObjectData, face: usize, pose: Option<&Pose>) -> Option<P
             object
                 .vertices
                 .get(usize::from(v))
-                .map(|v| place([v.x, v.y, v.z].map(f64::from), origin))
+                .map(|v| place([v.x, v.y, v.z].map(f64::from)))
         })
         .collect::<Option<_>>()?;
     if points.len() < 3 {

@@ -524,10 +524,7 @@ mod tests {
     /// The interpolated camera at `s` (spec §4.3): `X = r·(w − p)`.
     fn sub_view(replay: &Replay, s: f64) -> View {
         let pose = camera_at(replay, s);
-        Box::new(move |w| {
-            let d: [f64; 3] = std::array::from_fn(|j| w[j] - pose.p[j]);
-            std::array::from_fn(|r| (0..3).map(|j| pose.r[r * 3 + j] * d[j]).sum())
-        })
+        Box::new(move |w| pose.view(w))
     }
 
     /// The vertices of `instance` with `pose` that `view` puts in the
@@ -539,11 +536,7 @@ mod tests {
             .vertices
             .iter()
             .filter(|v| {
-                let v = [v.x as f64, v.y as f64, v.z as f64];
-                let w: [f64; 3] = std::array::from_fn(|r| {
-                    (0..3).map(|j| pose.m[r * 3 + j] * v[j]).sum::<f64>() + pose.t[r]
-                });
-                let p = view(w);
+                let p = view(pose.apply([v.x, v.y, v.z].map(f64::from)));
                 if p[2] <= 256.0 {
                     return false;
                 }

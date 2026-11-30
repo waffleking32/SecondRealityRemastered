@@ -31,6 +31,17 @@ impl Pose {
         }
     }
 
+    /// `M·v`: a direction from object space to world space.
+    pub fn rotate(&self, v: [f64; 3]) -> [f64; 3] {
+        std::array::from_fn(|i| (0..3).map(|j| self.m[i * 3 + j] * v[j]).sum())
+    }
+
+    /// `M·v + t`: a point from object space to world space.
+    pub fn apply(&self, v: [f64; 3]) -> [f64; 3] {
+        let r = self.rotate(v);
+        std::array::from_fn(|i| r[i] + self.t[i])
+    }
+
     /// The nearest integer pose.
     pub fn round(&self) -> Mat {
         let [x, y, z] = self.t.map(|v| v.round() as i32);
@@ -49,6 +60,14 @@ impl Pose {
 pub struct CameraPose {
     pub r: [f64; 9],
     pub p: [f64; 3],
+}
+
+impl CameraPose {
+    /// `R·(w − p)`: a world-space point in camera space.
+    pub fn view(&self, w: [f64; 3]) -> [f64; 3] {
+        let d: [f64; 3] = std::array::from_fn(|j| w[j] - self.p[j]);
+        std::array::from_fn(|i| (0..3).map(|j| self.r[i * 3 + j] * d[j]).sum())
+    }
 }
 
 /// The camera of `replay` at `s` (U2E spec §4.3): the world position lerped,

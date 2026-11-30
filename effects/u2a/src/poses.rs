@@ -21,23 +21,19 @@ pub(crate) use visu::objects::NEAR;
 const CAMERA_STATE: u32 = 1;
 
 /// One instance's lead-in: from state `b` up to its first on-state `a`, the
-/// pose `at_a + (a − s)·step`.
+/// line through `r0(a)` and `r0(a + 1)`, extrapolated back.
 #[derive(Clone, Copy, Debug)]
 struct LeadIn {
     b: u32,
     a: u32,
+    /// `r0(a)` and `r0(a + 1)`, in float.
     at_a: Pose,
-    /// `r0(a) − r0(a + 1)`, in float.
-    step: Pose,
+    next: Pose,
 }
 
 impl LeadIn {
     fn pose(&self, s: f64) -> Pose {
-        let k = f64::from(self.a) - s;
-        Pose {
-            m: std::array::from_fn(|i| self.at_a.m[i] + k * self.step.m[i]),
-            t: std::array::from_fn(|i| self.at_a.t[i] + k * self.step.t[i]),
-        }
+        Pose::lerp(&self.at_a, &self.next, s - f64::from(self.a))
     }
 }
 
@@ -141,16 +137,11 @@ fn lead_in(scene: &Scene, replay: &Replay, camera: &CameraPose, instance: usize)
         return None;
     }
     let at = |n: u32| Pose::from_mat(&replay.r0[n as usize][instance]);
-    let (at_a, next) = (at(a), at(a + 1));
-    let step = Pose {
-        m: std::array::from_fn(|i| at_a.m[i] - next.m[i]),
-        t: std::array::from_fn(|i| at_a.t[i] - next.t[i]),
-    };
     let mut lead = LeadIn {
         b: a,
         a,
-        at_a,
-        step,
+        at_a: at(a),
+        next: at(a + 1),
     };
     while lead.b > 0 && in_front(object, camera, &lead.pose(f64::from(lead.b))) {
         lead.b -= 1;
@@ -164,23 +155,16 @@ fn lead_in(scene: &Scene, replay: &Replay, camera: &CameraPose, instance: usize)
 
 /// The camera-space Z of every vertex of `object` at `pose`, seen from
 /// `camera`: `R·(M·v + t − p)`, as `visu::mesh` places it.
-pub(crate) fn vertex_depths<'o>(
+fn vertex_depths<'o>(
     object: &'o ObjectData,
     camera: &CameraPose,
     pose: &Pose,
 ) -> impl Iterator<Item = f64> + 'o {
-    let r = camera.r;
-    let row = [r[6], r[7], r[8]];
-    let (m, t, p) = (pose.m, pose.t, camera.p);
-    object.vertices.iter().map(move |v| {
-        let v = [v.x, v.y, v.z].map(f64::from);
-        (0..3)
-            .map(|l| {
-                let world = (0..3).map(|j| m[l * 3 + j] * v[j]).sum::<f64>() + t[l];
-                row[l] * (world - p[l])
-            })
-            .sum()
-    })
+    let (camera, pose) = (*camera, *pose);
+    object
+        .vertices
+        .iter()
+        .map(move |v| camera.view(pose.apply([v.x, v.y, v.z].map(f64::from)))[2])
 }
 
 /// Some vertex of `object` at `pose` is at Z ≥ [`NEAR`].
