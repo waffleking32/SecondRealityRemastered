@@ -8,7 +8,7 @@ use srr_gpu::{COLOR_FORMAT, Gpu, Target};
 
 use crate::dots::{Dot, MAX_DOTS};
 
-/// The reference frame, 320 × 240 square units, and its centre.
+/// The reference frame, 320 × 240 square units.
 const REF_W: f64 = 320.0;
 const REF_H: f64 = 240.0;
 /// The uniform block: scale, offset, misc.

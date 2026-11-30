@@ -5,7 +5,7 @@
 //! single-sample into its resolved `view`).
 
 use srr_core::{Framing, Style};
-use srr_gpu::golden::is_black;
+use srr_gpu::golden::{display6, is_black};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
 use tunneli::chain::Ramp;
 use tunneli::dots::{Dot, HEIGHT, WIDTH, classic_raster, dots, smooth_gain};
@@ -87,7 +87,7 @@ fn classic_at_4_3_is_the_ports_grid() {
             if grey != 0 {
                 lit += 1;
             }
-            let want = (255.0 * srgb::encode(srgb::decode6(grey))).round();
+            let want = display6(f32::from(grey));
             for (px, py) in [
                 (5 * x + 2, 6 * y + 3),
                 (5 * x, 6 * y),
