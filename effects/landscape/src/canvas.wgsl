@@ -1,6 +1,6 @@
 // The landscape's canvas (spec §4.5; sharp-pixels spec §4.9), composed once by
 // `LandscapeGpu` into level 0 of an `Rgba16Float` target; `srr-picture`'s mip pass builds
-// the rest. `LandscapeGpu` prepends `srr_gpu::srgb::with_wgsl`'s transfer functions and the
+// the rest. `LandscapeGpu` prepends `srr_gpu::with_wgsl`'s transfer functions and the
 // `CANVAS_*` constants (the panorama's columns, the sky's and the band's rows, and
 // `canvas::GROUND_TOP`).
 //
@@ -16,12 +16,6 @@
 @group(0) @binding(1) var<uniform> canvas_pal: array<vec4<u32>, 64>;
 @group(0) @binding(2) var canvas_band: texture_2d<f32>;
 @group(0) @binding(3) var<uniform> canvas_gains: array<vec4<f32>, CANVAS_SKY_ROWS>;
-
-@vertex
-fn vs_canvas(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
-    let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
-    return vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
-}
 
 // The band row (in the band's own rows, `s` a 1× row) that ground row `g` (0 just below
 // the band) holds: 150·s − 1 down to 122·s, then back up, mirror-repeating

@@ -51,16 +51,6 @@ const RIM_LIGHT: vec3<f32> = vec3<f32>(0.6, 0.7, 1.0);
 // `ASM.ASM`'s aspect: the row step is 307/256 of the column step.
 const ASPECT: f32 = 307.0 / 256.0;
 
-@vertex
-fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
-    let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
-    return vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
-}
-
-fn decode6(c: vec3<f32>) -> vec3<f32> {
-    return srgb_decode(clamp(c, vec3<f32>(0.0), vec3<f32>(63.0)) / 63.0);
-}
-
 fn encode6(c: vec3<f32>) -> vec3<f32> {
     return 63.0 * srgb_encode(clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)));
 }
@@ -72,7 +62,7 @@ fn classic(r: vec2<f32>) -> vec3<f32> {
         return vec3<f32>(0.0);
     }
     let index = textureLoad(grid, cell, 0).r;
-    return decode6(pal[index].rgb);
+    return srgb_decode6(pal[index].rgb);
 }
 
 // The wipe's coverage at picture position `q`: the row's span after n frames
@@ -184,7 +174,7 @@ fn lens(r: vec2<f32>) -> vec3<f32> {
     // The added light: a glint and a Fresnel rim (Schlick).
     let f0 = pow((IOR - 1.0) / (IOR + 1.0), 2.0);
     let fresnel = f0 + (1.0 - f0) * pow(1.0 - through.h / RADIUS, 5.0);
-    let glass = decode6(g) + 0.8 * pow(ndh, 400.0) + 0.25 * fresnel * RIM_LIGHT;
+    let glass = srgb_decode6(g) + 0.8 * pow(ndh, 400.0) + 0.25 * fresnel * RIM_LIGHT;
     if (cover >= 1.0) {
         return glass;
     }
@@ -213,7 +203,7 @@ fn rotozoom(px: f32, py: f32) -> vec3<f32> {
     let c = encode6(picture_pixels(rotpic, rotpic_sampler, wrapped / 256.0, fw, u.s.c.z, size).rgb);
     let flashed = min(vec3<f32>(63.0), c + u.s.c.x);
     let a = u.s.c.y;
-    return decode6(flashed * (63.0 - a) / 63.0 + a);
+    return srgb_decode6(flashed * (63.0 - a) / 63.0 + a);
 }
 
 // TILT_Z_MAX, the deepest the tilted plane goes, and FOG, its density, come from `tilt.rs`.
@@ -247,7 +237,7 @@ fn rotozoom_tilt(r: vec2<f32>) -> vec3<f32> {
     let c = encode6(lit);
     let flashed = min(vec3<f32>(63.0), c + u.s.c.x);
     let a = u.s.c.y;
-    return decode6(flashed * (63.0 - a) / 63.0 + a);
+    return srgb_decode6(flashed * (63.0 - a) / 63.0 + a);
 }
 
 @fragment

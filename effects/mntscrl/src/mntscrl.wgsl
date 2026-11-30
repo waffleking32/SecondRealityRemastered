@@ -87,23 +87,11 @@ const EXT_BLUR: f32 = 8.0;
 const EXT_DARK: f32 = 0.4;
 const EXT_DARK_RANGE: f32 = 96.0;
 
-// A 6-bit display value to linear.
-fn decode6(c: vec3<f32>) -> vec3<f32> {
-    return srgb_decode(clamp(c, vec3<f32>(0.0), vec3<f32>(63.0)) / 63.0);
-}
-
 fn to_ref(p: vec2<f32>) -> vec2<f32> {
     return p * u.view.xy + u.view.zw;
 }
 
 // ---- Full screen ----
-
-@vertex
-fn vs_full(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
-    let x = f32(i32(i & 1u) * 4 - 1);
-    let y = f32(i32(i >> 1u) * 4 - 1);
-    return vec4<f32>(x, y, 0.0, 1.0);
-}
 
 // ---- Classic (spec §4.3) ----
 
@@ -133,7 +121,7 @@ fn fs_classic(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
             index = (index + f) & 255u;
         }
     }
-    return vec4<f32>(decode6(u.palette[index].rgb), 1.0);
+    return vec4<f32>(srgb_decode6(u.palette[index].rgb), 1.0);
 }
 
 // ---- Classic: the picture for the outside ----
@@ -143,7 +131,7 @@ fn fs_classic(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
 fn fs_picture(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
     let index = textureLoad(index_tex, vec2<i32>(frag.xy), 0).r;
     let leaf = select(0.0, 1.0, index >= LEAF_INDEX);
-    return vec4<f32>(decode6(u.palette[index].rgb), leaf);
+    return vec4<f32>(srgb_decode6(u.palette[index].rgb), leaf);
 }
 
 // The levels below: a 2×2 box of the level above.
@@ -196,28 +184,15 @@ fn fs_surface(in: SurfaceOut) -> @location(0) vec4<f32> {
 
 // ---- Smooth: the composite (spec §4.5, §4.6, §4.8 step 3) ----
 
-// Catmull-Rom weights for taps −1, 0, 1, 2 at fraction t.
-fn catmull_rom(t: f32) -> vec4<f32> {
-    let t2 = t * t;
-    let t3 = t2 * t;
-    return 0.5 * vec4<f32>(
-        -t3 + 2.0 * t2 - t,
-        3.0 * t3 - 5.0 * t2 + 2.0,
-        -3.0 * t3 + 4.0 * t2 + t,
-        t3 - t2,
-    );
-}
-
 // The positions and weights of one axis of Catmull-Rom as three bilinear
-// taps (nine in 2-D), at fraction f from base texel b. Classic only; smooth
-// samples through `picture_pixels`.
+// taps (nine in 2-D), at fraction f from base texel b.
 struct Axis {
     t: vec3<f32>,
     k: vec3<f32>,
 };
 
 fn axis(b: f32, f: f32, dim: f32) -> Axis {
-    let w = catmull_rom(f);
+    let w = picture_catmull_rom(f);
     let m = w.y + w.z;
     var a: Axis;
     a.t = vec3<f32>(b - 0.5, b + 0.5 + w.z / m, b + 2.5) / dim;
@@ -289,7 +264,7 @@ fn picture_at(pos: vec2<f32>, lod: f32) -> Picture {
 // `level`, less the fade-out's subtraction, decoded.
 fn group_fade(lin: vec3<f32>, level: f32) -> vec3<f32> {
     let c = srgb_encode(clamp(lin, vec3<f32>(0.0), vec3<f32>(1.0))) * 63.0;
-    return decode6(min(c, vec3<f32>(level)) - u.fade.z);
+    return srgb_decode6(min(c, vec3<f32>(level)) - u.fade.z);
 }
 
 // The level of an art texture at blur level `blur` (in picture levels, as
@@ -337,8 +312,8 @@ fn letter_cr(sv: vec2<f32>, level: i32) -> f32 {
     let full = vec2<f32>(textureDimensions(smooth_strip, 0));
     let q = sv * dims / full - 0.5;
     let base = floor(q);
-    let wx = catmull_rom(q.x - base.x);
-    let wy = catmull_rom(q.y - base.y);
+    let wx = picture_catmull_rom(q.x - base.x);
+    let wy = picture_catmull_rom(q.y - base.y);
     let b = vec2<i32>(base);
     var sum = 0.0;
     for (var j = 0; j < 4; j++) {
@@ -369,7 +344,7 @@ fn ramp(x: f32) -> vec3<f32> {
     let i = floor(c);
     let e0 = RAMP + i32(i);
     let e1 = min(e0 + 1, RAMP_LAST);
-    return decode6(mix(u.palette[e0].rgb, u.palette[e1].rgb, c - i));
+    return srgb_decode6(mix(u.palette[e0].rgb, u.palette[e1].rgb, c - i));
 }
 
 // The picture at reference point `r` (§4.6): inside the frame (d = 0) at
@@ -403,7 +378,7 @@ fn night_sky_at(r: vec2<f32>) -> Picture {
     let d = length(max(max(-r, r - FRAME), vec2<f32>(0.0)));
     var pic = picture_at(pos, log2(1.0 + d / TREE_BLUR));
     let w = 1.0 - smoothstep(0.0, TREE_FADE, d);
-    let top = decode6(u.palette[SKY_ENTRY].rgb);
+    let top = srgb_decode6(u.palette[SKY_ENTRY].rgb);
     let dark = 1.0 - SKY_DARK * smoothstep(0.0, SKY_DARK_RANGE, d);
     pic.bl = vec4<f32>(mix(top, pic.bl.rgb, w) * dark, pic.bl.a * w);
     pic.sky = mix(SKY_TOP_LEVEL, pic.sky, w);

@@ -80,12 +80,6 @@ const TAU: f32 = 6.283185307179586;
 // GPU. Classic nudges its cell lookups off such ties, as TECHNO's.
 const TIE_BIAS: f32 = 1.0 / 256.0;
 
-@vertex
-fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
-    let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
-    return vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
-}
-
 // Output pixel position to reference cell space (x, row).
 fn to_cell(p: vec2<f32>) -> vec2<f32> {
     let r = p * frame.view.xy + frame.view.zw;

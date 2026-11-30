@@ -34,7 +34,7 @@
 //! reference-to-output transform is TECHNO's (`effects/techno/src/pass.rs`).
 
 use srr_core::{Framing, Style};
-use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
+use srr_gpu::{COLOR_FORMAT, Gpu, Target};
 use srr_picture::{Input, MaskRule, Palette, PictureDecoder, PictureTexture, art};
 
 use crate::classic;
@@ -437,7 +437,7 @@ fn pipelines(device: &wgpu::Device, shader: &wgpu::ShaderModule, l: &Layouts) ->
     let classic = pipeline(
         "mntscrl classic",
         &classic_pl,
-        "vs_full",
+        "vs_fullscreen",
         "fs_classic",
         COLOR_FORMAT,
         false,
@@ -445,7 +445,7 @@ fn pipelines(device: &wgpu::Device, shader: &wgpu::ShaderModule, l: &Layouts) ->
     let picture = pipeline(
         "mntscrl picture",
         &statics_only,
-        "vs_full",
+        "vs_fullscreen",
         "fs_picture",
         PICTURE_FORMAT,
         false,
@@ -453,7 +453,7 @@ fn pipelines(device: &wgpu::Device, shader: &wgpu::ShaderModule, l: &Layouts) ->
     let down = pipeline(
         "mntscrl down",
         &down_pl,
-        "vs_full",
+        "vs_fullscreen",
         "fs_down",
         PICTURE_FORMAT,
         false,
@@ -469,7 +469,7 @@ fn pipelines(device: &wgpu::Device, shader: &wgpu::ShaderModule, l: &Layouts) ->
     let composite = pipeline(
         "mntscrl composite",
         &composite_pl,
-        "vs_full",
+        "vs_fullscreen",
         "fs_composite",
         COLOR_FORMAT,
         false,
@@ -571,7 +571,7 @@ impl MntscrlPass {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("mntscrl"),
             source: wgpu::ShaderSource::Wgsl(
-                srgb::with_wgsl(&srr_picture::with_wgsl(&format!(
+                srr_gpu::with_wgsl(&srr_picture::with_wgsl(&format!(
                     "const MESH_U_MIN: f32 = {:?};\nconst MESH_U_MAX: f32 = {:?};\n{}",
                     MESH_U_MIN as f32,
                     MESH_U_MAX as f32,

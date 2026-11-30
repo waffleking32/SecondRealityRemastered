@@ -92,7 +92,7 @@ struct Probe {
 
 impl Probe {
     fn new(gpu: &Gpu) -> Probe {
-        let source = srgb::with_wgsl(&srr_picture::with_wgsl(PROBE));
+        let source = srr_picture::with_wgsl(PROBE);
         Probe {
             pipe: fullscreen_pipeline(gpu, "pixels probe", &source, "fs", COLOR_FORMAT),
         }

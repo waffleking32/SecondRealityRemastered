@@ -50,7 +50,7 @@ impl PictureDecoder {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("srr-picture decode"),
             source: wgpu::ShaderSource::Wgsl(
-                srr_gpu::srgb::with_wgsl(include_str!("decode.wgsl")).into(),
+                srr_gpu::with_wgsl(include_str!("decode.wgsl")).into(),
             ),
         });
         let non_filterable = wgpu::TextureSampleType::Float { filterable: false };
@@ -77,7 +77,7 @@ impl PictureDecoder {
                 layout: Some(&layout),
                 vertex: wgpu::VertexState {
                     module: &shader,
-                    entry_point: Some("vs_full"),
+                    entry_point: Some("vs_fullscreen"),
                     compilation_options: Default::default(),
                     buffers: &[],
                 },

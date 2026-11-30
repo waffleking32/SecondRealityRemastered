@@ -317,7 +317,7 @@ impl LogoPass {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("logos"),
             source: wgpu::ShaderSource::Wgsl(
-                srgb::with_wgsl(&srr_picture::with_wgsl(include_str!("logos.wgsl"))).into(),
+                srr_gpu::with_wgsl(&srr_picture::with_wgsl(include_str!("logos.wgsl"))).into(),
             ),
         });
         let params = device.create_buffer(&wgpu::BufferDescriptor {
@@ -427,7 +427,7 @@ impl LogoPass {
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &shader,
-                entry_point: Some("vs"),
+                entry_point: Some("vs_fullscreen"),
                 compilation_options: Default::default(),
                 buffers: &[],
             },

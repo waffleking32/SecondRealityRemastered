@@ -1,20 +1,23 @@
-//! A pass of one triangle that covers the viewport: how test probes and tools draw a picture
-//! over a whole target.
+//! The WGSL every shader shares, and a pass of one triangle that covers the viewport: how test
+//! probes and tools draw a picture over a whole target.
 
-use crate::Gpu;
+use crate::{Gpu, srgb};
 
-/// The WGSL vertex entry point `vs_fullscreen`: one triangle covering the viewport.
-pub const FULLSCREEN_VS: &str = "
-@vertex
-fn vs_fullscreen(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
-    let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
-    return vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
+/// `shader` with the shared WGSL prepended: `srgb.wgsl` (`srgb_encode`, `srgb_decode`,
+/// `srgb_decode6`) and the vertex entry point `vs_fullscreen`, one triangle covering the viewport.
+pub fn with_wgsl(shader: &str) -> String {
+    format!(
+        "{}
+{}
+{shader}",
+        srgb::WGSL,
+        include_str!("fullscreen.wgsl")
+    )
 }
-";
 
-/// A pipeline that runs the fragment entry point `fs` of `wgsl` (with [`FULLSCREEN_VS`]
-/// prepended) over the viewport into one unblended `format` attachment. Its bind group layouts
-/// come from the shader (`get_bind_group_layout`).
+/// A pipeline that runs the fragment entry point `fs` of `wgsl` (with [`with_wgsl`]'s shared
+/// WGSL prepended) over the viewport into one unblended `format` attachment. Its bind group
+/// layouts come from the shader (`get_bind_group_layout`).
 pub fn fullscreen_pipeline(
     gpu: &Gpu,
     label: &str,
@@ -26,7 +29,7 @@ pub fn fullscreen_pipeline(
         .device
         .create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some(label),
-            source: wgpu::ShaderSource::Wgsl(format!("{FULLSCREEN_VS}\n{wgsl}").into()),
+            source: wgpu::ShaderSource::Wgsl(with_wgsl(wgsl).into()),
         });
     gpu.device
         .create_render_pipeline(&wgpu::RenderPipelineDescriptor {

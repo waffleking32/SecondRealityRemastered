@@ -4,7 +4,7 @@
 //! the target's resolved `view`.
 
 use srr_core::{Framing, Style};
-use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
+use srr_gpu::{COLOR_FORMAT, Gpu, Target};
 
 use crate::dots::{Dot, MAX_DOTS};
 
@@ -112,7 +112,9 @@ impl TunneliPass {
         let device = &gpu.device;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("tunneli"),
-            source: wgpu::ShaderSource::Wgsl(srgb::with_wgsl(include_str!("tunneli.wgsl")).into()),
+            source: wgpu::ShaderSource::Wgsl(
+                srr_gpu::with_wgsl(include_str!("tunneli.wgsl")).into(),
+            ),
         });
         let view = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("tunneli view"),

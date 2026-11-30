@@ -1,5 +1,5 @@
 // GLENZ's two passes (spec §4.6). `srgb_decode` comes from srr-gpu's `srgb.wgsl`, prepended by
-// `srr_gpu::srgb::with_wgsl`, and the composite's vertex stage is srr-gpu's `vs_fullscreen`.
+// `srr_gpu::with_wgsl`, and the composite's vertex stage is srr-gpu's `vs_fullscreen`.
 //
 // 1. Coverage: the solids' 48 triangles, projected on the CPU, drawn with no culling and additive
 //    blending into an `Rgba16Float` coverage texture (4 samples in smooth, 1 in classic):

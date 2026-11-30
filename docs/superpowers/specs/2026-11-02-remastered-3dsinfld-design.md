@@ -392,12 +392,12 @@ levels over entries 14–127: 57, 73 and 103, where the classic has 14, 28 and 4
 127 (0, 45.915, 63).
 
 All values are 6-bit display values: divide by 63, then decode sRGB to linear (PLZPART ruling
-R12), with `srr_gpu::srgb::with_wgsl` in WGSL and `srr_gpu::srgb::decode` on the CPU. There are
+R12), with `srr_gpu::with_wgsl` in WGSL and `srr_gpu::srgb::decode` on the CPU. There are
 no fades: the part's palette is constant.
 
 ### 4.8 Rendering
 
-`effects/sinfld/src/sinfld.wgsl`, assembled with `srr_gpu::srgb::with_wgsl`:
+`effects/sinfld/src/sinfld.wgsl`, assembled with `srr_gpu::with_wgsl`:
 
 - **classic**: one full-screen pass into the target's `view`, 1 sample. Per pixel: the cell
   `(⌊x_ref/2⌋ − a0, ⌊row⌋ − row0)` of the `R8Uint` grid texture (re-uploaded when the picture

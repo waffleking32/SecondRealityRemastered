@@ -261,7 +261,7 @@ impl RayscrlPass {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("rayscrl"),
             source: wgpu::ShaderSource::Wgsl(
-                srgb::with_wgsl(&srr_picture::with_wgsl(&format!(
+                srr_gpu::with_wgsl(&srr_picture::with_wgsl(&format!(
                     "{STRIP_FILTER_WGSL}\n{}",
                     include_str!("rayscrl.wgsl")
                 )))
@@ -384,7 +384,7 @@ impl RayscrlPass {
                 layout: Some(&pipeline_layout),
                 vertex: wgpu::VertexState {
                     module: &shader,
-                    entry_point: Some("vs"),
+                    entry_point: Some("vs_fullscreen"),
                     compilation_options: Default::default(),
                     buffers: &[],
                 },

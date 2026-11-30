@@ -184,7 +184,7 @@ pub mod tuning { pub const T_LO: f32; pub const T_HI: f32; pub const SIGMA_C: f3
 
 `Enhanced` owns no sampler and no bind group layout for sampling; consumers bind its view with
 their own sampler (clamp, mirror-repeat, linear-clamp) exactly as they bind their canvases
-today. `WGSL` is prepended to a consumer's shader the way `srr_gpu::srgb::with_wgsl` is.
+today. `WGSL` is prepended to a consumer's shader the way `srr_gpu::with_wgsl` is.
 
 Dependencies: `srr-gpu`, `png` (already pinned at `=0.18.1` in the workspace), `anyhow`,
 `bytemuck`/`half` as the workspace already uses. The crate has no CPU picture decoding; effects

@@ -9,7 +9,7 @@
 //! `R8Uint` indices; for smooth, the [`SmoothTroll`], which PANICEND shares.
 
 use srr_core::{Framing, SIN1024, StripLayout, Style, slide_centre};
-use srr_gpu::{COLOR_FORMAT, FULLSCREEN_VS, Gpu, Target, srgb};
+use srr_gpu::{COLOR_FORMAT, Gpu, Target};
 use srr_picture::{
     ArtImage, Input, MaskRule, Palette, PictureDecoder, PictureTexture, art, stage, validate_art,
 };
@@ -370,8 +370,8 @@ impl TechnoPass {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("techno"),
             source: wgpu::ShaderSource::Wgsl(
-                srgb::with_wgsl(&srr_picture::with_wgsl(&with_wgsl(&format!(
-                    "{FULLSCREEN_VS}\nconst LUT_SIDE: i32 = {LUT_SIDE};\n{}",
+                srr_gpu::with_wgsl(&srr_picture::with_wgsl(&with_wgsl(&format!(
+                    "const LUT_SIDE: i32 = {LUT_SIDE};\n{}",
                     include_str!("techno.wgsl")
                 ))))
                 .into(),

@@ -1,4 +1,4 @@
-// The sRGB transfer function, shared by every shader (prepended by `srr_gpu::srgb::with_wgsl`).
+// The sRGB transfer function, shared by every shader (prepended by `srr_gpu::with_wgsl`).
 // The same constants as `srr_gpu::srgb::{encode, decode}` in Rust.
 
 // Linear 0-1 to sRGB-encoded display value.
@@ -13,4 +13,9 @@ fn srgb_decode(s: vec3<f32>) -> vec3<f32> {
     let lo = s / 12.92;
     let hi = pow((s + 0.055) / 1.055, vec3<f32>(2.4));
     return select(hi, lo, s <= vec3<f32>(0.04045));
+}
+
+// A 6-bit DAC value (0-63, clamped) to linear.
+fn srgb_decode6(c: vec3<f32>) -> vec3<f32> {
+    return srgb_decode(clamp(c, vec3<f32>(0.0), vec3<f32>(63.0)) / 63.0);
 }

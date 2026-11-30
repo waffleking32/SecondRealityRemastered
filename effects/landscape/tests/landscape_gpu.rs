@@ -16,12 +16,6 @@ const PROBE_W: u32 = 96;
 const PROBE_H: u32 = 8;
 
 const PROBE: &str = r"
-@vertex
-fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
-    let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
-    return vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
-}
-
 fn probe_x(i: i32) -> f32 {
     if (i < 32) {
         return -15.0 + f32(i) * 1.13;
@@ -154,7 +148,7 @@ fn pipeline(
         layout: Some(&layout),
         vertex: wgpu::VertexState {
             module: &shader,
-            entry_point: Some("vs"),
+            entry_point: Some("vs_fullscreen"),
             compilation_options: Default::default(),
             buffers: &[],
         },

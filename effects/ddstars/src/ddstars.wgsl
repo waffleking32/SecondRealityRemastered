@@ -1,5 +1,5 @@
 // DDSTARS (spec §4.8), both styles. `srgb_decode` is prepended by
-// `srr_gpu::srgb::with_wgsl`.
+// `srr_gpu::with_wgsl`.
 //
 // A star index decodes to (member m, tile j, slot i): idx = (m·T + j)·1024 + i,
 // T = (2A + 1)(B + 1). `star` evaluates spec §4.1 for it; classic projects it
@@ -216,18 +216,6 @@ fn fs_grid(in: GridOut) -> @location(0) vec4<f32> {
     return vec4<f32>(in.planes, 0.0, 0.0);
 }
 
-struct FullOut {
-    @builtin(position) pos: vec4<f32>,
-};
-
-@vertex
-fn vs_full(@builtin(vertex_index) v: u32) -> FullOut {
-    let p = vec2<f32>(f32((v << 1u) & 2u), f32(v & 2u));
-    var out: FullOut;
-    out.pos = vec4<f32>(p * 2.0 - 1.0, 0.0, 1.0);
-    return out;
-}
-
 fn reference(frag: vec4<f32>) -> vec2<f32> {
     return frag.xy * u.to_ref.xy + u.to_ref.zw;
 }
@@ -237,8 +225,8 @@ fn colour(entry: i32) -> vec3<f32> {
 }
 
 @fragment
-fn fs_composite(in: FullOut) -> @location(0) vec4<f32> {
-    let r = reference(in.pos);
+fn fs_composite(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    let r = reference(pos);
     // At some sizes pixel centres fall exactly on cell edges (at 320×180,
     // every ninth row and third column), where drivers round differently:
     // a fixed bias of 1/1024 cell keeps every pixel off them.
@@ -412,8 +400,8 @@ fn ink_at(c: vec2<i32>) -> u32 {
 const FEATHER: f32 = 16.0;
 
 @fragment
-fn fs_text(in: FullOut) -> @location(0) vec4<f32> {
-    let r = reference(in.pos);
+fn fs_text(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    let r = reference(pos);
     let a = u.misc.z;
     let fade = u.misc.w;
     let top = 0.6 * (303.0 - 2.0 * a);

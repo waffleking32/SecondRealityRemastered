@@ -106,7 +106,9 @@ impl PlasmaPass {
         let device = &gpu.device;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("plzpart plasma"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("plasma.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(
+                srr_gpu::with_wgsl(include_str!("plasma.wgsl")).into(),
+            ),
         });
         let buffer = |label, size, usage| {
             device.create_buffer(&wgpu::BufferDescriptor {
@@ -167,7 +169,7 @@ impl PlasmaPass {
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &shader,
-                entry_point: Some("vs"),
+                entry_point: Some("vs_fullscreen"),
                 compilation_options: Default::default(),
                 buffers: &[],
             },

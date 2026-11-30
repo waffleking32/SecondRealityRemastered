@@ -21,7 +21,7 @@
 
 use bytemuck::{Pod, Zeroable};
 use srr_core::{Framing, Style};
-use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
+use srr_gpu::{COLOR_FORMAT, Gpu, Target};
 
 use crate::comets::output_extent;
 use crate::frame::{Family, members};
@@ -120,7 +120,9 @@ impl DdstarsPass {
         let device = &gpu.device;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("ddstars"),
-            source: wgpu::ShaderSource::Wgsl(srgb::with_wgsl(include_str!("ddstars.wgsl")).into()),
+            source: wgpu::ShaderSource::Wgsl(
+                srr_gpu::with_wgsl(include_str!("ddstars.wgsl")).into(),
+            ),
         });
         let params = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("ddstars params"),
@@ -593,7 +595,7 @@ impl DdstarsPass {
             composite: make(
                 "ddstars composite",
                 &self.composite_layout,
-                "vs_full",
+                "vs_fullscreen",
                 "fs_composite",
                 list,
                 None,
@@ -609,7 +611,7 @@ impl DdstarsPass {
             text: make(
                 "ddstars text",
                 &self.text_layout,
-                "vs_full",
+                "vs_fullscreen",
                 "fs_text",
                 list,
                 Some(wgpu::BlendState {

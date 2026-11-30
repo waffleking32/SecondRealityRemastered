@@ -503,7 +503,7 @@ fn compose_canvas(
     );
 
     let device = &gpu.device;
-    let source = srgb::with_wgsl(&format!("{}{CANVAS_WGSL}", canvas_constants()));
+    let source = srr_gpu::with_wgsl(&format!("{}{CANVAS_WGSL}", canvas_constants()));
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("landscape canvas"),
         source: wgpu::ShaderSource::Wgsl(source.into()),
@@ -539,7 +539,7 @@ fn compose_canvas(
         layout: Some(&pipeline_layout),
         vertex: wgpu::VertexState {
             module: &shader,
-            entry_point: Some("vs_canvas"),
+            entry_point: Some("vs_fullscreen"),
             compilation_options: Default::default(),
             buffers: &[],
         },

@@ -31,12 +31,6 @@ const SCREEN_H: i32 = 400;
 const BAND_TOP: i32 = 50;
 const BAND_BOTTOM: i32 = 350;
 
-@vertex
-fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
-    let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
-    return vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
-}
-
 // The text colours T1, T2, T3, 6-bit (`reference::TEXT_LEVELS`, prepended by `AlkuPass`).
 fn text_level(level: u32) -> i32 {
     return select(select(ALKU_T3, ALKU_T2, level == 2u), ALKU_T1, level == 1u);

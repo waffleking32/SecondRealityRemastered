@@ -377,7 +377,7 @@ It is not used for display.
   - A flat face samples `pal[index]` exactly.
   - A Gouraud face interpolates its 8.8 colour in screen space (`@interpolate(linear)`), as the
     original's spans do, then truncates to the index.
-  - The 6-bit entry is divided by 63 and decoded from sRGB (srr-gpu's `srgb::with_wgsl`).
+  - The 6-bit entry is divided by 63 and decoded from sRGB (`srr_gpu::with_wgsl`).
 - **Background.** The page clear is index 255, which the main palette makes black. The void, the
   sky and the streets are black, in every shape.
 - **Known differences from the reference:**

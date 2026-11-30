@@ -14,7 +14,7 @@ mod tonemap;
 pub use srr_core::f16;
 
 pub use device::{Gpu, instance, require_adapter};
-pub use fullscreen::{FULLSCREEN_VS, draw_fullscreen, fullscreen_pipeline};
+pub use fullscreen::{draw_fullscreen, fullscreen_pipeline, with_wgsl};
 pub use readback::{
     Readback, ReadbackStats, RgbaOut, read_f16, render_to_rgba, render_to_rgba_samples,
 };

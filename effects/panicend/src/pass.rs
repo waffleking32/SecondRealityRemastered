@@ -10,7 +10,7 @@
 //! only when the whole tick changes.
 
 use srr_core::{Framing, Style, slide_centre};
-use srr_gpu::{COLOR_FORMAT, FULLSCREEN_VS, Gpu, Target, srgb};
+use srr_gpu::{COLOR_FORMAT, Gpu, Target};
 use srr_picture::{Palette, art};
 use techno::pass::{SmoothTroll, troll_art, troll_transform};
 use techno::troll::{HEIGHT, Picture, WIDTH};
@@ -198,10 +198,9 @@ impl PanicendPass {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("panicend"),
             source: wgpu::ShaderSource::Wgsl(
-                srgb::with_wgsl(&srr_picture::with_wgsl(&techno::pass::with_wgsl(&format!(
-                    "{FULLSCREEN_VS}\n{}",
-                    include_str!("panicend.wgsl")
-                ))))
+                srr_gpu::with_wgsl(&srr_picture::with_wgsl(&techno::pass::with_wgsl(
+                    include_str!("panicend.wgsl"),
+                )))
                 .into(),
             ),
         });

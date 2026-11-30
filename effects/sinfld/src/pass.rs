@@ -22,7 +22,7 @@
 
 use bytemuck::{Pod, Zeroable};
 use srr_core::{Framing, Style};
-use srr_gpu::{COLOR_FORMAT, DEPTH_FORMAT, Gpu, Target, srgb};
+use srr_gpu::{COLOR_FORMAT, DEPTH_FORMAT, Gpu, Target};
 
 use crate::palette::{DRAWN, palette, smooth_palette};
 use crate::raster::{self, Grid};
@@ -122,7 +122,9 @@ impl SinfldPass {
         let device = &gpu.device;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("sinfld"),
-            source: wgpu::ShaderSource::Wgsl(srgb::with_wgsl(include_str!("sinfld.wgsl")).into()),
+            source: wgpu::ShaderSource::Wgsl(
+                srr_gpu::with_wgsl(include_str!("sinfld.wgsl")).into(),
+            ),
         });
         let params = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("sinfld params"),
@@ -262,7 +264,7 @@ impl SinfldPass {
             layout: Some(&classic_layout),
             vertex: wgpu::VertexState {
                 module: &shader,
-                entry_point: Some("vs_full"),
+                entry_point: Some("vs_fullscreen"),
                 compilation_options: Default::default(),
                 buffers: &[],
             },
@@ -332,7 +334,7 @@ impl SinfldPass {
                 layout: Some(&self.terrain_layout),
                 vertex: wgpu::VertexState {
                     module: &self.shader,
-                    entry_point: Some("vs_full"),
+                    entry_point: Some("vs_fullscreen"),
                     compilation_options: Default::default(),
                     buffers: &[],
                 },

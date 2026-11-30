@@ -89,14 +89,14 @@ fn grey_between_codes(code: f64) -> f64 {
 /// Draws a horizontal ramp, linear in display code: `from` at the left edge, `from + span` at
 /// the right, the same on every row.
 fn ramp(gpu: &Gpu, enc: &mut wgpu::CommandEncoder, t: &Target, from: f32, span: f32) {
-    let source = srgb::with_wgsl(&format!(
+    let source = format!(
         "@fragment
 fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {{
     let code = {from:?} + {span:?} * pos.x / {width:?};
     return vec4<f32>(srgb_decode(vec3<f32>(code / 255.0)), 1.0);
 }}",
         width = t.width() as f32,
-    ));
+    );
     let pipeline = fullscreen_pipeline(gpu, "test ramp", &source, "fs", COLOR_FORMAT);
     draw_fullscreen(enc, &t.view, &pipeline, None);
 }

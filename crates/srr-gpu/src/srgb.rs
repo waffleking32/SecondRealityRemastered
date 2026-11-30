@@ -1,13 +1,8 @@
 //! The sRGB transfer function, written once: in Rust here and in WGSL in `srgb.wgsl`, which
-//! shaders get prepended with [`with_wgsl`]. Both use the same constants.
+//! shaders get prepended with [`crate::with_wgsl`]. Both use the same constants.
 
-/// `srgb_encode` and `srgb_decode` (both `vec3<f32> -> vec3<f32>`) in WGSL.
+/// `srgb_encode`, `srgb_decode` and `srgb_decode6` (all `vec3<f32> -> vec3<f32>`) in WGSL.
 pub const WGSL: &str = include_str!("srgb.wgsl");
-
-/// `shader` with [`WGSL`] prepended, so it can call `srgb_encode` / `srgb_decode`.
-pub fn with_wgsl(shader: &str) -> String {
-    format!("{WGSL}\n{shader}")
-}
 
 /// sRGB-encoded display value (0–1) to linear.
 pub fn decode(s: f32) -> f32 {
@@ -58,6 +53,6 @@ mod tests {
             assert!(WGSL.contains(k), "{k}");
         }
         assert!(WGSL.contains("fn srgb_encode(") && WGSL.contains("fn srgb_decode("));
-        assert!(with_wgsl("fn main() {}").ends_with("fn main() {}"));
+        assert!(crate::with_wgsl("fn main() {}").ends_with("fn main() {}"));
     }
 }

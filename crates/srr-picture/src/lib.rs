@@ -33,8 +33,8 @@ pub use texture::{ArtImage, ArtLevels, Input, MaskRule, PictureTexture, validate
 /// `picture_stage`; [`stage`]).
 pub const WGSL: &str = include_str!("picture.wgsl");
 
-/// `shader` with [`WGSL`] prepended. The sRGB functions are not included; wrap with
-/// `srr_gpu::srgb::with_wgsl` as well when needed.
+/// `shader` with [`WGSL`] prepended. The shared WGSL is not included; wrap with
+/// `srr_gpu::with_wgsl` as well when needed.
 pub fn with_wgsl(shader: &str) -> String {
     format!("{WGSL}\n{shader}")
 }

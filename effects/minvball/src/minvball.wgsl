@@ -1,5 +1,5 @@
 // MINVBALL's passes (spec §4.3–4.6). `srgb_decode` comes from srr-gpu's `srgb.wgsl`, prepended by
-// `srr_gpu::srgb::with_wgsl`. Reference units are (x, 1.2·row) of the 320×200 screen; colours are
+// `srr_gpu::with_wgsl`. Reference units are (x, 1.2·row) of the 320×200 screen; colours are
 // 6-bit display values.
 //
 // - classic: `fs_classic`, one full-screen pass into the target: the grid's index under the pixel
@@ -37,13 +37,6 @@ fn to_reference(frag: vec2<f32>) -> vec2<f32> {
 
 fn to_ndc(r: vec2<f32>) -> vec2<f32> {
     return r * u.view.xy + u.view.zw;
-}
-
-@vertex
-fn vs_full(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
-    // One triangle covering the viewport.
-    let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
-    return vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
 }
 
 // ---- classic ----

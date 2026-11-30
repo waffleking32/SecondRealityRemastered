@@ -21,7 +21,7 @@ use std::sync::mpsc::{self, Receiver};
 
 use bytemuck::{Pod, Zeroable};
 use srr_core::{Framing, Style};
-use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
+use srr_gpu::{COLOR_FORMAT, Gpu, Target};
 use srr_picture::{
     ArtLevels, Input, MaskRule, Palette, PictureDecoder, PictureTexture, art, stage,
 };
@@ -337,7 +337,7 @@ impl Core {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some(label),
             source: wgpu::ShaderSource::Wgsl(
-                srgb::with_wgsl(&srr_picture::with_wgsl(include_str!("credscrl.wgsl"))).into(),
+                srr_gpu::with_wgsl(&srr_picture::with_wgsl(include_str!("credscrl.wgsl"))).into(),
             ),
         });
         let params = device.create_buffer(&wgpu::BufferDescriptor {
@@ -395,7 +395,7 @@ impl Core {
             layout: Some(&composite_layout),
             vertex: wgpu::VertexState {
                 module: &shader,
-                entry_point: Some("vs_full"),
+                entry_point: Some("vs_fullscreen"),
                 compilation_options: Default::default(),
                 buffers: &[],
             },

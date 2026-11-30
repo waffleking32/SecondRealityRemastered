@@ -51,12 +51,6 @@ struct U {
 @group(0) @binding(6) var picture_tex: texture_2d<f32>;
 @group(0) @binding(7) var picture_sampler: sampler;
 
-@vertex
-fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
-    let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
-    return vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
-}
-
 // An index's colour in linear light. Classic's fade is already in the DAC
 // the pass writes.
 fn colour(index: u32) -> vec3<f32> {

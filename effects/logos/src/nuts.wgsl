@@ -95,12 +95,6 @@ struct U {
 @group(3) @binding(1) var<storage, read> edge_colour: array<vec4<f32>>;
 const NONE: u32 = 0xffffffffu;
 
-@vertex
-fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
-    let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
-    return vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
-}
-
 fn smax(a: f32, b: f32, k: f32) -> f32 {
     let h = max(k - abs(a - b), 0.0) / k;
     return max(a, b) + h * h * k * 0.25;

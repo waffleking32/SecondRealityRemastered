@@ -62,12 +62,8 @@ struct U {
 @group(0) @binding(8) var stage_tex: texture_2d<f32>;
 @group(0) @binding(9) var stage_sampler: sampler;
 
-fn decode6(c: vec3<f32>) -> vec3<f32> {
-    return srgb_decode(clamp(c, vec3<f32>(0.0), vec3<f32>(63.0)) / 63.0);
-}
-
 fn grey(v: f32) -> vec3<f32> {
-    return decode6(vec3<f32>(v));
+    return srgb_decode6(vec3<f32>(v));
 }
 
 // ---- Classic (spec §4.2) ----
@@ -77,7 +73,7 @@ fn classic(p: vec2<f32>) -> vec3<f32> {
     let cell = floor(vec2<f32>(r.x, r.y / ROW_UNITS) + TIE_BIAS);
     let c = clamp(vec2<i32>(cell), vec2<i32>(0, 0), vec2<i32>(319, 399));
     let index = textureLoad(frame_pic, c, 0).r;
-    return decode6(vec3<f32>(dac[index].rgb));
+    return srgb_decode6(vec3<f32>(dac[index].rgb));
 }
 
 // ---- Smooth (spec §4.3) ----
@@ -95,7 +91,7 @@ fn troll_at(s: vec2<f32>, fw: vec2<f32>, lod: f32) -> vec3<f32> {
     var c = clamp(picture_pixels(troll_tex, troll_sampler, e, fw, lod, TROLL_SIZE).rgb, vec3<f32>(0.0), vec3<f32>(1.0));
     if (u.phase.w > 0.5) {
         let f = u.curves.x;
-        c = decode6((f * 63.0 + 63.0 * srgb_encode(c) * (64.0 - f)) / 64.0);
+        c = srgb_decode6((f * 63.0 + 63.0 * srgb_encode(c) * (64.0 - f)) / 64.0);
     }
     return c;
 }
@@ -121,7 +117,7 @@ fn stage_at(s: vec2<f32>) -> vec3<f32> {
         PAINTED_SIZE,
     );
     let f = u.curves.x;
-    return decode6((f * 63.0 + 63.0 * d * (64.0 - f)) / 64.0 + u.curves.y * 63.0);
+    return srgb_decode6((f * 63.0 + 63.0 * d * (64.0 - f)) / 64.0 + u.curves.y * 63.0);
 }
 
 // The running sums (S.rgb, N) of the sums' column `col` (a painted column,
@@ -155,7 +151,7 @@ fn box_column(x: i32, a: f32, b: f32) -> vec3<f32> {
     let f = u.curves.x;
     let six = (avg.w * f * 63.0 + avg.rgb * (64.0 - f)) / 64.0
         + (1.0 - avg.w) * u.curves.y * 63.0;
-    return decode6(six);
+    return srgb_decode6(six);
 }
 
 // The most art columns one output pixel's column box reads.
@@ -315,7 +311,7 @@ fn band(p: vec2<f32>) -> vec3<f32> {
         let lo = vec2<f32>(xl, (c - h) * ROW_UNITS);
         let hi = vec2<f32>(xr, (c + h) * ROW_UNITS);
         let d = rect_distance(r, lo, hi);
-        let mean = decode6((f * 63.0 + u.mean.rgb * (64.0 - f)) / 64.0);
+        let mean = srgb_decode6((f * 63.0 + u.mean.rgb * (64.0 - f)) / 64.0);
         col += (1.0 - cov) * mean * glow(d, k, BAND_GLOW_SIGMA);
     }
     return col;

@@ -11,7 +11,7 @@
 
 use bytemuck::{Pod, Zeroable};
 use srr_core::Framing;
-use srr_gpu::{COLOR_FORMAT, Gpu, Target, f16::f32_to_f16, srgb};
+use srr_gpu::{COLOR_FORMAT, Gpu, Target, f16::f32_to_f16};
 use srr_picture::{
     Input, MaskRule, Palette, PictureDecoder, PictureTexture, art, mips, validate_art,
 };
@@ -219,7 +219,7 @@ impl LnszoomPass {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("lnszoom"),
             source: wgpu::ShaderSource::Wgsl(
-                srgb::with_wgsl(&srr_picture::with_wgsl(&format!(
+                srr_gpu::with_wgsl(&srr_picture::with_wgsl(&format!(
                     "const RADIUS: f32 = {:?};\nconst IOR: f32 = {:?};\n\
                      const TILT_Z_MAX: f32 = {:?};\nconst FOG: f32 = {:?};\n{}",
                     sphere::RADIUS as f32,
@@ -320,7 +320,7 @@ impl LnszoomPass {
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &shader,
-                entry_point: Some("vs"),
+                entry_point: Some("vs_fullscreen"),
                 compilation_options: Default::default(),
                 buffers: &[],
             },

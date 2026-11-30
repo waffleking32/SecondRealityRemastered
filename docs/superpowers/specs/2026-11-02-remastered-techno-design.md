@@ -315,7 +315,7 @@ and is antialiased with 4 samples.
 
 All colours are 6-bit display values. A 6-bit value is divided by 63 and decoded from sRGB to
 linear with srr-gpu's shared snippet (PLZPART ruling R12). The WGSL is assembled with
-`srr_gpu::srgb::with_wgsl`, and CPU checks use `srr_gpu::srgb::decode`. Smooth interpolates
+`srr_gpu::with_wgsl`, and CPU checks use `srr_gpu::srgb::decode`. Smooth interpolates
 in 6-bit display units, then decodes. The port's dumps convert 6 to 8 bits by
 `round(v·255/63)`, which matters only when comparing with them.
 

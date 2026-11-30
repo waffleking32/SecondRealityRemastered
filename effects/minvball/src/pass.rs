@@ -16,7 +16,7 @@
 
 use bytemuck::{Pod, Zeroable};
 use srr_core::{Framing, Style};
-use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
+use srr_gpu::{COLOR_FORMAT, Gpu, Target};
 
 use crate::palette::{self, Fx};
 use crate::raster::{self, Grid};
@@ -130,7 +130,9 @@ impl MinvballPass {
         let device = &gpu.device;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("minvball"),
-            source: wgpu::ShaderSource::Wgsl(srgb::with_wgsl(include_str!("minvball.wgsl")).into()),
+            source: wgpu::ShaderSource::Wgsl(
+                srr_gpu::with_wgsl(include_str!("minvball.wgsl")).into(),
+            ),
         });
         let params = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("minvball params"),
@@ -276,7 +278,7 @@ impl MinvballPass {
         let classic = pipeline(Spec {
             label: "minvball classic",
             layout: &with_grid,
-            vs: "vs_full",
+            vs: "vs_fullscreen",
             fs: "fs_classic",
             buffers: &[],
             format: COLOR_FORMAT,
@@ -286,7 +288,7 @@ impl MinvballPass {
         let floor = pipeline(Spec {
             label: "minvball floor",
             layout: &params_only,
-            vs: "vs_full",
+            vs: "vs_fullscreen",
             fs: "fs_floor",
             buffers: &[],
             format: RAW_FORMAT,
@@ -312,7 +314,7 @@ impl MinvballPass {
         let darken = pipeline(Spec {
             label: "minvball darken",
             layout: &params_only,
-            vs: "vs_full",
+            vs: "vs_fullscreen",
             fs: "fs_darken",
             buffers: &[],
             format: RAW_FORMAT,
@@ -339,7 +341,7 @@ impl MinvballPass {
         let composite = pipeline(Spec {
             label: "minvball composite",
             layout: &with_raw,
-            vs: "vs_full",
+            vs: "vs_fullscreen",
             fs: "fs_composite",
             buffers: &[],
             format: COLOR_FORMAT,

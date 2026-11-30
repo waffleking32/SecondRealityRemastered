@@ -93,7 +93,7 @@ fn fs_outside(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
 
 fn probe(gpu: &Gpu, e: &PictureTexture, entry: &str) -> Vec<u8> {
     let device = &gpu.device;
-    let source = srgb::with_wgsl(&srr_picture::with_wgsl(PROBE));
+    let source = srr_picture::with_wgsl(PROBE);
     let pipe = fullscreen_pipeline(gpu, "picture probe", &source, entry, COLOR_FORMAT);
     let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
         mag_filter: wgpu::FilterMode::Linear,

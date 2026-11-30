@@ -293,7 +293,7 @@ The styles differ as follows:
   `τ = 0` and 16 at `τ = 1`, matching classic's black tick 0.
 
 Colours are divided by 63 and decoded with `srr_gpu::srgb` (WGSL via
-`srr_gpu::srgb::with_wgsl`, CPU checks via `srr_gpu::srgb::decode`).
+`srr_gpu::with_wgsl`, CPU checks via `srr_gpu::srgb::decode`).
 
 ### 4.7 Smooth stars
 

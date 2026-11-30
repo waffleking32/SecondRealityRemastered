@@ -7,7 +7,7 @@
 //! five. The buffers are made once per output size.
 
 use srr_core::{Framing, Style};
-use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
+use srr_gpu::{COLOR_FORMAT, Gpu, Target};
 
 use crate::fade::{self, FadeC};
 use crate::nuts::{self, FACES, Pose};
@@ -295,7 +295,7 @@ impl NutsPass {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("endlogo nuts"),
             source: wgpu::ShaderSource::Wgsl(
-                srgb::with_wgsl(&(shader_prelude() + include_str!("nuts.wgsl"))).into(),
+                srr_gpu::with_wgsl(&(shader_prelude() + include_str!("nuts.wgsl"))).into(),
             ),
         });
         let params = device.create_buffer(&wgpu::BufferDescriptor {
@@ -427,7 +427,7 @@ impl NutsPass {
                 layout: Some(layout),
                 vertex: wgpu::VertexState {
                     module: &shader,
-                    entry_point: Some("vs"),
+                    entry_point: Some("vs_fullscreen"),
                     compilation_options: Default::default(),
                     buffers: &[],
                 },

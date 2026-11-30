@@ -71,10 +71,6 @@ const RGSS: array<vec2<f32>, 4> = array<vec2<f32>, 4>(
     vec2<f32>(-0.375, 0.125),
 );
 
-fn decode6(c: vec3<f32>) -> vec3<f32> {
-    return srgb_decode(clamp(c, vec3<f32>(0.0), vec3<f32>(63.0)) / 63.0);
-}
-
 // Output pixel position to reference cell space (x, row).
 fn to_cell(p: vec2<f32>) -> vec2<f32> {
     let r = p * u.view.xy + u.view.zw;
@@ -129,7 +125,7 @@ fn power0(sp: i32, v: i32) -> i32 {
 
 fn ring_colour(entry: i32, under: bool) -> vec3<f32> {
     let e = u32(entry & 7);
-    return decode6(select(u.lo[e].rgb, u.hi[e].rgb, under));
+    return srgb_decode6(select(u.lo[e].rgb, u.hi[e].rgb, under));
 }
 
 // The original's integer model at reference cell c.
@@ -166,7 +162,7 @@ fn ring_ramp(s: f32, under: bool) -> vec3<f32> {
     let b = u32((i + 1) & 7);
     let lo = mix(u.lo[a].rgb, u.lo[b].rgb, fract(x));
     let hi = mix(u.hi[a].rgb, u.hi[b].rgb, fract(x));
-    return decode6(select(lo, hi, under));
+    return srgb_decode6(select(lo, hi, under));
 }
 
 // Continuous position q in cell space (q = cell index at a cell's centre).
@@ -192,7 +188,7 @@ fn rings_smooth(q: vec2<f32>) -> vec3<f32> {
 fn wipe(p: vec2<f32>, size: vec2<f32>) -> vec3<f32> {
     let col = u32(clamp(floor(4.0 * p.x / size.x), 0.0, 3.0));
     let cleared = p.y < u.cleared[col] * size.y;
-    return decode6(select(u.wipe_page.rgb, u.wipe_zero.rgb, cleared));
+    return srgb_decode6(select(u.wipe_page.rgb, u.wipe_zero.rgb, cleared));
 }
 
 // Smooth lays the wipes out in the frame's strip layout (srr-core's
@@ -232,7 +228,7 @@ fn in_quad(q: Quad, p: vec2<f32>) -> bool {
 }
 
 fn bar_colour(count: u32) -> vec3<f32> {
-    return decode6(u.bar_colours[count].rgb);
+    return srgb_decode6(u.bar_colours[count].rgb);
 }
 
 fn bars_classic(p: vec2<f32>) -> vec3<f32> {
@@ -300,7 +296,7 @@ fn troll_texel(t: vec2<i32>) -> vec3<f32> {
 fn troll_colour(c: vec2<i32>) -> vec3<f32> {
     let index = textureLoad(troll_pic, c, 0).r;
     let v = vec3<f32>(tables.palette[index].rgb) + u.troll.y;
-    return decode6(min(v, vec3<f32>(63.0)));
+    return srgb_decode6(min(v, vec3<f32>(63.0)));
 }
 
 // Smooth, drawn as JPLOGO's picture is: the painting whole, on its stage. Nothing of the painting is extended past its edge.
@@ -332,7 +328,7 @@ fn troll_smooth(p: vec2<f32>) -> vec3<f32> {
         hi,
         PAINTED_SIZE,
     );
-    var c = decode6(63.0 * stage * u.troll.z + u.troll.y);
+    var c = srgb_decode6(63.0 * stage * u.troll.z + u.troll.y);
 
     let t = vec2<f32>(r.x - u.troll.x, r.y / 0.6);
     let fw = vec2<f32>(u.troll_view.x, u.troll_view.y / 0.6);
@@ -350,7 +346,7 @@ fn troll_smooth(p: vec2<f32>) -> vec3<f32> {
         // the art's own display value, as the palette puts it on an entry's
         // (`decode6` clamps at 63).
         if (u.misc.w > 0.5) {
-            own = decode6(63.0 * srgb_encode(clamp(own, vec3<f32>(0.0), vec3<f32>(1.0))) + u.troll.y);
+            own = srgb_decode6(63.0 * srgb_encode(clamp(own, vec3<f32>(0.0), vec3<f32>(1.0))) + u.troll.y);
         }
         c = mix(c, clamp(own, vec3<f32>(0.0), vec3<f32>(1.0)), cover);
     }

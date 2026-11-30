@@ -11,7 +11,7 @@
 //! material ramps plus the 6-bit add [`ObjectUniforms::add6`].
 
 use srr_core::{Framing, Style};
-use srr_gpu::{COLOR_FORMAT, DEPTH_FORMAT, Gpu, SAMPLES, Target, srgb};
+use srr_gpu::{COLOR_FORMAT, DEPTH_FORMAT, Gpu, SAMPLES, Target};
 
 use crate::fixed::math::Projection;
 use crate::mesh::Vertex;
@@ -27,7 +27,7 @@ pub const LAYER_NUDGE: f64 = 1.0 / 1_048_576.0;
 /// [`NEAR`] and [`LAYER_NUDGE`] as WGSL constants, the window's `TOP_ROW`
 /// and `ROW`, and `decode6` (a 6-bit colour to linear light).
 pub fn with_wgsl(shader: &str) -> String {
-    srgb::with_wgsl(&format!(
+    srr_gpu::with_wgsl(&format!(
         "const NEAR: f32 = {NEAR:?};\nconst LAYER_NUDGE: f32 = {LAYER_NUDGE:?};\n{}\n{shader}",
         include_str!("prelude.wgsl")
     ))

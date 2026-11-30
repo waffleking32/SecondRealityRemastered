@@ -94,9 +94,7 @@ impl Tonemap {
         let device = &gpu.device;
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("tonemap.wgsl"),
-            source: wgpu::ShaderSource::Wgsl(
-                crate::srgb::with_wgsl(include_str!("tonemap.wgsl")).into(),
-            ),
+            source: wgpu::ShaderSource::Wgsl(crate::with_wgsl(include_str!("tonemap.wgsl")).into()),
         });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("tonemap"),

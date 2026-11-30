@@ -8,7 +8,7 @@
 //! `ColourState::face`); the plate rows follow `intro.rs` (`Bounce::tick`).
 
 use srr_core::{Framing, Style};
-use srr_gpu::{COLOR_FORMAT, FULLSCREEN_VS, Gpu, Target, srgb};
+use srr_gpu::{COLOR_FORMAT, Gpu, Target};
 use wgpu::util::DeviceExt;
 
 use crate::model::TRIANGLES;
@@ -112,9 +112,7 @@ impl GlenzPass {
         let device = &gpu.device;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("glenz"),
-            source: wgpu::ShaderSource::Wgsl(
-                srgb::with_wgsl(&format!("{FULLSCREEN_VS}\n{}", include_str!("glenz.wgsl"))).into(),
-            ),
+            source: wgpu::ShaderSource::Wgsl(srr_gpu::with_wgsl(include_str!("glenz.wgsl")).into()),
         });
         let params = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("glenz params"),

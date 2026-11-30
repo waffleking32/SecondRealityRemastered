@@ -294,7 +294,7 @@ times are in ticks.
 ### 4.4 Rendering
 
 One full-screen pass, `effects/panicend/src/panicend.wgsl`, is drawn single-sample into the
-target's resolved `view`. It is prepended with `srr_gpu::srgb::with_wgsl`, as TECHNO's pass is.
+target's resolved `view`. It is prepended with `srr_gpu::with_wgsl`, as TECHNO's pass is.
 
 - **Uniforms**, one block a draw, written with `queue.write_buffer`:
   - the troll transform;

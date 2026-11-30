@@ -362,7 +362,7 @@ bit 3, clamped to 63:
 
 All palette values are 6-bit display values: divide by 63 and decode sRGB to linear in the shader
 (PLZPART ruling R12), with srr-gpu's shared snippet: the WGSL is assembled with
-`srr_gpu::srgb::with_wgsl`, and CPU-side checks use `srr_gpu::srgb::decode`. Classic's group sum floors `backpal[j] >> 2` and clamps at 63 before the
+`srr_gpu::with_wgsl`, and CPU-side checks use `srr_gpu::srgb::decode`. Classic's group sum floors `backpal[j] >> 2` and clamps at 63 before the
 decode.
 
 ### 4.6 Rendering

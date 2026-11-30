@@ -425,7 +425,7 @@ extension above stands. Classic is unchanged.
 
 All colours are 6-bit display values. A 6-bit value is divided by 63 and decoded from sRGB to
 linear with srr-gpu's shared snippet (PLZPART ruling R12): WGSL through
-`srr_gpu::srgb::with_wgsl`, CPU checks through `srr_gpu::srgb::decode`. The port's dumps convert
+`srr_gpu::with_wgsl`, CPU checks through `srr_gpu::srgb::decode`. The port's dumps convert
 6 to 8 bits by `round(v·255/63)`, which matters only when comparing with them.
 
 Smooth's palette is classic's with continuous steps (ruling MS5):

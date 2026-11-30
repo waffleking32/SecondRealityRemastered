@@ -577,7 +577,7 @@ ahead of `rayscrl.wgsl`; `tests/strip_filter.rs` draws it on synthetic views.
 
 ### 4.8 Rendering
 
-One WGSL module, `effects/rayscrl/src/rayscrl.wgsl`, assembled with `srr_gpu::srgb::with_wgsl`;
+One WGSL module, `effects/rayscrl/src/rayscrl.wgsl`, assembled with `srr_gpu::with_wgsl`;
 one full-screen pass per style, drawn single-sample into the target's resolved `view` (as
 TECHNO's), recording and submitting its own encoder.
 

@@ -5,7 +5,7 @@
 //! texel across the short axis), rows 18–33 are black; every texel is inked.
 
 use rayscrl::pass::STRIP_FILTER_WGSL;
-use srr_gpu::{COLOR_FORMAT, Gpu, Target, read_f16, require_adapter, srgb};
+use srr_gpu::{COLOR_FORMAT, Gpu, Target, read_f16, require_adapter};
 use srr_picture::{Input, MaskRule, Palette, PictureDecoder, PictureTexture};
 
 const W: u32 = 400;
@@ -27,12 +27,6 @@ struct P {
 @group(0) @binding(0) var<uniform> u: P;
 @group(0) @binding(1) var tex: texture_2d<f32>;
 @group(0) @binding(2) var samp: sampler;
-
-@vertex
-fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
-    let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
-    return vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
-}
 
 fn view(centre: vec2<f32>, o: vec2<f32>) -> vec2<f32> {
     let p = centre + o;
@@ -100,7 +94,7 @@ struct Probe {
 impl Probe {
     fn new(gpu: &Gpu) -> Probe {
         let device = &gpu.device;
-        let source = srgb::with_wgsl(&srr_picture::with_wgsl(&format!(
+        let source = srr_gpu::with_wgsl(&srr_picture::with_wgsl(&format!(
             "{STRIP_FILTER_WGSL}\n{PROBE}"
         )));
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -112,7 +106,7 @@ impl Probe {
             layout: None,
             vertex: wgpu::VertexState {
                 module: &shader,
-                entry_point: Some("vs"),
+                entry_point: Some("vs_fullscreen"),
                 compilation_options: Default::default(),
                 buffers: &[],
             },

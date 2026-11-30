@@ -27,7 +27,7 @@
 use std::f64::consts::TAU;
 
 use srr_core::{Framing, Style};
-use srr_gpu::{COLOR_FORMAT, DEPTH_FORMAT, Gpu, Target, srgb};
+use srr_gpu::{COLOR_FORMAT, DEPTH_FORMAT, Gpu, Target};
 
 use crate::cube_model::{CubeState, FACES, VERTICES, bands, project_constants, rotation};
 
@@ -148,7 +148,7 @@ impl CubePass {
         let device = &gpu.device;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("plzpart cube"),
-            source: wgpu::ShaderSource::Wgsl(srgb::with_wgsl(include_str!("cube.wgsl")).into()),
+            source: wgpu::ShaderSource::Wgsl(srr_gpu::with_wgsl(include_str!("cube.wgsl")).into()),
         });
         let buffer = |label, size, usage| {
             device.create_buffer(&wgpu::BufferDescriptor {

@@ -1,5 +1,5 @@
 // TUNNELI's dot pass (spec §4.5). `srgb_decode` comes from srr-gpu's `srgb.wgsl`, prepended by
-// `srr_gpu::srgb::with_wgsl`.
+// `srr_gpu::with_wgsl`.
 //
 // One instance a dot, six vertices a quad, drawn far to near and blended "over" (`One`,
 // `OneMinusSrcAlpha`) in linear light.
