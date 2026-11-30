@@ -64,27 +64,7 @@ pub fn build(width: usize, height: usize, linear: impl Fn(usize, usize) -> [f64;
         .collect();
     let total: f64 = kernel.iter().sum();
     let kernel: Vec<f64> = kernel.iter().map(|k| k / total).collect();
-    let blur = |src: &[[f64; 3]], horizontal: bool| -> Vec<[f64; 3]> {
-        let mut out = vec![[0.0; 3]; w * h];
-        for j in 0..h {
-            for i in 0..w {
-                let mut sum = [0.0; 3];
-                for (n, k) in kernel.iter().enumerate() {
-                    let d = n as isize - radius;
-                    let (x, y) = if horizontal {
-                        ((i as isize + d).clamp(0, w as isize - 1) as usize, j)
-                    } else {
-                        (i, (j as isize + d).clamp(0, h as isize - 1) as usize)
-                    };
-                    let c = src[y * w + x];
-                    (0..3).for_each(|ch| sum[ch] += k * c[ch]);
-                }
-                out[j * w + i] = sum;
-            }
-        }
-        out
-    };
-    let img = blur(&blur(&img, true), false);
+    let img = blur_separable(&img, w, h, &kernel, &kernel);
     let rgba = img
         .iter()
         .flat_map(|c| {
@@ -173,6 +153,39 @@ impl Stage {
         let luma = 0.2126 * s[0] + 0.7152 * s[1] + 0.0722 * s[2];
         s.map(|v| (luma + (v - luma) * SATURATION) * GAIN)
     }
+}
+
+/// A separable blur of the `w × h` image `img` (row-major, `C` channels), clamp-to-edge: the
+/// kernel `kx` across, then `ky` down, each of odd length and centred on its middle tap.
+pub fn blur_separable<const C: usize>(
+    img: &[[f64; C]],
+    w: usize,
+    h: usize,
+    kx: &[f64],
+    ky: &[f64],
+) -> Vec<[f64; C]> {
+    let pass = |src: &[[f64; C]], kernel: &[f64], horizontal: bool| -> Vec<[f64; C]> {
+        let radius = (kernel.len() / 2) as isize;
+        let mut out = vec![[0.0; C]; w * h];
+        for j in 0..h {
+            for i in 0..w {
+                let mut sum = [0.0; C];
+                for (n, k) in kernel.iter().enumerate() {
+                    let d = n as isize - radius;
+                    let (x, y) = if horizontal {
+                        ((i as isize + d).clamp(0, w as isize - 1) as usize, j)
+                    } else {
+                        (i, (j as isize + d).clamp(0, h as isize - 1) as usize)
+                    };
+                    let c = src[y * w + x];
+                    (0..C).for_each(|ch| sum[ch] += k * c[ch]);
+                }
+                out[j * w + i] = sum;
+            }
+        }
+        out
+    };
+    pass(&pass(img, kx, true), ky, false)
 }
 
 /// The stage's sampler: linear, clamp-to-edge.

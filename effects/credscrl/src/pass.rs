@@ -4,8 +4,8 @@
 //!
 //! - [`CredPass`]: the 21 pictures (`Rg8Uint`: the index and 1 where it is artwork, 0 on
 //!   its [`backdrop::background`]) and classic caption planes (`R8Uint`), the 21 repaired
-//!   palettes (a storage buffer), the 21 ambient backdrops and their gains (ruling CR-M1,
-//!   [`crate::backdrop`]), CRED's atlas and one glyph instance range per screen. Smooth's
+//!   palettes (a storage buffer), the 21 ambient backdrops and their gains
+//!   ([`crate::backdrop`]), CRED's atlas and one glyph instance range per screen. Smooth's
 //!   decoded pictures (the bundled `cred-NN` art) are loaded two screens at a time.
 //! - [`EndscrlPass`]: the 11,507 rendered rows, 2-bit packed (40 `u32` a row), ENDSCRL's atlas
 //!   and its instances, of which the CPU picks the lines whose ink can be on screen by binary
@@ -22,7 +22,9 @@ use std::sync::mpsc::{self, Receiver};
 use bytemuck::{Pod, Zeroable};
 use srr_core::{Framing, Style};
 use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
-use srr_picture::{ArtLevels, Input, MaskRule, Palette, PictureDecoder, PictureTexture, art};
+use srr_picture::{
+    ArtLevels, Input, MaskRule, Palette, PictureDecoder, PictureTexture, art, stage,
+};
 
 use crate::backdrop;
 use crate::cred::{
@@ -34,10 +36,11 @@ use crate::glyphs;
 use crate::image::SCREEN_COUNT;
 use crate::strip::ADVANCE_GAP;
 
-/// CRED's fit (ruling CR1): 256 × 240 units about (160, 120).
+/// CRED's fit: 256 × 240 units about (160, 120), which covers the captions' ink (columns
+/// 38–279) with a margin; nothing of the original lies outside it at the hold.
 pub const CRED_FIT: (f64, f64) = (256.0, 240.0);
 const CRED_CENTRE: (f64, f64) = (160.0, 120.0);
-/// ENDSCRL's fit (ruling ES2): 600 × 480 units about x = 320, the bottom edge at 480.
+/// ENDSCRL's fit: 600 × 480 units about x = 320 (the text's ink spans columns 23–612), the bottom edge at 480.
 pub const ENDSCRL_FIT: (f64, f64) = (600.0, 480.0);
 const ENDSCRL_CENTRE_X: f64 = 320.0;
 const ENDSCRL_BOTTOM: f64 = 480.0;
@@ -226,18 +229,6 @@ fn storage_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
         },
         count: None,
     }
-}
-
-fn linear_clamp(gpu: &Gpu, label: &str) -> wgpu::Sampler {
-    gpu.device.create_sampler(&wgpu::SamplerDescriptor {
-        label: Some(label),
-        address_mode_u: wgpu::AddressMode::ClampToEdge,
-        address_mode_v: wgpu::AddressMode::ClampToEdge,
-        address_mode_w: wgpu::AddressMode::ClampToEdge,
-        mag_filter: wgpu::FilterMode::Linear,
-        min_filter: wgpu::FilterMode::Linear,
-        ..Default::default()
-    })
 }
 
 /// A `width` × `height` × `layers` 2D array texture of `format` holding `bytes`.
@@ -492,7 +483,7 @@ impl Core {
                 },
             ],
         });
-        let sampler = linear_clamp(gpu, "credscrl atlas");
+        let sampler = stage::sampler(gpu, "credscrl atlas");
         let glyph_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("credscrl glyphs"),
             layout: &glyph_layout,
@@ -744,7 +735,7 @@ struct Shared {
 
 /// One screen's picture worked out on the CPU (off the render thread when prefetched): its art
 /// decoded and mipped (none: the index picture, decoded on the GPU at upload), and its backdrop
-/// and gain, built from the art when there is some (review round 4) and else from the picture.
+/// and gain, built from the art when there is some and else from the picture.
 struct Prepared {
     screen: usize,
     art: Option<ArtLevels>,
@@ -784,7 +775,8 @@ struct Resident {
 
 /// CRED's pass.
 ///
-/// Smooth holds at most two screens' pictures on the GPU (review round 4): the one on screen and
+/// Smooth holds at most two screens' pictures on the GPU (art at 8 times the picture's size
+/// takes 8 MB a screen with its mips): the one on screen and
 /// the next, which a thread decodes during the current screen and which is uploaded as soon as
 /// it is ready, so a screen change finds it there. A draw of any other screen (a seek) decodes
 /// it on the spot. Classic reads only the index pictures and never loads a picture.
@@ -811,7 +803,7 @@ pub struct CredPass {
 
 /// Classic's recomposed offset: `x` in whole original pixels or rows, rounded away from the
 /// hold (`sign(x)·⌈|x|⌉`), so a quantised slide or rise never shows more than the real one
-/// (ruling candidate CR-M2: with `⌊rise·k_y⌋` the 9:16 caption's first row shows at τ 3).
+/// (with `⌊rise·k_y⌋` the 9:16 caption's first row would show at τ 3).
 /// At 4:3 (k_x = k_y = 1) the offsets are whole and this is the identity; at 16:9 the rise
 /// is whole and the slide `dx·k_x` lands at most one pixel further out than a floor.
 pub fn classic_offset(x: f64) -> i32 {
@@ -889,7 +881,7 @@ impl CredPass {
             4,
             &vec![0; PICTURE_WIDTH * PICTURE_HEIGHT * 4 * SCREEN_COUNT],
         );
-        let sampler = linear_clamp(gpu, "cred backdrops");
+        let sampler = stage::sampler(gpu, "cred backdrops");
 
         let atlas = glyphs::cred_atlas(credits);
         let (instances, ranges) = cred_instances(credits, &atlas);
@@ -1312,7 +1304,7 @@ impl EndscrlPass {
         let view = endscrl_transform(frame);
         let mut p = Params::new(view, size, style);
         let h = endscrl_height_rows(frame);
-        let v = endscrl::rate_for(h, self.last_ink_row);
+        let v = endscrl::rate(h, self.last_ink_row);
         p.motion[0] = (f64::from(view[1]) / ROW_UNITS) as f32;
         if style == Style::Classic {
             let n = s.floor();
@@ -1448,7 +1440,7 @@ mod tests {
         let atlas = glyphs::endscrl_atlas(&scroller);
         let (_, lines) = endscrl_instances(&scroller, &atlas);
         for h in [400.0, 8000.0 / 9.0] {
-            let v = endscrl::rate(h);
+            let v = endscrl::rate(h, scroller.last_ink_row);
             // Nothing before the first step, nothing once the last ink row has left.
             assert_eq!(visible(&lines, 0.0, v, h), 0..0);
             assert_eq!(visible(&lines, 11_175.0, v, h), 0..0, "H {h}");

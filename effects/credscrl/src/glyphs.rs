@@ -1,9 +1,9 @@
-//! The smooth text's glyph coverage (spec §4.4, ruling CS3): each font's glyphs as
+//! The smooth text's glyph coverage (spec §4.4): each font's glyphs as
 //! [`srr_text::Glyph`] coverage bitmaps, which `srr_text::build` turns into the
 //! distance-field atlas. No distance-field code lives here.
 //!
-//! - CRED: rows 0–29 of each glyph (the 30 authored rows, ruling CR2), coverage v/9, one font
-//!   pixel 1 × 0.6 units (a 400-line row of the 320 × 240-unit screen).
+//! - CRED: rows 0–29 of each glyph (all 30 authored rows; the original shows the even 15),
+//!   coverage v/9, one font pixel 1 × 0.6 units (a 400-line row of the 320 × 240-unit screen).
 //! - ENDSCRL: rows 0–20 (the inked rows of the 25 scanned), coverage v/3, one font pixel
 //!   1 × 1.2 units (a 400-line row of the 640 × 480-unit screen).
 //!
@@ -93,11 +93,6 @@ pub fn endscrl_font(scroller: &Scroller, chars: &[u8]) -> srr_text::Font {
     )
 }
 
-/// The characters CRED's captions can use: `fonaorder`'s 47, as [`Credits::new`] read them.
-pub fn cred_chars(credits: &Credits) -> &[u8] {
-    &credits.order
-}
-
 /// The characters ENDSCRL's text draws, in first-use order.
 pub fn endscrl_chars(scroller: &Scroller) -> Vec<u8> {
     let mut seen = [false; 256];
@@ -111,7 +106,7 @@ pub fn endscrl_chars(scroller: &Scroller) -> Vec<u8> {
 
 /// CRED's atlas: every `fonaorder` glyph.
 pub fn cred_atlas(credits: &Credits) -> srr_text::Atlas {
-    srr_text::build(&cred_font(credits, cred_chars(credits)))
+    srr_text::build(&cred_font(credits, &credits.order))
 }
 
 /// ENDSCRL's atlas: every inked glyph the text uses.
@@ -143,8 +138,8 @@ mod tests {
 
     #[test]
     fn cred_masks_keep_the_ink() {
-        assert_eq!(cred_chars(credits()).len(), 47);
-        let font = cred_font(credits(), cred_chars(credits()));
+        assert_eq!(credits().order.len(), 47);
+        let font = cred_font(credits(), &credits().order);
         assert_eq!(font.glyphs.len(), 47);
         let stats = srr_text::mask_stats(&font);
         near(stats.area_ratio, 1.0091, 0.002, "Σ area / Σ c");
@@ -173,7 +168,7 @@ mod tests {
     }
 
     /// The field at the centre of a full-ink font pixel is inside the ink, but for a few
-    /// junctions. Round 3's traced outlines (ruling R3-T1) put a staircase's line through
+    /// junctions. The traced outlines put a staircase's line through
     /// the middle of its steps, so where a diagonal leaves a flat the line takes part of
     /// the corner pixel (ENDSCRL's N and M at their top serifs: +0.46 and +0.28 units of
     /// a 1.2-unit pixel), and the foot of a diagonal cut by CRED's last row takes a fillet
@@ -219,7 +214,7 @@ mod tests {
 
     #[test]
     fn the_atlases_hold_every_glyph_once() {
-        let cred = cred_font(credits(), cred_chars(credits()));
+        let cred = cred_font(credits(), &credits().order);
         let atlas = srr_text::build(&cred);
         assert_eq!(atlas.cells.iter().flatten().count(), 47);
         assert_eq!(srr_text::pad(cred.pixel), [3, 5]);
@@ -273,7 +268,7 @@ mod tests {
                 .flat_map(|g| g.coverage.iter().copied())
                 .fold(0.0f32, f32::max)
         };
-        assert_eq!(max(&cred_font(credits(), cred_chars(credits()))), 1.0);
+        assert_eq!(max(&cred_font(credits(), &credits().order)), 1.0);
         assert_eq!(
             max(&endscrl_font(scroller(), &endscrl_chars(scroller()))),
             1.0

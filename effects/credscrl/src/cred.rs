@@ -20,6 +20,8 @@
 //! row s, screen column x of row r shows picture column `x + yy - 400` of picture row r (index
 //! + 16); below it, row r shows caption-memory logical line `2(r - s)`.
 
+use std::sync::OnceLock;
+
 use anyhow::{Context, ensure};
 
 use crate::image::{self, CRED_FONT_WIDTH, SCREEN_COUNT};
@@ -191,27 +193,33 @@ fn caption_memory(font: &[u8], metrics: &Metrics, lines: &[Vec<u8>]) -> anyhow::
 }
 
 /// `MAIN.C:176`'s `for(y=200*128; y>0; y=y*12L/13)`, as its `y` values (port `open_ramp`).
-pub fn open_ramp() -> Vec<u32> {
-    let mut y = Y_FULL;
-    let mut steps = Vec::new();
-    while y > 0 {
-        steps.push(y);
-        y = y * 12 / 13;
-    }
-    steps
+pub fn open_ramp() -> &'static [u32] {
+    static RAMP: OnceLock<Vec<u32>> = OnceLock::new();
+    RAMP.get_or_init(|| {
+        let mut y = Y_FULL;
+        let mut steps = Vec::new();
+        while y > 0 {
+            steps.push(y);
+            y = y * 12 / 13;
+        }
+        steps
+    })
 }
 
 /// `MAIN.C:196`'s `for(y=0,v=0; y<128*200; y=y+v,v+=15)`, as its `y` values (port
 /// `close_ramp`).
-pub fn close_ramp() -> Vec<u32> {
-    let (mut y, mut v) = (0u32, 0u32);
-    let mut steps = Vec::new();
-    while y < Y_FULL {
-        steps.push(y);
-        y += v;
-        v += 15;
-    }
-    steps
+pub fn close_ramp() -> &'static [u32] {
+    static RAMP: OnceLock<Vec<u32>> = OnceLock::new();
+    RAMP.get_or_init(|| {
+        let (mut y, mut v) = (0u32, 0u32);
+        let mut steps = Vec::new();
+        while y < Y_FULL {
+            steps.push(y);
+            y += v;
+            v += 15;
+        }
+        steps
+    })
 }
 
 /// Where a screen's iris is.
@@ -276,7 +284,7 @@ pub fn classic_state(tick: i64) -> State {
     }
 }
 
-/// The smooth open curve (spec §4.2, ruling CR4): `y(u) = 25600·(r^u − r^101)/(1 − r^101)`,
+/// The smooth open curve (spec §4.2): `y(u) = 25600·(r^u − r^101)/(1 − r^101)`,
 /// u clamped to [0, 101], r = 12/13. It is 0 at u = 101.
 pub fn smooth_open_y(u: f64) -> f64 {
     let u = u.clamp(0.0, OPEN_LAST);
@@ -316,7 +324,7 @@ pub fn smooth_state(t: f64) -> State {
     }
 }
 
-/// The output-anchored motion scales (spec §4.2, ruling CR1) for an output of `width_units` ×
+/// The output-anchored motion scales (spec §4.2) for an output of `width_units` ×
 /// `height_units`: `k_x = max(1, (W/2 + 160)/320)`, `k_y = max(1, (H/2 − 9.6)/110.4)`.
 ///
 /// The caption's first line top is at `1.2·(100 + (s − 100)·k_y) + 9.6` units, so at s = 192

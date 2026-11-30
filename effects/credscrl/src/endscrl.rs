@@ -49,7 +49,7 @@ pub const END_TICK: i64 = 22_967;
 /// The shell's exit stage after the part ends: the 64-tick music fade, then 20 blank ticks.
 pub const FADE_TICKS: i64 = 64;
 pub const BLANK_TICKS: i64 = 20;
-/// The effect: the part's 22,968 ticks and the 84-tick exit stage (ruling ES1).
+/// The effect: the part's 22,968 ticks and the 84-tick exit stage.
 pub const TICKS: i64 = END_TICK + 1 + FADE_TICKS + BLANK_TICKS;
 /// The scroll steps at the `%`: they stay there.
 pub const END_STEPS: i64 = (END_TICK - 1) / 2;
@@ -267,30 +267,15 @@ impl Scroller {
             last_ink_row,
         })
     }
-
-    /// The scroll rate for an output `height_rows` tall (spec §4.3, ruling ES3):
-    /// `(H + last_ink_row − 1)/(last_ink_row + 400 − 1)`, so global row 0 enters at step 1 and
-    /// the last ink row leaves the top at the original's step in every shape.
-    pub fn rate(&self, height_rows: f64) -> f64 {
-        rate_for(height_rows, self.last_ink_row)
-    }
 }
 
-/// The rate for an output `height_rows` tall when the last ink row is `last_ink_row`:
-/// `(H + last − 1)/(last + 400 − 1)` ([`Scroller::rate`]).
-pub fn rate_for(height_rows: f64, last_ink_row: usize) -> f64 {
+/// The scroll rate for an output `height_rows` tall when the last ink row is `last_ink_row`
+/// (spec §4.3): `(H + last − 1)/(last + 400 − 1)`, so global row 0 enters at step 1 and the
+/// last ink row leaves the top at the original's step in every shape.
+pub fn rate(height_rows: f64, last_ink_row: usize) -> f64 {
     let last = last_ink_row as f64;
     (height_rows + last - 1.0) / (last + FRAME_HEIGHT as f64 - 1.0)
 }
-
-/// The rate for the shipped text's last ink row, 10,774: `(H + 10773)/11173`.
-pub fn rate(height_rows: f64) -> f64 {
-    rate_for(height_rows, SHIPPED_LAST_INK_ROW)
-}
-
-/// The shipped text's last inked global row ("Second Reality", line 508, font row 17);
-/// `Scroller::new` measures it and the tests pin the two equal.
-pub const SHIPPED_LAST_INK_ROW: usize = 10_774;
 
 /// The `do_scroll`s run after tick `tick`: 0 before tick 3, then ⌊(tick − 1)/2⌋, frozen at the
 /// `%` (11,483 from 22,967).
@@ -302,7 +287,7 @@ pub fn steps(tick: i64) -> i64 {
     }
 }
 
-/// The smooth scroll (spec §4.3, ruling ES4): 0 for t ≤ 2, t − 2 on [2, 3], then (t − 1)/2,
+/// The smooth scroll (spec §4.3): 0 for t ≤ 2, t − 2 on [2, 3], then (t − 1)/2,
 /// frozen at 11,483. Continuous, black through t = 2, and equal to [`steps`] at every odd tick
 /// from 3.
 pub fn smooth_steps(t: f64) -> f64 {
@@ -315,12 +300,6 @@ pub fn smooth_steps(t: f64) -> f64 {
         (t - 1.0) / 2.0
     };
     s.min(END_STEPS as f64)
-}
-
-/// Row g's distance above the output's bottom edge, in rows, after s steps at rate v:
-/// `1 + v·(s − 1) − g`. It is drawn when 0 < d ≤ H. Classic uses [`classic_lead`]` − g`.
-pub fn distance(g: f64, s: f64, v: f64) -> f64 {
-    1.0 + v * (s - 1.0) - g
 }
 
 /// Classic's whole-row lead after `n ≥ 1` steps at rate `v`: `⌈1 + v·(n − 1)⌉`, the global
@@ -454,7 +433,6 @@ mod tests {
             .collect();
         assert_eq!((columns[0], *columns.last().unwrap()), (23, 612));
         assert_eq!(scroller.last_ink_row, 10_774);
-        assert_eq!(scroller.last_ink_row, SHIPPED_LAST_INK_ROW);
         assert!(scroller.rows.iter().flatten().all(|v| *v <= 3));
         // "Second Reality", font row 17.
         let holder = lines
@@ -563,11 +541,17 @@ mod tests {
         }
     }
 
+    /// Row g's distance above the output's bottom edge, in rows, after s steps at rate v:
+    /// `1 + v·(s − 1) − g`, the smooth scroll's; it is drawn when 0 < d ≤ H.
+    fn distance(g: f64, s: f64, v: f64) -> f64 {
+        1.0 + v * (s - 1.0) - g
+    }
+
     #[test]
     fn the_rate() {
         let scroller = scroller();
+        let rate = |h| rate(h, scroller.last_ink_row);
         assert_eq!(rate(400.0), 1.0);
-        assert_eq!(scroller.rate(400.0), 1.0);
         let portrait = 8000.0 / 9.0;
         assert!(
             (rate(portrait) - 1.043756).abs() < 1e-6,

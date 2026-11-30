@@ -1,36 +1,32 @@
-//! CRED smooth's ambient backdrop (ruling CR-M1, after JPLOGO's JL-M2 in
-//! `effects/logos/src/backdrop.rs`): each screen's picture very heavily blurred, which the
-//! composite stretches to cover the whole output, darkened and slightly desaturated, behind
-//! the picture and the caption. It fades with the share of the picture that is on screen, so
-//! the iris's black ticks stay black.
+//! CRED smooth's ambient backdrop, the stage JPLOGO also has (`srr_picture::stage`): each
+//! screen's picture very heavily blurred, which the composite stretches to cover the whole
+//! output, darkened and slightly desaturated, behind the picture and the caption. It fades with
+//! the share of the picture that is on screen, so the iris's black ticks stay black.
 //!
-//! - **The background** ([`background`], ruling CR-M1a): many pictures are renders
-//!   letterboxed or cut out on black. Their pure-black pixels connected to the picture's edge
-//!   are the screen's own black background in the original (indistinguishable from it), so
-//!   smooth shows the backdrop there, the BL3 rule. Pure black inside the artwork stays.
-//! - **The blur**: LOGOS's method, ported rather than shared (its builder is tied to JPLOGO's
-//!   strip): the picture's colours (index + 16 through the screen's repaired palette) in linear
-//!   light, a separable Gaussian of [`SIGMA_UNITS`] units with clamp-to-edge, weighted by the
-//!   artwork (not the background) so the margins take the artwork's own colours, stored
-//!   sRGB-encoded as `Rgba8Unorm`. A CRED picture is only 160 × 100, so no box reduction comes
-//!   first, and the Gaussian is anisotropic in texels (a row is 1.2 units) so it is round in
-//!   units.
-//! - **The gain** ([`gain`]): JL-M2's 20% of display brightness, raised for a dark picture
+//! - **The background** ([`background`]): many pictures are renders letterboxed or cut out on
+//!   black. Their pure-black pixels connected to the picture's edge are the screen's own black
+//!   background in the original (indistinguishable from it), so smooth shows the backdrop
+//!   there, as outside the picture. Pure black inside the artwork stays.
+//! - **The blur**: the picture's colours (index + 16 through the screen's repaired palette) in
+//!   linear light, the shared separable Gaussian (`stage::blur_separable`) of [`SIGMA_UNITS`]
+//!   units with clamp-to-edge, weighted by the artwork (not the background) so the margins take
+//!   the artwork's own colours, stored sRGB-encoded as `Rgba8Unorm`. A CRED picture is only
+//!   160 × 100, so no box reduction comes first, and the Gaussian is anisotropic in texels (a
+//!   row is 1.2 units) so it is round in units.
+//! - **The gain** ([`gain`]): the stage's 20% of display brightness, raised for a dark picture
 //!   (screens 0 and 12 are night scenes) so its backdrop's mean reaches [`TARGET_MEAN`], up to
 //!   [`MAX_GAIN`].
 
 use srr_gpu::srgb;
-use srr_picture::ArtImage;
+use srr_picture::{ArtImage, stage};
 
 use crate::cred::{PICTURE_COLOUR_OFFSET, PICTURE_HEIGHT, PICTURE_WIDTH, ROW_UNITS, Screen};
 
-/// The Gaussian's standard deviation in units: about 9% of the picture's width, as JL-M2's
-/// 16 of the strip's 185 texels.
+/// The Gaussian's standard deviation in units: about 9% of the picture's width, as the stage's
+/// 16 texels are of JPLOGO's 185-texel strip.
 pub const SIGMA_UNITS: f64 = 14.0;
-/// The display gain and the share of chroma kept (`logos.wgsl`'s `BACKDROP_GAIN`,
-/// `BACKDROP_SATURATION`).
-pub const GAIN: f32 = 0.2;
-pub const SATURATION: f32 = 0.7;
+/// The display gain of a picture that is not dark: the stage's.
+pub const GAIN: f32 = stage::GAIN as f32;
 /// The mean display luma a dark picture's backdrop is raised to, and the largest gain.
 pub const TARGET_MEAN: f32 = 0.06;
 pub const MAX_GAIN: f32 = 0.5;
@@ -100,8 +96,7 @@ pub fn build(screen: &Screen) -> Vec<u8> {
     blur_weighted(&img)
 }
 
-/// The blurred picture of a screen with replacement art (review round 4, `cred-stills`): the
-/// art boxed down to 160 × 100 in linear light, its alpha the artwork's weight (so a cut-out's
+/// The blurred picture of a screen with replacement art: the art boxed down to 160 × 100 in linear light, its alpha the artwork's weight (so a cut-out's
 /// transparent margin is the background), so the backdrop follows the art's composition.
 pub fn build_from_art(art: &ArtImage) -> Vec<u8> {
     blur_weighted(&art_weights(art))
@@ -144,30 +139,8 @@ fn blur_weighted(img: &[[f64; 4]]) -> Vec<u8> {
         let total: f64 = k.iter().sum();
         k.iter().map(|v| v / total).collect()
     };
-    let blur = |src: &[[f64; 4]], kernel: &[f64], horizontal: bool| -> Vec<[f64; 4]> {
-        let radius = (kernel.len() / 2) as isize;
-        let mut out = vec![[0.0; 4]; w * h];
-        for j in 0..h {
-            for i in 0..w {
-                let mut sum = [0.0; 4];
-                for (n, k) in kernel.iter().enumerate() {
-                    let d = n as isize - radius;
-                    let (x, y) = if horizontal {
-                        ((i as isize + d).clamp(0, w as isize - 1) as usize, j)
-                    } else {
-                        (i, (j as isize + d).clamp(0, h as isize - 1) as usize)
-                    };
-                    let c = src[y * w + x];
-                    (0..4).for_each(|ch| sum[ch] += k * c[ch]);
-                }
-                out[j * w + i] = sum;
-            }
-        }
-        out
-    };
     let gaussian = |sigma: f64| {
-        let across = blur(img, &kernel(sigma, w), true);
-        blur(&across, &kernel(sigma / ROW_UNITS, h), false)
+        stage::blur_separable(img, w, h, &kernel(sigma, w), &kernel(sigma / ROW_UNITS, h))
     };
     // Far from any artwork the local blur has (next to) no weight: a blur
     // [`FILL_SCALE`] times as wide, which reaches every texel, fills in there, with a weight
@@ -315,7 +288,10 @@ mod tests {
     fn dark_pictures_get_more_gain() {
         let credits = Credits::new().unwrap();
         let gains: Vec<f32> = credits.screens.iter().map(|s| gain(&build(s))).collect();
-        assert_eq!(gains[3], GAIN, "the bright title picture keeps JL-M2's 0.2");
+        assert_eq!(
+            gains[3], GAIN,
+            "the bright title picture keeps the stage's 0.2"
+        );
         assert_eq!(gains[0], MAX_GAIN, "the night scene is raised to the cap");
         assert!(gains.iter().all(|g| (GAIN..=MAX_GAIN).contains(g)));
     }
