@@ -1,4 +1,4 @@
-//! The credit pictures as high-resolution stills of the remaster (review round 4, ruling R4-C1).
+//! The credit pictures as high-resolution stills of the remaster.
 //!
 //! `cargo run -p cred-stills --release` renders, for each [`table::SLOTS`] entry, its part at its
 //! tick in the default smooth look, 4:3 at [`RENDER`] (twice the still across, 2.4 times down),

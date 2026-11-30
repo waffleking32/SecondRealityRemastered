@@ -1,8 +1,8 @@
 #!/bin/bash
-# Regenerates the replacement art of review round 4 in assets/art/ (see assets/art/README.md):
+# Regenerates the replacement art in assets/art/ (see assets/art/README.md):
 #   hillback-leaves.png  MNTSCRL's leaves, xBRZ 4x with alpha           (1280x800 RGBA)
-# from picture-review's 1x sources (`art-src/`), and, in an optional learned stage, the art of
-# the learned-art round (docs/superpowers/rulings/2026-11-28-learned-art.md):
+# from picture-review's 1x sources (`art-src/`), and, in an optional learned stage, the learned
+# upscales (why these models: docs/superpowers/rulings/2026-11-28-learned-art.md):
 #   troll.png            TECHNO's troll, light de-dither then Real-CUGAN 4x (1280x1600 RGB)
 #   lens.png             LNS&ZOOM's face, aspect-corrected then Real-ESRGAN 4x (1280x800 RGB)
 # from `src/`, and

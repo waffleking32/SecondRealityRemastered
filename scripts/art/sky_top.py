@@ -11,8 +11,7 @@ OUT.rgb     the result (1280x800, raw RGB).
 
 The picture's top rows are a flat sky in palette entry 1, (2,2,7) in 6 bits, (8,8,28) in 8 bits
 (rows 0-9 are all entry 1; under the top-right tree the sky layer is filled with it too). In
-portrait the smooth style continues that colour above the picture (ruling MS-P1, review round 4),
-so the art's top rows must be entry 1 exactly, or the join shows. Real-ESRGAN darkens the flat
+portrait the smooth style continues that colour above the picture, so the art's top rows must be entry 1 exactly, or the join shows. Real-ESRGAN darkens the flat
 sky to about (8,8,26) and leaves a +-1 grain. The flat sky is the texels of the source equal to
 entry 1 that are 4-connected to row 0. Each 4x pixel takes entry 1's colour weighted by
 w = clamp((d - 1) / 4, 0, 1), in linear light, d the distance in 4x pixels from the pixel's

@@ -13,7 +13,7 @@ Real-ESRGAN x4plus lifts the band's flat sky from (0,0,12) toward (0,3,17), so a
 show where the band meets the canvas's sky above it, and it lifts the magenta horizon glow too
 (up to +4 red, +3 green, +5 blue, 8-bit); it also erases or tints the three bright ridge texels
 the star remover keeps ((282,98), (376,93), (628,65)). The glow it draws is a smooth gradient,
-where the source's is dithered steps; that smooth shape is the look the owner chose.
+where the source's is dithered steps; that smooth shape is kept.
 
 The sky texels are the texels with green 0 (the flat sky and the glow) and the star-coloured
 texels touching them (6-bit channels within 3 of each other, max >= 6: the three ridge texels).

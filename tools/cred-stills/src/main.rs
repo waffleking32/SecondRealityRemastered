@@ -1,5 +1,5 @@
 //! `cred-stills`: writes `assets/art/cred-NN.png`, the 21 credit pictures as stills of the
-//! remaster (see the library's docs, `assets/art/README.md` and ruling R4-C1).
+//! remaster (see the library's docs and `assets/art/README.md`).
 //!
 //! `cargo run -p cred-stills --release -- [--out DIR] [--only N,N,...] [--frames DIR]`
 //! - `--out`: where the stills go (default: the repo's `assets/art`);
