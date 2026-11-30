@@ -86,6 +86,23 @@ impl Grid {
         }
     }
 
+    /// At most `max_side` cells a side, as a grid texture must be: the middle
+    /// columns and the bottom rows. `fs_classic` repeats the edge cells
+    /// beyond. The rows cut from the top lie far above the picture, black as
+    /// the top row kept, and the bottom edge, which anchors the rise, stays.
+    /// Only frames taller than about 1:60 or wider than about 136:1 lose
+    /// cells.
+    pub fn within(self, max_side: u32) -> Grid {
+        let cols = self.cols.min(max_side);
+        let rows = self.rows.min(max_side);
+        Grid {
+            a0: self.a0 + ((self.cols - cols) / 2) as i32,
+            row0: self.row0 + (self.rows - rows) as i32,
+            cols,
+            rows,
+        }
+    }
+
     /// The bottom edge in 200-line rows.
     pub fn bottom(&self) -> i32 {
         self.row0 + self.rows as i32
@@ -340,6 +357,11 @@ mod tests {
         assert_eq!(grid(320, 240), Grid::ORIGINAL);
         assert_eq!(Grid::ORIGINAL.bottom(), 200);
         assert_eq!(grid(180, 320).bottom(), 338);
+        let tall = grid(180, 320);
+        assert_eq!(tall.within(476), tall);
+        assert_eq!(tall.within(400), g(0, -62, 160, 400));
+        assert_eq!(tall.within(100), g(30, 238, 100, 100));
+        assert_eq!(tall.within(100).bottom(), tall.bottom());
         assert_eq!(
             (shift(130, 200), shift(130, 338), shift(1, 338)),
             (130, 268, 2)

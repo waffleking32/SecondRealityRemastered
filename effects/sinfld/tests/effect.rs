@@ -73,3 +73,15 @@ fn the_effect_draws_the_pass_goldens() {
         golden::check(&format!("3dsinfld-500-{style_name}-{w}x{h}"), w, h, &rgba);
     }
 }
+
+/// Classic's grid is cut to the largest texture the GPU allows, so a frame
+/// far wider or taller than 16:9 still renders.
+#[test]
+fn classic_renders_in_a_very_wide_or_tall_frame() {
+    let Some(gpu) = require_adapter() else { return };
+    let mut effect = Sinfld::new(Style::Classic);
+    for (w, h) in [(60, 4000), (10_000, 60)] {
+        let rgba = render(&gpu, &mut effect, 500.0, w, h);
+        assert!(rgba.chunks(4).any(|p| !is_black(p)), "{w}x{h}");
+    }
+}

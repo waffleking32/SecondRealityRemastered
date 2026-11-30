@@ -467,7 +467,7 @@ impl SinfldPass {
         picture: f64,
         frame: &Framing,
     ) {
-        let grid = Grid::for_framing(frame);
+        let grid = Grid::for_framing(frame).within(gpu.max_texture_side());
         self.uniforms[PAL..].copy_from_slice(&self.classic_palette[..]);
         self.uniforms[GRID] = [
             grid.a0 as f32,
