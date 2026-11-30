@@ -25,7 +25,7 @@ use visu::objects::{ObjectPass, ObjectUniforms};
 use visu::poses::CameraPose;
 use visu::reference::CLEAR;
 
-use crate::replay::FOV;
+use crate::scene::FOV;
 use crate::timeline::{Phase, U2eState, fade_dac_of};
 
 /// The uniform block: xform, proj, misc, size, the camera's three rows and

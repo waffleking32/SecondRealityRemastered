@@ -47,6 +47,14 @@ impl Planar {
             .iter()
             .any(|ta| other.triangles.iter().any(|tb| triangles_overlap(ta, tb)))
     }
+
+    /// The Euclidean distance between the two unit normals.
+    pub fn normal_distance(&self, other: &Planar) -> f64 {
+        (0..3)
+            .map(|k| (self.normal[k] - other.normal[k]).powi(2))
+            .sum::<f64>()
+            .sqrt()
+    }
 }
 
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
@@ -129,11 +137,9 @@ fn triangles_overlap(a: &[[f64; 2]; 3], b: &[[f64; 2]; 3]) -> bool {
 }
 
 fn overlap(a: &Planar, b: &Planar) -> bool {
-    let d: f64 = (0..3)
-        .map(|k| (a.normal[k] - b.normal[k]).powi(2))
-        .sum::<f64>()
-        .sqrt();
-    d <= NORMAL_TOLERANCE && (a.offset - b.offset).abs() <= OFFSET_TOLERANCE && a.overlaps(b)
+    a.normal_distance(b) <= NORMAL_TOLERANCE
+        && (a.offset - b.offset).abs() <= OFFSET_TOLERANCE
+        && a.overlaps(b)
 }
 
 /// The `polys` indices of `object`'s `ORD0` list, in order.

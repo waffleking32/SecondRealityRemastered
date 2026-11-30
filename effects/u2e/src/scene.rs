@@ -1,5 +1,6 @@
-//! The embedded U2E scene: its 45 files, its name and its palette. The
-//! loader is [`visu::scene`]'s.
+//! The embedded U2E scene: its 45 files, its name, its field of vision and
+//! its palette. The loader and the replay are [`visu::scene`]'s and
+//! [`visu::replay`]'s.
 //!
 //! Adapted from the port's `bins/secondreality/src/parts/visu/mod.rs`
 //! (`load_scene`) and `parts/u2e.rs` (`patched_palette`), which
@@ -22,6 +23,10 @@ pub static FILES: [(&str, &[u8]); 45] = visu::scene_files!(
 
 /// The packed scene's name (`U2E.C:208`).
 pub const NAME: &str = "U2E";
+
+/// U2E's field of vision, `0x1c` (`<< 8`) in every drawable frame
+/// (`U2E.C:397`).
+pub const FOV: u8 = 0x1c;
 
 /// The U2E scene from [`FILES`]: `Scene::load_from(NAME, &FILES)`.
 pub fn load() -> Result<Scene> {
@@ -48,6 +53,9 @@ pub fn palette() -> [[u8; 3]; 256] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use visu::poses::camera_at;
+    use visu::replay::{Mat, Replay};
+    use visu::rotation::{angle_between, from_quat, gram_schmidt, mat3, slerp, to_quat};
     use visu::scene::NO_OBJECT;
 
     #[test]
@@ -92,5 +100,76 @@ mod tests {
                 .unwrap();
             assert_eq!(instance.object, scene.instances[first + 1].object);
         }
+    }
+
+    fn replay() -> Replay {
+        Replay::new(&crate::scene::load().unwrap())
+    }
+
+    #[test]
+    fn u2es_field_of_vision_is_constant() {
+        let r = replay();
+        assert_eq!(r.fov.len(), r.cam.len());
+        assert!(r.fov.iter().all(|&fov| fov == FOV), "{:?}", &r.fov[..4]);
+    }
+
+    #[test]
+    fn state_zero_is_the_reset_scene_and_the_end_is_not_applied() {
+        let r = replay();
+        assert_eq!(r.cam.len(), 1_802);
+        assert_eq!(r.r0.len(), 1_802);
+        assert_eq!(r.on.len(), 1_802);
+        assert_eq!(r.last_state(), 1_801);
+        assert_eq!(r.cam[0], Mat::default());
+        assert!(r.on[0].iter().all(|on| !on));
+        // The END frame resets the scene; the replay never applies it.
+        assert_ne!(r.cam[1_801], Mat::default());
+    }
+
+    #[test]
+    fn the_camera_moves_smoothly() {
+        let r = replay();
+        let mut worst = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
+        for n in 1..1_801 {
+            let (a, b) = (&r.cam[n], &r.cam[n + 1]);
+            let (pa, pb) = (camera_at(&r, n as f64).p, camera_at(&r, (n + 1) as f64).p);
+            let step = (0..3).map(|i| (pb[i] - pa[i]).powi(2)).sum::<f64>().sqrt();
+            let (ra, rb) = (gram_schmidt(mat3(a)), gram_schmidt(mat3(b)));
+            let forward = (0..3).map(|i| ra[6 + i] * rb[6 + i]).sum::<f64>();
+            let forward = forward.clamp(-1.0, 1.0).acos().to_degrees();
+            let full = angle_between(&ra, &rb).to_degrees();
+
+            // The midpoint: an entrywise lerp then Gram–Schmidt, against a slerp.
+            let (ma, mb) = (mat3(a), mat3(b));
+            let mut mid = [0.0; 9];
+            for i in 0..9 {
+                mid[i] = 0.5 * (ma[i] + mb[i]);
+            }
+            let lerped = gram_schmidt(mid);
+            let slerped = from_quat(slerp(to_quat(&ra), to_quat(&rb), 0.5));
+            let error = angle_between(&lerped, &slerped);
+
+            worst.0 = worst.0.max(step);
+            worst.1 = worst.1.max(forward);
+            worst.2 = worst.2.max(full);
+            worst.3 = worst.3.max(error);
+        }
+        eprintln!(
+            "worst step {:.1}, forward {:.3}°, full {:.3}°, lerp error {:.2e} rad",
+            worst.0, worst.1, worst.2, worst.3
+        );
+        assert!(worst.0 <= 802.0, "{worst:?}");
+        assert!(worst.1 <= 3.2, "{worst:?}");
+        assert!(worst.2 <= 4.5, "{worst:?}");
+        assert!(worst.3 <= 1e-3, "{worst:?}");
+
+        let z1 = camera_at(&r, 1.0).p[2];
+        assert!((z1 - 1_250.0).abs() <= 50.0, "z at state 1 is {z1}");
+        let (at, zmin) = (1..=1_801)
+            .map(|n| (n, camera_at(&r, n as f64).p[2]))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .unwrap();
+        assert_eq!(at, 1_515);
+        assert!((zmin - 241.0).abs() <= 5.0, "minimum z is {zmin}");
     }
 }
