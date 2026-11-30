@@ -62,10 +62,7 @@ fn main() {
 /// Renders `effect` at `tick` at [`RENDER`], 4:3, and reads the frame back in linear light.
 fn render(gpu: &Gpu, effect: &mut dyn Effect<Gpu>, tick: u64) -> Image {
     let (w, h) = RENDER;
-    let frame = Framing {
-        width: w as u32,
-        height: h as u32,
-    };
+    let frame = Framing::new(w as u32, h as u32);
     effect.prepare(gpu, &frame);
     let target = Target::new(gpu, frame.width, frame.height, SAMPLES);
     let t = Time {
