@@ -171,7 +171,7 @@ pub fn chars(strip: &Strip) -> Vec<u8> {
 /// `block`'s level mask: [`WIDTH`] × [`HEIGHT`] bytes, row-major, each 0–3, the port's
 /// `.idx >> 6` wherever the block is on screen.
 ///
-/// - Cards OR each glyph's bytes into the screen over [`PRT_ROWS`] rows (`prt`).
+/// - Cards OR each glyph's bytes into the screen over `PRT_ROWS` rows (`prt`).
 /// - Batches overwrite 32 rows of `tbuf` per glyph, flat-addressed with its 352-byte stride
 ///   (`text_into_tbuf`), and the screen shows tbuf (row y, column x − 2) at line 100 + y,
 ///   column x, for rows 1–183 (`fmaketext`).

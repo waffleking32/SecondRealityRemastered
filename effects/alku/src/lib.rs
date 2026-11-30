@@ -1,10 +1,14 @@
 //! ALKU remastered: the opening titles over the night landscape. Spec
 //! `docs/superpowers/specs/2026-11-02-remastered-alku-design.md`.
 //!
-//! [`font`]: `FONA.UH`'s strip. [`text`]: the seven texts, their level masks and glyph
-//! placements. [`Data`]: everything decoded and derived, built once. [`timeline`]: the
-//! state at a time, constants only. [`reference`]: the CPU classic frame, the port's oracle.
-//! [`pass`]: the GPU pass. The whole part, as an `Effect`: [`Alku`].
+//! The original's `ALKU/MAIN.C`, as the port's `parts/alku.rs` reads it, over the
+//! [`landscape`] it shares with U2A and PAM.
+//!
+//! [`font`]: `FONA.UH`'s strip. [`text`]: the screen, the seven texts and their
+//! colours, level masks and glyph placements. [`Data`]: everything decoded and derived,
+//! built once. [`timeline`]: the state at a time, constants only.
+//! [`reference`](mod@reference): the CPU classic frame, the port's oracle. [`pass`]: the
+//! GPU pass. The whole part, as an `Effect`: [`Alku`].
 
 pub mod effect;
 pub mod font;

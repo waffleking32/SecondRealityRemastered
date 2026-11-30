@@ -114,7 +114,7 @@ pub fn ground_gains(p: &Panorama) -> Vec<[f32; 3]> {
 }
 
 /// Smooth's canvas, as the CPU keeps it: the ground rows' gains, and the
-/// stars found in the star field ([`sky_index`]) and the band with both
+/// stars found in the star field (`sky_index`) and the band with both
 /// without them. `LandscapeGpu` composes the canvas from the starless star
 /// field and band and draws the stars on their own.
 #[derive(Clone, Debug, PartialEq)]
