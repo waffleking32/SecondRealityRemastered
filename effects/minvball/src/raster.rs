@@ -56,6 +56,25 @@ impl Grid {
         }
     }
 
+    /// The middle `max_side × max_side` cells at most: a grid texture may be
+    /// no larger, and the shader repeats the edge cells beyond it (the floor
+    /// is the same along a row). Only frames wider or taller than about 50:1
+    /// lose cells.
+    pub fn within(self, max_side: u32) -> Grid {
+        let cut = |start: i32, len: u32| {
+            let kept = len.min(max_side);
+            (start + ((len - kept) / 2) as i32, kept)
+        };
+        let (x0, width) = cut(self.x0, self.width);
+        let (row0, height) = cut(self.row0, self.height);
+        Grid {
+            x0,
+            row0,
+            width,
+            height,
+        }
+    }
+
     fn len(&self) -> usize {
         self.width as usize * self.height as usize
     }

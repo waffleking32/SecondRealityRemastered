@@ -245,3 +245,19 @@ fn overlapping_shadows_darken_no_more_than_one() {
         at(&one)
     );
 }
+
+/// A frame with no pixels (a minimised window) draws nothing, in both styles.
+#[test]
+fn a_frame_with_no_pixels_draws_nothing() {
+    let Some(gpu) = require_adapter() else { return };
+    let mut pass = MinvballPass::new(&gpu);
+    let t = timeline();
+    for (style, _) in STYLES {
+        let state = t.at(532.0, style);
+        for frame in [framing(0, 0), framing(320, 0), framing(0, 180)] {
+            render_to_rgba_samples(&gpu, 8, 8, SAMPLES, |enc, target| {
+                pass.draw(&gpu, enc, target, t, &state, &frame, style)
+            });
+        }
+    }
+}

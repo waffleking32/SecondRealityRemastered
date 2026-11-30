@@ -408,7 +408,8 @@ impl MinvballPass {
         self.grid_builds
     }
 
-    /// Draws `state` into `target`'s resolved `view` (any sample count).
+    /// Draws `state` into `target`'s resolved `view` (any sample count). A
+    /// frame with no pixels draws nothing.
     ///
     /// The uniforms, instances and grid are written with the queue, so draw
     /// at most once per submitted encoder.
@@ -423,9 +424,12 @@ impl MinvballPass {
         frame: &Framing,
         style: Style,
     ) {
+        if frame.width == 0 || frame.height == 0 {
+            return;
+        }
         match style {
             Style::Classic => {
-                let grid = Grid::for_framing(frame);
+                let grid = Grid::for_framing(frame).within(gpu.max_texture_side());
                 fill_uniforms(&mut self.uniforms, frame, &grid, state.fx);
                 self.draw_classic(gpu, enc, target, timeline, state, &grid)
             }
@@ -515,6 +519,9 @@ impl MinvballPass {
         balls: &[Ball],
         shadows: &[Shadow],
     ) {
+        if frame.width == 0 || frame.height == 0 {
+            return;
+        }
         assert!(
             balls.len() <= DOTS && shadows.len() <= DOTS,
             "at most {DOTS} balls and shadows"
