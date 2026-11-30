@@ -11,7 +11,7 @@
 //! never torn down under it at exit.
 
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -120,8 +120,8 @@ impl Preloader {
     }
 
     fn send(&self, job: Job) {
-        // A failed send means the worker has stopped (it panicked); a run then holds its
-        // current part's last frame.
+        // A failed send means the worker has stopped (it panicked); the next `try_take` reports
+        // it.
         if let Some(jobs) = &self.jobs {
             let _ = jobs.send(job);
         }
@@ -132,9 +132,13 @@ impl Preloader {
         self.send(Job::Make(Box::new(request)));
     }
 
-    /// A finished part, if one has arrived (never waits).
-    pub fn try_take(&self) -> Option<Ready> {
-        self.ready.try_recv().ok()
+    /// A finished part, if one has arrived (never waits), or an error once the worker has died.
+    pub fn try_take(&self) -> anyhow::Result<Option<Ready>> {
+        match self.ready.try_recv() {
+            Ok(ready) => Ok(Some(ready)),
+            Err(TryRecvError::Empty) => Ok(None),
+            Err(TryRecvError::Disconnected) => anyhow::bail!("the preload worker stopped"),
+        }
     }
 
     /// Waits up to `timeout` for the next finished part (tests only), so a stuck worker fails a

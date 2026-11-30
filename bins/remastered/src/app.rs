@@ -704,7 +704,7 @@ impl App {
                     true => {
                         let size = rect.size();
                         let seconds = p.live.time();
-                        match step_demo(p, &gfx.preloader, self.options.style, size, seconds) {
+                        match step_demo(p, &gfx.preloader, self.options.style, size, seconds)? {
                             Step::Show(t, changed) => (t, changed),
                             Step::Ended(t) => {
                                 ended = true;
@@ -883,19 +883,20 @@ fn last_local(seq: &Sequence, segment: usize) -> Time {
 /// the next part at its boundary (the finished one to the worker), asks for the one after, and
 /// gives the time to draw at. A part that is not ready yet leaves the current one on its last
 /// frame. A part made, or being made, at another size than the picture's `size` (a resize, or a
-/// fullscreen that came after the run started) is asked again at `size` (spec §8.3).
+/// fullscreen that came after the run started) is asked again at `size` (spec §8.3). Fails when
+/// the worker has died, since no part would ever arrive.
 fn step_demo(
     p: &mut Playing,
     preloader: &Preloader,
     style: Style,
     size: (u32, u32),
     seconds: f64,
-) -> Step {
+) -> anyhow::Result<Step> {
     let d = p.demo.as_mut().expect("a demo run");
-    while let Some(ready) = preloader.try_take() {
+    while let Some(ready) = preloader.try_take()? {
         d.receive(ready, preloader);
     }
-    advance_demo(p, preloader, style, size, seconds)
+    Ok(advance_demo(p, preloader, style, size, seconds))
 }
 
 /// [`step_demo`] after taking what the worker finished (the tests hand results in themselves).
