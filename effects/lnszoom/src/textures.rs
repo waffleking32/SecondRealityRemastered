@@ -22,7 +22,7 @@ pub const ROT_SIDE: u32 = 256;
 fn linear_palette() -> [[f32; 4]; 64] {
     let p = data().palette;
     std::array::from_fn(|e| {
-        let [r, g, b] = p[e].map(|v| srgb::decode(f32::from(v) / 63.0));
+        let [r, g, b] = p[e].map(srgb::decode6);
         [r, g, b, 1.0]
     })
 }
@@ -89,7 +89,7 @@ mod tests {
         let face = face_indices();
         assert_eq!((face.len(), rot.len()), (64_000, 65_536));
         let p = data().palette;
-        let lin = |i: u8| srgb::decode(f32::from(p[usize::from(i)][1]) / 63.0);
+        let lin = |i: u8| srgb::decode6(p[usize::from(i)][1]);
         let d = data();
         // The picture, whole.
         assert!(face[..] == d.picture[..64_000]);

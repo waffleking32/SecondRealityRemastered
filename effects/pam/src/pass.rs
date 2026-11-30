@@ -204,7 +204,7 @@ pub fn star_visibility(hoi: &landscape::Canvas, starless: &[u8], smooth: &[u8]) 
     let lum: Vec<f32> = anim::palette()
         .iter()
         .map(|c| {
-            let [r, g, b] = c.map(|v| srgb::decode(f32::from(v) / 63.0));
+            let [r, g, b] = c.map(srgb::decode6);
             0.2126 * r + 0.7152 * g + 0.0722 * b
         })
         .collect();

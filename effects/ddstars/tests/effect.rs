@@ -3,21 +3,10 @@
 
 use ddstars::Ddstars;
 use srr_core::{Effect, Framing, Style, Time};
-use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
+use srr_gpu::golden::{is_black, render_effect};
+use srr_gpu::{Gpu, SAMPLES, golden, require_adapter};
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
-
-fn render(gpu: &Gpu, effect: &mut Ddstars, ticks: f64, w: u32, h: u32) -> Vec<u8> {
-    let frame = Framing::new(w, h);
-    effect.prepare(gpu, &frame);
-    render_to_rgba_samples(gpu, w, h, SAMPLES, |_, target| {
-        effect.render(gpu, target, &Time::from_ticks(ticks), &frame)
-    })
-}
-
-fn is_black(p: &[u8]) -> bool {
-    p[..3] == [0, 0, 0]
-}
 
 /// The pixels whose channels differ by more than `step`/255.
 fn differing(a: &[u8], b: &[u8], step: u8) -> usize {
@@ -56,12 +45,12 @@ fn rendering_is_a_pure_function_of_time() {
     for style in Style::ALL {
         for (w, h) in SHAPES {
             let mut fresh = Ddstars::new(style);
-            let direct = render(&gpu, &mut fresh, 4000.5, w, h);
+            let direct = render_effect(&gpu, &mut fresh, 4000.5, w, h);
             let mut used = Ddstars::new(style);
             for tick in [0.0, 2900.0, 5100.0, 1500.0] {
-                render(&gpu, &mut used, tick, w, h);
+                render_effect(&gpu, &mut used, tick, w, h);
             }
-            let after = render(&gpu, &mut used, 4000.5, w, h);
+            let after = render_effect(&gpu, &mut used, 4000.5, w, h);
             assert!(direct.chunks(4).any(|p| !is_black(p)), "{style:?} {w}x{h}");
             let differ = differing(&direct, &after, resolve_step(style));
             assert_eq!(differ, 0, "{style:?} {w}x{h}: {differ} pixels differ");
@@ -76,10 +65,10 @@ fn after_the_end_the_last_frame_holds() {
     for style in Style::ALL {
         let mut effect = Ddstars::new(style);
         let (w, h) = SHAPES[0];
-        let last = render(&gpu, &mut effect, 5169.999, w, h);
+        let last = render_effect(&gpu, &mut effect, 5169.999, w, h);
         assert!(last.chunks(4).any(|p| !is_black(p)), "{style:?}: black");
         for t in [5170.0, 9000.0] {
-            let other = render(&gpu, &mut effect, t, w, h);
+            let other = render_effect(&gpu, &mut effect, t, w, h);
             let differ = differing(&last, &other, resolve_step(style));
             assert_eq!(differ, 0, "{style:?} tick {t}: {differ} pixels differ");
         }
@@ -93,7 +82,7 @@ fn the_effect_draws_the_pass_goldens() {
     for style in Style::ALL {
         let mut effect = Ddstars::new(style);
         let (w, h) = SHAPES[0];
-        let rgba = render(&gpu, &mut effect, 1600.0, w, h);
+        let rgba = render_effect(&gpu, &mut effect, 1600.0, w, h);
         golden::check(&format!("ddstars-1600-{style}-{w}x{h}"), w, h, &rgba);
     }
 }
@@ -145,7 +134,7 @@ fn classic_renders_in_a_very_wide_or_tall_frame() {
     let Some(gpu) = require_adapter() else { return };
     let mut effect = Ddstars::new(Style::Classic);
     for (w, h) in [(100, 4000), (8000, 100)] {
-        let rgba = render(&gpu, &mut effect, 2900.0, w, h);
+        let rgba = render_effect(&gpu, &mut effect, 2900.0, w, h);
         assert!(rgba.chunks(4).any(|p| !is_black(p)), "{w}x{h}");
     }
 }

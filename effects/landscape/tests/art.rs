@@ -101,7 +101,7 @@ fn the_canvas_reads_the_bundled_art_without_a_seam() {
         let i = ((y * w + x) * 4) as usize;
         [texels[i], texels[i + 1], texels[i + 2]]
     };
-    let sky = p.palette[usize::from(canvas::SKY)].map(|v| srgb::decode(f32::from(v) / 63.0));
+    let sky = p.palette[usize::from(canvas::SKY)].map(srgb::decode6);
     for x in 0..w {
         for y in [798, 799, 800, 801] {
             let t = at(x, y);

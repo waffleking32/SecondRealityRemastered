@@ -13,6 +13,11 @@ pub fn decode(s: f32) -> f32 {
     }
 }
 
+/// A 6-bit DAC value (0–63) to linear.
+pub fn decode6(v: u8) -> f32 {
+    decode(f32::from(v) / 63.0)
+}
+
 /// Linear (0–1) to an sRGB-encoded display value.
 pub fn encode(c: f32) -> f32 {
     if c <= 0.0031308 {

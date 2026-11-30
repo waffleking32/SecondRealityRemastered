@@ -23,7 +23,7 @@ const GOLDEN_TICKS: [u32; 6] = [85, 284, 1400, 2300, 3700, 3890];
 /// A 6-bit DAC entry as the 8-bit sRGB value the readback gives.
 fn display8(c: [u8; 3]) -> [u8; 3] {
     c.map(|v| {
-        let lin = srgb::decode(f32::from(v) / 63.0);
+        let lin = srgb::decode6(v);
         (srgb::encode(lin) * 255.0).round() as u8
     })
 }

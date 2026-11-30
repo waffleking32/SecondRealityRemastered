@@ -5,13 +5,15 @@
 
 mod common;
 
-use common::{PAINTED, interior, pixel};
+use common::{PAINTED, interior};
 use lnszoom::data::data;
 use lnszoom::pass::{Draw, LnszoomPass, ROT, smooth_uniforms, view_transform};
 use lnszoom::rotozoom::{smooth_params, smooth_uv};
 use lnszoom::textures::rotpic_row;
 use lnszoom::timeline::ROT_START;
 use srr_core::Framing;
+use srr_gpu::golden::pixel;
+use srr_gpu::golden::reduce;
 use srr_gpu::{Gpu, SAMPLES, render_to_rgba_samples, require_adapter};
 use srr_picture::art;
 
@@ -82,27 +84,6 @@ fn compare(
         worst = worst.max(d);
     }
     (off as f64 / n.max(1) as f64, worst, n)
-}
-
-/// `rgba` (w x h) averaged over kx x ky blocks.
-fn reduce(rgba: &[u8], w: u32, h: u32, kx: u32, ky: u32) -> Vec<u8> {
-    let (rw, rh) = (w / kx, h / ky);
-    let mut out = Vec::with_capacity((rw * rh * 4) as usize);
-    for y in 0..rh {
-        for x in 0..rw {
-            let mut sum = [0u32; 4];
-            for dy in 0..ky {
-                for dx in 0..kx {
-                    let at = (((y * ky + dy) * w + x * kx + dx) * 4) as usize;
-                    for (c, v) in sum.iter_mut().enumerate() {
-                        *v += u32::from(rgba[at + c]);
-                    }
-                }
-            }
-            out.extend(sum.map(|v| (v as f32 / (kx * ky) as f32).round() as u8));
-        }
-    }
-    out
 }
 
 /// The flat rotozoomer's most zoomed-out tick, in a `w` x `h` frame, at which 4x art is still at

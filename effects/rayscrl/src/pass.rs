@@ -169,7 +169,7 @@ pub fn scene_uniforms() -> SceneUniforms {
 /// A 6-bit palette, linear (`srr_gpu::srgb`), alpha `alpha(e)`.
 fn linear_palette(pal: &[[u8; 3]; 256], alpha: impl Fn(usize) -> f32) -> [[f32; 4]; 256] {
     std::array::from_fn(|e| {
-        let c = pal[e].map(|v| srgb::decode(f32::from(v) / 63.0));
+        let c = pal[e].map(srgb::decode6);
         [c[0], c[1], c[2], alpha(e)]
     })
 }

@@ -6,6 +6,7 @@ use credscrl::cred::{self, Credits};
 use credscrl::endscrl::{self, GREYS, Scroller};
 use credscrl::pass::{ArtBytes, CredPass, EndscrlPass, bundled_art, endscrl_height_rows};
 use srr_core::{Framing, Style};
+use srr_gpu::golden::{assert_colour, display6, pixel};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
@@ -68,26 +69,6 @@ impl Rig {
         render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
             pass.draw(gpu, enc, target, steps, &frame, style)
         })
-    }
-}
-
-/// A 6-bit display value through decode and encode, as the tonemap writes it.
-fn byte(v: u8) -> f32 {
-    (255.0 * srgb::encode(srgb::decode(f32::from(v) / 63.0))).round()
-}
-
-fn pixel(rgba: &[u8], w: u32, x: usize, y: usize) -> [u8; 3] {
-    let at = (y * w as usize + x) * 4;
-    [rgba[at], rgba[at + 1], rgba[at + 2]]
-}
-
-fn assert_colour(got: [u8; 3], want: [u8; 3], what: &str) {
-    for c in 0..3 {
-        let w = byte(want[c]);
-        assert!(
-            (f32::from(got[c]) - w).abs() <= 1.0,
-            "{what}: {got:?}, want 6-bit {want:?} ({w} in channel {c})"
-        );
     }
 }
 
@@ -327,7 +308,7 @@ fn the_smooth_picture_is_its_pixels() {
             let want = screen.palette[usize::from(index)];
             let got = pixel(&rgba, w, px, py);
             for c in 0..3 {
-                let b = byte(want[c]);
+                let b = display6(f32::from(want[c]));
                 assert!(
                     (f32::from(got[c]) - b).abs() <= 2.0,
                     "({px}, {py}) picture ({sx:.3}, {sy:.3}): {got:?}, want {b} in {c}"

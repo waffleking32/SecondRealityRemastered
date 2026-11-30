@@ -359,8 +359,7 @@ fn the_canvas_is_sky_band_and_ground() {
         }
     };
     let palette = |index: u8| -> [f32; 4] {
-        let [r, g, b] =
-            panorama.palette[usize::from(index)].map(|v| srgb::decode(f32::from(v) / 63.0));
+        let [r, g, b] = panorama.palette[usize::from(index)].map(srgb::decode6);
         [r, g, b, 1.0]
     };
 
@@ -445,7 +444,7 @@ fn the_art_canvas_is_two_times_and_filtered() {
     };
     // The sky: texel (100, 10) is star cell (50, 5).
     let e = panorama.palette[usize::from(c.smooth.field()[5 * WIDTH + 50])];
-    let [r, g, b] = e.map(|v| srgb::decode(f32::from(v) / 63.0));
+    let [r, g, b] = e.map(srgb::decode6);
     close(at(100, 10), [r, g, b, 1.0], "sky (100, 10)");
     // The band: the art's texel, unchanged, darkened texels included.
     let (bw, bh, band) = read_f16(&gpu, land.band_texture(), 0);
@@ -861,7 +860,7 @@ fn the_classic_index_is_the_panorama() {
     let land = LandscapeGpu::new(&gpu, &panorama, &canvas::build(&panorama));
     let (w, h) = (WIDTH as u32, BAND_ROWS as u32 + 2);
     let rgba = run(&gpu, &land, "fs_classic", w, h);
-    let display = |v: u8| (srgb::encode(srgb::decode(f32::from(v) / 63.0)) * 255.0).round() as u8;
+    let display = |v: u8| (srgb::encode(srgb::decode6(v)) * 255.0).round() as u8;
     for j in 0..h as usize {
         for x in 0..w as usize {
             let want = if j == 0 || j == h as usize - 1 {

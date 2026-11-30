@@ -10,6 +10,7 @@ use panicend::pass::{PanicendPass, classic_transform};
 use panicend::replay::Replay;
 use panicend::timeline;
 use srr_core::{Framing, Style};
+use srr_gpu::golden::{display6, pixel, reduce};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
 use techno::pass::TechnoPass;
 use techno::timeline::Timeline;
@@ -63,16 +64,6 @@ impl Rig {
     }
 }
 
-/// A 6-bit display value through decode and encode, as the tonemap writes it.
-fn byte(v: u8) -> f32 {
-    (255.0 * srgb::encode(srgb::decode(f32::from(v) / 63.0))).round()
-}
-
-fn pixel(rgba: &[u8], w: u32, x: usize, y: usize) -> [u8; 3] {
-    let at = (y * w as usize + x) * 4;
-    [rgba[at], rgba[at + 1], rgba[at + 2]]
-}
-
 #[test]
 fn panicend_frames_match_their_goldens() {
     let Some(mut rig) = Rig::new() else { return };
@@ -101,7 +92,7 @@ fn classic_cells_are_the_replays_colours() {
                 let index = usize::from(f.indices[y * f.width + x]);
                 let got = pixel(&rgba, w, 5 * x + 2, cell_h * y + cell_h / 2);
                 for c in 0..3 {
-                    let want = byte(f.dac[3 * index + c]);
+                    let want = display6(f32::from(f.dac[3 * index + c]));
                     assert!(
                         (f32::from(got[c]) - want).abs() <= 1.0,
                         "tick {tick} cell ({x}, {y}): {got:?}, index {index}, want {want} in {c}"
@@ -153,7 +144,7 @@ fn classic_9_16_crops_no_lit_column() {
                     .unwrap_or_else(|| panic!("tick {tick} cell ({x}, {y}) is cropped"));
                 let got = pixel(&rgba, w, px, py);
                 for c in 0..3 {
-                    let want = byte(f.dac[3 * index + c]);
+                    let want = display6(f32::from(f.dac[3 * index + c]));
                     assert!(
                         (f32::from(got[c]) - want).abs() <= 1.0,
                         "tick {tick} cell ({x}, {y}): {got:?}, want {want} in {c}"
@@ -176,7 +167,7 @@ fn classic_9_16_shows_the_dot() {
     let rgba = rig.render(61.0, Style::Classic, w, h);
     let f = rig.replay.frame(61).clone();
     let (px, py) = cell_pixel(k, w, h, f.height, 160, 100).expect("the dot's cell");
-    let want = [0, 1, 2].map(|c| byte(f.dac[3 + c]) as u8);
+    let want = [0, 1, 2].map(|c| display6(f32::from(f.dac[3 + c])) as u8);
     assert_eq!(pixel(&rgba, w, px, py), want);
     assert!(want != [0; 3]);
     let lit = rgba.chunks(4).filter(|p| p[..3] != [0; 3]).count();
@@ -459,27 +450,6 @@ fn classic_draws_leave_the_decoder_alone() {
 /// A square frame where a troll column is 10 output pixels and an
 /// unsqueezed row 6 (unit 40 at the left edge).
 const SQUARE: (u32, u32) = (2400, 2400);
-
-/// `rgba` (w × h) averaged over kx × ky blocks.
-fn reduce(rgba: &[u8], w: u32, h: u32, kx: u32, ky: u32) -> Vec<u8> {
-    let (rw, rh) = (w / kx, h / ky);
-    let mut out = Vec::with_capacity((rw * rh * 4) as usize);
-    for y in 0..rh {
-        for x in 0..rw {
-            let mut sum = [0u32; 4];
-            for dy in 0..ky {
-                for dx in 0..kx {
-                    let at = (((y * ky + dy) * w + x * kx + dx) * 4) as usize;
-                    for (c, v) in sum.iter_mut().enumerate() {
-                        *v += u32::from(rgba[at + c]);
-                    }
-                }
-            }
-            out.extend(sum.map(|v| (v as f32 / (kx * ky) as f32).round() as u8));
-        }
-    }
-    out
-}
 
 /// The times the art tests read: the rest frame, the squeeze's start under
 /// the fade (0.5), the flash (1, 1.5), the box filter taking over (m from 0

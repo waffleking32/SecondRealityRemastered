@@ -1,11 +1,9 @@
 //! The three `Logo` effects: driven through `Effect`, into a 4-sample
 //! target as the player and export create it.
 
-mod common;
-
-use common::render;
 use logos::Logo;
 use srr_core::{Effect, Style};
+use srr_gpu::golden::render_effect;
 use srr_gpu::{SAMPLES, golden, require_adapter};
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
@@ -23,12 +21,12 @@ fn rendering_is_a_pure_function_of_time() {
         for style in Style::ALL {
             for (w, h) in SHAPES {
                 let mut fresh = make(style);
-                let direct = render(&gpu, &mut fresh, at, w, h);
+                let direct = render_effect(&gpu, &mut fresh, at, w, h);
                 let mut used = make(style);
                 for tick in [0.0, 100.0, 463.0, 784.0] {
-                    render(&gpu, &mut used, tick, w, h);
+                    render_effect(&gpu, &mut used, tick, w, h);
                 }
-                let after = render(&gpu, &mut used, at, w, h);
+                let after = render_effect(&gpu, &mut used, at, w, h);
                 let name = fresh.name();
                 assert!(
                     direct.chunks(4).any(|p| p[..3] != [0, 0, 0]),
@@ -48,9 +46,9 @@ fn after_the_end_the_last_frame_holds() {
             for (w, h) in SHAPES {
                 let mut effect = make(style);
                 let duration = effect.duration().ticks();
-                let last = render(&gpu, &mut effect, duration - 1.0 + 0.9, w, h);
+                let last = render_effect(&gpu, &mut effect, duration - 1.0 + 0.9, w, h);
                 for tick in [duration, 10_000.0] {
-                    let held = render(&gpu, &mut effect, tick, w, h);
+                    let held = render_effect(&gpu, &mut effect, tick, w, h);
                     let name = effect.name();
                     assert!(held == last, "{name} {style:?} {w}x{h} tick {tick}");
                 }
@@ -69,7 +67,7 @@ fn the_effects_draw_the_pass_goldens() {
         for style in Style::ALL {
             let mut effect = make(style);
             let (w, h) = SHAPES[0];
-            let rgba = render(&gpu, &mut effect, tick as f64, w, h);
+            let rgba = render_effect(&gpu, &mut effect, tick as f64, w, h);
             let name = effect.name();
             golden::check(&format!("{name}-{tick}-{style}-{w}x{h}"), w, h, &rgba);
         }

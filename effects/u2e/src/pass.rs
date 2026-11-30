@@ -311,7 +311,7 @@ fn camera_rows(camera: &CameraPose) -> [[f32; 4]; 3] {
 /// step `fade`, in linear light.
 fn void_colour(palette: &[[u8; 3]; 256], fade: f32) -> wgpu::Color {
     let entry = fade_dac_of(palette, fade as u32)[usize::from(CLEAR)];
-    let c = |v: u8| f64::from(srgb::decode(f32::from(v) / 63.0));
+    let c = |v: u8| f64::from(srgb::decode6(v));
     wgpu::Color {
         r: c(entry[0]),
         g: c(entry[1]),

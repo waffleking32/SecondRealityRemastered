@@ -3,6 +3,8 @@
 //! both styles, landscape and portrait, rendered through `SinfldPass` into a
 //! 4-sample target, as the player and export create it.
 
+use srr_gpu::golden::display6;
+use srr_gpu::golden::is_black;
 use std::sync::OnceLock;
 
 use sinfld::palette::palette;
@@ -11,7 +13,7 @@ use sinfld::raster::{Grid, classic};
 use sinfld::replay::shown;
 use sinfld::timeline::Timeline;
 use srr_core::{Framing, Style};
-use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
+use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 
@@ -27,15 +29,6 @@ fn render(gpu: &Gpu, pass: &mut SinfldPass, tick: f64, style: Style, w: u32, h: 
     render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
         pass.draw(gpu, enc, target, t, &state, &frame, style)
     })
-}
-
-/// The 8-bit display value of the 6-bit `v`, through decode and encode.
-fn display(v: f32) -> f32 {
-    (255.0 * srgb::encode(srgb::decode(v / 63.0))).round()
-}
-
-fn is_black(p: &[u8]) -> bool {
-    p[..3] == [0, 0, 0]
 }
 
 #[test]
@@ -90,7 +83,7 @@ fn classic_cells_are_the_cpu_frame() {
             let (px, py) = (10 * a + 5, 6 * s + 3);
             let p = &rgba[(py * w as usize + px) * 4..][..3];
             for c in 0..3 {
-                let want = display(f32::from(entry[c]));
+                let want = display6(f32::from(entry[c]));
                 assert!(
                     (f32::from(p[c]) - want).abs() <= 1.0,
                     "cell ({a}, {s}) index {index} channel {c}: {} not {want}",
@@ -200,7 +193,7 @@ fn smooth_has_a_dim_night_sky_classic_stays_black() {
             .map(|p| p.iter().map(|&c| u32::from(c)).sum::<u32>())
             .sum()
     };
-    let max_top = display(3.0) as u8;
+    let max_top = display6(3.0) as u8;
     let smooth = render(&gpu, &mut pass, 500.0, Style::Smooth, w, h);
     let top_rows: Vec<_> = (0..4).map(|py| at(&smooth, py)).collect();
     assert!(

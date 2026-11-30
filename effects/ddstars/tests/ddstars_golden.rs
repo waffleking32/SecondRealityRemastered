@@ -4,6 +4,8 @@
 //! 4-sample target, as the player and export create it; and the golden-free
 //! checks against the CPU model.
 
+use srr_gpu::golden::display6;
+use srr_gpu::golden::is_black;
 use std::sync::OnceLock;
 
 use ddstars::comets;
@@ -27,15 +29,6 @@ fn render(gpu: &Gpu, pass: &mut DdstarsPass, tick: f64, style: Style, w: u32, h:
     render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
         pass.draw(gpu, enc, target, &state, &frame, style)
     })
-}
-
-/// The 8-bit display value of the 6-bit `v`, through decode and encode.
-fn display(v: f32) -> f32 {
-    (255.0 * srgb::encode(srgb::decode(v / 63.0))).round()
-}
-
-fn is_black(p: &[u8]) -> bool {
-    p[..3] == [0, 0, 0]
 }
 
 #[test]
@@ -83,7 +76,7 @@ fn classic_cells_are_the_cpu_frame() {
                 let (px, py) = (5 * c + 2, 3 * q + 1);
                 let p = &rgba[(py * w as usize + px) * 4..][..3];
                 for k in 0..3 {
-                    let want = display(pal[index][k]);
+                    let want = display6(pal[index][k]);
                     assert!(
                         (f32::from(p[k]) - want).abs() <= 1.0,
                         "tick {tick} cell ({c}, {q}) index {index} channel {k}: {} not {want}",
@@ -216,7 +209,7 @@ fn smooth_text_rises_out_of_the_slot() {
         text: None,
         ..state.clone()
     });
-    let ink = display(state.palette[5][2]) - 3.0;
+    let ink = display6(state.palette[5][2]) - 3.0;
     let (mut dimmed, mut inked, mut below) = (0, 0, 0);
     for py in 0..h {
         let y = reference_y(w, h, py);

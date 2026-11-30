@@ -155,7 +155,7 @@ mod tests {
     fn cached() -> &'static [Vec<[f32; 4]>] {
         static D: std::sync::OnceLock<Vec<Vec<[f32; 4]>>> = std::sync::OnceLock::new();
         D.get_or_init(|| {
-            let lin = anim::palette().map(|rgb| rgb.map(|v| srgb::decode(f32::from(v) / 63.0)));
+            let lin = anim::palette().map(|rgb| rgb.map(srgb::decode6));
             let b = background();
             anim::drawn()
                 .iter()

@@ -5,6 +5,7 @@
 //! single-sample into its resolved `view`).
 
 use srr_core::{Framing, Style};
+use srr_gpu::golden::is_black;
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
 use tunneli::chain::Ramp;
 use tunneli::dots::{Dot, HEIGHT, WIDTH, classic_raster, dots, smooth_gain};
@@ -23,10 +24,6 @@ fn draw(gpu: &Gpu, pass: &TunneliPass, dots: &[Dot], style: Style, w: u32, h: u3
 fn render(gpu: &Gpu, pass: &TunneliPass, tick: f64, style: Style, w: u32, h: u32) -> Vec<u8> {
     let d = dots(&rings_at(tick, style), style);
     draw(gpu, pass, &d, style, w, h)
-}
-
-fn is_black(p: &[u8]) -> bool {
-    p[..3] == [0, 0, 0]
 }
 
 #[test]
@@ -90,7 +87,7 @@ fn classic_at_4_3_is_the_ports_grid() {
             if grey != 0 {
                 lit += 1;
             }
-            let want = (255.0 * srgb::encode(srgb::decode(f32::from(grey) / 63.0))).round();
+            let want = (255.0 * srgb::encode(srgb::decode6(grey))).round();
             for (px, py) in [
                 (5 * x + 2, 6 * y + 3),
                 (5 * x, 6 * y),

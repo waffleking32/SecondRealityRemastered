@@ -179,7 +179,7 @@ pub fn is_star_colour(c: [u8; 3]) -> bool {
 }
 
 fn luminance(c: [u8; 3]) -> f32 {
-    let [r, g, b] = c.map(|v| srgb::decode(f32::from(v) / 63.0));
+    let [r, g, b] = c.map(srgb::decode6);
     0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 

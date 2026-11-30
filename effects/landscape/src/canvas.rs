@@ -130,7 +130,7 @@ pub struct Canvas {
 /// The palette's 64 entries in linear light: v/63, sRGB-decoded; alpha 1.
 fn linear_palette(p: &Panorama) -> [[f32; 4]; PALETTE_ENTRIES] {
     std::array::from_fn(|e| {
-        let [r, g, b] = p.palette[e].map(|v| srgb::decode(f32::from(v) / 63.0));
+        let [r, g, b] = p.palette[e].map(srgb::decode6);
         [r, g, b, 1.0]
     })
 }

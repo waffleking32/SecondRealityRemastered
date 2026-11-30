@@ -13,12 +13,13 @@
 
 mod common;
 
-use common::{PAINTED, interior, pixel};
+use common::{PAINTED, interior};
 use lnszoom::classic::{classic_frame, classic_grid, grid_for};
 use lnszoom::palette::{classic_palette, to_rgb8};
 use lnszoom::pass::{Draw, LnszoomPass, smooth_uniforms, view_transform};
 use lnszoom::rotozoom::{smooth_params, smooth_uv};
 use srr_core::{Framing, Style};
+use srr_gpu::golden::pixel;
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];

@@ -8,15 +8,13 @@
 //! and the letters' outlines, still as the camera moves; and an ignored 4K frame-time
 //! measurement.
 
-mod common;
-
-use common::render;
 use logos::Logo;
 use logos::nuts_pass::NutsPass;
 use logos::pass::LogoPass;
 use logos::picture;
 use logos::timeline::{Kind, Timeline};
 use srr_core::{Framing, Style};
+use srr_gpu::golden::render_effect;
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
@@ -52,7 +50,7 @@ fn classic_draws_the_picture() {
                 pass.draw(&gpu, enc, target, &state, &frame)
             });
             assert!(
-                render(&gpu, &mut effect, t, w, h) == want,
+                render_effect(&gpu, &mut effect, t, w, h) == want,
                 "tick {t} {w}x{h}"
             );
         }
@@ -70,7 +68,7 @@ fn smooth_draws_the_nuts() {
         for t in TICKS {
             let want = draw_pass(&gpu, &mut pass, t, w, h);
             assert!(
-                render(&gpu, &mut effect, t, w, h) == want,
+                render_effect(&gpu, &mut effect, t, w, h) == want,
                 "tick {t} {w}x{h}"
             );
         }
@@ -83,7 +81,7 @@ fn endlogo_smooth_frames_match_their_goldens() {
     let mut effect = Logo::endlogo(Style::Smooth);
     for tick in [96, 300, 358, 576] {
         for (w, h) in SHAPES {
-            let rgba = render(&gpu, &mut effect, f64::from(tick), w, h);
+            let rgba = render_effect(&gpu, &mut effect, f64::from(tick), w, h);
             golden::check(&format!("endlogo-{tick}-smooth-{w}x{h}"), w, h, &rgba);
         }
     }
@@ -96,7 +94,7 @@ fn whites_and_blacks() {
     let mut effect = Logo::endlogo(Style::Smooth);
     for (t, want) in [(20.0, 255u8), (607.0, 0)] {
         for (w, h) in SHAPES {
-            let rgba = render(&gpu, &mut effect, t, w, h);
+            let rgba = render_effect(&gpu, &mut effect, t, w, h);
             let bad = rgba
                 .chunks(4)
                 .position(|p| p[..3].iter().any(|&c| c != want));
@@ -114,7 +112,7 @@ fn the_rendered_silhouette_fits_the_painting() {
     let Some(gpu) = require_adapter() else { return };
     let mut effect = Logo::endlogo(Style::Smooth);
     let (w, h) = (640u32, 480u32);
-    let rgba = render(&gpu, &mut effect, logos::nuts::FIT_TICK, w, h);
+    let rgba = render_effect(&gpu, &mut effect, logos::nuts::FIT_TICK, w, h);
     let pic = picture::endlogo().unwrap();
     let (mut inter, mut union) = (0usize, 0usize);
     for row in 0..pic.height {
@@ -143,7 +141,7 @@ fn the_letters_chrome_does_not_sparkle() {
     let Some(gpu) = require_adapter() else { return };
     let mut effect = Logo::endlogo(Style::Smooth);
     for (w, h) in [(1920u32, 1080u32), (1080, 1920)] {
-        let rgba = render(&gpu, &mut effect, 350.0, w, h);
+        let rgba = render_effect(&gpu, &mut effect, 350.0, w, h);
         let (w, h) = (w as usize, h as usize);
         let lum = |x: usize, y: usize| {
             let p = &rgba[(y * w + x) * 4..];
@@ -486,7 +484,7 @@ fn region_means(pic: &picture::Picture, rgba: &[u8]) -> Vec<(Region, usize, [f64
 fn the_faces_take_the_paintings_tones() {
     let Some(gpu) = require_adapter() else { return };
     let mut effect = Logo::endlogo(Style::Smooth);
-    let rgba = render(&gpu, &mut effect, 358.0, 640, 480);
+    let rgba = render_effect(&gpu, &mut effect, 358.0, 640, 480);
     let pic = picture::endlogo().unwrap();
     let means = region_means(&pic, &rgba);
     for (r, n, p, o) in &means {
@@ -683,7 +681,7 @@ type Floors = Vec<(String, Vec<FloorSample>, usize)>;
 fn painted_and_rendered_floors() -> Option<(Floors, Floors)> {
     let gpu = require_adapter()?;
     let mut effect = Logo::endlogo(Style::Smooth);
-    let rgba = render(&gpu, &mut effect, 358.0, 640, 480);
+    let rgba = render_effect(&gpu, &mut effect, 358.0, 640, 480);
     let pic = picture::endlogo().unwrap();
     let painting = floor_samples(&|x, y| {
         let c = painted(&pic, x, y);
@@ -843,7 +841,7 @@ struct Frame {
 impl Frame {
     fn draw(gpu: &Gpu, t: f64, w: u32, h: u32) -> Frame {
         let mut effect = Logo::endlogo(Style::Smooth);
-        let rgba = render(gpu, &mut effect, t, w, h);
+        let rgba = render_effect(gpu, &mut effect, t, w, h);
         let view = logos::pass::transform(
             logos::timeline::Kind::End,
             &Framing::new(w, h),
@@ -1129,7 +1127,7 @@ fn frames_from_330(gpu: &Gpu, w: u32, h: u32) -> Lumas {
                 (30..54)
                     .map(|k| {
                         let t = 330.0 + f64::from(k) * srr_core::TICK_HZ / 120.0;
-                        render(gpu, &mut effect, t, w, h)
+                        render_effect(gpu, &mut effect, t, w, h)
                             .chunks(4)
                             .map(|p| luma([0, 1, 2].map(|k| f64::from(p[k]))).round() as u8)
                             .collect()

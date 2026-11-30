@@ -213,7 +213,7 @@ fn the_dense_cloud_is_todays_frame() {
     let b = background();
     let frames = anim::drawn();
     let pal = anim::palette();
-    let lin = |i: u8| pal[usize::from(i)].map(|v| srgb::decode(f32::from(v) / 63.0));
+    let lin = |i: u8| pal[usize::from(i)].map(srgb::decode6);
     let apart = |frame: &[u8], i: usize| {
         let (f, g) = (lin(frame[i]), lin(b[i]));
         (0..3).map(|c| (f[c] - g[c]).abs()).fold(0.0f32, f32::max)

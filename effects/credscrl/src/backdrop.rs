@@ -89,7 +89,7 @@ pub fn build(screen: &Screen) -> Vec<u8> {
                 return [0.0; 4];
             }
             let entry = screen.palette[usize::from(p.wrapping_add(PICTURE_COLOUR_OFFSET))];
-            let c = entry.map(|v| f64::from(srgb::decode(f32::from(v) / 63.0)));
+            let c = entry.map(|v| f64::from(srgb::decode6(v)));
             [c[0], c[1], c[2], 1.0]
         })
         .collect();

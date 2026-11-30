@@ -6,6 +6,7 @@
 //! (the pass draws single-sample into the resolved `view`).
 
 use srr_core::{Framing, Style};
+use srr_gpu::golden::{assert_colour, display6, pixel, reduce};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
 use techno::pass::{TechnoPass, troll_transform, view_transform};
 use techno::rings;
@@ -71,26 +72,6 @@ impl Rig {
         render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
             pass.draw(gpu, enc, target, &scene, &frame, style)
         })
-    }
-}
-
-/// A 6-bit display value through decode and encode, as the tonemap writes it.
-fn byte(v: u8) -> f32 {
-    (255.0 * srgb::encode(srgb::decode(f32::from(v) / 63.0))).round()
-}
-
-fn pixel(rgba: &[u8], w: u32, x: usize, y: usize) -> [u8; 3] {
-    let at = (y * w as usize + x) * 4;
-    [rgba[at], rgba[at + 1], rgba[at + 2]]
-}
-
-fn assert_colour(got: [u8; 3], want: [u8; 3], what: &str) {
-    for c in 0..3 {
-        let w = byte(want[c]);
-        assert!(
-            (f32::from(got[c]) - w).abs() <= 1.0,
-            "{what}: {got:?}, want 6-bit {want:?} ({w} in channel {c})"
-        );
     }
 }
 
@@ -641,7 +622,7 @@ fn the_smooth_troll_is_its_pixels() {
                 picture.palette[usize::from(picture.pixels[sy as usize * 320 + sx as usize])];
             let got = pixel(&rgba, w, px, py);
             for c in 0..3 {
-                let b = byte(want[c]);
+                let b = display6(f32::from(want[c]));
                 assert!(
                     (f32::from(got[c]) - b).abs() <= 2.0,
                     "({px}, {py}) source ({sx:.3}, {sy:.3}): {got:?}, want {b} in {c}"
@@ -747,27 +728,6 @@ fn the_art_takes_the_palettes_fade_exactly() {
         }
         assert!(checked > 50_000, "fade {fade}: {checked} pixels checked");
     }
-}
-
-/// `rgba` (w × h) averaged over kx × ky blocks.
-fn reduce(rgba: &[u8], w: u32, h: u32, kx: u32, ky: u32) -> Vec<u8> {
-    let (rw, rh) = (w / kx, h / ky);
-    let mut out = Vec::with_capacity((rw * rh * 4) as usize);
-    for y in 0..rh {
-        for x in 0..rw {
-            let mut sum = [0u32; 4];
-            for dy in 0..ky {
-                for dx in 0..kx {
-                    let at = (((y * ky + dy) * w + x * kx + dx) * 4) as usize;
-                    for (c, v) in sum.iter_mut().enumerate() {
-                        *v += u32::from(rgba[at + c]);
-                    }
-                }
-            }
-            out.extend(sum.map(|v| (v as f32 / (kx * ky) as f32).round() as u8));
-        }
-    }
-    out
 }
 
 /// The art path draws the index path's troll (MNTSCRL's art test, for the

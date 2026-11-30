@@ -1,23 +1,12 @@
 //! The whole `Techno` effect: driven through `Effect`, into a 4-sample
 //! target as the player and export create it.
 
-use srr_core::{Effect, Framing, Style, Time};
-use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
+use srr_core::Style;
+use srr_gpu::golden::{is_black, render_effect};
+use srr_gpu::{golden, require_adapter};
 use techno::Techno;
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
-
-fn render(gpu: &Gpu, effect: &mut Techno, ticks: f64, w: u32, h: u32) -> Vec<u8> {
-    let frame = Framing::new(w, h);
-    effect.prepare(gpu, &frame);
-    render_to_rgba_samples(gpu, w, h, SAMPLES, |_, target| {
-        effect.render(gpu, target, &Time::from_ticks(ticks), &frame)
-    })
-}
-
-fn is_black(p: &[u8]) -> bool {
-    p[..3] == [0, 0, 0]
-}
 
 #[test]
 fn rendering_is_a_pure_function_of_time() {
@@ -25,12 +14,12 @@ fn rendering_is_a_pure_function_of_time() {
     for style in Style::ALL {
         for (w, h) in SHAPES {
             let mut fresh = Techno::new(style);
-            let direct = render(&gpu, &mut fresh, 3000.5, w, h);
+            let direct = render_effect(&gpu, &mut fresh, 3000.5, w, h);
             let mut used = Techno::new(style);
             for tick in [0.0, 1000.0, 2000.0, 3500.0] {
-                render(&gpu, &mut used, tick, w, h);
+                render_effect(&gpu, &mut used, tick, w, h);
             }
-            let after = render(&gpu, &mut used, 3000.5, w, h);
+            let after = render_effect(&gpu, &mut used, 3000.5, w, h);
             assert!(direct.chunks(4).any(|p| !is_black(p)), "{style:?} {w}x{h}");
             assert!(direct == after, "{style:?} {w}x{h}");
         }
@@ -43,10 +32,16 @@ fn after_the_end_the_last_frame_holds() {
     for style in Style::ALL {
         let mut effect = Techno::new(style);
         let (w, h) = SHAPES[0];
-        let last = render(&gpu, &mut effect, 3967.9, w, h);
+        let last = render_effect(&gpu, &mut effect, 3967.9, w, h);
         assert!(last.chunks(4).any(|p| !is_black(p)), "{style:?}: black");
-        assert!(render(&gpu, &mut effect, 3968.0, w, h) == last, "{style:?}");
-        assert!(render(&gpu, &mut effect, 5000.0, w, h) == last, "{style:?}");
+        assert!(
+            render_effect(&gpu, &mut effect, 3968.0, w, h) == last,
+            "{style:?}"
+        );
+        assert!(
+            render_effect(&gpu, &mut effect, 5000.0, w, h) == last,
+            "{style:?}"
+        );
     }
 }
 
@@ -57,7 +52,7 @@ fn the_effect_draws_the_pass_goldens() {
     for style in Style::ALL {
         let mut effect = Techno::new(style);
         let (w, h) = SHAPES[0];
-        let rgba = render(&gpu, &mut effect, 1480.0, w, h);
+        let rgba = render_effect(&gpu, &mut effect, 1480.0, w, h);
         golden::check(&format!("techno-1480-{style}-{w}x{h}"), w, h, &rgba);
     }
 }

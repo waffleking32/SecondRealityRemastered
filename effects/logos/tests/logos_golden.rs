@@ -12,7 +12,8 @@ use logos::pass::{LogoPass, entry_scale, transform};
 use logos::picture::{self, Picture};
 use logos::timeline::{Kind, Timeline};
 use srr_core::{Framing, Style};
-use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
+use srr_gpu::golden::{display6, pixel};
+use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 const KINDS: [Kind; 3] = [Kind::Beg, Kind::Jp, Kind::End];
@@ -91,16 +92,6 @@ impl Rig {
             pass.draw(gpu, enc, target, &state, &frame)
         })
     }
-}
-
-/// A 6-bit display value through decode and encode, as the tonemap writes it.
-fn byte(v: u8) -> f32 {
-    (255.0 * srgb::encode(srgb::decode(f32::from(v) / 63.0))).round()
-}
-
-fn pixel(rgba: &[u8], w: u32, x: usize, y: usize) -> [u8; 3] {
-    let at = (y * w as usize + x) * 4;
-    [rgba[at], rgba[at + 1], rgba[at + 2]]
 }
 
 /// The styles the pass draws `kind` in.
@@ -241,7 +232,7 @@ fn classic_cells_are_the_cpu_model() {
                 let index = usize::from(indices[y * 320 + x]);
                 let got = pixel(&rgba, w, 5 * x + 2, 3 * y + 1);
                 for c in 0..3 {
-                    let want = byte(dac[index][c]);
+                    let want = display6(f32::from(dac[index][c]));
                     assert!(
                         (f32::from(got[c]) - want).abs() <= 1.0,
                         "{} {tick} cell ({x}, {y}): {got:?}, index {index}, want {want} in {c}",
@@ -609,7 +600,7 @@ fn smooth_pixels_are_the_picture() {
             let index = usize::from(pic.pixels[sy as usize * 320 + sx as usize]);
             let got = pixel(&rgba, w, x, y);
             for c in 0..3 {
-                let want = byte(pic.palette[index][c]);
+                let want = display6(f32::from(pic.palette[index][c]));
                 assert!(
                     (f32::from(got[c]) - want).abs() <= 2.0,
                     "{} ({x}, {y}) source ({sx:.3}, {sy:.3}): {got:?}, want {want} in {c}",
@@ -715,7 +706,7 @@ fn the_jelly_shows_the_strip_pixels() {
             let index = usize::from(whole.pixels[row as usize * 320 + 70 + col as usize]);
             let got = pixel(&rgba, w, x, y);
             for c in 0..3 {
-                let want = byte(whole.palette[index][c]);
+                let want = display6(f32::from(whole.palette[index][c]));
                 assert!(
                     (f32::from(got[c]) - want).abs() <= 2.0,
                     "({x}, {y}) strip ({col:.3}, {row:.3}): {got:?}, want {want} in {c}"

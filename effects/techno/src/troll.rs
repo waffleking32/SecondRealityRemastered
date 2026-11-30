@@ -183,7 +183,7 @@ pub fn nearest_art(p: &Picture, scale: u32) -> Vec<u8> {
 pub fn stage(p: &Picture) -> Stage {
     stage::build(FIT_W as usize, HEIGHT, |x, y| {
         p.palette[usize::from(p.pixels[y * WIDTH + PAINTED.0 + x])]
-            .map(|v| f64::from(srgb::decode(f32::from(v) / 63.0)))
+            .map(|v| f64::from(srgb::decode6(v)))
     })
 }
 

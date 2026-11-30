@@ -61,7 +61,7 @@ impl GpuStar {
     /// `star` through `palette` (6-bit).
     pub fn new(star: &Star, palette: &[[u8; 3]; PALETTE_ENTRIES]) -> GpuStar {
         let [r, g, b] = stars::lift(
-            palette[usize::from(star.peak)].map(|v| srgb::decode(f32::from(v) / 63.0)),
+            palette[usize::from(star.peak)].map(srgb::decode6),
             star.peak_luminance,
         );
         let (rate, phase, depth) = star.twinkle();

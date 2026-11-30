@@ -9,6 +9,7 @@
 //! CPU, smooth's surface target against `Surface::invert`, and the nearer
 //! surface winning at a fold.
 
+use srr_gpu::golden::{display6, pixel, reduce};
 use std::sync::OnceLock;
 
 use mntscrl::Timeline;
@@ -86,16 +87,6 @@ impl Rig {
     }
 }
 
-/// A 6-bit display value through decode and encode, as the tonemap writes it.
-fn byte(v: u8) -> f32 {
-    (255.0 * srgb::encode(srgb::decode(f32::from(v) / 63.0))).round()
-}
-
-fn pixel(rgba: &[u8], w: u32, x: usize, y: usize) -> [u8; 3] {
-    let at = (y * w as usize + x) * 4;
-    [rgba[at], rgba[at + 1], rgba[at + 2]]
-}
-
 #[test]
 fn mntscrl_frames_match_their_goldens() {
     let Some(mut rig) = Rig::new() else { return };
@@ -146,7 +137,7 @@ fn classic_cells_equal_the_cpu() {
                 let want = palette[usize::from(index[y * WIDTH + x])];
                 let got = pixel(&rgba, w, 5 * x + 2, 6 * y + 3);
                 for c in 0..3 {
-                    let b = byte(want[c]);
+                    let b = display6(f32::from(want[c]));
                     assert!(
                         (f32::from(got[c]) - b).abs() <= 1.0,
                         "tick {tick} cell ({x}, {y}): {got:?}, want 6-bit {want:?} \
@@ -502,27 +493,6 @@ fn a_classic_draw_between_smooth_draws_changes_nothing() {
         let after = rig.render(900.0, Style::Smooth, 320, 180);
         assert!(before == after, "art {art}");
     }
-}
-
-/// `rgba` (`w`×`h`) box-reduced by `kx`×`ky` blocks, in 8-bit display units.
-fn reduce(rgba: &[u8], w: u32, h: u32, kx: u32, ky: u32) -> Vec<u8> {
-    let (rw, rh) = (w / kx, h / ky);
-    let mut out = Vec::with_capacity((rw * rh * 4) as usize);
-    for y in 0..rh {
-        for x in 0..rw {
-            let mut sum = [0u32; 4];
-            for dy in 0..ky {
-                for dx in 0..kx {
-                    let at = (((y * ky + dy) * w + x * kx + dx) * 4) as usize;
-                    for (c, v) in sum.iter_mut().enumerate() {
-                        *v += u32::from(rgba[at + c]);
-                    }
-                }
-            }
-            out.extend(sum.map(|v| (v as f32 / (kx * ky) as f32).round() as u8));
-        }
-    }
-    out
 }
 
 /// The share of pixels of `a` and `b` (RGBA) differing by more than `tol` in

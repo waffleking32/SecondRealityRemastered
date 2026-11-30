@@ -12,6 +12,7 @@ use glenz::model::TRIANGLES;
 use glenz::pass::GlenzPass;
 use glenz::timeline::{GlenzState, Phase, Timeline};
 use srr_core::{Framing, Style};
+use srr_gpu::golden::is_black;
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
@@ -47,10 +48,6 @@ fn render(
 fn reference_row(py: u32, w: u32, h: u32) -> f64 {
     let (_, eh) = Framing::new(w, h).fit_inside(320.0, 240.0);
     ((f64::from(py) + 0.5) / f64::from(h) * eh + 120.0 - eh / 2.0) / 1.2
-}
-
-fn is_black(p: &[u8]) -> bool {
-    p[..3] == [0, 0, 0]
 }
 
 #[test]

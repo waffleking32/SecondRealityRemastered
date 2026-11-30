@@ -16,7 +16,7 @@ use crate::picture::Picture;
 /// The strip's colour at an index, linear (the shader's `colour` with the
 /// fade held).
 fn linear(p: &Picture, index: u8) -> [f64; 3] {
-    p.palette[usize::from(index)].map(|v| f64::from(srgb::decode(f32::from(v) / 63.0)))
+    p.palette[usize::from(index)].map(|v| f64::from(srgb::decode6(v)))
 }
 
 /// Builds the backdrop of `strip` (JPLOGO's 185×400 strip).

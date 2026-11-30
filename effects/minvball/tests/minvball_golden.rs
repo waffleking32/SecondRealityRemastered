@@ -4,6 +4,7 @@
 //! and portrait, rendered through `MinvballPass` into a 4-sample target, as
 //! the player and export create it.
 
+use srr_gpu::golden::display6;
 use std::sync::OnceLock;
 
 use minvball::palette;
@@ -11,7 +12,7 @@ use minvball::pass::MinvballPass;
 use minvball::raster::{Grid, classic};
 use minvball::timeline::Timeline;
 use srr_core::{Framing, Style};
-use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
+use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 
@@ -27,11 +28,6 @@ fn render(gpu: &Gpu, pass: &mut MinvballPass, tick: f64, style: Style, w: u32, h
     render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
         pass.draw(gpu, enc, target, t, &state, &frame, style)
     })
-}
-
-/// The 8-bit display value of the 6-bit `v`, through decode and encode.
-fn display(v: f32) -> f32 {
-    (255.0 * srgb::encode(srgb::decode(v / 63.0))).round()
 }
 
 #[test]
@@ -96,7 +92,7 @@ fn classic_cells_are_the_cpu_frame() {
             let (px, py) = (5 * x + 2, 6 * y + 3);
             let p = &rgba[(py * w as usize + px) * 4..][..3];
             for c in 0..3 {
-                let want = display(f32::from(entry[c]));
+                let want = display6(f32::from(entry[c]));
                 assert!(
                     (f32::from(p[c]) - want).abs() <= 1.0,
                     "cell ({x}, {y}) index {} channel {c}: {} not {want}",

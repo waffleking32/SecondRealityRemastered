@@ -15,6 +15,7 @@ use rayscrl::scene::{CAM_L, Path, camera_ray, shade, strip_path};
 use rayscrl::smooth;
 use rayscrl::timeline::Timeline;
 use srr_core::{Framing, Style};
+use srr_gpu::golden::{display6, pixel};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
@@ -54,16 +55,6 @@ impl Rig {
             pass.draw(gpu, enc, target, &self.timeline, &state, &frame)
         })
     }
-}
-
-/// A 6-bit display value through decode and encode, as the tonemap writes it.
-fn byte(v: u8) -> f32 {
-    (255.0 * srgb::encode(srgb::decode(f32::from(v) / 63.0))).round()
-}
-
-fn pixel(rgba: &[u8], w: u32, x: usize, y: usize) -> [u8; 3] {
-    let at = (y * w as usize + x) * 4;
-    [rgba[at], rgba[at + 1], rgba[at + 2]]
 }
 
 #[test]
@@ -150,7 +141,7 @@ fn classic_cells_equal_the_cpu() {
             for x in 0..320usize {
                 let want = pal[usize::from(index[y * 320 + x])];
                 let got = pixel(&rgba, w, 5 * x + 2, 6 * y + 3);
-                if (0..3).any(|c| (f32::from(got[c]) - byte(want[c])).abs() > 1.0) {
+                if (0..3).any(|c| (f32::from(got[c]) - display6(f32::from(want[c]))).abs() > 1.0) {
                     if bad < 10 {
                         eprintln!("tick {tick} cell ({x}, {y}): {got:?}, want 6-bit {want:?}");
                     }
@@ -261,7 +252,7 @@ fn the_strips_interior_pixels_are_its_texels() {
             let got = pixel(&rgba, w, x, y);
             let want = data.pal[usize::from(index)];
             let d = (0..3)
-                .map(|k| (f32::from(got[k]) - byte(want[k])).abs())
+                .map(|k| (f32::from(got[k]) - display6(f32::from(want[k]))).abs())
                 .fold(0.0f32, f32::max);
             worst = worst.max(d);
             bad += usize::from(d > 2.0);

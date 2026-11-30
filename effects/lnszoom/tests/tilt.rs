@@ -5,7 +5,7 @@
 
 mod common;
 
-use common::{interior, pixel};
+use common::interior;
 use lnszoom::Lnszoom;
 use lnszoom::classic::{classic_grid, grid_for};
 use lnszoom::palette::{classic_palette, to_rgb8};
@@ -16,6 +16,7 @@ use lnszoom::rotozoom::smooth_params;
 use lnszoom::tilt::{tilt_at, tilt_uv};
 use lnszoom::timeline::ROT_START;
 use srr_core::{Effect, Framing, Style, Time};
+use srr_gpu::golden::pixel;
 use srr_gpu::{Gpu, SAMPLES, render_to_rgba_samples, require_adapter};
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
