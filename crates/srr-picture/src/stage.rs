@@ -224,6 +224,21 @@ mod tests {
         );
     }
 
+    /// `picture_stage` in `picture.wgsl` tones with the same constants as [`Stage::display`].
+    #[test]
+    fn the_wgsl_uses_the_same_constants() {
+        for line in [
+            format!("const PICTURE_STAGE_GAIN: f32 = {GAIN:?};"),
+            format!("const PICTURE_STAGE_SATURATION: f32 = {SATURATION:?};"),
+            format!(
+                "const PICTURE_STAGE_STEP: f32 = {:?};",
+                f64::from(1u32 << LEVEL)
+            ),
+        ] {
+            assert!(crate::WGSL.contains(&line), "{line}");
+        }
+    }
+
     #[test]
     fn a_flat_picture_gives_a_flat_stage() {
         let s = build(9, 5, |_, _| [0.25, 0.5, 0.75]);
