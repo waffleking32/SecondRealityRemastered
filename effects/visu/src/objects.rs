@@ -370,27 +370,10 @@ mod tests {
     }
 
     #[test]
-    fn the_window_fills_16_9_and_the_grid() {
-        let t = view_transform(&Framing::new(3840, 2160));
-        for g in [t, ORIGINAL_GRID] {
-            let (x0, y0) = apply(g, 0.0, 0.0);
-            let (x1, y1) = apply(g, 320.0, 180.0);
-            assert!((x0 + 1.0).abs() < 1e-6 && (y0 - 1.0).abs() < 1e-6);
-            assert!((x1 - 1.0).abs() < 1e-6 && (y1 + 1.0).abs() < 1e-6);
-        }
-    }
-
-    #[test]
-    fn other_shapes_keep_the_window_centred() {
-        for (w, h, ew, eh) in [(320, 240, 320.0, 240.0), (180, 320, 320.0, 568.888_9)] {
-            let t = view_transform(&Framing::new(w, h));
-            let (cx, cy) = apply(t, 160.0, 90.0);
-            assert!(cx.abs() < 1e-6 && cy.abs() < 1e-6);
-            let (x1, y1) = apply(t, 160.0 + ew / 2.0, 90.0 + eh / 2.0);
-            assert!(
-                (x1 - 1.0).abs() < 1e-4 && (y1 + 1.0).abs() < 1e-4,
-                "{w}x{h}"
-            );
-        }
+    fn the_original_grid_is_the_window() {
+        let (x0, y0) = apply(ORIGINAL_GRID, 0.0, 0.0);
+        let (x1, y1) = apply(ORIGINAL_GRID, 320.0, 180.0);
+        assert!((x0 + 1.0).abs() < 1e-6 && (y0 - 1.0).abs() < 1e-6);
+        assert!((x1 - 1.0).abs() < 1e-6 && (y1 + 1.0).abs() < 1e-6);
     }
 }

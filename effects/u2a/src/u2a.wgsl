@@ -2,7 +2,7 @@
 // (group 1) and `srgb_encode`/`srgb_decode` are prepended.
 //
 // Coordinates: an output pixel's centre maps to reference units (u, v) through the
-// inverse of `xform` (`landscape::band_transform`, which is visu's `view_transform`).
+// inverse of `xform` (`landscape::band_transform`).
 // The original's page pixel (x, Y) is the cell [x, x + 1) × [1.2(Y − 25), 1.2(Y − 24)),
 // so (u, v) is panorama position (u + 320, v/1.2): page row Y is band row Y − 25.
 

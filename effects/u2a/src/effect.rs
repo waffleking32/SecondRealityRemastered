@@ -1,6 +1,6 @@
 //! The whole U2A effect: the state at time `t` ([`Timeline::at`]) drawn by
-//! [`U2aPass`] through the band's view (`visu::objects::view_transform`,
-//! which is `landscape::band_transform`), as a pure function of time. Classic
+//! [`U2aPass`] through the band's view ([`landscape::band_transform`]), as a
+//! pure function of time. Classic
 //! steps one state per whole tick; smooth runs at continuous ticks and fades
 //! the last ships out. From tick 1,551 (the port's teardown) on, the bare
 //! landscape holds; the part lasts 1,552 ticks.
@@ -54,7 +54,7 @@ impl Effect<Gpu> for U2a {
             target,
             tl,
             &state,
-            visu::objects::view_transform(frame),
+            landscape::band_transform(frame),
         );
         gpu.queue.submit([enc.finish()]);
     }

@@ -3,8 +3,7 @@
 //!
 //! The landscape pass is full screen. It takes each output pixel's centre to
 //! reference units (u, v) through the inverse of `xform`
-//! ([`landscape::band_transform`], equal to visu's `view_transform`, or a
-//! grid), and (u, v) to panorama position (u + 320, v/1.2): page row Y
+//! ([`landscape::band_transform`] or a grid), and (u, v) to panorama position (u + 320, v/1.2): page row Y
 //! (v = 1.2·(Y − 25)) is band row Y − 25. It samples through `landscape::WGSL`
 //! with [`LandscapeGpu`]'s bind group at [`LANDSCAPE_GROUP`], with ALKU's
 //! pixel rules, so ALKU's last frame and U2A's first match.
@@ -53,7 +52,7 @@ use visu::scene::Scene;
 
 use crate::timeline::{Phase, Timeline, U2aState};
 
-pub use visu::objects::{ORIGINAL_GRID, view_transform};
+pub use visu::objects::ORIGINAL_GRID;
 
 /// Maps the original's whole screen, u ∈ [0, 320) and v ∈ [−30, 210)
 /// (rows 0–199, v = 1.2·(row − 25)), onto a 320 × 200 target: one target

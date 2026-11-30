@@ -8,13 +8,10 @@
 //! (`Scene::step_frame`); the lead-ins are the remaster's own.
 
 use sr_assets::visu::ObjectData;
+use visu::objects::NEAR;
 use visu::poses::{CameraPose, Pose, PoseSource, Stream, camera_at};
 use visu::replay::{Mat, Replay};
 use visu::scene::Scene;
-
-/// The near plane: a camera-space Z at or past it is in front of the camera
-/// (`vid_window`'s `512`, the original's `clipnear`).
-pub(crate) use visu::objects::NEAR;
 
 /// The state whose camera every state shows: frame 0 sets it and no later
 /// frame moves it (spec §3.1).
