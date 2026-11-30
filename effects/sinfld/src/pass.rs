@@ -401,7 +401,7 @@ impl SinfldPass {
             Some(p) if frame.width > 0 && frame.height > 0 => p,
             // The cleared page (or nothing to draw into).
             _ => {
-                clear(enc, &target.view);
+                srr_gpu::clear_pass(enc, "sinfld clear", &target.view);
                 return;
             }
         };
@@ -455,7 +455,7 @@ impl SinfldPass {
             tex.holds = Some((k, grid));
         }
         let tex = self.grid.as_ref().expect("ensured above");
-        let mut pass = begin(enc, "sinfld classic", &target.view, None, None);
+        let mut pass = srr_gpu::clear_pass(enc, "sinfld classic", &target.view);
         pass.set_pipeline(&self.classic);
         pass.set_bind_group(0, &self.params_group, &[]);
         pass.set_bind_group(1, &tex.bind_group, &[]);
@@ -494,17 +494,7 @@ impl SinfldPass {
                 .write_buffer(&self.instances, 0, bytemuck::cast_slice(&self.patch_data));
         }
         let pipeline = self.terrain_pipeline(gpu, target.samples());
-        let (view, resolve) = match &target.msaa_view {
-            Some(msaa) => (msaa, Some(&target.view)),
-            None => (&target.view, None),
-        };
-        let mut pass = begin(
-            enc,
-            "sinfld terrain",
-            view,
-            resolve,
-            Some(&target.depth_view),
-        );
+        let mut pass = target.clear_pass(enc, "sinfld terrain", true);
         pass.set_bind_group(0, &self.params_group, &[]);
         pass.set_bind_group(1, &self.heights_group, &[]);
         if fade > 0.0 {
@@ -560,49 +550,6 @@ fn extent(width: u32, height: u32) -> wgpu::Extent3d {
         height,
         depth_or_array_layers: 1,
     }
-}
-
-/// Clears `view` to black.
-fn clear(enc: &mut wgpu::CommandEncoder, view: &wgpu::TextureView) {
-    begin(enc, "sinfld clear", view, None, None);
-}
-
-/// A render pass into `view` (resolving into `resolve`), cleared to black,
-/// with `depth` cleared to 1 when given.
-fn begin<'e>(
-    enc: &'e mut wgpu::CommandEncoder,
-    label: &str,
-    view: &wgpu::TextureView,
-    resolve: Option<&wgpu::TextureView>,
-    depth: Option<&wgpu::TextureView>,
-) -> wgpu::RenderPass<'e> {
-    enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-        label: Some(label),
-        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-            view,
-            depth_slice: None,
-            resolve_target: resolve,
-            ops: wgpu::Operations {
-                load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                store: if resolve.is_some() {
-                    wgpu::StoreOp::Discard
-                } else {
-                    wgpu::StoreOp::Store
-                },
-            },
-        })],
-        depth_stencil_attachment: depth.map(|view| wgpu::RenderPassDepthStencilAttachment {
-            view,
-            depth_ops: Some(wgpu::Operations {
-                load: wgpu::LoadOp::Clear(1.0),
-                store: wgpu::StoreOp::Discard,
-            }),
-            stencil_ops: None,
-        }),
-        timestamp_writes: None,
-        occlusion_query_set: None,
-        multiview_mask: None,
-    })
 }
 
 #[cfg(test)]

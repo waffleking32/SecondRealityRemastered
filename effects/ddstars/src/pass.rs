@@ -492,7 +492,7 @@ impl DdstarsPass {
         self.ensure_grid(gpu, grid.cols.max(1), grid.rows.max(1));
         let tex = self.grid.as_ref().expect("ensured above");
         {
-            let mut pass = begin(enc, "ddstars grid points", &tex.target, None);
+            let mut pass = srr_gpu::clear_pass(enc, "ddstars grid points", &tex.target);
             if n > 0 {
                 pass.set_pipeline(&self.grid_pipeline);
                 pass.set_bind_group(0, &self.data_group, &[]);
@@ -500,8 +500,7 @@ impl DdstarsPass {
             }
         }
         let p = self.targeted(target.samples());
-        let (view, resolve) = attachments(target);
-        let mut pass = begin(enc, "ddstars composite", view, resolve);
+        let mut pass = target.clear_pass(enc, "ddstars composite", false);
         pass.set_pipeline(&p.composite);
         pass.set_bind_group(0, &self.data_group, &[]);
         pass.set_bind_group(1, &tex.bind_group, &[]);
@@ -532,8 +531,7 @@ impl DdstarsPass {
             pass.dispatch_workgroups(x, groups.div_ceil(x), 1);
         }
         let p = self.targeted(target.samples());
-        let (view, resolve) = attachments(target);
-        let mut pass = begin(enc, "ddstars smooth", view, resolve);
+        let mut pass = target.clear_pass(enc, "ddstars smooth", false);
         pass.set_bind_group(0, &self.data_group, &[]);
         pass.set_bind_group(1, &c.draw_group, &[]);
         pass.set_pipeline(&p.comet);
@@ -787,46 +785,12 @@ fn render_pipeline(
     })
 }
 
-/// The colour attachment and its resolve target: `msaa_view` resolved into
-/// `view` when the target has samples, else `view`.
-fn attachments(target: &Target) -> (&wgpu::TextureView, Option<&wgpu::TextureView>) {
-    match &target.msaa_view {
-        Some(msaa) => (msaa, Some(&target.view)),
-        None => (&target.view, None),
-    }
-}
-
 fn extent(width: u32, height: u32) -> wgpu::Extent3d {
     wgpu::Extent3d {
         width,
         height,
         depth_or_array_layers: 1,
     }
-}
-
-/// A render pass into `view` (resolving into `resolve`), cleared to opaque black (the grid reads only R and G).
-fn begin<'e>(
-    enc: &'e mut wgpu::CommandEncoder,
-    label: &str,
-    view: &wgpu::TextureView,
-    resolve: Option<&wgpu::TextureView>,
-) -> wgpu::RenderPass<'e> {
-    enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-        label: Some(label),
-        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-            view,
-            depth_slice: None,
-            resolve_target: resolve,
-            ops: wgpu::Operations {
-                load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                store: wgpu::StoreOp::Store,
-            },
-        })],
-        depth_stencil_attachment: None,
-        timestamp_writes: None,
-        occlusion_query_set: None,
-        multiview_mask: None,
-    })
 }
 
 #[cfg(test)]

@@ -76,4 +76,43 @@ impl Target {
     pub fn samples(&self) -> u32 {
         self.samples
     }
+
+    /// Begins a render pass over the whole target, cleared to black: into `msaa_view` resolved
+    /// into `view` when it has samples, else into `view`; with `depth_view` cleared to 1 when
+    /// `depth` is set. Nothing reads the multisampled colour or the depth after the pass, so they
+    /// are discarded rather than written back (at 4K that is about 265 MB a frame saved).
+    pub fn clear_pass<'e>(
+        &self,
+        enc: &'e mut wgpu::CommandEncoder,
+        label: &str,
+        depth: bool,
+    ) -> wgpu::RenderPass<'e> {
+        let (view, resolve_target, store) = match &self.msaa_view {
+            Some(msaa) => (msaa, Some(&self.view), wgpu::StoreOp::Discard),
+            None => (&self.view, None, wgpu::StoreOp::Store),
+        };
+        enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some(label),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view,
+                depth_slice: None,
+                resolve_target,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store,
+                },
+            })],
+            depth_stencil_attachment: depth.then_some(wgpu::RenderPassDepthStencilAttachment {
+                view: &self.depth_view,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(1.0),
+                    store: wgpu::StoreOp::Discard,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        })
+    }
 }

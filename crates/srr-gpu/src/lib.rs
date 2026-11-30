@@ -1,6 +1,7 @@
 //! GPU plumbing for Second Reality Remastered: device, float targets, tonemap and readback.
 //!
-//! Every effect renders into a [`Target`] (linear `Rgba16Float`). [`Tonemap`] turns that into an
+//! Every effect renders into a [`Target`] (linear `Rgba16Float`; [`Target::clear_pass`] begins a
+//! pass over it). [`Tonemap`] turns that into an
 //! sRGB 8-bit image, and [`Readback`] brings frames back to the CPU for export and golden tests.
 //! [`with_wgsl`] prepends the WGSL every shader shares, and the full-screen helpers
 //! ([`fullscreen_pipeline_in`], [`clear_pass`], [`draw_fullscreen`]), [`bind_group`] and
