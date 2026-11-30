@@ -1,7 +1,7 @@
-# Checks Second Reality Remastered on Linux, Windows and macOS, packages it on every push, and on a
-# v* tag publishes the three packages as a GitHub Release. The player is wgpu and winit with no native libraries to bundle
-# (assets come from the sr-assets git dependency, fetched over HTTPS), so a package is the
-# executable and the docs.
+# Checks Second Reality Remastered on each platform of the matrix, packages it on every push, and
+# on a v* tag publishes the packages as a GitHub Release. The player is wgpu and winit with no
+# native libraries to bundle (assets come from the sr-assets git dependency, fetched over HTTPS),
+# so a package is the executable and the docs.
 name: Build
 
 on:
@@ -25,19 +25,21 @@ jobs:
           - os: windows-latest
             name: windows-x64
           # macOS is off for now to save Actions minutes. To turn it back on, restore these two
-          # lines; the release job below still expects the macOS package.
+          # lines.
           # - os: macos-26
           #   name: macos-arm64
     runs-on: ${{ matrix.os }}
     env:
-      # The oldest macOS the binary runs on. No SDL here, so none of the port's libclang_rt
-      # link workaround is needed. Linux and Windows ignore it.
+      # The oldest macOS the binary runs on; ignored elsewhere.
       MACOSX_DEPLOYMENT_TARGET: '11.0'
     steps:
       - uses: actions/checkout@v7
 
-      # rust-toolchain.toml pins the channel; rustup installs it on first use.
-      - uses: dtolnay/rust-toolchain@stable
+      # The channel rust-toolchain.toml pins, so rustup installs no second toolchain.
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.99'
+          components: rustfmt, clippy
 
       - uses: Swatinem/rust-cache@v2
 
@@ -125,6 +127,4 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes \
-            artifacts/remastered-windows-x64/remastered-windows-x64.zip \
-            artifacts/remastered-linux-x64/remastered-linux-x64.tar.gz \
-            artifacts/remastered-macos-arm64/remastered-macos-arm64.tar.gz
+            artifacts/*/remastered-*
