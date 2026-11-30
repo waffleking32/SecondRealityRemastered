@@ -57,11 +57,14 @@ fn field(uv: vec2<f32>) -> f32 {
 // α = clamp(0.5 − d/s, 0, 1), s the units per output pixel: d/s is the distance to the
 // edge in output pixels (the field is a distance in units), so α is a one-pixel ramp
 // centred on the edge, equally sharp in every direction. s comes from the view, not
-// from screen derivatives of d, so it is exact and the same on every GPU; a field
-// clamped at ±2 units is past the ramp for any view wider than 80 pixels.
+// from screen derivatives of d, so it is exact and the same on every GPU. The field is
+// clamped at ±2 units, so s is capped at 4: past that (a view under 80 pixels wide) the
+// ramp would not reach 0 at the clamp, and every padded quad would show as a grey box.
+const MAX_UNITS_PER_PX: f32 = 4.0;
+
 @fragment
 fn fs(in: V) -> @location(0) vec4<f32> {
     let d = field(in.uv);
-    let a = clamp(0.5 - d / in.units_per_px, 0.0, 1.0);
+    let a = clamp(0.5 - d / min(in.units_per_px, MAX_UNITS_PER_PX), 0.0, 1.0);
     return vec4<f32>(a, 0.0, 0.0, 1.0);
 }

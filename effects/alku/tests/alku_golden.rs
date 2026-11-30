@@ -393,3 +393,45 @@ fn smooth_text_is_where_classic_text_is() {
     assert!(on_text >= 0.98, "{:.2}% on classic text", on_text * 100.0);
     assert!(found >= 0.85, "{:.2}% of level 3 covered", found * 100.0);
 }
+
+/// In a window narrower than 80 pixels (more than 4 units a pixel, past the atlas field's ±2
+/// units) the text still has no coverage away from its ink: at 40 × 22, card 1's held text, every
+/// output pixel whose footprint, widened by 2 units, holds no ink is 0, and some pixel is lit.
+#[test]
+fn a_tiny_window_has_no_coverage_away_from_the_text() {
+    let Some((gpu, data, mut pass)) = setup() else {
+        return;
+    };
+    let (w, h) = (40u32, 22u32);
+    let frame = framing(w, h);
+    let xform = landscape::band_transform(&frame);
+    let state = timeline::at(1296.0, Style::Smooth);
+    let coverage = pass.coverage(&gpu, &state, xform, (w, h));
+    let mask = &data.masks[0];
+    let (ew, eh) = frame.fit_inside(320.0, 180.0);
+    let (upx, upy) = (ew / f64::from(w), eh / f64::from(h));
+    let (u0, v0) = (160.0 - ew / 2.0, 90.0 - eh / 2.0);
+    let ink_near = |i: u32, j: u32| {
+        let (u, v) = (u0 + f64::from(i) * upx, v0 + f64::from(j) * upy);
+        let (x0, x1) = ((u - 2.0).floor(), (u + upx + 2.0).ceil());
+        let (l0, l1) = (
+            ((v - 2.0) / 0.6 + 50.0).floor(),
+            ((v + upy + 2.0) / 0.6 + 50.0).ceil(),
+        );
+        (l0.max(0.0) as usize..(l1.min(400.0) as usize)).any(|l| {
+            (x0.max(0.0) as usize..(x1.min(320.0) as usize))
+                .any(|x| mask[l * alku::text::WIDTH + x] > 0)
+        })
+    };
+    let mut stray = Vec::new();
+    for j in 0..h {
+        for i in 0..w {
+            let a = coverage[(j * w + i) as usize];
+            if a > 0.0 && !ink_near(i, j) {
+                stray.push((i, j, a));
+            }
+        }
+    }
+    assert!(stray.is_empty(), "coverage away from the text: {stray:?}");
+    assert!(coverage.iter().any(|&a| a > 0.5), "no text at 40x22");
+}
