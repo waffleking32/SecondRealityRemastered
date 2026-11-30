@@ -78,22 +78,22 @@ fn the_masks_cut_or_cover() {
     let idx: Vec<u8> = (0..16u8).map(|i| i % 4).collect();
     let green: Vec<u8> = (0..16u8).map(|i| u8::from(i % 3 != 0) * 255).collect();
     let colour = |i: usize| lin([10.0, 30.0, 50.0, 63.0][usize::from(idx[i])]);
-    type Rule = (MaskRule, Box<dyn Fn(usize) -> bool>);
-    let g = green.clone();
-    let ix = idx.clone();
-    let iy = idx.clone();
-    let rules: Vec<Rule> = vec![
-        (MaskRule::None, Box::new(|_| true)),
-        (MaskRule::Green, Box::new(move |i| g[i] != 0)),
-        (MaskRule::IndexAtLeast(2), Box::new(move |i| ix[i] >= 2)),
-        (MaskRule::IndexIsNot(1), Box::new(move |i| iy[i] != 1)),
+    let rules = [
+        MaskRule::None,
+        MaskRule::Green,
+        MaskRule::IndexAtLeast(2),
+        MaskRule::IndexIsNot(1),
     ];
-    for (rule, covered) in &rules {
-        let plane = (*rule == MaskRule::Green).then_some(green.as_slice());
+    for rule in rules {
+        let plane = (rule == MaskRule::Green).then_some(green.as_slice());
         for cutout in [false, true] {
-            let (_, out) = decode(&gpu, 4, 4, &idx, plane, &pal, *rule, cutout);
+            let (_, out) = decode(&gpu, 4, 4, &idx, plane, &pal, rule, cutout);
             for (i, t) in out.iter().enumerate() {
-                let mask = if covered(i) { 1.0 } else { 0.0 };
+                let mask = if rule.covers(idx[i], green[i]) {
+                    1.0
+                } else {
+                    0.0
+                };
                 let rgb = colour(i) * if cutout { mask } else { 1.0 };
                 for v in &t[..3] {
                     assert!(

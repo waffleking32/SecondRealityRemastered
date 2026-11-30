@@ -20,6 +20,19 @@ pub enum MaskRule {
     IndexIsNot(u8),
 }
 
+impl MaskRule {
+    /// Whether a texel of index `index` and green channel `green` is covered: the decode
+    /// shader's `mask_at`, on the CPU.
+    pub fn covers(self, index: u8, green: u8) -> bool {
+        match self {
+            MaskRule::None => true,
+            MaskRule::Green => green != 0,
+            MaskRule::IndexAtLeast(n) => index >= n,
+            MaskRule::IndexIsNot(n) => index != n,
+        }
+    }
+}
+
 /// A decoded replacement-art PNG: linear premultiplied texels, row-major.
 pub struct ArtImage {
     /// Width in texels.
