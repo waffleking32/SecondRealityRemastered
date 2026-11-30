@@ -76,8 +76,9 @@ struct U {
 const N_LAMPS: i32 = 8;
 
 @group(0) @binding(0) var<uniform> u: U;
-// [0, 12): per nut and face (nut·6 + face) its letters' pieces (first, count, 0, 0); then 5
-// entries a piece: the ring (cx, cz, r, w; w < 0: none) and four half-planes (a, b, c, 0).
+// [0, 12): per nut and face (nut·6 + face): its first piece, its piece count, the first
+// letter's piece count; [12, 36): two letter cells per face (centre, half extents); from 36,
+// 5 entries a piece: the ring (cx, cz, r, w; w < 0: none) and four half-planes (a, b, c, 0).
 @group(0) @binding(1) var<storage, read> table: array<vec4<f32>>;
 // The metal's grain (`nuts::grain_texels`): a value noise that repeats every `GRAIN_CELLS`
 // lattice cells, its value (2v − 1) and its gradient per cell over `GRAIN_GRAD`.
@@ -86,18 +87,18 @@ const N_LAMPS: i32 = 8;
 const GRAIN_CELLS: f32 = 32.0;
 const GRAIN_GRAD: f32 = 3.0;
 @group(1) @binding(0) var gbuf: texture_2d<f32>;
-// The edge pass's output (`cs_edges`, written once per size): how many edge pixels, each
-// pixel's edge index (NONE: not an edge, or past the capacity), and four subsample surfaces an
-// edge pixel, encoded as the geometry buffer.
+// The edge pass's output (`cs_edges`, written every frame): how many edge pixels, each
+// pixel's edge slot (NONE: not an edge, or past the capacity), and four subsample surfaces an
+// edge slot, encoded as the geometry buffer.
 @group(2) @binding(0) var<storage, read_write> edge_count: atomic<u32>;
-@group(2) @binding(1) var<storage, read_write> edge_index_rw: array<u32>;
+@group(2) @binding(1) var edge_index_rw: texture_storage_2d<r32uint, write>;
 @group(2) @binding(2) var<storage, read_write> edge_subs_rw: array<vec4<f32>>;
-// Per edge slot: its pixel (x, `edge_pixel`), its soft edge weight (y, `cs_edge_shade`) and
-// the depths its samples search (zw), for `cs_edge_rays`;
-// its colour, for `fs_shade` (`cs_edge_shade`, linear).
-@group(2) @binding(3) var<storage, read_write> edge_list: array<vec4<f32>>;
+// Per edge slot: its pixel (x, `edge_pixel`) and, as f32 bits, its soft edge weight (y,
+// `cs_edge_shade`) and the depths its samples search (zw, `cs_edge_rays`); its colour, for
+// `fs_shade` (`cs_edge_shade`, linear).
+@group(2) @binding(3) var<storage, read_write> edge_list: array<vec4<u32>>;
 @group(2) @binding(4) var<storage, read_write> edge_colour_rw: array<vec4<f32>>;
-@group(3) @binding(0) var<storage, read> edge_index: array<u32>;
+@group(3) @binding(0) var edge_index: texture_2d<u32>;
 @group(3) @binding(1) var<storage, read> edge_colour: array<vec4<f32>>;
 const NONE: u32 = 0xffffffffu;
 
@@ -1231,7 +1232,6 @@ fn cs_edges(@builtin(global_invocation_id) id: vec3<u32>) {
         return;
     }
     let ip = vec2<i32>(id.xy);
-    let at = id.y * size.x + id.x;
     let c = surface(ip);
     var w = 0.0;
     var soft = 0.0;
@@ -1258,22 +1258,25 @@ fn cs_edges(@builtin(global_invocation_id) id: vec3<u32>) {
             }
         }
     }
-    edge_index_rw[at] = NONE;
-    if (w <= 0.0) {
-        return;
+    var index = NONE;
+    if (w > 0.0) {
+        let slot = atomicAdd(&edge_count, 1u);
+        if (4u * slot + 3u < arrayLength(&edge_subs_rw)) {
+            index = slot;
+            edge_list[slot] = vec4<u32>(
+                id.x | (id.y << 16u),
+                bitcast<u32>(soft),
+                bitcast<u32>(lo - 0.08),
+                bitcast<u32>(hi + 0.15),
+            );
+        }
     }
-    let slot = atomicAdd(&edge_count, 1u);
-    if (4u * slot + 3u >= arrayLength(&edge_subs_rw)) {
-        return;
-    }
-    edge_index_rw[at] = slot;
-    edge_list[slot] = vec4<f32>(bitcast<f32>(id.x | (id.y << 16u)), soft, lo - 0.08, hi + 0.15);
+    textureStore(edge_index_rw, ip, vec4<u32>(index));
 }
 
 // An edge slot's pixel (`edge_list`'s x: its column and row, 16 bits each).
-fn edge_pixel(e: vec4<f32>) -> vec2<i32> {
-    let b = bitcast<u32>(e.x);
-    return vec2<i32>(i32(b & 0xffffu), i32(b >> 16u));
+fn edge_pixel(e: vec4<u32>) -> vec2<i32> {
+    return vec2<i32>(i32(e.x & 0xffffu), i32(e.x >> 16u));
 }
 
 // An invocation's index in a 1D dispatch laid out over two dimensions (`nuts_pass`'s
@@ -1299,7 +1302,8 @@ fn cs_edge_rays(
     }
     let e = edge_list[slot];
     let ip = edge_pixel(e);
-    edge_subs_rw[4u * slot + k] = encode_ray(vec2<f32>(ip) + 0.5 + SS[k], e.z, e.w, surface(ip));
+    edge_subs_rw[4u * slot + k] =
+        encode_ray(vec2<f32>(ip) + 0.5 + SS[k], bitcast<f32>(e.z), bitcast<f32>(e.w), surface(ip));
 }
 
 // ---- Pass 3: shading (every frame) ----
@@ -1405,15 +1409,14 @@ fn cs_edge_shade(
     // the pixel); else the most its 3×3 neighbourhood makes of a step in depth or a turn of
     // the normal (`edge_weight`, `edge_list`'s y), so a pixel near such an edge eases in as the
     // edge comes and goes instead of flipping between its centre and the mean.
-    let w = select(e.y, 1.0, inside);
+    let w = select(bitcast<f32>(e.y), 1.0, inside);
     edge_colour_rw[slot] = vec4<f32>(mix(cen.col, col / 5.0, w), 1.0);
 }
 
 @fragment
 fn fs_shade(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let ip = vec2<i32>(pos.xy);
-    let size = vec2<u32>(u.fade.zw);
-    let slot = edge_index[u32(ip.y) * size.x + u32(ip.x)];
+    let slot = textureLoad(edge_index, ip, 0).r;
     var col = vec3<f32>(0.0);
     if (slot != NONE) {
         col = edge_colour[slot].rgb;

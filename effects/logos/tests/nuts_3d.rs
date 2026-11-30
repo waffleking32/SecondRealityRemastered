@@ -260,6 +260,21 @@ fn the_edge_buffer_has_room() {
     }
 }
 
+/// An 8K frame's per-size buffers stay within the device's binding limits (else wgpu's
+/// validation panics in `prepare`).
+#[test]
+fn an_8k_frame_fits_the_binding_limits() {
+    let Some(gpu) = require_adapter() else { return };
+    let mut pass = NutsPass::new(&gpu);
+    pass.prepare(
+        &gpu,
+        &Framing {
+            width: 7680,
+            height: 4320,
+        },
+    );
+}
+
 /// `cargo test -p logos --release --test nuts_3d -- --ignored --nocapture frame_time_at_4k`:
 /// the GPU time of a whole frame (geometry, edges, shading) at 3840×2160 and 2160×3840, every
 /// frame at its own tick, so its own camera (review round 6: nothing is cached but the

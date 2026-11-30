@@ -16,6 +16,8 @@ use crate::pass::transform;
 use crate::timeline::Kind;
 
 const GBUF_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
+/// Each pixel's edge slot (`nuts.wgsl`'s `NONE`: none).
+const EDGE_INDEX_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Uint;
 /// The share of the output's pixels the edge buffer has room for (measured: 1.4% at 4K, more
 /// at smaller sizes); an edge pixel past it would be drawn from its centre alone, and which
 /// pixels those were would depend on the GPU's order, so outputs up to [`EDGE_ALL`] pixels have
@@ -24,11 +26,24 @@ pub const EDGE_SHARE: f64 = 0.08;
 /// Up to this many pixels (640×480 and a little more), the edge buffer holds every pixel.
 pub const EDGE_ALL: u64 = 1 << 19;
 
-/// The edge buffer's slots for an output of `pixels` pixels.
-pub fn edge_slots(pixels: u64) -> u64 {
+/// The bytes an edge slot takes in the largest edge buffer (four `vec4<f32>` samples).
+const SLOT_BYTES: u64 = 64;
+
+/// The edge buffer's slots for an output of `pixels` pixels, on a device that binds at most
+/// `max_binding` bytes of one buffer.
+fn edge_slots(pixels: u64, max_binding: u64) -> u64 {
     ((pixels as f64 * EDGE_SHARE).ceil() as u64)
         .max(pixels.min(EDGE_ALL))
         .max(64)
+        .min(max_binding / SLOT_BYTES)
+}
+
+/// The most bytes this device binds of one storage buffer.
+fn max_binding(gpu: &Gpu) -> u64 {
+    let limits = gpu.device.limits();
+    limits
+        .max_storage_buffer_binding_size
+        .min(limits.max_buffer_size)
 }
 
 /// The uniform block's slots before the lamps: 6, 4 per nut, the camera's eye and its 3 axes.
@@ -321,7 +336,15 @@ impl NutsPass {
             label: Some("endlogo nuts edges (write)"),
             entries: &[
                 layout_entry(0, compute, rw),
-                layout_entry(1, compute, rw),
+                layout_entry(
+                    1,
+                    compute,
+                    wgpu::BindingType::StorageTexture {
+                        access: wgpu::StorageTextureAccess::WriteOnly,
+                        format: EDGE_INDEX_FORMAT,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                    },
+                ),
                 layout_entry(2, compute, rw),
                 layout_entry(3, compute, rw),
                 layout_entry(4, compute, rw),
@@ -329,7 +352,18 @@ impl NutsPass {
         });
         let edge_ro_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("endlogo nuts edges (read)"),
-            entries: &[layout_entry(0, fragment, ro), layout_entry(1, fragment, ro)],
+            entries: &[
+                layout_entry(
+                    0,
+                    fragment,
+                    wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Uint,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                ),
+                layout_entry(1, fragment, ro),
+            ],
         });
         let scene_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("endlogo nuts scene"),
@@ -474,30 +508,43 @@ impl NutsPass {
             u32::from_le_bytes([view[0], view[1], view[2], view[3]])
         };
         staging.unmap();
-        let pixels = u64::from(g.size.0) * u64::from(g.size.1);
-        Some((count, edge_slots(pixels)))
+        Some((count, g.slots))
     }
 
     /// The per-size resources for `size`.
     fn geometry_for(&self, gpu: &Gpu, size: (u32, u32)) -> Geometry {
         let device = &gpu.device;
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("endlogo nuts geometry"),
-            size: wgpu::Extent3d {
-                width: size.0,
-                height: size.1,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: GBUF_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-        });
-        let view = texture.create_view(&Default::default());
+        let texture = |label: &str, format: wgpu::TextureFormat, usage: wgpu::TextureUsages| {
+            device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some(label),
+                    size: wgpu::Extent3d {
+                        width: size.0,
+                        height: size.1,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING | usage,
+                    view_formats: &[],
+                })
+                .create_view(&Default::default())
+        };
+        let view = texture(
+            "endlogo nuts geometry",
+            GBUF_FORMAT,
+            wgpu::TextureUsages::RENDER_ATTACHMENT,
+        );
+        // Per pixel, so a texture: it fits wherever the target does.
+        let index = texture(
+            "endlogo nuts edge index",
+            EDGE_INDEX_FORMAT,
+            wgpu::TextureUsages::STORAGE_BINDING,
+        );
         let pixels = u64::from(size.0) * u64::from(size.1);
-        let slots = edge_slots(pixels);
+        let slots = edge_slots(pixels, max_binding(gpu));
         let storage = |label: &str, bytes: u64, extra: wgpu::BufferUsages| {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
@@ -511,14 +558,9 @@ impl NutsPass {
             4,
             wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
         );
-        let index = storage(
-            "endlogo nuts edge index",
-            4 * pixels,
-            wgpu::BufferUsages::empty(),
-        );
         let subs = storage(
             "endlogo nuts edge samples",
-            4 * 16 * slots,
+            SLOT_BYTES * slots,
             wgpu::BufferUsages::empty(),
         );
         let list = storage(
@@ -549,7 +591,7 @@ impl NutsPass {
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: index.as_entire_binding(),
+                    resource: wgpu::BindingResource::TextureView(&index),
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
@@ -571,7 +613,7 @@ impl NutsPass {
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: index.as_entire_binding(),
+                    resource: wgpu::BindingResource::TextureView(&index),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
