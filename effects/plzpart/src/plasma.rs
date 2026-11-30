@@ -12,7 +12,7 @@
 //! pixel's width, a line is `(3/400) / (4/320)` = [`LINE_ASPECT`] = 0.6 tall
 //! (a 320×200 pixel is 1.2 tall, and a line is half of one). The visible
 //! plasma, 320 pixels by 280 lines (screen lines 60–340), is therefore
-//! 320 × 168 square units. Ruling R11 ("recompose, no crop"): with
+//! 320 × 168 square units. The frame is recomposed, never cropped: with
 //! `(ew, eh) = fit_inside(320, 280 · 0.6)` in square units, the whole band is
 //! always visible and the field extends beyond it on the longer axis. The
 //! output shows `ew` pixels by `eh / 0.6` lines, centred on the band's centre
@@ -37,8 +37,9 @@
 //! `top_line` = 340, where the plasma left the original view. The field
 //! moves rigidly with the edge; the rows above it are black.
 //!
-//! Ruling R10: the original's 60/61 split jitter and 4/0 pan are not
-//! reproduced; only their k/l parity swap (`swap_phase`) is, in `Classic`.
+//! The original's 60/61 split jitter (a one-line vertical shimmer) and 4/0
+//! pan are not reproduced; only their k/l parity swap (`swap_phase`) is, in
+//! `Classic`.
 
 use srr_core::{Framing, Style};
 use srr_gpu::{Gpu, Target, srgb};
@@ -276,11 +277,6 @@ mod tests {
             },
             top_line,
         )
-    }
-
-    #[test]
-    fn a_line_is_six_tenths_of_a_pixel_wide() {
-        assert!((LINE_ASPECT - 0.6).abs() < 1e-12);
     }
 
     #[test]

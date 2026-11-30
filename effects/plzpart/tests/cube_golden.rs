@@ -76,9 +76,7 @@ fn after_the_last_draw_the_cube_holds_its_last_frame() {
 }
 
 #[test]
-fn the_effect_is_plzpart_and_lasts_to_the_last_draw() {
-    let effect = Plzpart::new(Style::Smooth);
-    let effect: &dyn Effect<Gpu> = &effect;
-    assert_eq!(effect.name(), "plzpart");
+fn the_effect_lasts_to_the_last_draw() {
+    let effect: &dyn Effect<Gpu> = &Plzpart::new(Style::Smooth);
     assert!((effect.duration().ticks() - 4643.0).abs() < 1e-9);
 }

@@ -123,7 +123,7 @@ pub fn params(state: &CubeState, frame: &Framing, style: Style) -> Vec<f32> {
 }
 
 /// The three bands as 192 `vec4`s of display (sRGB-encoded) values, the
-/// VGA's six bits over 63. Ruling R12: they are display values. The shader
+/// VGA's six bits over 63. The shader
 /// shades them as `shadepal` scales the DAC values, `band · s/64`, and then
 /// decodes to linear, as the plasma decodes its faded palette.
 fn display_bands() -> Vec<[f32; 4]> {
