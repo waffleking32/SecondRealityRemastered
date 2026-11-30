@@ -40,7 +40,7 @@ const PARAMS_BYTES: u64 = 8 * 16;
 /// (smooth, portrait) is the target on its side through that frame's own
 /// [`view_transform`].
 fn strip_uniform(xform: [f32; 4], width: u32, height: u32, style: Style) -> [f32; 4] {
-    let layout = StripLayout::of(&Framing { width, height }, style);
+    let layout = StripLayout::of(&Framing::new(width, height), style);
     if layout.turned {
         let turned = view_transform(&layout.frame);
         [turned[0], turned[2], 1.0, 0.0]
@@ -329,7 +329,7 @@ mod tests {
     /// transform of the frame on its side, flagged, in a portrait frame.
     #[test]
     fn the_intro_takes_the_strip_layout() {
-        let frame = |width, height| Framing { width, height };
+        let frame = |width, height| Framing::new(width, height);
         for (w, h, style) in [
             (3840, 2160, Style::Smooth),
             (1600, 1200, Style::Smooth),

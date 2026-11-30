@@ -21,7 +21,6 @@ use srr_core::{Framing, Style};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
-const STYLES: [(Style, &str); 2] = [(Style::Smooth, "smooth"), (Style::Classic, "classic")];
 const TICKS: [i64; 6] = [12, 200, 681, 1281, 1881, 2010];
 
 /// The golden's tick: smooth's 1281 at 1281.5, between whole ticks.
@@ -30,10 +29,6 @@ fn golden_tick(tick: i64, style: Style) -> (f64, String) {
         (1281, Style::Smooth) => (1281.5, "1281.5".into()),
         _ => (tick as f64, tick.to_string()),
     }
-}
-
-fn framing(width: u32, height: u32) -> Framing {
-    Framing { width, height }
 }
 
 /// The timeline, built once: the surface fit and the sky diffusion take a
@@ -82,7 +77,7 @@ impl Rig {
     }
 
     fn render(&mut self, tick: f64, style: Style, w: u32, h: u32) -> Vec<u8> {
-        let frame = framing(w, h);
+        let frame = Framing::new(w, h);
         let state = self.timeline.at(tick, style);
         let (gpu, pass) = (&self.gpu, &mut self.pass);
         render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
@@ -105,11 +100,11 @@ fn pixel(rgba: &[u8], w: u32, x: usize, y: usize) -> [u8; 3] {
 fn mntscrl_frames_match_their_goldens() {
     let Some(mut rig) = Rig::new() else { return };
     for tick in TICKS {
-        for (style, style_name) in STYLES {
+        for style in Style::ALL {
             for (w, h) in SHAPES {
                 let (t, name) = golden_tick(tick, style);
                 let rgba = rig.render(t, style, w, h);
-                golden::check(&format!("mntscrl-{name}-{style_name}-{w}x{h}"), w, h, &rgba);
+                golden::check(&format!("mntscrl-{name}-{style}-{w}x{h}"), w, h, &rgba);
             }
         }
     }
@@ -121,7 +116,7 @@ fn mntscrl_frames_match_their_goldens() {
 fn black_frames() {
     let Some(mut rig) = Rig::new() else { return };
     for tick in [0.0, 1.0, 2043.0, 2100.0] {
-        for (style, _) in STYLES {
+        for style in Style::ALL {
             for (w, h) in SHAPES {
                 let rgba = rig.render(tick, style, w, h);
                 let brightest = rgba.chunks(4).flat_map(|p| p[..3].to_vec()).max();
@@ -181,7 +176,7 @@ fn the_surface_pass_matches_the_lists() {
     let state = rig.timeline.at(1000.0, Style::Smooth);
     let texels = rig
         .pass
-        .surface_texels(&rig.gpu, &state, &framing(w as u32, h as u32));
+        .surface_texels(&rig.gpu, &state, &Framing::new(w as u32, h as u32));
     let surface = &rig.timeline.surface;
     let (mut covered, mut close, mut worst) = (0usize, 0usize, 0.0f64);
     for j in 0..h {
@@ -244,7 +239,7 @@ fn the_nearer_surface_wins() {
     let state = rig.timeline.at(1000.0, Style::Smooth);
     let texels = rig
         .pass
-        .surface_texels(&rig.gpu, &state, &framing(w as u32, h as u32));
+        .surface_texels(&rig.gpu, &state, &Framing::new(w as u32, h as u32));
     let folds = rig.timeline.surface.folds();
     let mut seen = std::collections::HashSet::new();
     let (mut checked, mut nearer) = (0usize, 0usize);
@@ -300,7 +295,7 @@ fn the_nearer_surface_wins() {
 fn the_smooth_picture_is_its_pixels() {
     let Some(mut rig) = Rig::index() else { return };
     let (w, h) = (1500u32, 1125u32);
-    let k = view_transform_centred(&framing(w, h)).map(f64::from);
+    let k = view_transform_centred(&Framing::new(w, h)).map(f64::from);
     // The whole output is the 4:3 frame: the extension's blur and darkening
     // cannot enter.
     assert_eq!((k[2], k[3]), (0.0, 0.0));
@@ -375,7 +370,7 @@ fn leaf_edges_show_only_the_leaf_and_the_visible_sky() {
 
 fn leaf_edges(rig: &mut Rig) {
     let (w, h) = (1500u32, 1125u32);
-    let k = view_transform_centred(&framing(w, h)).map(f64::from);
+    let k = view_transform_centred(&Framing::new(w, h)).map(f64::from);
     assert_eq!((k[2], k[3]), (0.0, 0.0));
     let (fx, fy) = (k[0], k[1] / 1.2);
     let data = &timeline().data;

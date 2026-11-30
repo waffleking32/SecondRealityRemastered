@@ -298,7 +298,7 @@ mod tests {
             std::array::from_fn(|i| (from[i] + f64::from(rate[i])).rem_euclid(4096.0))
         };
         for (n, &switch) in SWITCHES.iter().enumerate() {
-            for style in [Style::Smooth, Style::Classic] {
+            for style in Style::ALL {
                 // T-1 -> T and on to T+63: one walk per tick, no reload.
                 for tick in switch..switch + 64 {
                     let a = plasma_at((tick - 1) as f64, style).unwrap();
@@ -380,7 +380,7 @@ mod tests {
 
     #[test]
     fn fractional_ticks_interpolate_between_whole_ticks() {
-        for style in [Style::Smooth, Style::Classic] {
+        for style in Style::ALL {
             // Mid-segment: everything halfway.
             let (a, b) = (
                 plasma_at(300.0, style).unwrap(),

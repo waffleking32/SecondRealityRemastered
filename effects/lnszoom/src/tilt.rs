@@ -147,10 +147,6 @@ pub fn tilt_uv(params: [f64; 4], tilt: &Tilt, r: [f64; 2]) -> [f64; 2] {
 mod tests {
     use super::*;
 
-    fn frame(width: u32, height: u32) -> Framing {
-        Framing { width, height }
-    }
-
     #[test]
     fn the_tilt_is_flat_outside_its_span_and_peaks_where_designed() {
         for k in [
@@ -190,7 +186,7 @@ mod tests {
 
     #[test]
     fn flat_frames_have_no_tilt() {
-        let f = frame(320, 180);
+        let f = Framing::new(320, 180);
         assert_eq!(tilt_at(100.0, &f, 4.0 / 3.0), None);
         assert_eq!(tilt_at(1900.0, &f, 4.0 / 3.0), None);
         assert!(tilt_at(700.0, &f, 4.0 / 3.0).is_some());
@@ -204,7 +200,7 @@ mod tests {
             ((1600, 1200), 0.05),
             ((2160, 3840), 0.28),
         ] {
-            let f = frame(w, h);
+            let f = Framing::new(w, h);
             let upp = if w * 240 >= h * 320 {
                 240.0 / f64::from(h)
             } else {
@@ -215,13 +211,13 @@ mod tests {
             let at = (t.horizon() - top) / (upp * f64::from(h));
             assert!((at - want).abs() < 1e-9, "{w}x{h}: {at}");
         }
-        let square = horizon_fraction(&frame(900, 900));
+        let square = horizon_fraction(&Framing::new(900, 900));
         assert!(square > 0.05 && square < 0.28, "{square}");
     }
 
     #[test]
     fn the_mapping_keeps_the_hinge_and_never_fails() {
-        let t = tilt_at(1400.0, &frame(2160, 3840), 320.0 / 2160.0).unwrap();
+        let t = tilt_at(1400.0, &Framing::new(2160, 3840), 320.0 / 2160.0).unwrap();
         // The hinge row is the flat mapping's.
         for x in [-50.0, 0.0, 160.0, 333.3] {
             let g = t.ground([x, 120.0]);
@@ -251,7 +247,7 @@ mod tests {
     #[test]
     fn the_light_fades_to_black_at_the_horizon() {
         let upp = 240.0 / 2160.0;
-        let t = tilt_at(1400.0, &frame(3840, 2160), upp).unwrap();
+        let t = tilt_at(1400.0, &Framing::new(3840, 2160), upp).unwrap();
         let light = |y: f64| t.light(&t.ground([160.0, y]), upp);
         assert_eq!(light(120.0), 1.0);
         assert_eq!(light(200.0), 1.0);

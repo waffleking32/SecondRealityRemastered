@@ -24,10 +24,6 @@ const ORACLE_TICKS: [i64; 19] = [
     5196, 5496, 5548,
 ];
 
-fn framing(width: u32, height: u32) -> Framing {
-    Framing { width, height }
-}
-
 fn setup() -> Option<(Gpu, Data, AlkuPass)> {
     let gpu = require_adapter()?;
     let data = Data::load().unwrap();
@@ -52,13 +48,13 @@ fn draw(
 
 /// Classic at `ticks` in a `w`×`h` frame, through the band's view.
 fn classic(gpu: &Gpu, pass: &mut AlkuPass, ticks: f64, w: u32, h: u32) -> Vec<u8> {
-    let xform = landscape::band_transform(&framing(w, h));
+    let xform = landscape::band_transform(&Framing::new(w, h));
     draw(gpu, pass, ticks, Style::Classic, (w, h), xform)
 }
 
 /// Smooth at `ticks` in a `w`×`h` frame, through the band's view.
 fn smooth(gpu: &Gpu, pass: &mut AlkuPass, ticks: f64, w: u32, h: u32) -> Vec<u8> {
-    let xform = landscape::band_transform(&framing(w, h));
+    let xform = landscape::band_transform(&Framing::new(w, h));
     draw(gpu, pass, ticks, Style::Smooth, (w, h), xform)
 }
 
@@ -145,7 +141,7 @@ fn black_before_the_cards_and_between_card_3_and_the_picture() {
     for style in [Style::Classic, Style::Smooth] {
         for (w, h) in SHAPES {
             for tick in [600.0, 2600.0] {
-                let xform = landscape::band_transform(&framing(w, h));
+                let xform = landscape::band_transform(&Framing::new(w, h));
                 let rgba = draw(&gpu, &mut pass, tick, style, (w, h), xform);
                 assert!(
                     rgba.chunks(4).all(|p| p[..3] == [0; 3]),
@@ -164,7 +160,7 @@ fn the_end_holds() {
     };
     for style in [Style::Classic, Style::Smooth] {
         for (w, h) in SHAPES {
-            let xform = landscape::band_transform(&framing(w, h));
+            let xform = landscape::band_transform(&Framing::new(w, h));
             let end = draw(&gpu, &mut pass, 5549.0, style, (w, h), xform);
             assert!(
                 end.chunks(4).any(|p| p[..3] != [0; 3]),
@@ -187,7 +183,7 @@ fn classic_portrait_margins_are_black() {
         return;
     };
     let (w, h) = (180u32, 320u32);
-    let (_, eh) = framing(w, h).fit_inside(320.0, 180.0);
+    let (_, eh) = Framing::new(w, h).fit_inside(320.0, 180.0);
     let upp = eh / f64::from(h);
     let v_of = |j: u32| 90.0 - eh / 2.0 + (f64::from(j) + 0.5) * upp;
     let rgba = classic(&gpu, &mut pass, 3550.0, w, h);
@@ -337,7 +333,7 @@ fn smooth_text_is_where_classic_text_is() {
         return;
     };
     let (w, h) = (320u32, 180u32);
-    let xform = landscape::band_transform(&framing(w, h));
+    let xform = landscape::band_transform(&Framing::new(w, h));
     let state = timeline::at(3550.0, Style::Smooth);
     let coverage = pass.coverage(&gpu, &state, xform, (w, h));
     assert_eq!(coverage.len(), (w * h) as usize);
@@ -381,7 +377,7 @@ fn a_tiny_window_has_no_coverage_away_from_the_text() {
         return;
     };
     let (w, h) = (40u32, 22u32);
-    let frame = framing(w, h);
+    let frame = Framing::new(w, h);
     let xform = landscape::band_transform(&frame);
     let state = timeline::at(1296.0, Style::Smooth);
     let coverage = pass.coverage(&gpu, &state, xform, (w, h));

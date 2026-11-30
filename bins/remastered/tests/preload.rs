@@ -31,7 +31,7 @@ fn a_preloaded_part_renders_as_a_fresh_one() {
     let preloader = Preloader::new(gpu.clone()).unwrap();
     let framing = Framing::new(SIZE.0, SIZE.1);
     let mut spare: Option<Target> = None;
-    for style in [Style::Smooth, Style::Classic] {
+    for style in Style::ALL {
         for (segment, entry) in EFFECTS.iter().enumerate() {
             let later = Time {
                 seconds: (entry.make)(style).duration().seconds * 0.37,

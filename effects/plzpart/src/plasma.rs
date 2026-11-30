@@ -270,13 +270,7 @@ mod tests {
     use super::*;
 
     fn map(w: u32, h: u32, top_line: f64) -> PlasmaMap {
-        PlasmaMap::new(
-            &Framing {
-                width: w,
-                height: h,
-            },
-            top_line,
-        )
+        PlasmaMap::new(&Framing::new(w, h), top_line)
     }
 
     #[test]

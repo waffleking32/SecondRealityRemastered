@@ -10,7 +10,6 @@ use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
 use u2a::U2a;
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
-const STYLES: [(Style, &str); 2] = [(Style::Smooth, "smooth"), (Style::Classic, "classic")];
 /// Spec §5's golden ticks: the hold, the flash, the early ring under wash 4,
 /// the mid ring, the wide band, the rising wash, the dome, the white.
 const GOLDEN_TICKS: [u32; 8] = [100, 198, 214, 262, 300, 330, 352, 370];
@@ -18,10 +17,7 @@ const GOLDEN_TICKS: [u32; 8] = [100, 198, 214, 262, 300, 330, 352, 370];
 const U2A_LAST: f64 = 1551.0;
 
 fn render_at(gpu: &Gpu, effect: &mut dyn Effect<Gpu>, t: Time, w: u32, h: u32) -> Vec<u8> {
-    let frame = Framing {
-        width: w,
-        height: h,
-    };
+    let frame = Framing::new(w, h);
     effect.prepare(gpu, &frame);
     render_to_rgba_samples(gpu, w, h, SAMPLES, |_, target| {
         effect.render(gpu, target, &t, &frame)
@@ -296,17 +292,17 @@ fn the_hold_is_u2as_last_frame() {
     let Some(gpu) = require_adapter() else { return };
     let hoi = Panorama::decode().unwrap();
     let stars = landscape::canvas::build(&hoi).smooth.stars;
-    for (style, name) in STYLES {
+    for style in Style::ALL {
         let mut pam = Pam::new(style);
         let mut u2a = U2a::new(style);
         for (w, h) in SHAPES {
             let ours = render(&gpu, &mut pam, 0.0, w, h);
             let theirs = render(&gpu, &mut u2a, U2A_LAST, w, h);
             let differing = golden::differing_pixels(&ours, &theirs);
-            eprintln!("{name} {w}x{h}: {differing} pixels differ");
+            eprintln!("{style} {w}x{h}: {differing} pixels differ");
             assert!(
                 differing * 1000 <= (w * h) as usize * golden::PIXEL_SHARE_PER_MILLE,
-                "{name} {w}x{h}: {differing} pixels differ from U2A's last frame"
+                "{style} {w}x{h}: {differing} pixels differ from U2A's last frame"
             );
             let xform = landscape::band_transform(&Framing {
                 width: w,
@@ -322,7 +318,7 @@ fn the_hold_is_u2as_last_frame() {
             for tick in [100.0, 195.9] {
                 let later = render(&gpu, &mut pam, tick, w, h);
                 if style == Style::Classic {
-                    assert!(later == ours, "{name} {w}x{h}: tick {tick}");
+                    assert!(later == ours, "{style} {w}x{h}: tick {tick}");
                     continue;
                 }
                 let (mut off, mut twinkled) = (0, 0);
@@ -339,13 +335,13 @@ fn the_hold_is_u2as_last_frame() {
                     }
                 }
                 eprintln!(
-                    "{name} {w}x{h} tick {tick}: {twinkled} star pixels changed, {off} others"
+                    "{style} {w}x{h} tick {tick}: {twinkled} star pixels changed, {off} others"
                 );
                 assert_eq!(
                     off, 0,
-                    "{name} {w}x{h} tick {tick}: pixels off the stars changed"
+                    "{style} {w}x{h} tick {tick}: pixels off the stars changed"
                 );
-                assert!(twinkled > 100, "{name} {w}x{h} tick {tick}: no twinkle");
+                assert!(twinkled > 100, "{style} {w}x{h} tick {tick}: no twinkle");
             }
         }
     }
@@ -373,7 +369,7 @@ fn smooth_is_continuous_and_classic_steps() {
 #[test]
 fn rendering_is_a_pure_function_of_time() {
     let Some(gpu) = require_adapter() else { return };
-    for (style, name) in STYLES {
+    for style in Style::ALL {
         for (w, h) in SHAPES {
             let direct = render(&gpu, &mut Pam::new(style), 300.0, w, h);
             let mut used = Pam::new(style);
@@ -383,9 +379,9 @@ fn rendering_is_a_pure_function_of_time() {
             let after = render(&gpu, &mut used, 300.0, w, h);
             assert!(
                 direct.chunks(4).any(|p| p[..3] != direct[..3]),
-                "{name} {w}x{h}: a flat frame"
+                "{style} {w}x{h}: a flat frame"
             );
-            assert!(direct == after, "{name} {w}x{h}: frames differ");
+            assert!(direct == after, "{style} {w}x{h}: frames differ");
         }
     }
     for (w, h) in SHAPES {
@@ -496,12 +492,12 @@ fn the_whites_are_flat() {
 #[test]
 fn golden_frames() {
     let Some(gpu) = require_adapter() else { return };
-    for (style, name) in STYLES {
+    for style in Style::ALL {
         let mut effect = Pam::new(style);
         for (w, h) in SHAPES {
             for tick in GOLDEN_TICKS {
                 let rgba = render(&gpu, &mut effect, f64::from(tick), w, h);
-                golden::check(&format!("pam-{tick}-{name}-{w}x{h}"), w, h, &rgba);
+                golden::check(&format!("pam-{tick}-{style}-{w}x{h}"), w, h, &rgba);
             }
         }
     }

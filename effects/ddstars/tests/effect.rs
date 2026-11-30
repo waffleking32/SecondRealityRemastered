@@ -6,13 +6,9 @@ use srr_core::{Effect, Framing, Style, Time};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
-const STYLES: [(Style, &str); 2] = [(Style::Smooth, "smooth"), (Style::Classic, "classic")];
 
 fn render(gpu: &Gpu, effect: &mut Ddstars, ticks: f64, w: u32, h: u32) -> Vec<u8> {
-    let frame = Framing {
-        width: w,
-        height: h,
-    };
+    let frame = Framing::new(w, h);
     effect.prepare(gpu, &frame);
     render_to_rgba_samples(gpu, w, h, SAMPLES, |_, target| {
         effect.render(gpu, target, &Time::from_ticks(ticks), &frame)
@@ -57,7 +53,7 @@ fn the_effect_is_ddstars_and_lasts_5170_ticks() {
 #[test]
 fn rendering_is_a_pure_function_of_time() {
     let Some(gpu) = require_adapter() else { return };
-    for (style, _) in STYLES {
+    for style in Style::ALL {
         for (w, h) in SHAPES {
             let mut fresh = Ddstars::new(style);
             let direct = render(&gpu, &mut fresh, 4000.5, w, h);
@@ -77,7 +73,7 @@ fn rendering_is_a_pure_function_of_time() {
 #[test]
 fn after_the_end_the_last_frame_holds() {
     let Some(gpu) = require_adapter() else { return };
-    for (style, _) in STYLES {
+    for style in Style::ALL {
         let mut effect = Ddstars::new(style);
         let (w, h) = SHAPES[0];
         let last = render(&gpu, &mut effect, 5169.999, w, h);
@@ -94,11 +90,11 @@ fn after_the_end_the_last_frame_holds() {
 #[test]
 fn the_effect_draws_the_pass_goldens() {
     let Some(gpu) = require_adapter() else { return };
-    for (style, style_name) in STYLES {
+    for style in Style::ALL {
         let mut effect = Ddstars::new(style);
         let (w, h) = SHAPES[0];
         let rgba = render(&gpu, &mut effect, 1600.0, w, h);
-        golden::check(&format!("ddstars-1600-{style_name}-{w}x{h}"), w, h, &rgba);
+        golden::check(&format!("ddstars-1600-{style}-{w}x{h}"), w, h, &rgba);
     }
 }
 
@@ -112,11 +108,8 @@ fn late_frames_at_4k() {
     let Some(gpu) = require_adapter() else { return };
     for (w, h) in [(3840, 2160), (2160, 3840)] {
         let target = srr_gpu::Target::new(&gpu, w, h, SAMPLES);
-        let frame = Framing {
-            width: w,
-            height: h,
-        };
-        for (style, name) in STYLES {
+        let frame = Framing::new(w, h);
+        for style in Style::ALL {
             let mut effect = Ddstars::new(style);
             effect.prepare(&gpu, &frame);
             // One warm-up frame builds the size-dependent resources.
@@ -137,7 +130,7 @@ fn late_frames_at_4k() {
             times.sort_by(f64::total_cmp);
             let mean = times.iter().sum::<f64>() / times.len() as f64;
             eprintln!(
-                "{w}x{h} {name}: mean {mean:.2} ms, median {:.2} ms, max {:.2} ms",
+                "{w}x{h} {style}: mean {mean:.2} ms, median {:.2} ms, max {:.2} ms",
                 times[times.len() / 2],
                 times[times.len() - 1]
             );

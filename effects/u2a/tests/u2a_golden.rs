@@ -23,10 +23,6 @@ const GOLDEN_TICKS: [u32; 6] = [500, 1100, 1250, 1320, 1400, 1545];
 /// Spec §5's twelve oracle states.
 const ORACLE_STATES: [u32; 12] = [0, 23, 44, 99, 152, 204, 262, 297, 350, 402, 451, 504];
 
-fn framing(width: u32, height: u32) -> Framing {
-    Framing { width, height }
-}
-
 fn setup() -> Option<(Gpu, Timeline, U2aPass)> {
     let gpu = require_adapter()?;
     let tl = Timeline::new();
@@ -96,7 +92,7 @@ fn render(
     style: Style,
 ) -> Vec<u8> {
     let state = tl.at(ticks, style);
-    let xform = landscape::band_transform(&framing(w, h));
+    let xform = landscape::band_transform(&Framing::new(w, h));
     render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
         pass.draw(gpu, enc, target, tl, &state, xform)
     })
@@ -116,7 +112,7 @@ fn smooth_at_clock(
 ) -> Vec<u8> {
     let mut state = tl.at(ticks, Style::Smooth);
     state.clock = clock;
-    let xform = landscape::band_transform(&framing(w, h));
+    let xform = landscape::band_transform(&Framing::new(w, h));
     render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
         pass.draw(gpu, enc, target, tl, &state, xform)
     })
@@ -520,7 +516,7 @@ fn classic_portrait_keeps_the_black_margins() {
     };
     let (w, h) = (180u32, 320u32);
     let rgba = classic(&gpu, &mut pass, &tl, 500.0, w, h);
-    let [_, sy, _, oy] = landscape::band_transform(&framing(w, h));
+    let [_, sy, _, oy] = landscape::band_transform(&Framing::new(w, h));
     let (mut above, mut below, mut band) = (0, 0, 0);
     for y in 0..h as usize {
         let ndc_y = 1.0 - (y as f32 + 0.5) / h as f32 * 2.0;

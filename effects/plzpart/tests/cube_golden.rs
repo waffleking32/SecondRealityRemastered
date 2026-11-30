@@ -8,13 +8,9 @@ use srr_core::{Effect, Framing, Style, Time};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
-const STYLES: [(Style, &str); 2] = [(Style::Smooth, "smooth"), (Style::Classic, "classic")];
 
 fn render(gpu: &Gpu, effect: &mut Plzpart, ticks: f64, w: u32, h: u32) -> Vec<u8> {
-    let frame = Framing {
-        width: w,
-        height: h,
-    };
+    let frame = Framing::new(w, h);
     effect.prepare(gpu, &frame);
     render_to_rgba_samples(gpu, w, h, SAMPLES, |_, target| {
         effect.render(gpu, target, &Time::from_ticks(ticks), &frame)
@@ -24,12 +20,12 @@ fn render(gpu: &Gpu, effect: &mut Plzpart, ticks: f64, w: u32, h: u32) -> Vec<u8
 #[test]
 fn cube_frames_match_their_goldens() {
     let Some(gpu) = require_adapter() else { return };
-    for (style, style_name) in STYLES {
+    for style in Style::ALL {
         let mut effect = Plzpart::new(style);
         for tick in [2700, 3500, 4600] {
             for (w, h) in SHAPES {
                 let rgba = render(&gpu, &mut effect, tick as f64, w, h);
-                golden::check(&format!("cube-{tick}-{style_name}-{w}x{h}"), w, h, &rgba);
+                golden::check(&format!("cube-{tick}-{style}-{w}x{h}"), w, h, &rgba);
             }
         }
     }
@@ -38,7 +34,7 @@ fn cube_frames_match_their_goldens() {
 #[test]
 fn between_the_parts_the_frame_is_black() {
     let Some(gpu) = require_adapter() else { return };
-    for (style, _) in STYLES {
+    for style in Style::ALL {
         let mut effect = Plzpart::new(style);
         for (w, h) in SHAPES {
             let rgba = render(&gpu, &mut effect, 2620.0, w, h);
@@ -55,11 +51,11 @@ fn between_the_parts_the_frame_is_black() {
 #[test]
 fn the_effect_draws_the_plasma_before_2591() {
     let Some(gpu) = require_adapter() else { return };
-    for (style, style_name) in STYLES {
+    for style in Style::ALL {
         let mut effect = Plzpart::new(style);
         for (w, h) in SHAPES {
             let rgba = render(&gpu, &mut effect, 300.0, w, h);
-            golden::check(&format!("plasma-300-{style_name}-{w}x{h}"), w, h, &rgba);
+            golden::check(&format!("plasma-300-{style}-{w}x{h}"), w, h, &rgba);
         }
     }
 }

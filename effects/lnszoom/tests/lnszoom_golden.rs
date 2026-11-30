@@ -13,23 +13,22 @@
 
 mod common;
 
-use common::{PAINTED, framing, interior, pixel};
+use common::{PAINTED, interior, pixel};
 use lnszoom::classic::{classic_frame, classic_grid, grid_for};
 use lnszoom::palette::{classic_palette, to_rgb8};
 use lnszoom::pass::{Draw, LnszoomPass, smooth_uniforms, view_transform};
 use lnszoom::rotozoom::{smooth_params, smooth_uv};
-use srr_core::Style;
+use srr_core::{Framing, Style};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
-const STYLES: [(Style, &str); 2] = [(Style::Smooth, "smooth"), (Style::Classic, "classic")];
 const TICKS: [i64; 6] = [20, 530, 1000, 1500, 2448, 3100];
 /// Smooth only: the tilted floor. Classic's
 /// rotozoom is flat, and its frames at these ticks are no different from 1500's and 2448's.
 const SMOOTH_TICKS: [i64; 2] = [1896, 2796];
 
 fn render(gpu: &Gpu, pass: &mut LnszoomPass, tick: i64, style: Style, w: u32, h: u32) -> Vec<u8> {
-    let frame = framing(w, h);
+    let frame = Framing::new(w, h);
     match style {
         Style::Classic => {
             let grid = grid_for(&frame);
@@ -62,10 +61,10 @@ fn lnszoom_frames_match_their_goldens() {
     let Some(gpu) = require_adapter() else { return };
     let mut pass = LnszoomPass::new(&gpu);
     for tick in TICKS {
-        for (style, name) in STYLES {
+        for style in Style::ALL {
             for (w, h) in SHAPES {
                 let rgba = render(&gpu, &mut pass, tick, style, w, h);
-                golden::check(&format!("lnszoom-{tick}-{name}-{w}x{h}"), w, h, &rgba);
+                golden::check(&format!("lnszoom-{tick}-{style}-{w}x{h}"), w, h, &rgba);
             }
         }
     }
@@ -81,20 +80,20 @@ fn lnszoom_frames_match_their_goldens() {
 fn black_and_white_frames() {
     let Some(gpu) = require_adapter() else { return };
     let mut pass = LnszoomPass::new(&gpu);
-    for (style, name) in STYLES {
+    for style in Style::ALL {
         for (w, h) in SHAPES {
             for tick in [0, 1195] {
                 let rgba = render(&gpu, &mut pass, tick, style, w, h);
                 assert!(
                     rgba.chunks(4).all(|p| p[..3] == [0; 3]),
-                    "{tick} {name} {w}x{h}: not black"
+                    "{tick} {style} {w}x{h}: not black"
                 );
             }
             for tick in [1196, 3195, 4000] {
                 let rgba = render(&gpu, &mut pass, tick, style, w, h);
                 assert!(
                     rgba.chunks(4).all(|p| p[..3].iter().all(|&c| c >= 254)),
-                    "{tick} {name} {w}x{h}: not white"
+                    "{tick} {style} {w}x{h}: not white"
                 );
             }
         }
@@ -145,7 +144,7 @@ fn smooth_face_is_the_picture() {
         d.palette,
         "tick 300 is the plain palette"
     );
-    let v = view_transform(&framing(w, h));
+    let v = view_transform(&Framing::new(w, h));
     let upp = f64::from(v.units_per_px);
     let (fx, fy) = (upp, upp / 1.2);
     let smooth = render(&gpu, &mut pass, 300, Style::Smooth, w, h);
@@ -190,7 +189,7 @@ fn the_rotozoomer_shows_rotpic_pixels() {
     let Some(gpu) = require_adapter() else { return };
     let mut pass = LnszoomPass::with_art(&gpu, None);
     let (w, h) = (1600u32, 1200u32);
-    let frame = framing(w, h);
+    let frame = Framing::new(w, h);
     let zoom = |tick: i64| {
         let p = smooth_params((tick - 1196) as f64);
         p[2].hypot(p[3])
@@ -268,7 +267,7 @@ fn the_smooth_face_keeps_its_black_border() {
     let Some(gpu) = require_adapter() else { return };
     let mut pass = LnszoomPass::with_art(&gpu, None);
     for (w, h) in [(1600u32, 900u32), (1600, 1200), (900, 900), (900, 1600)] {
-        let frame = framing(w, h);
+        let frame = Framing::new(w, h);
         let upp = f64::from(view_transform(&frame).units_per_px);
         // The frame's top-left corner in units: `fit_inside(320, 240)`
         // centred on (160, 120).
@@ -328,7 +327,7 @@ fn classic_extends_the_painted_edge_in_9_16() {
     let Some(gpu) = require_adapter() else { return };
     let mut pass = LnszoomPass::new(&gpu);
     let (w, h) = (180u32, 320u32);
-    let frame = framing(w, h);
+    let frame = Framing::new(w, h);
     let v = view_transform(&frame);
     let upp = f64::from(v.units_per_px);
     let top = 120.0 - upp * f64::from(h) / 2.0;

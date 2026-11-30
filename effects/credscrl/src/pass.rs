@@ -1350,23 +1350,22 @@ mod tests {
         assert!(top >= 120.0 + h / 2.0, "{top}");
     }
 
-    fn frame(width: u32, height: u32) -> Framing {
-        Framing { width, height }
-    }
-
     #[test]
     fn the_transforms_fit_and_anchor() {
         // 4:3: one original pixel per 5 × 6 output pixels at 1600 × 1200.
-        assert_eq!(cred_transform(&frame(1600, 1200)), [0.2, 0.2, 0.0, 0.0]);
         assert_eq!(
-            endscrl_transform(&frame(1920, 1440)),
+            cred_transform(&Framing::new(1600, 1200)),
+            [0.2, 0.2, 0.0, 0.0]
+        );
+        assert_eq!(
+            endscrl_transform(&Framing::new(1920, 1440)),
             [1.0 / 3.0, 1.0 / 3.0, 0.0, 0.0]
         );
         // 16:9 CRED is height-limited, 9:16 width-limited at 256.
-        let [k, _, cx, cy] = cred_transform(&frame(320, 180));
+        let [k, _, cx, cy] = cred_transform(&Framing::new(320, 180));
         assert!((k - 240.0 / 180.0).abs() < 1e-6 && cy == 0.0);
         assert!((cx - (160.0 - 213.333_33)).abs() < 1e-3);
-        let [k, _, cx, cy] = cred_transform(&frame(180, 320));
+        let [k, _, cx, cy] = cred_transform(&Framing::new(180, 320));
         assert!((k - 256.0 / 180.0).abs() < 1e-6 && cx == 32.0);
         assert!((f64::from(cy) - (120.0 - 0.5 * 256.0 * 16.0 / 9.0)).abs() < 1e-3);
         // ENDSCRL's bottom edge is units 480 in every shape.
@@ -1377,17 +1376,17 @@ mod tests {
             (2160, 3840),
             (640, 480),
         ] {
-            let [_, ky, _, cy] = endscrl_transform(&frame(w, h));
+            let [_, ky, _, cy] = endscrl_transform(&Framing::new(w, h));
             assert!((f64::from(cy) + f64::from(ky) * f64::from(h) - 480.0).abs() < 1e-3);
         }
-        assert_eq!(endscrl_height_rows(&frame(640, 480)), 400.0);
-        assert!((endscrl_height_rows(&frame(180, 320)) - 8000.0 / 9.0).abs() < 1e-9);
+        assert_eq!(endscrl_height_rows(&Framing::new(640, 480)), 400.0);
+        assert!((endscrl_height_rows(&Framing::new(180, 320)) - 8000.0 / 9.0).abs() < 1e-9);
     }
 
     #[test]
     fn the_ndc_inverts_the_view() {
         for (w, h) in [(320, 180), (180, 320)] {
-            let view = cred_transform(&frame(w, h));
+            let view = cred_transform(&Framing::new(w, h));
             let n = ndc(view, w, h);
             for (px, py) in [(0.0f32, 0.0f32), (w as f32, h as f32), (17.5, 33.25)] {
                 let u = [px * view[0] + view[2], py * view[1] + view[3]];

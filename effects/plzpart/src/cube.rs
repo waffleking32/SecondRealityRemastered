@@ -377,10 +377,7 @@ mod tests {
     /// At 4:3 the projection is the port's `x·256/z + 160` on 320 pixels.
     #[test]
     fn at_4_3_the_projection_is_the_ports() {
-        let frame = Framing {
-            width: 320,
-            height: 240,
-        };
+        let frame = Framing::new(320, 240);
         let (tan_x, tan_y) = view_tangents(&frame);
         assert!((tan_x - 0.625).abs() < 1e-12);
         assert!((tan_y - 0.46875).abs() < 1e-12);
@@ -398,10 +395,7 @@ mod tests {
     #[test]
     fn the_frame_fits_inside_every_shape() {
         for (w, h) in [(320, 180), (180, 320), (1920, 1080), (1080, 1920)] {
-            let (tan_x, tan_y) = view_tangents(&Framing {
-                width: w,
-                height: h,
-            });
+            let (tan_x, tan_y) = view_tangents(&Framing::new(w, h));
             assert!(tan_x >= 0.625 - 1e-12 && tan_y >= 0.46875 - 1e-12);
             assert!((tan_x / tan_y - w as f64 / h as f64).abs() < 1e-9);
         }
@@ -426,10 +420,7 @@ mod tests {
     #[test]
     fn params_lay_out_the_uniform_block() {
         let state = cube_at(3000.0).unwrap();
-        let frame = Framing {
-            width: 320,
-            height: 180,
-        };
+        let frame = Framing::new(320, 180);
         let p = params(&state, &frame, Style::Classic);
         assert_eq!(p.len(), PARAMS_FLOATS);
         // Face 2's first corner is vertex 0.

@@ -426,10 +426,6 @@ mod tests {
     use crate::scene::shade;
     use crate::testing::data;
 
-    fn framing(width: u32, height: u32) -> Framing {
-        Framing { width, height }
-    }
-
     /// The cells holding the output's pixel centres: (first column, last
     /// column, first row, last row).
     fn centre_cells(frame: &Framing) -> (i32, i32, i32, i32) {
@@ -449,8 +445,8 @@ mod tests {
     #[test]
     fn the_grid_extends_the_frame() {
         let data = data();
-        let wide = framing(1920, 1080);
-        let tall = framing(1080, 1920);
+        let wide = Framing::new(1920, 1080);
+        let tall = Framing::new(1080, 1920);
 
         // The reference rectangles, from `fit_inside(320, 240)`.
         let (l, t, r, b) = reference_rect(&wide);
@@ -500,7 +496,7 @@ mod tests {
             assert_eq!(e.h % 16, 0);
         }
         assert_eq!(
-            GridExtent::from(&framing(1600, 1200)),
+            GridExtent::from(&Framing::new(1600, 1200)),
             GridExtent {
                 x0: 0,
                 y0: 0,
@@ -546,13 +542,13 @@ mod tests {
         }
 
         // The clamp limits.
-        let wide4 = GridExtent::from(&framing(4000, 1000));
-        let tall4 = GridExtent::from(&framing(1000, 4000));
-        assert_eq!(GridExtent::from(&framing(8000, 1000)), wide4);
-        assert_eq!(GridExtent::from(&framing(1000, 8000)), tall4);
+        let wide4 = GridExtent::from(&Framing::new(4000, 1000));
+        let tall4 = GridExtent::from(&Framing::new(1000, 4000));
+        assert_eq!(GridExtent::from(&Framing::new(8000, 1000)), wide4);
+        assert_eq!(GridExtent::from(&Framing::new(1000, 8000)), tall4);
         assert_eq!(
-            GridExtent::from(&framing(0, 0)),
-            GridExtent::from(&framing(4, 3))
+            GridExtent::from(&Framing::new(0, 0)),
+            GridExtent::from(&Framing::new(4, 3))
         );
         assert_eq!((wide4.w, wide4.h, tall4.w, tall4.h), (960, 208, 320, 1088));
         for e in [wide4, tall4] {
@@ -563,9 +559,9 @@ mod tests {
         // A 2-cell aspect change inside one 16-cell step keeps the extent,
         // so the pass's grid is not rebuilt.
         // 1938×1080: the rectangle 2 columns wider on each side.
-        let (l2, _, r2, _) = reference_rect(&framing(1938, 1080));
+        let (l2, _, r2, _) = reference_rect(&Framing::new(1938, 1080));
         assert!((l2 - (-55.333)).abs() < 0.01 && (r2 - 375.333).abs() < 0.01);
-        assert_eq!(GridExtent::from(&framing(1938, 1080)), ew);
+        assert_eq!(GridExtent::from(&Framing::new(1938, 1080)), ew);
     }
 
     #[test]
@@ -582,7 +578,7 @@ mod tests {
 
         // Wide shapes are unchanged: 200 rows, centred.
         for (w, h) in [(1600, 1200), (1920, 1080), (4000, 1000)] {
-            let (_, t, _, b) = view_rect(&framing(w, h));
+            let (_, t, _, b) = view_rect(&Framing::new(w, h));
             assert!(t.abs() < 1e-9 && (b - 200.0).abs() < 1e-9, "{w}x{h}");
         }
         // From 4:3 to 1:4 the top moves continuously from 0 to −66, then
@@ -590,7 +586,7 @@ mod tests {
         // 0..320.
         let mut last = 0.0;
         for h in 1200..=6400 {
-            let f = framing(1600, h);
+            let f = Framing::new(1600, h);
             let (l, t, r, b) = view_rect(&f);
             assert!(l.abs() < 1e-9 && (r - 320.0).abs() < 1e-9);
             assert!(t <= 1e-9 && b >= 200.0 - 1e-9, "{h}: {t} {b}");
@@ -602,13 +598,13 @@ mod tests {
         assert!((last + 66.0).abs() < 1e-9);
         // Centred down to the aspect where the centred top is −66 (332
         // rows, ≈ 0.803), anchored narrower.
-        let (_, t, _, _) = view_rect(&framing(1650, 2000));
+        let (_, t, _, _) = view_rect(&Framing::new(1650, 2000));
         assert!((t - (100.0 - 2000.0 * 320.0 / 1650.0 / 1.2 / 2.0)).abs() < 1e-9);
         assert!(t > -62.0, "{t}");
-        let (_, t, _, b) = view_rect(&framing(1080, 1920));
+        let (_, t, _, b) = view_rect(&Framing::new(1080, 1920));
         assert!(t == -66.0 && (b - 408.074).abs() < 1e-3);
         // Beyond the 1:4 clamp the grid keeps the same top.
-        let (_, t, _, _) = reference_rect(&framing(1000, 8000));
+        let (_, t, _, _) = reference_rect(&Framing::new(1000, 8000));
         assert_eq!(t, -66.0);
     }
 
@@ -699,7 +695,7 @@ mod tests {
 
         // Outside the 16:9 frame's left edge the cells are as busy as the
         // picture's, and every one is one of the picture's indices.
-        let g = build(data, GridExtent::from(&framing(1920, 1080)));
+        let g = build(data, GridExtent::from(&Framing::new(1920, 1080)));
         let (mut differ, mut pairs) = (0, 0);
         for y in 0..HEIGHT as i32 {
             for x in -48..-1 {

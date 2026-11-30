@@ -246,7 +246,7 @@ mod tests {
     #[test]
     fn every_entry_makes_the_effect_of_its_name() {
         for entry in EFFECTS {
-            for style in [srr_core::Style::Smooth, srr_core::Style::Classic] {
+            for style in srr_core::Style::ALL {
                 assert_eq!((entry.make)(style).name(), entry.name);
             }
         }

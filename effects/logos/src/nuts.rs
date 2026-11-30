@@ -1640,10 +1640,7 @@ mod tests {
         let (w, h) = (w * 120, h * 120);
         let v = crate::pass::transform(
             crate::timeline::Kind::End,
-            &srr_core::Framing {
-                width: w,
-                height: h,
-            },
+            &srr_core::Framing::new(w, h),
             srr_core::Style::Smooth,
         );
         let (x0, y0) = (f64::from(v[2]), f64::from(v[3]));

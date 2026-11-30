@@ -8,7 +8,7 @@
 //! 1024×1024 `R8Uint` d² lookup ([`rings::lut`]) and `TROLL.UP`'s 320×400
 //! `R8Uint` indices; for smooth, the [`SmoothTroll`], which PANICEND shares.
 
-use srr_core::{Framing, StripLayout, Style};
+use srr_core::{Framing, SIN1024, StripLayout, Style};
 use srr_gpu::{COLOR_FORMAT, FULLSCREEN_VS, Gpu, Target, srgb};
 use srr_picture::{
     ArtImage, Input, MaskRule, Palette, PictureDecoder, PictureTexture, art, stage, validate_art,
@@ -19,7 +19,6 @@ use crate::rings::{self, LUT_SIDE, Pass};
 use crate::timeline::{BarsState, Scene};
 use crate::troll::{self, Picture};
 use crate::{bars, wipe};
-use srr_core::SIN1024;
 
 /// The reference frame, 320 × 240 units (a 320×200 row is 1.2 units).
 const REF_W: f64 = 320.0;
@@ -621,10 +620,6 @@ fn upload_u8(gpu: &Gpu, label: &str, w: u32, h: u32, data: &[u8]) -> wgpu::Textu
 mod tests {
     use super::*;
 
-    fn frame(width: u32, height: u32) -> Framing {
-        Framing { width, height }
-    }
-
     fn apply(k: [f32; 4], px: f32, py: f32) -> (f32, f32) {
         (px * k[0] + k[2], py * k[1] + k[3])
     }
@@ -635,14 +630,14 @@ mod tests {
 
     #[test]
     fn the_view_is_the_4_3_frame_centred() {
-        let k = view_transform(&frame(1600, 1200));
+        let k = view_transform(&Framing::new(1600, 1200));
         assert_eq!(apply(k, 0.0, 0.0), (0.0, 0.0));
         let (x, y) = apply(k, 1600.0, 1200.0);
         assert!(near(x, 320.0) && near(y, 240.0));
         // 16:9 gains the sides, 9:16 rows −137 to 337.
-        let (l, _) = apply(view_transform(&frame(320, 180)), 0.0, 0.0);
+        let (l, _) = apply(view_transform(&Framing::new(320, 180)), 0.0, 0.0);
         assert!(near(l, 160.0 - 240.0 * 16.0 / 9.0 / 2.0));
-        let tall = view_transform(&frame(180, 320));
+        let tall = view_transform(&Framing::new(180, 320));
         let (x0, top) = apply(tall, 0.0, 0.0);
         let (x1, bottom) = apply(tall, 180.0, 320.0);
         assert!(near(x0, 0.0) && near(x1, 320.0));
@@ -657,7 +652,7 @@ mod tests {
     /// height fit, 0.75, centred on 160.
     #[test]
     fn the_troll_fits_its_painted_columns() {
-        let tall = troll_transform(&frame(180, 320));
+        let tall = troll_transform(&Framing::new(180, 320));
         assert!(near(1.0 / tall[0], 180.0 / 233.0));
         assert!(near(1.0 / tall[1], 180.0 / 233.0));
         let ratio = (1.0 / tall[0]) / (180.0 / 320.0);
@@ -666,18 +661,18 @@ mod tests {
         let (r, bottom) = apply(tall, 180.0, 320.0);
         assert!(near(l, 44.0) && near(r, 277.0), "{l} {r}");
         assert!(near((top + bottom) / 2.0, 120.0));
-        let wide = troll_transform(&frame(320, 180));
+        let wide = troll_transform(&Framing::new(320, 180));
         assert!(near(1.0 / wide[0], 0.75) && near(1.0 / wide[1], 0.75));
         assert_eq!(
-            troll_transform(&frame(320, 180)),
-            view_transform(&frame(320, 180))
+            troll_transform(&Framing::new(320, 180)),
+            view_transform(&Framing::new(320, 180))
         );
     }
 
     #[test]
     fn the_uniforms_carry_the_scene() {
         let t = crate::timeline::Timeline::new().unwrap();
-        let f = frame(320, 240);
+        let f = Framing::new(320, 240);
         let u = uniforms(&t.at(3395.0, Style::Classic), &f, Style::Classic, false, 1);
         assert_eq!(u[MISC][0], BARS);
         assert_eq!(u[BARS_MISC][..2], [280.0, 280.0]);
@@ -695,7 +690,7 @@ mod tests {
     fn the_wipes_take_the_strip_layout() {
         let t = crate::timeline::Timeline::new().unwrap();
         let turned = |tick: f64, w: u32, h: u32, style: Style| {
-            let u = uniforms(&t.at(tick, style), &frame(w, h), style, false, 1);
+            let u = uniforms(&t.at(tick, style), &Framing::new(w, h), style, false, 1);
             assert_eq!(u[SIZE][..2], [w as f32, h as f32]);
             u[SIZE][2]
         };

@@ -6,13 +6,9 @@ use srr_core::{Effect, Framing, Style, Time};
 use srr_gpu::{Gpu, SAMPLES, render_to_rgba_samples, require_adapter, srgb};
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
-const STYLES: [Style; 2] = [Style::Smooth, Style::Classic];
 
 fn render(gpu: &Gpu, effect: &mut Alku, ticks: f64, w: u32, h: u32) -> Vec<u8> {
-    let frame = Framing {
-        width: w,
-        height: h,
-    };
+    let frame = Framing::new(w, h);
     effect.prepare(gpu, &frame);
     render_to_rgba_samples(gpu, w, h, SAMPLES, |_, target| {
         effect.render(gpu, target, &Time::from_ticks(ticks), &frame)
@@ -24,7 +20,7 @@ fn render(gpu: &Gpu, effect: &mut Alku, ticks: f64, w: u32, h: u32) -> Vec<u8> {
 #[test]
 fn rendering_is_a_pure_function_of_time() {
     let Some(gpu) = require_adapter() else { return };
-    for style in STYLES {
+    for style in Style::ALL {
         for (w, h) in SHAPES {
             let mut fresh = Alku::new(style);
             let direct = render(&gpu, &mut fresh, 4600.0, w, h);
@@ -50,7 +46,7 @@ fn rendering_is_a_pure_function_of_time() {
 #[test]
 fn after_the_end_the_last_frame_holds() {
     let Some(gpu) = require_adapter() else { return };
-    for style in STYLES {
+    for style in Style::ALL {
         for (w, h) in SHAPES {
             let mut effect = Alku::new(style);
             let last = render(&gpu, &mut effect, 5550.0, w, h);

@@ -1091,10 +1091,6 @@ impl MntscrlPass {
 mod tests {
     use super::*;
 
-    fn frame(width: u32, height: u32) -> Framing {
-        Framing { width, height }
-    }
-
     fn apply(k: [f32; 4], px: f32, py: f32) -> (f32, f32) {
         (px * k[0] + k[2], py * k[1] + k[3])
     }
@@ -1105,14 +1101,14 @@ mod tests {
 
     #[test]
     fn the_view_is_the_4_3_frame_centred() {
-        let k = view_transform_centred(&frame(1600, 1200));
+        let k = view_transform_centred(&Framing::new(1600, 1200));
         assert_eq!(apply(k, 0.0, 0.0), (0.0, 0.0));
         let (x, y) = apply(k, 1600.0, 1200.0);
         assert!(near(x, 320.0) && near(y, 240.0));
         // 16:9 gains 53.3 units at each side, 9:16 rows −137 to 337.
-        let (l, _) = apply(view_transform_centred(&frame(320, 180)), 0.0, 0.0);
+        let (l, _) = apply(view_transform_centred(&Framing::new(320, 180)), 0.0, 0.0);
         assert!(near(l, 160.0 - 240.0 * 16.0 / 9.0 / 2.0), "{l}");
-        let tall = view_transform_centred(&frame(180, 320));
+        let tall = view_transform_centred(&Framing::new(180, 320));
         let (_, top) = apply(tall, 0.0, 0.0);
         let (_, bottom) = apply(tall, 180.0, 320.0);
         assert!((top / 1.2 + 137.0).abs() < 0.3, "{}", top / 1.2);
@@ -1125,14 +1121,14 @@ mod tests {
     #[test]
     fn the_portrait_anchor_ramps_from_square_to_3_4() {
         for (w, h) in [(3840, 2160), (1600, 1200), (320, 180), (1000, 1000)] {
-            assert_eq!(portrait_anchor(&frame(w, h)), 0.0, "{w}x{h}");
+            assert_eq!(portrait_anchor(&Framing::new(w, h)), 0.0, "{w}x{h}");
         }
         for (w, h) in [(2160, 3840), (180, 320), (1000, 4000), (1199, 1600)] {
-            assert_eq!(portrait_anchor(&frame(w, h)), 1.0, "{w}x{h}");
+            assert_eq!(portrait_anchor(&Framing::new(w, h)), 1.0, "{w}x{h}");
         }
         let mut last = 0.0;
         for h in 1001..1333 {
-            let a = portrait_anchor(&frame(1000, h));
+            let a = portrait_anchor(&Framing::new(1000, h));
             assert!(a >= last && a - last < 0.006 && a < 1.0, "{h}: {a}");
             last = a;
         }
@@ -1141,7 +1137,7 @@ mod tests {
     /// Smooth's portrait frame stands on the bottom of the screen; classic and every frame up to 1:1 keep the centred view.
     #[test]
     fn smooth_portrait_stands_on_the_bottom() {
-        let tall = frame(2160, 3840);
+        let tall = Framing::new(2160, 3840);
         let k = view_transform(&tall, Style::Smooth);
         let (x0, top) = apply(k, 0.0, 0.0);
         let (x1, bottom) = apply(k, 2160.0, 3840.0);
@@ -1153,7 +1149,7 @@ mod tests {
             view_transform_centred(&tall)
         );
         for (w, h) in [(3840, 2160), (1600, 1200), (1000, 1000), (320, 180)] {
-            let f = frame(w, h);
+            let f = Framing::new(w, h);
             assert_eq!(
                 view_transform(&f, Style::Smooth),
                 view_transform_centred(&f)

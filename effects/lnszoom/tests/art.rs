@@ -5,7 +5,7 @@
 
 mod common;
 
-use common::{PAINTED, framing, interior, pixel};
+use common::{PAINTED, interior, pixel};
 use lnszoom::data::data;
 use lnszoom::pass::{Draw, LnszoomPass, ROT, smooth_uniforms, view_transform};
 use lnszoom::rotozoom::{smooth_params, smooth_uv};
@@ -16,7 +16,7 @@ use srr_gpu::{Gpu, SAMPLES, render_to_rgba_samples, require_adapter};
 use srr_picture::art;
 
 fn smooth(gpu: &Gpu, pass: &mut LnszoomPass, tick: f64, w: u32, h: u32) -> Vec<u8> {
-    let frame = framing(w, h);
+    let frame = Framing::new(w, h);
     let u = smooth_uniforms(tick, &frame, pass.face_scale());
     render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
         pass.draw(gpu, enc, target, &frame, Draw::Smooth(u))
@@ -24,7 +24,7 @@ fn smooth(gpu: &Gpu, pass: &mut LnszoomPass, tick: f64, w: u32, h: u32) -> Vec<u
 }
 
 fn classic(gpu: &Gpu, pass: &mut LnszoomPass, tick: i64, w: u32, h: u32) -> Vec<u8> {
-    let frame = framing(w, h);
+    let frame = Framing::new(w, h);
     let grid = lnszoom::classic::grid_for(&frame);
     let cells = lnszoom::classic::classic_grid(tick, &grid);
     let palette = lnszoom::palette::classic_palette(tick);
@@ -190,7 +190,7 @@ fn the_art_path_is_the_index_path() {
     let mut ours = LnszoomPass::with_art(&gpu, Some(&art));
     assert_eq!((index.face_scale(), ours.face_scale()), (1, 4));
     let (w, h) = (1600u32, 1200u32);
-    let frame = framing(w, h);
+    let frame = Framing::new(w, h);
     let upp = f64::from(view_transform(&frame).units_per_px);
     let (a, b) = (
         smooth(&gpu, &mut index, 300.0, w, h),
@@ -299,7 +299,7 @@ fn the_rotozoomer_reads_the_art() {
     let art = nearest_art(true);
     let mut pass = LnszoomPass::with_art(&gpu, Some(&art));
     let (w, h) = (1600u32, 1200u32);
-    let frame = framing(w, h);
+    let frame = Framing::new(w, h);
     let upp = f64::from(view_transform(&frame).units_per_px);
     let tick = magnified_rot_tick(&frame);
     let k = smooth_params((tick - ROT_START) as f64);
@@ -370,7 +370,7 @@ fn the_bundled_face_keeps_its_black_border() {
     let mut pass = LnszoomPass::new(&gpu);
     assert_eq!(pass.face_scale(), 4);
     for (w, h) in [(1600u32, 900u32), (900, 1600)] {
-        let frame = framing(w, h);
+        let frame = Framing::new(w, h);
         let upp = f64::from(view_transform(&frame).units_per_px);
         let left = 160.0 - upp * f64::from(w) / 2.0;
         let top = 120.0 - upp * f64::from(h) / 2.0;

@@ -12,13 +12,9 @@ use tunneli::pass::TunneliPass;
 use tunneli::rings::{Ring, rings_at};
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
-const STYLES: [(Style, &str); 2] = [(Style::Smooth, "smooth"), (Style::Classic, "classic")];
 
 fn draw(gpu: &Gpu, pass: &TunneliPass, dots: &[Dot], style: Style, w: u32, h: u32) -> Vec<u8> {
-    let frame = Framing {
-        width: w,
-        height: h,
-    };
+    let frame = Framing::new(w, h);
     render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
         pass.draw(gpu, enc, target, dots, &frame, style)
     })
@@ -38,10 +34,10 @@ fn tunneli_frames_match_their_goldens() {
     let Some(gpu) = require_adapter() else { return };
     let pass = TunneliPass::new(&gpu);
     for tick in [60, 300, 700, 1000] {
-        for (style, style_name) in STYLES {
+        for style in Style::ALL {
             for (w, h) in SHAPES {
                 let rgba = render(&gpu, &pass, tick as f64, style, w, h);
-                golden::check(&format!("tunneli-{tick}-{style_name}-{w}x{h}"), w, h, &rgba);
+                golden::check(&format!("tunneli-{tick}-{style}-{w}x{h}"), w, h, &rgba);
             }
         }
     }
@@ -65,7 +61,7 @@ fn the_frame_is_black_before_and_after() {
     let Some(gpu) = require_adapter() else { return };
     let pass = TunneliPass::new(&gpu);
     for tick in [10.0, 1055.0, 1100.0] {
-        for (style, _) in STYLES {
+        for style in Style::ALL {
             for (w, h) in SHAPES {
                 let rgba = render(&gpu, &pass, tick, style, w, h);
                 assert!(

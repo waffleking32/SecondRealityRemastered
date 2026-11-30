@@ -5,7 +5,7 @@
 
 mod common;
 
-use common::{framing, interior, pixel};
+use common::{interior, pixel};
 use lnszoom::Lnszoom;
 use lnszoom::classic::{classic_grid, grid_for};
 use lnszoom::palette::{classic_palette, to_rgb8};
@@ -15,13 +15,13 @@ use lnszoom::pass::{
 use lnszoom::rotozoom::smooth_params;
 use lnszoom::tilt::{tilt_at, tilt_uv};
 use lnszoom::timeline::ROT_START;
-use srr_core::{Effect, Style, Time};
+use srr_core::{Effect, Framing, Style, Time};
 use srr_gpu::{Gpu, SAMPLES, render_to_rgba_samples, require_adapter};
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 
 fn render_effect(gpu: &Gpu, effect: &mut Lnszoom, ticks: f64, w: u32, h: u32) -> Vec<u8> {
-    let frame = framing(w, h);
+    let frame = Framing::new(w, h);
     effect.prepare(gpu, &frame);
     render_to_rgba_samples(gpu, w, h, SAMPLES, |_, target| {
         effect.render(gpu, target, &Time::from_ticks(ticks), &frame)
@@ -36,7 +36,7 @@ fn render_pass(
     w: u32,
     h: u32,
 ) -> Vec<u8> {
-    let frame = framing(w, h);
+    let frame = Framing::new(w, h);
     let u = smooth_uniforms_with(tick, &frame, pass.face_scale(), tilt);
     render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
         pass.draw(gpu, enc, target, &frame, Draw::Smooth(u))
@@ -48,7 +48,7 @@ fn render_pass(
 #[test]
 fn the_tilt_changes_only_the_tilted_frames_uniforms() {
     for (w, h) in [(320, 180), (180, 320), (3840, 2160), (900, 900)] {
-        let f = framing(w, h);
+        let f = Framing::new(w, h);
         let mut tick = -3.0;
         while tick < 3300.0 {
             let flat = smooth_uniforms_with(tick, &f, 1, false);
@@ -94,7 +94,7 @@ fn flat_frames_are_the_flat_mapping_byte_for_byte() {
             assert!(got != flat, "flat at {tick} {w}x{h}");
         }
         let mut classic = Lnszoom::new(Style::Classic);
-        let frame = framing(w, h);
+        let frame = Framing::new(w, h);
         for tick in [1500i64, 1896, 2448, 2796] {
             let grid = grid_for(&frame);
             let cells = classic_grid(tick, &grid);
@@ -124,7 +124,7 @@ fn the_tilt_starts_and_ends_without_a_pop() {
     let mut pass = LnszoomPass::new(&gpu);
     for (w, h) in [(640u32, 360u32), (360, 640)] {
         for tick in [1460.05, 3011.95] {
-            let on = smooth_uniforms(tick, &framing(w, h), 1);
+            let on = smooth_uniforms(tick, &Framing::new(w, h), 1);
             assert!(
                 on.tilt[0] > 0.0 && on.tilt[0] < 1e-6,
                 "tick {tick}: {:?}",
@@ -158,7 +158,7 @@ fn the_tilted_floor_is_the_cpu_reference() {
     // k 700: 50°, magnified, no flash and no whitening.
     let tick = 1896.0;
     for (w, h) in [(1600u32, 900u32), (900, 1600)] {
-        let frame = framing(w, h);
+        let frame = Framing::new(w, h);
         let u = smooth_uniforms(tick, &frame, 1);
         assert_eq!((u.phase, u.flash, u.whiten), (ROT, 0.0, 0.0));
         let upp = f64::from(view_transform(&frame).units_per_px);

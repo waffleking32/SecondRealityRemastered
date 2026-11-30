@@ -7,10 +7,7 @@ use srr_gpu::{Gpu, SAMPLES, render_to_rgba_samples};
 /// `effect` prepared and rendered at `ticks` into a `w × h` 4-sample target, as the player
 /// and export create it, read back as RGBA.
 pub fn render(gpu: &Gpu, effect: &mut Logo, ticks: f64, w: u32, h: u32) -> Vec<u8> {
-    let frame = Framing {
-        width: w,
-        height: h,
-    };
+    let frame = Framing::new(w, h);
     effect.prepare(gpu, &frame);
     render_to_rgba_samples(gpu, w, h, SAMPLES, |_, target| {
         effect.render(gpu, target, &Time::from_ticks(ticks), &frame)

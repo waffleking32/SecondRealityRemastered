@@ -29,7 +29,7 @@ const TICKS: [f64; 7] = [20.0, 96.0, 200.5, 300.0, 358.0, 576.0, 607.0];
 fn only_endlogo_smooth_draws_the_nuts() {
     assert!(Logo::endlogo(Style::Smooth).draws_nuts());
     assert!(!Logo::endlogo(Style::Classic).draws_nuts());
-    for style in [Style::Smooth, Style::Classic] {
+    for style in Style::ALL {
         assert!(!Logo::beglogo(style).draws_nuts(), "{style:?}");
         assert!(!Logo::jplogo(style).draws_nuts(), "{style:?}");
     }
@@ -45,10 +45,7 @@ fn classic_draws_the_picture() {
     let mut pass = LogoPass::new(&gpu, Kind::End, &pic, Style::Classic);
     let mut effect = Logo::endlogo(Style::Classic);
     for (w, h) in SHAPES {
-        let frame = Framing {
-            width: w,
-            height: h,
-        };
+        let frame = Framing::new(w, h);
         for t in TICKS {
             let state = timeline.at(t, Style::Classic);
             let want = render_to_rgba_samples(&gpu, w, h, SAMPLES, |enc, target| {
@@ -185,10 +182,7 @@ const SPARKS: usize = 40;
 
 /// Draws `pass` at tick `t` (the part's fade) at `w × h` and reads it back.
 fn draw_pass(gpu: &Gpu, pass: &mut NutsPass, t: f64, w: u32, h: u32) -> Vec<u8> {
-    let frame = Framing {
-        width: w,
-        height: h,
-    };
+    let frame = Framing::new(w, h);
     let f = logos::fade::smooth_c(logos::fade::Part::End, t);
     render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
         pass.draw(gpu, enc, target, f, t, &frame)
@@ -254,13 +248,7 @@ fn the_edge_buffer_has_room() {
 fn an_8k_frame_fits_the_binding_limits() {
     let Some(gpu) = require_adapter() else { return };
     let mut pass = NutsPass::new(&gpu);
-    pass.prepare(
-        &gpu,
-        &Framing {
-            width: 7680,
-            height: 4320,
-        },
-    );
+    pass.prepare(&gpu, &Framing::new(7680, 4320));
 }
 
 /// `cargo test -p logos --release --test nuts_3d -- --ignored --nocapture frame_time_at_4k`:
@@ -274,10 +262,7 @@ fn frame_time_at_4k() {
     for (w, h) in [(3840, 2160), (2160, 3840)] {
         let mut pass = NutsPass::new(&gpu);
         let target = srr_gpu::Target::new(&gpu, w, h, SAMPLES);
-        let frame = Framing {
-            width: w,
-            height: h,
-        };
+        let frame = Framing::new(w, h);
         pass.prepare(&gpu, &frame);
         let mut times = Vec::new();
         for k in 0..130 {
@@ -861,10 +846,7 @@ impl Frame {
         let rgba = render(gpu, &mut effect, t, w, h);
         let view = logos::pass::transform(
             logos::timeline::Kind::End,
-            &Framing {
-                width: w,
-                height: h,
-            },
+            &Framing::new(w, h),
             Style::Smooth,
         );
         Frame {

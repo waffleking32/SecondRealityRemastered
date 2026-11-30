@@ -716,7 +716,7 @@ mod tests {
 
     #[test]
     fn the_shape_picks_the_set() {
-        let set = |width, height| set_for(&Framing { width, height });
+        let set = |width, height| set_for(&Framing::new(width, height));
         for (w, h) in [
             (320, 180),
             (1_920, 1_080),

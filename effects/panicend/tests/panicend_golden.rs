@@ -16,7 +16,6 @@ use techno::timeline::Timeline;
 use techno::troll::{Picture, decode};
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
-const STYLES: [(Style, &str); 2] = [(Style::Smooth, "smooth"), (Style::Classic, "classic")];
 const TICKS: [(f64, &str); 4] = [(1.5, "1.5"), (4.0, "4"), (30.0, "30"), (61.0, "61")];
 
 struct Rig {
@@ -56,10 +55,7 @@ impl Rig {
     }
 
     fn render(&mut self, t: f64, style: Style, w: u32, h: u32) -> Vec<u8> {
-        let frame = Framing {
-            width: w,
-            height: h,
-        };
+        let frame = Framing::new(w, h);
         let (gpu, pass) = (&self.gpu, &mut self.pass);
         render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
             pass.draw(gpu, enc, target, t, &frame, style)
@@ -81,15 +77,10 @@ fn pixel(rgba: &[u8], w: u32, x: usize, y: usize) -> [u8; 3] {
 fn panicend_frames_match_their_goldens() {
     let Some(mut rig) = Rig::new() else { return };
     for (t, name) in TICKS {
-        for (style, style_name) in STYLES {
+        for style in Style::ALL {
             for (w, h) in SHAPES {
                 let rgba = rig.render(t, style, w, h);
-                golden::check(
-                    &format!("panicend-{name}-{style_name}-{w}x{h}"),
-                    w,
-                    h,
-                    &rgba,
-                );
+                golden::check(&format!("panicend-{name}-{style}-{w}x{h}"), w, h, &rgba);
             }
         }
     }
@@ -201,7 +192,7 @@ fn classic_9_16_shows_the_dot() {
 #[test]
 fn black_at_tick_60() {
     let Some(mut rig) = Rig::new() else { return };
-    for (style, _) in STYLES {
+    for style in Style::ALL {
         for (w, h) in SHAPES {
             let rgba = rig.render(60.0, style, w, h);
             assert!(
@@ -267,10 +258,7 @@ fn the_seam_holds_with_and_without_art() {
 fn assert_the_seam(mut rig: Rig, mut techno: TechnoPass, tl: &Timeline, what: &str) {
     let scene = tl.at(3967.0, Style::Smooth);
     for (w, h) in SHAPES.into_iter().chain([(1500, 1125)]) {
-        let frame = Framing {
-            width: w,
-            height: h,
-        };
+        let frame = Framing::new(w, h);
         let ours = rig.render(0.0, Style::Smooth, w, h);
         let gpu = &rig.gpu;
         let theirs = render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
@@ -303,10 +291,7 @@ fn the_band_squeezes_the_border_too() {
     let f = timeline::fade(t);
     assert_eq!((f, timeline::flash(t)), (37.0, 0.0));
     for (w, h) in [(1600u32, 900u32), (900, 1600)] {
-        let frame = Framing {
-            width: w,
-            height: h,
-        };
+        let frame = Framing::new(w, h);
         let k = techno::pass::troll_transform(&frame).map(f64::from);
         let lo = [k[2], k[3]];
         let hi = [f64::from(w) * k[0] + k[2], f64::from(h) * k[1] + k[3]];
@@ -366,10 +351,7 @@ fn the_border_flashes_white_in_the_band() {
     let t = 1.5;
     assert_eq!(timeline::flash(t), 1.0);
     let (w, h) = (1600u32, 900u32);
-    let frame = Framing {
-        width: w,
-        height: h,
-    };
+    let frame = Framing::new(w, h);
     let k = techno::pass::troll_transform(&frame).map(f64::from);
     let r = timeline::half_rows(&frame);
     let (half, centre) = (timeline::band_half(t, r), timeline::centre(t, r));
@@ -401,10 +383,7 @@ fn the_border_flashes_white_in_the_band() {
 fn the_squeezed_band_keeps_its_columns() {
     let Some(mut rig) = Rig::index() else { return };
     let (w, h) = (1500u32, 1125u32);
-    let frame = Framing {
-        width: w,
-        height: h,
-    };
+    let frame = Framing::new(w, h);
     let k = techno::pass::troll_transform(&frame).map(f64::from);
     let r = timeline::half_rows(&frame);
     // The first half tick at which the box mix is 1 with a band still at
@@ -577,10 +556,7 @@ fn the_art_takes_the_palettes_fade_exactly() {
         .collect();
     let art = techno::troll::nearest_art(&rig.picture, 4);
     rig.use_art(Some(&art));
-    let frame = Framing {
-        width: w,
-        height: h,
-    };
+    let frame = Framing::new(w, h);
     let k = techno::pass::troll_transform(&frame).map(f64::from);
     let r = timeline::half_rows(&frame);
     for (&t, index) in times.iter().zip(&index) {
@@ -649,10 +625,7 @@ fn art_never_runs_the_decoder() {
 fn the_squeeze_reads_the_art_not_the_pixels() {
     let Some(mut rig) = Rig::index() else { return };
     let (w, h) = SQUARE;
-    let frame = Framing {
-        width: w,
-        height: h,
-    };
+    let frame = Framing::new(w, h);
     let mut turned = rig.picture.clone();
     turned.palette = turned.palette.map(|[r, g, b]| [b, r, g]);
     let art = techno::troll::nearest_art(&turned, 4);

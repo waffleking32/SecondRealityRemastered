@@ -500,22 +500,18 @@ fn write(gpu: &Gpu, texture: &wgpu::Texture, data: &[u8]) {
 mod tests {
     use super::*;
 
-    fn frame(width: u32, height: u32) -> Framing {
-        Framing { width, height }
-    }
-
     /// Spec §4.3: the seam's uniforms at t = 0, and the hard cuts at 59.5
     /// and 61.
     #[test]
     fn the_uniforms_carry_the_phases() {
-        for f in [frame(320, 180), frame(180, 320)] {
+        for f in [Framing::new(320, 180), Framing::new(180, 320)] {
             let u = uniforms(0.0, &f, Style::Smooth, [0.0; 3], false, 1);
             let r = timeline::half_rows(&f) as f32;
             assert_eq!(u[MISC][..3], [0.0, r, r]);
             assert_eq!(u[CURVES], [0.0, 0.0, 1.0, 0.0]);
             assert_eq!(u[PHASE][0], BAND);
         }
-        let f = frame(320, 180);
+        let f = Framing::new(320, 180);
         assert_eq!(
             uniforms(12.9, &f, Style::Smooth, [0.0; 3], false, 1)[CURVES][2],
             1.0
@@ -538,7 +534,14 @@ mod tests {
         // 2.22 rows a pixel at 320×180 here (level 1.15), and still unclamped.
         assert_eq!(u[PHASE][2], (1.0 * u[VIEW][1] / 0.6).log2());
         assert!((u[PHASE][2] - (240.0f32 / 180.0 / 0.6).log2()).abs() < 1e-5);
-        let big = uniforms(0.0, &frame(3840, 2160), Style::Smooth, [0.0; 3], false, 1);
+        let big = uniforms(
+            0.0,
+            &Framing::new(3840, 2160),
+            Style::Smooth,
+            [0.0; 3],
+            false,
+            1,
+        );
         assert!(
             big[PHASE][2] < -2.0,
             "magnified is negative: {}",
@@ -570,7 +573,7 @@ mod tests {
             (3840, 2160),
             (1600, 1200),
         ] {
-            let f = frame(w, h);
+            let f = Framing::new(w, h);
             let k = classic_transform(&f);
             let left = f64::from(k[2]);
             let right = f64::from(w as f32 * k[0] + k[2]);
@@ -582,7 +585,7 @@ mod tests {
             }
         }
         // 9:16 fits the 237 lit columns exactly: 1.7% smaller than TECHNO's.
-        let k = classic_transform(&frame(180, 320));
+        let k = classic_transform(&Framing::new(180, 320));
         assert!((f64::from(k[0]) - 237.0 / 180.0).abs() < 1e-5);
         assert!((f64::from(k[2]) - 40.0).abs() < 1e-4);
     }

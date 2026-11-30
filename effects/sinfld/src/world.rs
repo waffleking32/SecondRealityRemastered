@@ -468,7 +468,7 @@ mod tests {
     fn every_shot_lists_at_most_512_patches() {
         let timeline = Timeline::new();
         for (width, height) in [(320, 180), (180, 320), (3840, 2160), (2160, 3840)] {
-            let frame = Framing { width, height };
+            let frame = Framing::new(width, height);
             let mut most = 0;
             for k in 0..timeline.shots().len() {
                 let state = crate::timeline::SinfldState {
@@ -490,7 +490,7 @@ mod tests {
             shift: 0.0,
         };
         for (width, height) in [(10_000, 100), (100, 10_000), (4000, 300)] {
-            let frame = Framing { width, height };
+            let frame = Framing::new(width, height);
             let mut all = Vec::new();
             candidates_into(&cam, &frame, &mut all);
             let kept = patches(&cam, &frame);
@@ -523,7 +523,7 @@ mod tests {
         let state = timeline.at(1004.0, srr_core::Style::Smooth);
         assert_eq!(state.picture, Some(500.0));
         for (width, height) in [(320, 180), (180, 320)] {
-            let frame = Framing { width, height };
+            let frame = Framing::new(width, height);
             let cam = timeline.camera(&state, &frame);
             let list = patches(&cam, &frame);
             assert!(!list.is_empty() && list.len() <= 2048, "{}", list.len());

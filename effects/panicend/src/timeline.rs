@@ -178,7 +178,7 @@ mod tests {
         }
         close(dot(120.0).unwrap(), dot(300.0).unwrap(), "the hold");
 
-        let f = |width, height| Framing { width, height };
+        let f = |width, height| Framing::new(width, height);
         close(half_rows(&f(320, 180)), 200.0, "R 16:9");
         close(half_rows(&f(320, 240)), 200.0, "R 4:3");
         close(half_rows(&f(180, 320)), 233.0 * 16.0 / 9.0 / 1.2, "R 9:16");

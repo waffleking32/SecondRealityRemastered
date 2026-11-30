@@ -196,10 +196,7 @@ mod tests {
     #[test]
     fn the_camera_follows_the_replay() {
         let t = Timeline::new();
-        let frame = Framing {
-            width: 320,
-            height: 240,
-        };
+        let frame = Framing::new(320, 240);
         let at = |k: f64| {
             let state = SinfldState {
                 picture: Some(k),
@@ -241,7 +238,7 @@ mod tests {
             ((320, 180), 130.0),
             ((180, 320), 267.04),
         ] {
-            let cam = t.camera(&state, &Framing { width, height });
+            let cam = t.camera(&state, &Framing::new(width, height));
             assert!(
                 (cam.shift - want).abs() < 0.01,
                 "{width}x{height}: {}",

@@ -205,10 +205,7 @@ mod tests {
     }
 
     fn grid(w: u32, h: u32) -> Grid {
-        Grid::for_framing(&Framing {
-            width: w,
-            height: h,
-        })
+        Grid::for_framing(&Framing::new(w, h))
     }
 
     #[test]

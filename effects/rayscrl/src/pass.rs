@@ -586,25 +586,21 @@ fn upload(
 mod tests {
     use super::*;
 
-    fn frame(width: u32, height: u32) -> Framing {
-        Framing { width, height }
-    }
-
     fn apply(k: [f32; 4], px: f32, py: f32) -> (f32, f32) {
         (px * k[0] + k[2], (py * k[1] + k[3]) / 1.2)
     }
 
     #[test]
     fn the_view_is_the_reference_frame_centred() {
-        let k = view_transform(&frame(1600, 1200));
+        let k = view_transform(&Framing::new(1600, 1200));
         assert_eq!(apply(k, 0.0, 0.0), (0.0, 0.0));
         let (x, y) = apply(k, 1600.0, 1200.0);
         assert!((x - 320.0).abs() < 1e-4 && (y - 200.0).abs() < 1e-4);
-        let (l, _) = apply(view_transform(&frame(320, 180)), 0.0, 0.0);
+        let (l, _) = apply(view_transform(&Framing::new(320, 180)), 0.0, 0.0);
         assert!((l + 53.333).abs() < 1e-3, "{l}");
         // 9:16 is anchored at the top visible row, and still holds the
         // whole original.
-        let k = view_transform(&frame(180, 320));
+        let k = view_transform(&Framing::new(180, 320));
         let (l, top) = apply(k, 0.0, 0.0);
         assert!(l.abs() < 1e-4 && (top + 66.0).abs() < 1e-4, "{l} {top}");
         let (r, bottom) = apply(k, 180.0, 320.0);

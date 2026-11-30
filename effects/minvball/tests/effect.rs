@@ -6,13 +6,9 @@ use srr_core::{Effect, Framing, Style, Time};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
-const STYLES: [(Style, &str); 2] = [(Style::Smooth, "smooth"), (Style::Classic, "classic")];
 
 fn render(gpu: &Gpu, effect: &mut Minvball, ticks: f64, w: u32, h: u32) -> Vec<u8> {
-    let frame = Framing {
-        width: w,
-        height: h,
-    };
+    let frame = Framing::new(w, h);
     effect.prepare(gpu, &frame);
     render_to_rgba_samples(gpu, w, h, SAMPLES, |_, target| {
         effect.render(gpu, target, &Time::from_ticks(ticks), &frame)
@@ -32,7 +28,7 @@ fn the_effect_lasts_2580_ticks() {
 #[test]
 fn rendering_is_a_pure_function_of_time() {
     let Some(gpu) = require_adapter() else { return };
-    for (style, _) in STYLES {
+    for style in Style::ALL {
         for (w, h) in SHAPES {
             let mut fresh = Minvball::new(style);
             let direct = render(&gpu, &mut fresh, 2200.5, w, h);
@@ -50,7 +46,7 @@ fn rendering_is_a_pure_function_of_time() {
 #[test]
 fn after_the_end_the_last_frame_holds() {
     let Some(gpu) = require_adapter() else { return };
-    for (style, _) in STYLES {
+    for style in Style::ALL {
         let mut effect = Minvball::new(style);
         let (w, h) = SHAPES[0];
         let last = render(&gpu, &mut effect, 2579.9, w, h);
@@ -64,11 +60,11 @@ fn after_the_end_the_last_frame_holds() {
 #[test]
 fn the_effect_draws_the_pass_goldens() {
     let Some(gpu) = require_adapter() else { return };
-    for (style, style_name) in STYLES {
+    for style in Style::ALL {
         let mut effect = Minvball::new(style);
         let (w, h) = SHAPES[0];
         let rgba = render(&gpu, &mut effect, 532.0, w, h);
-        golden::check(&format!("minvball-532-{style_name}-{w}x{h}"), w, h, &rgba);
+        golden::check(&format!("minvball-532-{style}-{w}x{h}"), w, h, &rgba);
     }
 }
 

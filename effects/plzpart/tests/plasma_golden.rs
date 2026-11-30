@@ -8,14 +8,10 @@ use srr_core::{Framing, Style};
 use srr_gpu::{Gpu, golden, render_to_rgba, require_adapter};
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
-const STYLES: [(Style, &str); 2] = [(Style::Smooth, "smooth"), (Style::Classic, "classic")];
 
 fn render(gpu: &Gpu, pass: &PlasmaPass, ticks: f64, style: Style, w: u32, h: u32) -> Vec<u8> {
     let state = plasma_at(ticks, style).expect("the plasma is running");
-    let frame = Framing {
-        width: w,
-        height: h,
-    };
+    let frame = Framing::new(w, h);
     render_to_rgba(gpu, w, h, |enc, target| {
         pass.draw(gpu, enc, target, &state, &frame, style)
     })
@@ -26,10 +22,10 @@ fn plasma_frames_match_their_goldens() {
     let Some(gpu) = require_adapter() else { return };
     let pass = PlasmaPass::new(&gpu);
     for tick in [300, 1000, 1100] {
-        for (style, style_name) in STYLES {
+        for style in Style::ALL {
             for (w, h) in SHAPES {
                 let rgba = render(&gpu, &pass, tick as f64, style, w, h);
-                golden::check(&format!("plasma-{tick}-{style_name}-{w}x{h}"), w, h, &rgba);
+                golden::check(&format!("plasma-{tick}-{style}-{w}x{h}"), w, h, &rgba);
             }
         }
     }
@@ -39,7 +35,7 @@ fn plasma_frames_match_their_goldens() {
 fn mid_drop_the_top_rows_are_black_and_the_bottom_is_not() {
     let Some(gpu) = require_adapter() else { return };
     let pass = PlasmaPass::new(&gpu);
-    for (style, _) in STYLES {
+    for style in Style::ALL {
         for (w, h) in SHAPES {
             let rgba = render(&gpu, &pass, 1000.0, style, w, h);
             let row = |y: u32| &rgba[(y * w * 4) as usize..((y + 1) * w * 4) as usize];
@@ -61,7 +57,7 @@ fn mid_drop_the_top_rows_are_black_and_the_bottom_is_not() {
 fn at_rest_no_row_is_black() {
     let Some(gpu) = require_adapter() else { return };
     let pass = PlasmaPass::new(&gpu);
-    for (style, _) in STYLES {
+    for style in Style::ALL {
         for (w, h) in SHAPES {
             let rgba = render(&gpu, &pass, 300.0, style, w, h);
             for y in 0..h {

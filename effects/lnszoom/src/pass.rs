@@ -621,10 +621,6 @@ fn decode_face(gpu: &Gpu) -> PictureTexture {
 mod tests {
     use super::*;
 
-    fn frame(width: u32, height: u32) -> Framing {
-        Framing { width, height }
-    }
-
     fn ndc(v: &ViewTransform, x: f32, y: f32) -> (f32, f32) {
         (x * v.scale[0] + v.offset[0], y * v.scale[1] + v.offset[1])
     }
@@ -635,8 +631,8 @@ mod tests {
 
     #[test]
     fn view_transform_centres() {
-        let wide = view_transform(&frame(320, 180));
-        let tall = view_transform(&frame(180, 320));
+        let wide = view_transform(&Framing::new(320, 180));
+        let tall = view_transform(&Framing::new(180, 320));
         for v in [&wide, &tall] {
             let (x, y) = ndc(v, 160.0, 120.0);
             assert!(near(x, 0.0) && near(y, 0.0), "{v:?}");
@@ -655,7 +651,7 @@ mod tests {
 
     #[test]
     fn the_smooth_uniforms_follow_the_timeline() {
-        let f = frame(320, 180);
+        let f = Framing::new(320, 180);
         assert_eq!(smooth_uniforms(0.0, &f, 1).phase, BLACK);
         assert_eq!(smooth_uniforms(1195.0, &f, 1).phase, BLACK);
         assert_eq!(smooth_uniforms(1195.9, &f, 1).phase, BLACK);
@@ -679,7 +675,7 @@ mod tests {
         assert!(late.lod_rot > 0.0);
         assert!((wipe.lod_picture - (240.0f32 / 180.0).log2()).abs() < 1e-6);
         assert_eq!(
-            smooth_uniforms(300.0, &frame(1600, 1200), 1).lod_picture,
+            smooth_uniforms(300.0, &Framing::new(1600, 1200), 1).lod_picture,
             0.0
         );
     }

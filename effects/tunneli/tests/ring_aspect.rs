@@ -52,10 +52,7 @@ fn aspect(points: impl Iterator<Item = (f64, f64, f64)>) -> f64 {
 /// The ring's aspect as smooth's view transform puts its dot centres on the
 /// output's pixels (unclipped, so the camera's ring counts too).
 fn projected_aspect(d: f64, w: u32, h: u32) -> f64 {
-    let frame = Framing {
-        width: w,
-        height: h,
-    };
+    let frame = Framing::new(w, h);
     let t = view_transform(&frame, Style::Smooth);
     aspect(dots(&[ring(d)], Style::Smooth).into_iter().map(|dot| {
         let [nx, ny] = t.apply(dot.x, dot.y);
@@ -82,10 +79,7 @@ fn smooth_rings_keep_the_originals_aspect_in_every_frame_shape() {
 
 /// The ring as drawn: its pixels' linear light.
 fn drawn_aspect(gpu: &Gpu, pass: &TunneliPass, d: f64, w: u32, h: u32) -> f64 {
-    let frame = Framing {
-        width: w,
-        height: h,
-    };
+    let frame = Framing::new(w, h);
     let dots = dots(&[ring(d)], Style::Smooth);
     let rgba = render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
         pass.draw(gpu, enc, target, &dots, &frame, Style::Smooth)

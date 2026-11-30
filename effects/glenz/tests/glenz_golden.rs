@@ -15,11 +15,6 @@ use srr_core::{Framing, Style};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
-const STYLES: [(Style, &str); 2] = [(Style::Smooth, "smooth"), (Style::Classic, "classic")];
-
-fn framing(width: u32, height: u32) -> Framing {
-    Framing { width, height }
-}
 
 fn draw(
     gpu: &Gpu,
@@ -29,7 +24,7 @@ fn draw(
     w: u32,
     h: u32,
 ) -> Vec<u8> {
-    let frame = framing(w, h);
+    let frame = Framing::new(w, h);
     render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
         pass.draw(gpu, enc, target, state, &frame, style)
     })
@@ -44,13 +39,13 @@ fn render(
     w: u32,
     h: u32,
 ) -> Vec<u8> {
-    let state = timeline.at_in(ticks, style, &framing(w, h));
+    let state = timeline.at_in(ticks, style, &Framing::new(w, h));
     draw(gpu, pass, &state, style, w, h)
 }
 
 /// The 200-line reference row at the centre of output pixel row `py`.
 fn reference_row(py: u32, w: u32, h: u32) -> f64 {
-    let (_, eh) = framing(w, h).fit_inside(320.0, 240.0);
+    let (_, eh) = Framing::new(w, h).fit_inside(320.0, 240.0);
     ((f64::from(py) + 0.5) / f64::from(h) * eh + 120.0 - eh / 2.0) / 1.2
 }
 
@@ -65,10 +60,10 @@ fn glenz_frames_match_their_goldens() {
     let timeline = Timeline::new();
     let mut pass = GlenzPass::new(&gpu);
     for tick in [740, 850, 1300, 2000, 2700] {
-        for (style, style_name) in STYLES {
+        for style in Style::ALL {
             for (w, h) in SHAPES {
                 let rgba = render(&gpu, &mut pass, &timeline, tick as f64, style, w, h);
-                golden::check(&format!("glenz-{tick}-{style_name}-{w}x{h}"), w, h, &rgba);
+                golden::check(&format!("glenz-{tick}-{style}-{w}x{h}"), w, h, &rgba);
             }
         }
     }
@@ -83,7 +78,7 @@ fn the_erase_reaches_the_bottom_in_portrait() {
     let timeline = Timeline::new();
     let mut pass = GlenzPass::new(&gpu);
     let (w, h) = (180, 320);
-    for (style, _) in STYLES {
+    for style in Style::ALL {
         let rgba = render(&gpu, &mut pass, &timeline, 1960.0, style, w, h);
         let mut checked = 0;
         for py in 0..h {
@@ -111,7 +106,7 @@ fn frames_are_black_before_the_wipe_and_after_the_fade() {
     let timeline = Timeline::new();
     let mut pass = GlenzPass::new(&gpu);
     for tick in [500.0, 3300.0] {
-        for (style, _) in STYLES {
+        for style in Style::ALL {
             for (w, h) in SHAPES {
                 let rgba = render(&gpu, &mut pass, &timeline, tick, style, w, h);
                 assert!(
@@ -130,7 +125,7 @@ fn the_plate_shows_under_the_solid() {
     let timeline = Timeline::new();
     let mut pass = GlenzPass::new(&gpu);
     let (w, h) = (320, 180);
-    for (style, _) in STYLES {
+    for style in Style::ALL {
         let rgba = render(&gpu, &mut pass, &timeline, 1300.0, style, w, h);
         let row = |py: u32| &rgba[(py * w * 4) as usize..((py + 1) * w * 4) as usize];
         let lit = |rows: std::ops::Range<u32>| {
@@ -196,7 +191,7 @@ fn a_front_triangle_is_counted_as_front() {
     let Some(gpu) = require_adapter() else { return };
     let mut pass = GlenzPass::new(&gpu);
     let (w, h) = (320, 240);
-    for (style, _) in STYLES {
+    for style in Style::ALL {
         for reversed in [false, true] {
             let state = one_triangle(reversed);
             let cross = geometry::cross(state.solids[0].as_ref().unwrap(), TRIANGLES[0]);
@@ -226,7 +221,7 @@ fn the_coverage_texture_follows_the_target() {
     let Some(gpu) = require_adapter() else { return };
     let timeline = Timeline::new();
     let mut pass = GlenzPass::new(&gpu);
-    for (style, _) in STYLES {
+    for style in Style::ALL {
         let builds = pass.coverage_builds();
         let first = render(&gpu, &mut pass, &timeline, 2700.0, style, 320, 180);
         render(&gpu, &mut pass, &timeline, 2700.0, style, 180, 320);
@@ -250,7 +245,7 @@ fn in_a_tall_frame_the_drawn_solid_falls_in_from_the_top_edge() {
     let timeline = Timeline::new();
     let mut pass = GlenzPass::new(&gpu);
     for (w, h) in [(360, 640), (360, 360), (300, 400)] {
-        let frame = framing(w, h);
+        let frame = Framing::new(w, h);
         let (_, eh) = frame.fit_inside(320.0, 240.0);
         // The output row (from the top, in pixels) of 200-line row `row`.
         let to_px = |row: f64| (row * 1.2 - (120.0 - eh / 2.0)) / eh * f64::from(h);

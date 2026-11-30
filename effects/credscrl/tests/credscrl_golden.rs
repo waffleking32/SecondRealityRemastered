@@ -9,7 +9,6 @@ use srr_core::{Framing, Style};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
-const STYLES: [(Style, &str); 2] = [(Style::Smooth, "smooth"), (Style::Classic, "classic")];
 const CRED_TICKS: [i64; 4] = [50, 200, 330, 3417];
 const ENDSCRL_TICKS: [i64; 4] = [183, 1000, 5000, 21900];
 
@@ -48,10 +47,7 @@ impl Rig {
     }
 
     fn cred(&mut self, t: f64, style: Style, w: u32, h: u32) -> Vec<u8> {
-        let frame = Framing {
-            width: w,
-            height: h,
-        };
+        let frame = Framing::new(w, h);
         let state = match style {
             Style::Classic => cred::classic_state(t.floor() as i64),
             Style::Smooth => cred::smooth_state(t),
@@ -63,10 +59,7 @@ impl Rig {
     }
 
     fn endscrl(&mut self, t: f64, style: Style, w: u32, h: u32) -> Vec<u8> {
-        let frame = Framing {
-            width: w,
-            height: h,
-        };
+        let frame = Framing::new(w, h);
         let steps = match style {
             Style::Classic => endscrl::steps(t.floor() as i64) as f64,
             Style::Smooth => endscrl::smooth_steps(t),
@@ -101,15 +94,15 @@ fn assert_colour(got: [u8; 3], want: [u8; 3], what: &str) {
 #[test]
 fn the_goldens() {
     let Some(mut rig) = Rig::new() else { return };
-    for (style, style_name) in STYLES {
+    for style in Style::ALL {
         for (w, h) in SHAPES {
             for tick in CRED_TICKS {
                 let rgba = rig.cred(tick as f64, style, w, h);
-                golden::check(&format!("cred-{tick}-{style_name}-{w}x{h}"), w, h, &rgba);
+                golden::check(&format!("cred-{tick}-{style}-{w}x{h}"), w, h, &rgba);
             }
             for tick in ENDSCRL_TICKS {
                 let rgba = rig.endscrl(tick as f64, style, w, h);
-                golden::check(&format!("endscrl-{tick}-{style_name}-{w}x{h}"), w, h, &rgba);
+                golden::check(&format!("endscrl-{tick}-{style}-{w}x{h}"), w, h, &rgba);
             }
         }
     }
@@ -152,20 +145,20 @@ fn classic_cells_are_the_cpu_frame() {
 #[test]
 fn the_black_ticks_are_black() {
     let Some(mut rig) = Rig::new() else { return };
-    for (style, style_name) in STYLES {
+    for style in Style::ALL {
         for (w, h) in SHAPES {
             for tick in [0i64, 1, 2, 3, 7260, 7261, 7262, 7263, 7622] {
                 let rgba = rig.cred(tick as f64, style, w, h);
                 assert!(
                     rgba.chunks(4).all(|p| p[..3] == [0; 3]),
-                    "cred {tick} {style_name} {w}x{h} is not black"
+                    "cred {tick} {style} {w}x{h} is not black"
                 );
             }
             for tick in [0i64, 1, 2, 22_351, 22_967, 23_051] {
                 let rgba = rig.endscrl(tick as f64, style, w, h);
                 assert!(
                     rgba.chunks(4).all(|p| p[..3] == [0; 3]),
-                    "endscrl {tick} {style_name} {w}x{h} is not black"
+                    "endscrl {tick} {style} {w}x{h} is not black"
                 );
             }
         }
@@ -207,22 +200,19 @@ fn portrait_recomposes() {
     let Some(mut rig) = Rig::new() else { return };
     let (w, h) = (180u32, 320u32);
     // ENDSCRL 9:16 at 5000 shows ink above where a 400-row window's top would be.
-    let rows = endscrl_height_rows(&Framing {
-        width: w,
-        height: h,
-    });
+    let rows = endscrl_height_rows(&Framing::new(w, h));
     let window_top = (rows - 400.0) / rows * f64::from(h);
-    for (style, style_name) in STYLES {
+    for style in Style::ALL {
         let rgba = rig.endscrl(5000.0, style, w, h);
         let ink = ink_rows(&rgba, w, h, 0);
         assert!(
             ink.iter().any(|&y| (y as f64) < window_top - 1.0),
-            "endscrl {style_name}: no ink above row {window_top}"
+            "endscrl {style}: no ink above row {window_top}"
         );
     }
     // CRED 9:16 at 200 (the hold): the picture and caption lie in the middle 70%, with ink
     // in the top half (the picture).
-    for (style, style_name) in STYLES {
+    for style in Style::ALL {
         let floor = if style == Style::Smooth {
             BACKDROP_CEILING
         } else {
@@ -231,16 +221,16 @@ fn portrait_recomposes() {
         let rgba = rig.cred(200.0, style, w, h);
         let ink = ink_rows(&rgba, w, h, floor);
         let (lo, hi) = (0.15 * f64::from(h), 0.85 * f64::from(h));
-        assert!(!ink.is_empty(), "cred {style_name}: no ink");
+        assert!(!ink.is_empty(), "cred {style}: no ink");
         assert!(
             ink.iter().all(|&y| (y as f64) >= lo && (y as f64) < hi),
-            "cred {style_name}: ink rows {}–{} outside {lo}–{hi}",
+            "cred {style}: ink rows {}–{} outside {lo}–{hi}",
             ink[0],
             ink[ink.len() - 1]
         );
         assert!(
             ink.iter().any(|&y| (y as f64) < 0.5 * f64::from(h)),
-            "cred {style_name}: no ink in the top half"
+            "cred {style}: no ink in the top half"
         );
     }
 }

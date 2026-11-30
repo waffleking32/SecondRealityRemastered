@@ -20,13 +20,6 @@ const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 /// ship, `s01`'s forced distance, the logo, fade step 8.
 const GOLDEN_TICKS: [u32; 6] = [85, 284, 1400, 2300, 3700, 3890];
 
-fn framing(w: u32, h: u32) -> Framing {
-    Framing {
-        width: w,
-        height: h,
-    }
-}
-
 /// A 6-bit DAC entry as the 8-bit sRGB value the readback gives.
 fn display8(c: [u8; 3]) -> [u8; 3] {
     c.map(|v| {
@@ -64,7 +57,7 @@ fn render_style(
     h: u32,
     style: Style,
 ) -> Vec<u8> {
-    let frame = framing(w, h);
+    let frame = Framing::new(w, h);
     let state = tl.at(ticks, style);
     let mesh = mesh::build(tl, &state, set_for(&frame));
     draw(gpu, pass, &state, &mesh, w, h, view_transform(&frame))
@@ -419,7 +412,7 @@ fn smooth_column_edges_are_exact_coverage() {
         &[],
         w,
         h,
-        view_transform(&framing(w, h)),
+        view_transform(&Framing::new(w, h)),
     );
     let at = |x: u32| rgba[((90 * w + x) * 4) as usize];
     // Half of white in linear light.

@@ -18,7 +18,6 @@ use srr_core::{Framing, Style};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
-const STYLES: [(Style, &str); 2] = [(Style::Smooth, "smooth"), (Style::Classic, "classic")];
 const TICKS: [i64; 5] = [20, 500, 1000, 1500, 2010];
 
 /// The golden's tick: smooth's 1500 at 1500.5, between whole ticks.
@@ -27,10 +26,6 @@ fn golden_tick(tick: i64, style: Style) -> (f64, String) {
         (1500, Style::Smooth) => (1500.5, "1500.5".into()),
         _ => (tick as f64, tick.to_string()),
     }
-}
-
-fn framing(width: u32, height: u32) -> Framing {
-    Framing { width, height }
 }
 
 struct Rig {
@@ -52,7 +47,7 @@ impl Rig {
     }
 
     fn render(&mut self, tick: f64, style: Style, w: u32, h: u32) -> Vec<u8> {
-        let frame = framing(w, h);
+        let frame = Framing::new(w, h);
         let state = self.timeline.at(tick, style);
         let (gpu, pass) = (&self.gpu, &mut self.pass);
         render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
@@ -75,11 +70,11 @@ fn pixel(rgba: &[u8], w: u32, x: usize, y: usize) -> [u8; 3] {
 fn rayscrl_frames_match_their_goldens() {
     let Some(mut rig) = Rig::new() else { return };
     for tick in TICKS {
-        for (style, style_name) in STYLES {
+        for style in Style::ALL {
             for (w, h) in SHAPES {
                 let (t, name) = golden_tick(tick, style);
                 let rgba = rig.render(t, style, w, h);
-                golden::check(&format!("rayscrl-{name}-{style_name}-{w}x{h}"), w, h, &rgba);
+                golden::check(&format!("rayscrl-{name}-{style}-{w}x{h}"), w, h, &rgba);
             }
         }
     }
@@ -89,12 +84,12 @@ fn rayscrl_frames_match_their_goldens() {
 fn black_frames() {
     let Some(mut rig) = Rig::new() else { return };
     for tick in [0.0, 6.0, 8.0, 2052.0, 2100.0] {
-        for (style, name) in STYLES {
+        for style in Style::ALL {
             for (w, h) in SHAPES {
                 let rgba = rig.render(tick, style, w, h);
                 assert!(
                     rgba.chunks(4).all(|p| p[..3].iter().all(|&v| v <= 1)),
-                    "{tick} {name} {w}x{h}: not black"
+                    "{tick} {style} {w}x{h}: not black"
                 );
             }
         }
@@ -124,15 +119,15 @@ fn tall_frames_have_no_black_band() {
     let Some(mut rig) = Rig::new() else { return };
     let mut worst: Vec<String> = Vec::new();
     for (w, h) in [(360, 640), (160, 640)] {
-        for (style, name) in STYLES {
+        for style in Style::ALL {
             let rgba = rig.render(500.0, style, w, h);
             let band = longest_black_band(&rgba, w, h);
             eprintln!(
-                "{name} {w}x{h} at 500: longest black band {:.2} %",
+                "{style} {w}x{h} at 500: longest black band {:.2} %",
                 100.0 * band
             );
             if band > 0.02 {
-                worst.push(format!("{name} {w}x{h}: {:.2} %", 100.0 * band));
+                worst.push(format!("{style} {w}x{h}: {:.2} %", 100.0 * band));
             }
         }
     }
@@ -294,8 +289,8 @@ fn frame_time_at_4k() {
         .unwrap_or(1490.0);
     for (w, h) in [(3840, 2160), (2160, 3840)] {
         let target = srr_gpu::Target::new(&rig.gpu, w, h, SAMPLES);
-        let frame = framing(w, h);
-        for (style, name) in STYLES {
+        let frame = Framing::new(w, h);
+        for style in Style::ALL {
             let mut times = Vec::new();
             for k in 0..40 {
                 let tick = base + k as f64 * 0.37;
@@ -319,7 +314,7 @@ fn frame_time_at_4k() {
             times.sort_by(f64::total_cmp);
             let mean = times.iter().sum::<f64>() / times.len() as f64;
             eprintln!(
-                "{w}x{h} {name}: mean {mean:.2} ms, median {:.2} ms, min {:.2} ms, max {:.2} ms",
+                "{w}x{h} {style}: mean {mean:.2} ms, median {:.2} ms, min {:.2} ms, max {:.2} ms",
                 times[times.len() / 2],
                 times[0],
                 times[times.len() - 1]

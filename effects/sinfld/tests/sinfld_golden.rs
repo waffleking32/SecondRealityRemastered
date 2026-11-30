@@ -14,21 +14,16 @@ use srr_core::{Framing, Style};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
-const STYLES: [(Style, &str); 2] = [(Style::Smooth, "smooth"), (Style::Classic, "classic")];
 
 fn timeline() -> &'static Timeline {
     static T: OnceLock<Timeline> = OnceLock::new();
     T.get_or_init(Timeline::new)
 }
 
-fn framing(width: u32, height: u32) -> Framing {
-    Framing { width, height }
-}
-
 fn render(gpu: &Gpu, pass: &mut SinfldPass, tick: f64, style: Style, w: u32, h: u32) -> Vec<u8> {
     let t = timeline();
     let state = t.at(tick, style);
-    let frame = framing(w, h);
+    let frame = Framing::new(w, h);
     render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
         pass.draw(gpu, enc, target, t, &state, &frame, style)
     })
@@ -48,10 +43,10 @@ fn sinfld_frames_match_their_goldens() {
     let Some(gpu) = require_adapter() else { return };
     let mut pass = SinfldPass::new(&gpu, timeline());
     for tick in [100, 500, 1046, 1880] {
-        for (style, name) in STYLES {
+        for style in Style::ALL {
             for (w, h) in SHAPES {
                 let rgba = render(&gpu, &mut pass, tick as f64, style, w, h);
-                golden::check(&format!("3dsinfld-{tick}-{name}-{w}x{h}"), w, h, &rgba);
+                golden::check(&format!("3dsinfld-{tick}-{style}-{w}x{h}"), w, h, &rgba);
             }
         }
     }
@@ -62,7 +57,7 @@ fn black_before_the_rise_and_after_the_sink() {
     let Some(gpu) = require_adapter() else { return };
     let mut pass = SinfldPass::new(&gpu, timeline());
     for tick in [0.0, 1.5, 20.0, 1990.0, 2014.5, 3000.0] {
-        for (style, _) in STYLES {
+        for style in Style::ALL {
             for (w, h) in SHAPES {
                 let rgba = render(&gpu, &mut pass, tick, style, w, h);
                 assert!(
@@ -114,10 +109,10 @@ fn portrait_shows_foreground_below_the_frame() {
     let Some(gpu) = require_adapter() else { return };
     let mut pass = SinfldPass::new(&gpu, timeline());
     let (w, h) = (180u32, 320u32);
-    let frame = framing(w, h);
+    let frame = Framing::new(w, h);
     let (_, eh) = frame.fit_inside(320.0, 240.0);
     let top = 120.0 - eh / 2.0;
-    for (style, _) in STYLES {
+    for style in Style::ALL {
         let rgba = render(&gpu, &mut pass, 500.0, style, w, h);
         let (mut checked, mut black) = (0usize, 0usize);
         for py in 0..h {
@@ -166,7 +161,7 @@ fn smooth_is_a_function_of_time_and_fills_the_sides() {
     render(&gpu, &mut pass, 300.0, Style::Classic, 320, 180);
     let warm = render(&gpu, &mut pass, 700.5, Style::Smooth, 320, 180);
     assert!(cold == warm);
-    for (style, _) in STYLES {
+    for style in Style::ALL {
         let rgba = render(&gpu, &mut pass, 700.0, style, 320, 180);
         // The bottom row's outer 20 pixels each side: x_ref < −20 or > 346.
         let y = 179usize;
@@ -180,14 +175,14 @@ fn smooth_is_a_function_of_time_and_fills_the_sides() {
 #[test]
 fn the_view_transform_centres_the_4_3_frame() {
     let ndc = |t: [f32; 4], x: f32, y: f32| (x * t[0] + t[2], y * t[1] + t[3]);
-    let t = view_transform(&framing(320, 240));
+    let t = view_transform(&Framing::new(320, 240));
     assert_eq!(ndc(t, 0.0, 0.0), (-1.0, 1.0));
     assert_eq!(ndc(t, 320.0, 240.0), (1.0, -1.0));
     for (w, h) in SHAPES {
-        let t = view_transform(&framing(w, h));
+        let t = view_transform(&Framing::new(w, h));
         assert_eq!(ndc(t, 160.0, 120.0), (0.0, 0.0));
     }
-    let t = view_transform(&framing(320, 180));
+    let t = view_transform(&Framing::new(320, 180));
     assert!((ndc(t, -160.0 / 3.0, 0.0).0 + 1.0).abs() < 1e-5);
 }
 
@@ -200,7 +195,7 @@ fn smooth_has_a_dim_night_sky_classic_stays_black() {
     let Some(gpu) = require_adapter() else { return };
     let mut pass = SinfldPass::new(&gpu, timeline());
     let (w, h) = (180u32, 320u32);
-    let frame = framing(w, h);
+    let frame = Framing::new(w, h);
     let (_, eh) = frame.fit_inside(320.0, 240.0);
     let top = 120.0 - eh / 2.0;
     let row_of = |py: u32| (top + (f64::from(py) + 0.5) * eh / f64::from(h)) / 1.2;

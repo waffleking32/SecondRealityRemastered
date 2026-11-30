@@ -34,10 +34,7 @@ fn ticks() -> impl Iterator<Item = f64> {
 fn in_a_tall_frame_the_solid_falls_in_from_above_the_top_edge() {
     let timeline = Timeline::new();
     for (w, h) in [(2160, 3840), (1080, 1080), (900, 1200), (1000, 1600)] {
-        let frame = Framing {
-            width: w,
-            height: h,
-        };
+        let frame = Framing::new(w, h);
         let top = glenz::entry::top_row(frame.fit_inside(320.0, 240.0).1);
         let first = ticks()
             .find(|&t| timeline.at_in(t, Style::Smooth, &frame).solids[0].is_some())
@@ -77,10 +74,7 @@ fn in_a_tall_frame_the_solid_falls_in_from_above_the_top_edge() {
 #[test]
 fn the_first_landing_is_the_sources() {
     let timeline = Timeline::new();
-    let frame = Framing {
-        width: 2160,
-        height: 3840,
-    };
+    let frame = Framing::new(2160, 3840);
     let centre_at = |t: f64| rows(&timeline.at_in(t, Style::Smooth, &frame)).unwrap().1;
     let origin = MAIN_ORIGIN as f64;
     // Down into frame 149, up again after 150 (the source's bounce at 150).
@@ -98,10 +92,7 @@ fn wide_frames_and_classic_are_unchanged() {
         (2160, 3840),
         (1080, 1080),
     ] {
-        let frame = Framing {
-            width: w,
-            height: h,
-        };
+        let frame = Framing::new(w, h);
         for t in ticks().step_by(3) {
             let classic = timeline.at_in(t, Style::Classic, &frame);
             assert_eq!(

@@ -344,7 +344,7 @@ mod tests {
     /// A view's rectangle in reference pixels (x, y in rows): the
     /// `fit_inside(320, 240)` extent centred on (160, row 100).
     fn view(width: u32, height: u32) -> ([f64; 2], [f64; 2]) {
-        let (w, h) = Framing { width, height }.fit_inside(320.0, 240.0);
+        let (w, h) = Framing::new(width, height).fit_inside(320.0, 240.0);
         let rows = h / 1.2;
         (
             [160.0 - w / 2.0, 160.0 + w / 2.0],

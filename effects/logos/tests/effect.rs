@@ -9,7 +9,6 @@ use srr_core::{Effect, Style};
 use srr_gpu::{SAMPLES, golden, require_adapter};
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
-const STYLES: [(Style, &str); 2] = [(Style::Smooth, "smooth"), (Style::Classic, "classic")];
 /// A part's constructor.
 type Make = fn(Style) -> Logo;
 
@@ -21,7 +20,7 @@ fn rendering_is_a_pure_function_of_time() {
     assert_eq!(SAMPLES, 4);
     let cases: [(Make, f64); 2] = [(Logo::jplogo, 300.5), (Logo::endlogo, 560.5)];
     for (make, at) in cases {
-        for (style, _) in STYLES {
+        for style in Style::ALL {
             for (w, h) in SHAPES {
                 let mut fresh = make(style);
                 let direct = render(&gpu, &mut fresh, at, w, h);
@@ -45,7 +44,7 @@ fn rendering_is_a_pure_function_of_time() {
 fn after_the_end_the_last_frame_holds() {
     let Some(gpu) = require_adapter() else { return };
     for make in MAKERS {
-        for (style, _) in STYLES {
+        for style in Style::ALL {
             for (w, h) in SHAPES {
                 let mut effect = make(style);
                 let duration = effect.duration().ticks();
@@ -67,12 +66,12 @@ fn the_effects_draw_the_pass_goldens() {
     let Some(gpu) = require_adapter() else { return };
     let cases: [(Make, i64); 2] = [(Logo::beglogo, 100), (Logo::jplogo, 235)];
     for (make, tick) in cases {
-        for (style, style_name) in STYLES {
+        for style in Style::ALL {
             let mut effect = make(style);
             let (w, h) = SHAPES[0];
             let rgba = render(&gpu, &mut effect, tick as f64, w, h);
             let name = effect.name();
-            golden::check(&format!("{name}-{tick}-{style_name}-{w}x{h}"), w, h, &rgba);
+            golden::check(&format!("{name}-{tick}-{style}-{w}x{h}"), w, h, &rgba);
         }
     }
 }

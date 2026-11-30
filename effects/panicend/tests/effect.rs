@@ -7,13 +7,9 @@ use srr_core::{Effect, Framing, Style, Time};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
-const STYLES: [(Style, &str); 2] = [(Style::Smooth, "smooth"), (Style::Classic, "classic")];
 
 fn render(gpu: &Gpu, effect: &mut Panicend, ticks: f64, w: u32, h: u32) -> Vec<u8> {
-    let frame = Framing {
-        width: w,
-        height: h,
-    };
+    let frame = Framing::new(w, h);
     effect.prepare(gpu, &frame);
     render_to_rgba_samples(gpu, w, h, SAMPLES, |_, target| {
         effect.render(gpu, target, &Time::from_ticks(ticks), &frame)
@@ -27,7 +23,7 @@ fn is_black(p: &[u8]) -> bool {
 #[test]
 fn rendering_is_a_pure_function_of_time() {
     let Some(gpu) = require_adapter() else { return };
-    for (style, _) in STYLES {
+    for style in Style::ALL {
         for (w, h) in SHAPES {
             let mut fresh = Panicend::new(style);
             let direct = render(&gpu, &mut fresh, 30.5, w, h);
@@ -45,7 +41,7 @@ fn rendering_is_a_pure_function_of_time() {
 #[test]
 fn after_the_end_the_last_frame_holds() {
     let Some(gpu) = require_adapter() else { return };
-    for (style, _) in STYLES {
+    for style in Style::ALL {
         for (w, h) in SHAPES {
             let mut effect = Panicend::new(style);
             let last = render(&gpu, &mut effect, 451.0, w, h);
@@ -71,10 +67,10 @@ fn after_the_end_the_last_frame_holds() {
 #[test]
 fn the_effect_draws_the_pass_goldens() {
     let Some(gpu) = require_adapter() else { return };
-    for (style, style_name) in STYLES {
+    for style in Style::ALL {
         let mut effect = Panicend::new(style);
         let (w, h) = SHAPES[0];
         let rgba = render(&gpu, &mut effect, 4.0, w, h);
-        golden::check(&format!("panicend-4-{style_name}-{w}x{h}"), w, h, &rgba);
+        golden::check(&format!("panicend-4-{style}-{w}x{h}"), w, h, &rgba);
     }
 }

@@ -303,10 +303,6 @@ mod tests {
         assert!((tall.units_per_px - 240.0 / 180.0).abs() < 1e-6);
     }
 
-    fn frame(width: u32, height: u32) -> Framing {
-        Framing { width, height }
-    }
-
     /// Landscape and square frames are the same in both styles:
     /// `fit_inside(320, 240)`, centred, unrotated.
     #[test]
@@ -318,7 +314,7 @@ mod tests {
             (2560, 1080),
             (320, 181),
         ] {
-            let f = frame(w, h);
+            let f = Framing::new(w, h);
             let (ew, eh) = f.fit_inside(REF_W, REF_H);
             let want = ViewTransform {
                 scale: [(2.0 / ew) as f32, (-2.0 / eh) as f32],
@@ -335,7 +331,7 @@ mod tests {
     #[test]
     fn smooth_portrait_is_upright_and_uniform() {
         for (w, h) in [(180, 320), (2160, 3840), (1080, 1081), (1000, 3000)] {
-            let f = frame(w, h);
+            let f = Framing::new(w, h);
             let t = view_transform(&f, Style::Smooth);
             assert!(!t.rotate, "{w}x{h}");
             assert!(close(t.apply(160.0, 120.0), [0.0, 0.0]), "{w}x{h}");
@@ -351,8 +347,8 @@ mod tests {
             assert!((f64::from(t.units_per_px) * px_x - 1.0).abs() < 1e-6);
         }
         // At the square it meets the landscape framing.
-        let s = view_transform(&frame(1080, 1080), Style::Smooth);
-        let p = view_transform(&frame(1080, 1081), Style::Smooth);
+        let s = view_transform(&Framing::new(1080, 1080), Style::Smooth);
+        let p = view_transform(&Framing::new(1080, 1081), Style::Smooth);
         assert!((s.scale[0] / p.scale[0] - 1.0).abs() < 2e-3);
         assert!((s.scale[1] / p.scale[1] - 1.0).abs() < 2e-3);
     }

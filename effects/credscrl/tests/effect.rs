@@ -6,7 +6,6 @@ use srr_core::{Effect, Framing, Style, Time};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
-const STYLES: [(Style, &str); 2] = [(Style::Smooth, "smooth"), (Style::Classic, "classic")];
 
 fn make(name: &str, style: Style) -> Box<dyn Effect<Gpu>> {
     match name {
@@ -17,10 +16,7 @@ fn make(name: &str, style: Style) -> Box<dyn Effect<Gpu>> {
 }
 
 fn render(gpu: &Gpu, effect: &mut dyn Effect<Gpu>, ticks: f64, w: u32, h: u32) -> Vec<u8> {
-    let frame = Framing {
-        width: w,
-        height: h,
-    };
+    let frame = Framing::new(w, h);
     effect.prepare(gpu, &frame);
     render_to_rgba_samples(gpu, w, h, SAMPLES, |_, target| {
         effect.render(gpu, target, &Time::from_ticks(ticks), &frame)
@@ -36,7 +32,7 @@ fn rendering_is_a_pure_function_of_time() {
         ("endscrl", 5000.5, [0.0, 22000.0, 100.0]),
     ];
     for (name, at, before) in cases {
-        for (style, _) in STYLES {
+        for style in Style::ALL {
             for (w, h) in SHAPES {
                 let mut fresh = make(name, style);
                 let direct = render(&gpu, fresh.as_mut(), at, w, h);
@@ -59,7 +55,7 @@ fn rendering_is_a_pure_function_of_time() {
 fn after_the_end_the_last_frame_holds() {
     let Some(gpu) = require_adapter() else { return };
     for name in ["cred", "endscrl"] {
-        for (style, _) in STYLES {
+        for style in Style::ALL {
             for (w, h) in SHAPES {
                 let mut effect = make(name, style);
                 let duration = effect.duration().ticks();
@@ -82,11 +78,11 @@ fn after_the_end_the_last_frame_holds() {
 fn the_effects_draw_the_pass_goldens() {
     let Some(gpu) = require_adapter() else { return };
     for (name, tick) in [("cred", 200), ("endscrl", 1000)] {
-        for (style, style_name) in STYLES {
+        for style in Style::ALL {
             let mut effect = make(name, style);
             let (w, h) = SHAPES[0];
             let rgba = render(&gpu, effect.as_mut(), f64::from(tick), w, h);
-            golden::check(&format!("{name}-{tick}-{style_name}-{w}x{h}"), w, h, &rgba);
+            golden::check(&format!("{name}-{tick}-{style}-{w}x{h}"), w, h, &rgba);
         }
     }
 }

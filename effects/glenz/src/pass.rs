@@ -500,10 +500,7 @@ mod tests {
     #[test]
     fn the_uniforms_fill_the_block() {
         let t = crate::timeline::Timeline::new();
-        let frame = Framing {
-            width: 320,
-            height: 180,
-        };
+        let frame = Framing::new(320, 180);
         let state = t.at(1960.0, Style::Classic);
         let p = params(&state, &frame, Style::Classic);
         assert_eq!(p.len(), PARAMS_VEC4S);

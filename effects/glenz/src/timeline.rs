@@ -518,16 +518,10 @@ mod tests {
 
     #[test]
     fn wipe_edges_are_anchored_to_the_output() {
-        let four_three = Framing {
-            width: 320,
-            height: 240,
-        };
+        let four_three = Framing::new(320, 240);
         assert_eq!(wipe_edges(260.0, 125.0, &four_three), (261.0, 274.0));
         assert_eq!(wipe_edges(0.0, 0.0, &four_three), (0.0, 400.0));
-        let portrait = Framing {
-            width: 180,
-            height: 320,
-        };
+        let portrait = Framing::new(180, 320);
         let (top, bottom) = wipe_edges(0.0, 0.0, &portrait);
         assert!(near(top, -274.074074, 1e-6) && near(bottom, 674.074074, 1e-6));
         let (top, bottom) = wipe_edges(130.0, 62.5, &portrait);

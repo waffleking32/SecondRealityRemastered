@@ -149,10 +149,7 @@ mod tests {
         let state = tl.at(5169.0, srr_core::Style::Smooth);
         assert_eq!(state.members, members(5169));
         // Before the box: the gate, respawn and ρ tests (spec §4.8).
-        let frame = Framing {
-            width: 320,
-            height: 180,
-        };
+        let frame = Framing::new(320, 180);
         let (ta, tb) = tiles(&frame);
         let mut alive = 0;
         for &(s, family) in &state.members {
@@ -166,14 +163,7 @@ mod tests {
         }
         assert_eq!(alive, 1_158_219);
         let wide = on_screen(tl, &state, &frame);
-        let tall = on_screen(
-            tl,
-            &state,
-            &Framing {
-                width: 180,
-                height: 320,
-            },
-        );
+        let tall = on_screen(tl, &state, &Framing::new(180, 320));
         // The quad's box, widened by the radius and a pixel (spec §4.8).
         assert_eq!((wide, tall), (91_450, 160_815));
         assert_eq!(

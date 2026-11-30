@@ -118,7 +118,7 @@ mod tests {
     #[test]
     fn the_timeline_follows_the_ports_ticks() {
         let tl = Timeline::new();
-        for style in [Style::Smooth, Style::Classic] {
+        for style in Style::ALL {
             let at = |t: f64| tl.at(t, style);
             assert_eq!(at(0.0).phase, Phase::Hold);
             assert_eq!(at(1047.9).phase, Phase::Hold);

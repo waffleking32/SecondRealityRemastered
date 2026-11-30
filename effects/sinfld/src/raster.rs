@@ -196,7 +196,7 @@ mod tests {
     }
 
     fn grid(width: u32, height: u32) -> Grid {
-        Grid::for_framing(&Framing { width, height })
+        Grid::for_framing(&Framing::new(width, height))
     }
 
     fn cells(k: usize, grid: &Grid) -> Vec<u8> {

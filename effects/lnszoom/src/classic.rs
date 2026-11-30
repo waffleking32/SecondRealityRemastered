@@ -303,13 +303,9 @@ mod tests {
         }
     }
 
-    fn framing(width: u32, height: u32) -> Framing {
-        Framing { width, height }
-    }
-
     #[test]
     fn within_keeps_the_middle_cells() {
-        let wide = grid_for(&framing(320, 180));
+        let wide = grid_for(&Framing::new(320, 180));
         assert_eq!(wide.within(428), wide);
         assert_eq!(
             wide.within(400),
@@ -326,8 +322,8 @@ mod tests {
 
     #[test]
     fn the_grid_extends_the_frame() {
-        let wide = grid_for(&framing(320, 180));
-        let tall = grid_for(&framing(180, 320));
+        let wide = grid_for(&Framing::new(320, 180));
+        let tall = grid_for(&Framing::new(180, 320));
         assert_eq!(
             wide,
             Grid {
@@ -347,7 +343,7 @@ mod tests {
             }
         );
         assert_eq!(
-            grid_for(&framing(1600, 1200)),
+            grid_for(&Framing::new(1600, 1200)),
             Grid {
                 x0: 0,
                 y0: 0,

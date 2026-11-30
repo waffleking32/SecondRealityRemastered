@@ -101,14 +101,10 @@ pub fn in_original(col: i32, q: i32) -> bool {
 mod tests {
     use super::*;
 
-    fn framing(width: u32, height: u32) -> Framing {
-        Framing { width, height }
-    }
-
     #[test]
     fn grids_and_tiles() {
         assert_eq!(
-            Grid::for_framing(&framing(320, 180)),
+            Grid::for_framing(&Framing::new(320, 180)),
             Grid {
                 c0: -54,
                 q0: 0,
@@ -117,7 +113,7 @@ mod tests {
             }
         );
         assert_eq!(
-            Grid::for_framing(&framing(180, 320)),
+            Grid::for_framing(&Framing::new(180, 320)),
             Grid {
                 c0: 0,
                 q0: -275,
@@ -125,12 +121,12 @@ mod tests {
                 rows: 950
             }
         );
-        assert_eq!(Grid::for_framing(&framing(320, 240)), Grid::ORIGINAL);
-        assert_eq!(Grid::for_framing(&framing(1600, 1200)), Grid::ORIGINAL);
+        assert_eq!(Grid::for_framing(&Framing::new(320, 240)), Grid::ORIGINAL);
+        assert_eq!(Grid::for_framing(&Framing::new(1600, 1200)), Grid::ORIGINAL);
         for (w, h) in [(320, 180), (180, 320), (320, 240), (1600, 1200)] {
-            assert_eq!(tiles(&framing(w, h)), (1, 1), "{w}x{h}");
+            assert_eq!(tiles(&Framing::new(w, h)), (1, 1), "{w}x{h}");
         }
-        let tall = Grid::for_framing(&framing(180, 320));
+        let tall = Grid::for_framing(&Framing::new(180, 320));
         assert_eq!(tall.within(950), tall);
         assert_eq!(
             tall.within(900),
@@ -143,8 +139,8 @@ mod tests {
         );
         assert_eq!(tall.within(100).c0, 110);
         // Very wide or tall outputs clamp at 8.
-        assert_eq!(tiles(&framing(100_000, 10)).0, 8);
-        assert_eq!(tiles(&framing(10, 100_000)).1, 8);
+        assert_eq!(tiles(&Framing::new(100_000, 10)).0, 8);
+        assert_eq!(tiles(&Framing::new(10, 100_000)).1, 8);
 
         assert!(in_original(0, 0) && in_original(319, 399));
         assert!(!in_original(-1, 0) && !in_original(320, 0));

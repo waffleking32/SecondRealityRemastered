@@ -6,13 +6,9 @@ use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
 use u2e::U2e;
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
-const STYLES: [(Style, &str); 2] = [(Style::Smooth, "smooth"), (Style::Classic, "classic")];
 
 fn render(gpu: &Gpu, effect: &mut U2e, ticks: f64, w: u32, h: u32) -> Vec<u8> {
-    let frame = Framing {
-        width: w,
-        height: h,
-    };
+    let frame = Framing::new(w, h);
     effect.prepare(gpu, &frame);
     render_to_rgba_samples(gpu, w, h, SAMPLES, |_, target| {
         effect.render(gpu, target, &Time::from_ticks(ticks), &frame)
@@ -32,7 +28,7 @@ fn the_effect_is_u2e_and_lasts_3899_ticks() {
 #[test]
 fn rendering_is_a_pure_function_of_time() {
     let Some(gpu) = require_adapter() else { return };
-    for (style, _) in STYLES {
+    for style in Style::ALL {
         for (w, h) in SHAPES {
             let mut fresh = U2e::new(style);
             let direct = render(&gpu, &mut fresh, 3000.0, w, h);
@@ -53,7 +49,7 @@ fn rendering_is_a_pure_function_of_time() {
 #[test]
 fn after_the_end_the_last_frame_holds() {
     let Some(gpu) = require_adapter() else { return };
-    for (style, _) in STYLES {
+    for style in Style::ALL {
         let mut effect = U2e::new(style);
         let (w, h) = SHAPES[0];
         let last = render(&gpu, &mut effect, 3898.9, w, h);
@@ -72,10 +68,10 @@ fn after_the_end_the_last_frame_holds() {
 #[test]
 fn the_effect_draws_the_pass_goldens() {
     let Some(gpu) = require_adapter() else { return };
-    for (style, style_name) in STYLES {
+    for style in Style::ALL {
         let mut effect = U2e::new(style);
         let (w, h) = SHAPES[0];
         let rgba = render(&gpu, &mut effect, 1400.0, w, h);
-        golden::check(&format!("u2e-1400-{style_name}-{w}x{h}"), w, h, &rgba);
+        golden::check(&format!("u2e-1400-{style}-{w}x{h}"), w, h, &rgba);
     }
 }

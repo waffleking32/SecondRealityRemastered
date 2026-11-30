@@ -12,7 +12,6 @@ use techno::rings;
 use techno::timeline::{Scene, Timeline};
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
-const STYLES: [(Style, &str); 2] = [(Style::Smooth, "smooth"), (Style::Classic, "classic")];
 const TICKS: [i64; 8] = [100, 1000, 1248, 1320, 1480, 2750, 3370, 3505];
 
 /// The golden's tick: smooth's wipe at 1320.5, between whole ticks, so the
@@ -58,10 +57,7 @@ impl Rig {
 
     /// `scene` drawn in smooth.
     fn render_scene(&mut self, scene: &Scene, w: u32, h: u32) -> Vec<u8> {
-        let frame = Framing {
-            width: w,
-            height: h,
-        };
+        let frame = Framing::new(w, h);
         let (gpu, pass) = (&self.gpu, &mut self.pass);
         render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
             pass.draw(gpu, enc, target, scene, &frame, Style::Smooth)
@@ -69,10 +65,7 @@ impl Rig {
     }
 
     fn render(&mut self, tick: f64, style: Style, w: u32, h: u32) -> Vec<u8> {
-        let frame = Framing {
-            width: w,
-            height: h,
-        };
+        let frame = Framing::new(w, h);
         let scene = self.timeline.at(tick, style);
         let (gpu, pass) = (&self.gpu, &mut self.pass);
         render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
@@ -105,11 +98,11 @@ fn assert_colour(got: [u8; 3], want: [u8; 3], what: &str) {
 fn techno_frames_match_their_goldens() {
     let Some(mut rig) = Rig::new() else { return };
     for tick in TICKS {
-        for (style, style_name) in STYLES {
+        for style in Style::ALL {
             for (w, h) in SHAPES {
                 let (t, name) = golden_tick(tick, style);
                 let rgba = rig.render(t, style, w, h);
-                golden::check(&format!("techno-{name}-{style_name}-{w}x{h}"), w, h, &rgba);
+                golden::check(&format!("techno-{name}-{style}-{w}x{h}"), w, h, &rgba);
             }
         }
     }
@@ -119,7 +112,7 @@ fn techno_frames_match_their_goldens() {
 fn black_and_white_holds() {
     let Some(mut rig) = Rig::new() else { return };
     for (tick, value) in [(1.0, 0u8), (3420.0, 0), (200.0, 255), (1280.0, 255)] {
-        for (style, _) in STYLES {
+        for style in Style::ALL {
             for (w, h) in SHAPES {
                 let rgba = rig.render(tick, style, w, h);
                 assert!(
