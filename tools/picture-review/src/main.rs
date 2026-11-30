@@ -172,7 +172,12 @@ fn art_sources(dir: &Path) -> Result<()> {
     let hill = mntscrl::data::Data::new()?;
     let (w, h) = (mntscrl::data::WIDTH, mntscrl::data::HEIGHT);
     let leaves: Vec<u8> = mntscrl::art::leaves(&hill).into_iter().flatten().collect();
-    image::write_rgba(&dir.join("hillback-leaves.png"), w, h, &leaves)?;
+    srr_gpu::image::write_png(
+        &dir.join("hillback-leaves.png"),
+        w as u32,
+        h as u32,
+        &leaves,
+    )?;
     let sky = Rgb {
         w,
         h,
