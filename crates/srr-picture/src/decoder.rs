@@ -8,7 +8,6 @@ use crate::texture::{Input, MaskRule, PictureTexture};
 
 /// The decode and mip pipelines and their layouts; shared by every [`PictureTexture`] it fills.
 pub struct PictureDecoder {
-    device: wgpu::Device,
     /// The palette decode (sharp-pixels spec §3.1).
     decode: wgpu::RenderPipeline,
     /// One mip level from the one above.
@@ -82,7 +81,6 @@ impl PictureDecoder {
             )
         };
         PictureDecoder {
-            device: device.clone(),
             decode: pipeline("srr-picture decode", &group0, "fs_decode"),
             down: pipeline("srr-picture down", &down_layout, "fs_down"),
             group0,
@@ -150,72 +148,23 @@ impl PictureDecoder {
                 wgpu::BindingResource::TextureView(input.index),
             ],
         );
-        full_screen(
-            enc,
-            "srr-picture decode",
-            &[out.level_view(0)],
-            &self.decode,
-            &[&g0],
-        );
-        self.mips(enc, out);
+        srr_gpu::draw_fullscreen(enc, out.level_view(0), &self.decode, Some(&g0));
+        self.mips(gpu, enc, out);
     }
 
     /// Levels 1.. of `out` from level 0 by a 2x2 box (odd sizes fold the edge in, as
     /// `mips::mip_chain`).
-    pub fn mips(&self, enc: &mut wgpu::CommandEncoder, out: &PictureTexture) {
+    pub fn mips(&self, gpu: &Gpu, enc: &mut wgpu::CommandEncoder, out: &PictureTexture) {
         for level in 1..out.mip_levels() {
-            let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("srr-picture down"),
-                layout: &self.down_layout,
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(out.level_view(level - 1)),
-                }],
-            });
-            full_screen(
-                enc,
-                "srr-picture mip",
-                &[out.level_view(level)],
-                &self.down,
-                &[&bind],
+            let bind = srr_gpu::bind_group(
+                &gpu.device,
+                "srr-picture down",
+                &self.down_layout,
+                &[wgpu::BindingResource::TextureView(
+                    out.level_view(level - 1),
+                )],
             );
+            srr_gpu::draw_fullscreen(enc, out.level_view(level), &self.down, Some(&bind));
         }
     }
-}
-
-/// One full-screen triangle of `pipeline` into `targets`.
-fn full_screen(
-    enc: &mut wgpu::CommandEncoder,
-    label: &str,
-    targets: &[&wgpu::TextureView],
-    pipeline: &wgpu::RenderPipeline,
-    groups: &[&wgpu::BindGroup],
-) {
-    let attachments: Vec<Option<wgpu::RenderPassColorAttachment>> = targets
-        .iter()
-        .map(|view| {
-            Some(wgpu::RenderPassColorAttachment {
-                view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                    store: wgpu::StoreOp::Store,
-                },
-            })
-        })
-        .collect();
-    let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-        label: Some(label),
-        color_attachments: &attachments,
-        depth_stencil_attachment: None,
-        timestamp_writes: None,
-        occlusion_query_set: None,
-        multiview_mask: None,
-    });
-    pass.set_pipeline(pipeline);
-    for (i, g) in groups.iter().enumerate() {
-        pass.set_bind_group(i as u32, *g, &[]);
-    }
-    pass.draw(0..3, 0..1);
 }

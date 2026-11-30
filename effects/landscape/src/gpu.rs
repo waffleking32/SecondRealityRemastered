@@ -249,7 +249,7 @@ impl LandscapeGpu {
             });
         let band = band.unwrap_or_else(|| decode_band(gpu, &mut enc, &enhancer, panorama, canvas));
         let canvas_tex = compose_canvas(gpu, &mut enc, canvas, &palette, &band);
-        enhancer.mips(&mut enc, &canvas_tex);
+        enhancer.mips(gpu, &mut enc, &canvas_tex);
         gpu.queue.submit([enc.finish()]);
 
         let sampler = |label, u| {

@@ -82,13 +82,6 @@ pub struct ArtLevels {
     pub levels: Vec<Vec<u8>>,
 }
 
-impl ArtLevels {
-    /// The bytes the texture holds (every level), which is also its GPU memory.
-    pub fn bytes(&self) -> usize {
-        self.levels.iter().map(Vec::len).sum()
-    }
-}
-
 /// Decodes and checks a replacement-art PNG without a GPU: 8-bit RGB or RGBA (after expansion),
 /// a non-empty `picture`, and a size that is a whole multiple of it with the multiple in
 /// `allowed`. Alpha is read only when `alpha`, else 1.
@@ -344,10 +337,5 @@ impl PictureTexture {
     /// The number of mip levels.
     pub fn mip_levels(&self) -> u32 {
         self.level_views.len() as u32
-    }
-
-    /// `log2(scale)`: the lod at which one source texel is one texel.
-    pub fn lod_bias(&self) -> f32 {
-        (self.scale as f32).log2()
     }
 }
