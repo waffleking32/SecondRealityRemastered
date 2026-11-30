@@ -323,9 +323,24 @@ struct Demo {
     seq: Sequence,
     /// The segment `Playing::effect` is.
     segment: usize,
-    /// The segment last asked of the preloader, and what came back for it.
-    asked: Option<usize>,
+    /// The segment last asked of the preloader and the size it was asked at, and what came
+    /// back for it.
+    asked: Option<(usize, (u32, u32))>,
     next: Option<Ready>,
+}
+
+impl Demo {
+    /// Keeps a finished part if it is the one asked for, at the size asked; anything else (a
+    /// run left for the menu, a part asked again at another size) goes to the worker to drop.
+    fn receive(&mut self, ready: Ready, preloader: &Preloader) {
+        let size = (ready.target.width(), ready.target.height());
+        if ready.run == self.run && self.asked == Some((ready.segment, size)) && self.next.is_none()
+        {
+            self.next = Some(ready);
+        } else {
+            preloader.discard((ready.effect, ready.target));
+        }
+    }
 }
 
 /// The intervals between presented frames: the longest, and the longest of the few frames
@@ -401,6 +416,11 @@ impl App {
             .with_inner_size(LogicalSize::new(w, h));
         if self.options.fullscreen {
             attrs = attrs.with_fullscreen(Some(Fullscreen::Borderless(None)));
+            // Made at the monitor's size: under X11 the fullscreen comes only once the window is
+            // mapped, and the first part is prepared at the surface's first size (spec §8.3).
+            if let Some(m) = &monitor {
+                attrs = attrs.with_inner_size(m.size());
+            }
         }
         let window = Arc::new(
             event_loop
@@ -525,7 +545,7 @@ impl App {
         let asked = (seq.segments.len() > 1).then(|| {
             let spare = Target::new(&gfx.gpu, size.0, size.1, SAMPLES);
             gfx.preloader.request(request(1, Some(spare)));
-            1
+            (1, size)
         });
         // Every run's song is made before the stream starts (spec §6.2); the clock starts last.
         let duration = seq.seconds();
@@ -730,7 +750,8 @@ impl App {
                     ),
                     true => {
                         let size = rect.size();
-                        match step_demo(p, &gfx.preloader, self.options.style, size) {
+                        let seconds = p.live.time();
+                        match step_demo(p, &gfx.preloader, self.options.style, size, seconds) {
                             Step::Show(t, changed) => (t, changed),
                             Step::Ended(t) => {
                                 ended = true;
@@ -822,6 +843,11 @@ fn demo_playlist(seq: &Sequence) -> anyhow::Result<Playlist> {
     Ok(Playlist::new(playlist))
 }
 
+/// The keys a held press does not repeat: ESC and Enter change what plays.
+fn is_once_key(key: &Key) -> bool {
+    matches!(key, Key::Named(NamedKey::Escape | NamedKey::Enter))
+}
+
 /// What a demo run shows this frame.
 enum Step {
     /// The effect on screen at this local time; the part's name if it just came on.
@@ -840,19 +866,34 @@ fn last_local(seq: &Sequence, segment: usize) -> Time {
         .map_or(Time { seconds: 0.0 }, |m| m.local)
 }
 
-/// Advances a demo run to the audio's time: takes what the worker finished, swaps in the next
-/// part at its boundary (the finished one to the worker), asks for the one after, and gives the
-/// time to draw at. A part that is not ready yet leaves the current one on its last frame.
-fn step_demo(p: &mut Playing, preloader: &Preloader, style: Style, size: (u32, u32)) -> Step {
-    let seconds = p.live.time();
+/// Advances a demo run to `seconds`, the audio's time: takes what the worker finished, swaps in
+/// the next part at its boundary (the finished one to the worker), asks for the one after, and
+/// gives the time to draw at. A part that is not ready yet leaves the current one on its last
+/// frame. A part made, or being made, at another size than the picture's `size` (a resize, or a
+/// fullscreen that came after the run started) is asked again at `size` (spec §8.3).
+fn step_demo(
+    p: &mut Playing,
+    preloader: &Preloader,
+    style: Style,
+    size: (u32, u32),
+    seconds: f64,
+) -> Step {
     let d = p.demo.as_mut().expect("a demo run");
     while let Some(ready) = preloader.try_take() {
-        if ready.run == d.run && Some(ready.segment) == d.asked && d.next.is_none() {
-            d.next = Some(ready);
-        } else {
-            preloader.discard((ready.effect, ready.target));
-        }
+        d.receive(ready, preloader);
     }
+    advance_demo(p, preloader, style, size, seconds)
+}
+
+/// [`step_demo`] after taking what the worker finished (the tests hand results in themselves).
+fn advance_demo(
+    p: &mut Playing,
+    preloader: &Preloader,
+    style: Style,
+    size: (u32, u32),
+    seconds: f64,
+) -> Step {
+    let d = p.demo.as_mut().expect("a demo run");
     let ask = |d: &mut Demo, segment: usize, spare: Option<Target>| {
         let entry = crate::registry::find(d.seq.segments[segment].name).expect("registered");
         preloader.request(Request {
@@ -864,8 +905,21 @@ fn step_demo(p: &mut Playing, preloader: &Preloader, style: Style, size: (u32, u
             first: Time { seconds: 0.0 },
             spare,
         });
-        d.asked = Some(segment);
+        d.asked = Some((segment, size));
     };
+    if let Some(next) = d
+        .next
+        .take_if(|n| (n.target.width(), n.target.height()) != size)
+    {
+        preloader.discard(next.effect);
+        ask(d, next.segment, Some(next.target));
+    } else if let Some((segment, asked)) = d.asked
+        && d.next.is_none()
+        && asked != size
+    {
+        // Still being made at the old size: what comes back for it is thrown away.
+        ask(d, segment, None);
+    }
     let Some(m) = d.seq.at(seconds) else {
         return Step::Ended(last_local(&d.seq, d.segment));
     };
@@ -904,7 +958,7 @@ fn step_demo(p: &mut Playing, preloader: &Preloader, style: Style, size: (u32, u
                 ask(d, m.segment, Some(stale.target));
             }
             None => {
-                if d.asked.is_none_or(|a| a < m.segment) {
+                if d.asked.is_none_or(|(a, _)| a < m.segment) {
                     ask(d, m.segment, None);
                 }
             }
@@ -1013,10 +1067,17 @@ impl ApplicationHandler for App {
                     KeyEvent {
                         logical_key,
                         state: ElementState::Pressed,
+                        repeat,
                         ..
                     },
                 ..
-            } => self.key(event_loop, &logical_key),
+            } => {
+                // A held ESC must not go on to quit from the menu it opened (nor a held Enter
+                // restart the run); held arrows keep moving.
+                if !(repeat && is_once_key(&logical_key)) {
+                    self.key(event_loop, &logical_key);
+                }
+            }
             WindowEvent::RedrawRequested => match self.redraw() {
                 Ok(command) => self.obey(event_loop, command),
                 Err(e) => self.fail(event_loop, e),
@@ -1527,6 +1588,147 @@ mod tests {
         }
         let last = seq.segments.len() - 1;
         assert_eq!(last_local(&seq, last).whole_tick(), 23051);
+    }
+
+    /// The live part-change machine with a real worker, results handed in one at a time: the
+    /// swap at a part's begin, the hold while the next part is late, a result of an older run
+    /// thrown away, a jump past a ready part asking again, a size change asking again (both for
+    /// a ready part and one still being made), and the run's end.
+    #[test]
+    fn the_demo_steps_through_its_parts() {
+        use remastered::sequence::{MusicRun, Segment};
+        let Some(gpu) = srr_gpu::require_adapter() else {
+            return;
+        };
+        let gpu = Arc::new(gpu);
+        let preloader = Preloader::new(gpu.clone()).unwrap();
+        let names = ["tunneli", "pam", "tunneli", "pam", "tunneli"];
+        let seq = Sequence {
+            segments: (0..5)
+                .map(|i| Segment {
+                    name: names[i],
+                    begin: i as i64 * 10,
+                    end: (i as i64 + 1) * 10,
+                    ticks: 10,
+                    music: 0,
+                })
+                .collect(),
+            music: vec![MusicRun {
+                start: srr_music::TUNNELI_START,
+                begin: 0,
+                end: 50,
+            }],
+        };
+        let (small, big) = ((32, 18), (48, 27));
+        let request = |run, segment: usize, size| Request {
+            run,
+            segment,
+            entry: crate::registry::find(names[segment]).unwrap(),
+            style: Style::Classic,
+            size,
+            first: Time { seconds: 0.0 },
+            spare: None,
+        };
+        let (effect, target) = preload::make_ready(&gpu, request(1, 0, small));
+        preloader.request(request(1, 1, small));
+        let mut p = Playing {
+            effect,
+            live: Live::silent(1.0),
+            target,
+            demo: Some(Demo {
+                run: 1,
+                seq,
+                segment: 0,
+                asked: Some((1, small)),
+                next: None,
+            }),
+            name: "test".into(),
+            frames: 0,
+            started: Instant::now(),
+            reported: true,
+            pacing: Pacing::default(),
+        };
+        let take = |p: &mut Playing| {
+            let ready = preloader.wait().unwrap();
+            p.demo.as_mut().unwrap().receive(ready, &preloader);
+        };
+        let at = |p: &mut Playing, tick: i64, size| {
+            let seconds = sequence::tick_seconds(tick) + 0.002;
+            match advance_demo(p, &preloader, Style::Classic, size, seconds) {
+                Step::Show(t, changed) => (t.whole_tick(), changed),
+                Step::Ended(t) => (-1 - t.whole_tick(), None),
+            }
+        };
+        let state = |p: &Playing| {
+            let d = p.demo.as_ref().unwrap();
+            let next = d
+                .next
+                .as_ref()
+                .map(|n| (n.segment, (n.target.width(), n.target.height())));
+            (d.segment, d.asked, next)
+        };
+        let target = |p: &Playing| (p.target.width(), p.target.height());
+
+        take(&mut p);
+        assert_eq!(state(&p), (0, Some((1, small)), Some((1, small))));
+        assert_eq!(at(&mut p, 5, small), (5, None));
+        // The swap at PAM's begin, and the part after it asked.
+        assert_eq!(at(&mut p, 10, small), (0, Some("pam")));
+        assert_eq!(state(&p), (1, Some((2, small)), None));
+        // Late: PAM holds its last frame (its tick 9) past its end.
+        assert_eq!(at(&mut p, 21, small), (9, None));
+        assert_eq!(state(&p), (1, Some((2, small)), None));
+        take(&mut p);
+        assert_eq!(at(&mut p, 22, small), (2, Some("tunneli")));
+        assert_eq!(state(&p), (2, Some((3, small)), None));
+        // A ready part at the old size is asked again at the new one.
+        take(&mut p);
+        assert_eq!(state(&p).2, Some((3, small)));
+        assert_eq!(at(&mut p, 25, big), (5, None));
+        assert_eq!(state(&p), (2, Some((3, big)), None));
+        // And one still being made: what comes back at the old size is thrown away.
+        assert_eq!(at(&mut p, 26, small), (6, None));
+        assert_eq!(state(&p), (2, Some((3, small)), None));
+        take(&mut p);
+        assert_eq!(
+            state(&p).2,
+            None,
+            "the part made at the old size is dropped"
+        );
+        take(&mut p);
+        assert_eq!(state(&p), (2, Some((3, small)), Some((3, small))));
+        // A result of an older run (left for the menu) is thrown away; then a jump past the
+        // ready part (the window hidden a while) asks for the part now due.
+        preloader.request(request(0, 4, small));
+        assert_eq!(at(&mut p, 41, small), (9, None));
+        assert_eq!(state(&p), (2, Some((4, small)), None));
+        take(&mut p);
+        assert_eq!(
+            state(&p),
+            (2, Some((4, small)), None),
+            "the old run's part is dropped"
+        );
+        take(&mut p);
+        assert_eq!(at(&mut p, 42, small), (2, Some("tunneli")));
+        assert_eq!(state(&p), (4, None, None), "nothing after the last part");
+        assert_eq!(target(&p), small);
+        // The end: the last part's last frame, and the flow's end of run.
+        assert_eq!(at(&mut p, 50, small), (-1 - 9, None));
+    }
+
+    /// A held ESC or Enter acts once; held arrows repeat.
+    #[test]
+    fn only_esc_and_enter_ignore_key_repeat() {
+        assert!(is_once_key(&Key::Named(NamedKey::Escape)));
+        assert!(is_once_key(&Key::Named(NamedKey::Enter)));
+        for k in [
+            NamedKey::ArrowUp,
+            NamedKey::ArrowDown,
+            NamedKey::ArrowLeft,
+            NamedKey::ArrowRight,
+        ] {
+            assert!(!is_once_key(&Key::Named(k)));
+        }
     }
 
     #[test]
