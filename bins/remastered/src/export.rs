@@ -386,10 +386,7 @@ pub fn run_sequence_with_path(
 /// playlist plays them: each run's module, `Start` (the exit fade moved onto it) and share
 /// ([`Sequence::audio`], given each run's lead, so every run's effect tick 0 is heard at its first
 /// part's begin sample).
-pub fn music_runs(
-    seq: &Sequence,
-    seconds: f64,
-) -> anyhow::Result<Vec<srr_music::wav::Run<'static>>> {
+pub fn music_runs(seq: &Sequence, seconds: f64) -> anyhow::Result<Vec<srr_music::Run<'static>>> {
     let mut modules = Vec::with_capacity(seq.music.len());
     let mut leads = Vec::with_capacity(seq.music.len());
     for m in &seq.music {
@@ -403,7 +400,7 @@ pub fn music_runs(
         .iter()
         .zip(modules)
         .zip(seq.audio(seconds, &leads))
-        .map(|((m, module), a)| srr_music::wav::Run {
+        .map(|((m, module), a)| srr_music::Run {
             module,
             start: m.start,
             frames: a.frames,
@@ -420,8 +417,8 @@ fn sequence_wav(seq: &Sequence, seconds: f64, to: &Path) -> anyhow::Result<()> {
         .into_iter()
         .filter(|r| r.frames > 0)
         .collect();
-    let written = srr_music::wav::render_runs(&runs, to)
-        .with_context(|| format!("write {}", to.display()))?;
+    let written =
+        srr_music::render_runs(&runs, to).with_context(|| format!("write {}", to.display()))?;
     ensure!(
         written == total,
         "the audio is {written} frames, not {total}"
@@ -1225,7 +1222,7 @@ mod tests {
         let mut jplogo = music_runs(&seq, 20.0).unwrap()[0];
         jplogo.frames = u2e as u64;
         let alone = dir.join("jplogo-alone.wav");
-        srr_music::wav::render_runs(&[jplogo], &alone).unwrap();
+        srr_music::render_runs(&[jplogo], &alone).unwrap();
         let alone = left_samples(&alone);
         assert!(
             alone[u2e - lead..].iter().all(|&v| v == 0),

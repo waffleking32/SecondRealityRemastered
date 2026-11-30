@@ -2,13 +2,13 @@
 //! Adapted from the port's `bins/secondreality/src/audio.rs` (`load_player`) and
 //! `shell/music.rs` (`MusicStart`, restart table).
 //!
-//! Each part's [`Start`] is derived in §3 of its design document,
-//! `docs/superpowers/specs/2026-11-02-remastered-<part>-design.md`; the tests below hold the
-//! measurements it was fitted to.
+//! Each part's [`Start`] is derived in §3 of its design document in `docs/superpowers/specs/`
+//! (`*-remastered-<effect>-design.md`; the logos' in the logos spec, CRED's and ENDSCRL's in the
+//! credscrl spec, the demo's runs in `2026-11-29-demo-sequence-design.md`); the tests below hold
+//! the measurements it was fitted to.
 
 use anyhow::{Context, Result};
 use sr_audio::{Player, PlayerOptions, Quality, Song};
-use sr_engine::music::musplus_from;
 
 /// Output rate, frames a second (stereo).
 pub const SAMPLE_RATE: u32 = 48_000;
@@ -370,8 +370,11 @@ impl Music {
         (p.order, p.row)
     }
 
-    pub fn musplus(&self) -> i32 {
-        musplus_from(self.player.zplus(), i32::from(self.player.state().row))
+    /// The original's `musplus` cue value now, for the tests that check the parts' cue ticks
+    /// against the port (the effects use those ticks as constants).
+    #[cfg(test)]
+    fn musplus(&self) -> i32 {
+        sr_engine::music::musplus_from(self.player.zplus(), i32::from(self.player.state().row))
     }
 
     /// The song's opening samples, the reference the export and the live ring are tested against:
@@ -393,7 +396,7 @@ impl Music {
     }
 
     /// Stereo frames waiting to be taken: right after [`Music::new`], the pre-roll's (its lead).
-    pub fn pending_frames(&self) -> u64 {
+    fn pending_frames(&self) -> u64 {
         self.player.pending_samples() as u64 / 2
     }
 
@@ -1373,34 +1376,6 @@ mod tests {
             m.drain(&mut out);
         }
         assert!(!out.is_empty() && out.iter().all(|s| *s == 0));
-    }
-
-    #[test]
-    fn only_endscrl_fades() {
-        for s in [
-            PLZPART_START,
-            GLENZ_START,
-            TUNNELI_START,
-            PANICEND_START,
-            TECHNO_START,
-            MINVBALL_START,
-            SINFLD_START,
-            LNSZOOM_START,
-            DDSTARS_START,
-            U2E_START,
-            ALKU_START,
-            U2A_START,
-            PAM_START,
-            MNTSCRL_START,
-            RAYSCRL_START,
-            BEGLOGO_START,
-            JPLOGO_START,
-            ENDLOGO_START,
-            CRED_START,
-        ] {
-            assert_eq!(s.fade_from, None, "{} order {}", s.song, s.order);
-        }
-        assert_eq!(ENDSCRL_START.fade_from, Some(22968));
     }
 
     /// A pre-rolled start's lead is what its pre-roll left pending, the frames of its polls

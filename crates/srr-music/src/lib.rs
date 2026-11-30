@@ -4,7 +4,7 @@
 mod clock;
 mod live;
 mod song;
-pub mod wav;
+mod wav;
 
 pub use live::{Live, Playlist};
 pub use song::{
@@ -13,4 +13,4 @@ pub use song::{
     PANICEND_START, PLZPART_START, RAYSCRL_START, SAMPLE_RATE, SINFLD_START, Start, TECHNO_START,
     TUNNELI_START, U2A_START, U2E_START, lead_frames,
 };
-pub use wav::{render_wav, render_wav_from};
+pub use wav::{Run, render_runs, render_wav, render_wav_from};

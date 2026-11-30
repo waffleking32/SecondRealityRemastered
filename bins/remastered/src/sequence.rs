@@ -94,7 +94,7 @@ pub struct MusicRun {
 pub struct RunAudio {
     /// Stereo frames at 48 kHz.
     pub frames: u64,
-    /// Whether the run drops its pre-roll's lead (`srr_music::wav::Run::drop_lead`).
+    /// Whether the run drops its pre-roll's lead (`srr_music::Run::drop_lead`).
     pub drop_lead: bool,
 }
 

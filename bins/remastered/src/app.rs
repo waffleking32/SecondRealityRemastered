@@ -1563,7 +1563,7 @@ mod tests {
             let path = dir.join(format!("{start}.wav"));
             let runs = remastered::export::music_runs(&seq, seconds).unwrap();
             assert!(runs.len() >= 2 && runs[0].frames > 0 && runs[1].frames > 0);
-            srr_music::wav::render_runs(&runs, &path).unwrap();
+            srr_music::render_runs(&runs, &path).unwrap();
             let bytes = std::fs::read(&path).unwrap();
             let want: Vec<i16> = bytes[44..]
                 .as_chunks::<2>()
