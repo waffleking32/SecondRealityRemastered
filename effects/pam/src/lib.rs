@@ -13,7 +13,7 @@
 //! `Effect` ([`Pam`]).
 
 pub mod anim;
-pub mod effect;
+mod effect;
 pub mod grade;
 pub mod pass;
 pub mod reference;
@@ -21,4 +21,4 @@ pub mod timeline;
 pub mod warp;
 pub mod wash;
 
-pub use effect::{DURATION_TICKS, Pam};
+pub use effect::Pam;

@@ -409,7 +409,7 @@ fn leaf_edges(rig: &mut Rig) {
             }
         }
         assert!(edges > 10_000, "tick {tick}: {edges} edge pixels");
-        if rig.pass.has_art() {
+        if rig.pass.is_art() {
             assert!(
                 bluish <= 8.0,
                 "art, tick {tick}: an edge pixel is {bluish} codes bluer than its red and green \
@@ -454,7 +454,7 @@ fn the_enhancer_reruns_only_on_palette_change() {
     rig.render(1500.0, Style::Classic, 320, 180);
     assert_eq!(rig.pass.runs(), expected, "classic does not run it");
     let Some(mut rig) = Rig::new() else { return };
-    assert!(rig.pass.has_art(), "the bundled art");
+    assert!(rig.pass.is_art(), "the bundled art");
     for tick in [0.0, 100.0, 300.0, 2000.0] {
         rig.render(tick, Style::Smooth, 320, 180);
     }
@@ -584,7 +584,7 @@ const PORTRAIT_TICKS: [f64; 6] = [100.0, 300.0, 681.0, 1281.5, 1881.0, 2010.0];
 /// Both smooth picture paths: the bundled art, then the decoded indices.
 fn both_paths(mut check: impl FnMut(&mut Rig, &str)) {
     let Some(mut rig) = Rig::new() else { return };
-    assert!(rig.pass.has_art(), "the bundled art is present");
+    assert!(rig.pass.is_art(), "the bundled art is present");
     check(&mut rig, "art");
     rig.use_art(None);
     check(&mut rig, "index");

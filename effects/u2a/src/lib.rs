@@ -11,7 +11,7 @@
 //! the whole part as an `Effect` ([`U2a`]).
 
 pub mod decals;
-pub mod effect;
+mod effect;
 pub mod pass;
 pub mod poses;
 pub mod scene;

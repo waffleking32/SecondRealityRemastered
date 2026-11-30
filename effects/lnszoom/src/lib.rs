@@ -24,4 +24,3 @@ pub mod timeline;
 pub mod wipe;
 
 pub use effect::Lnszoom;
-pub use timeline::DURATION_TICKS;

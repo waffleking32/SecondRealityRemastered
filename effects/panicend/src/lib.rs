@@ -16,4 +16,4 @@ pub mod replay;
 pub mod sums;
 pub mod timeline;
 
-pub use effect::{DURATION_TICKS, Panicend};
+pub use effect::Panicend;

@@ -21,4 +21,3 @@ pub mod tables;
 pub mod timeline;
 
 pub use effect::Minvball;
-pub use timeline::DURATION_TICKS;

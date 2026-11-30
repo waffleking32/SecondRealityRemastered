@@ -16,4 +16,3 @@ pub mod rings;
 pub mod tables;
 
 pub use effect::Tunneli;
-pub use rings::DURATION_TICKS;

@@ -33,4 +33,3 @@ pub mod tables;
 pub mod timeline;
 
 pub use effect::Glenz;
-pub use timeline::DURATION_TICKS;

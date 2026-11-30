@@ -279,7 +279,7 @@ fn background_page() -> Vec<u8> {
 /// (`landscape::stars::PAM_CLOCK` + t, t within the part): the hold goes on
 /// from U2A's last frame.
 pub fn landscape_clock(t: f64) -> f64 {
-    landscape::stars::PAM_CLOCK + t.clamp(0.0, crate::DURATION_TICKS)
+    landscape::stars::PAM_CLOCK + t.clamp(0.0, crate::timeline::DURATION_TICKS)
 }
 
 /// Smooth's background page: B with the stars the landscape draws on its own

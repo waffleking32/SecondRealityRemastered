@@ -11,11 +11,11 @@
 //! - [`glyphs`]: the smooth text's glyph coverage, built into atlases by `srr_text`;
 //! - [`backdrop`]: CRED smooth's ambient backdrop;
 //! - [`pass`] and `credscrl.wgsl`: the glyph and composite passes;
-//! - [`effect`]: the two whole effects, [`Cred`] and [`Endscrl`].
+//! - `effect`: the two whole effects, [`Cred`] and [`Endscrl`].
 
 pub mod backdrop;
 pub mod cred;
-pub mod effect;
+mod effect;
 pub mod endscrl;
 pub mod glyphs;
 pub mod image;

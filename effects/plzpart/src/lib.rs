@@ -18,4 +18,4 @@ pub mod spline;
 pub mod tables;
 pub mod timeline;
 
-pub use effect::{DURATION_TICKS, Plzpart};
+pub use effect::Plzpart;

@@ -19,7 +19,7 @@ pub mod timeline;
 pub mod troll;
 pub mod wipe;
 
-pub use effect::{DURATION_TICKS, Techno};
+pub use effect::Techno;
 
 use srr_core::SIN1024;
 

@@ -850,7 +850,7 @@ impl MntscrlPass {
     }
 
     /// Whether smooth draws replacement art.
-    pub fn has_art(&self) -> bool {
+    pub fn is_art(&self) -> bool {
         self.art.is_some()
     }
 

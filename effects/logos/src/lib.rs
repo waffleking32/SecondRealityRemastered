@@ -13,10 +13,10 @@
 //!   but smooth ENDLOGO's;
 //! - [`nuts`], [`nuts_pass`] and `nuts.wgsl`: smooth ENDLOGO, the logo's two nuts as
 //!   ray-marched geometry fitted to the painting (§4.4.1);
-//! - [`effect`]: the three effects, [`Logo`], which pick the pass for the part and style.
+//! - `effect`: the three effects, [`Logo`], which pick the pass for the part and style.
 
 pub mod backdrop;
-pub mod effect;
+mod effect;
 pub mod fade;
 pub mod jelly;
 pub mod nuts;

@@ -11,7 +11,7 @@
 //! GPU side: the intro, void and world passes around visu's object pass
 //! ([`pass`], §4.8). The whole part, as an `Effect`: [`U2e`].
 
-pub mod effect;
+mod effect;
 pub mod extended;
 pub mod mesh;
 pub mod pass;

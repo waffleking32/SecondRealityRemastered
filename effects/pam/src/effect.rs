@@ -8,7 +8,7 @@ use srr_core::{Effect, Framing, Style, Time};
 use srr_gpu::{Gpu, Target};
 
 use crate::pass::PamPass;
-pub use crate::timeline::DURATION_TICKS;
+use crate::timeline::DURATION_TICKS;
 
 /// PAM remastered, in one style.
 pub struct Pam {

@@ -20,5 +20,5 @@ pub mod smooth;
 pub mod surface;
 pub mod timeline;
 
-pub use effect::{DURATION_TICKS, Mntscrl};
+pub use effect::Mntscrl;
 pub use timeline::{MntscrlState, Timeline};

@@ -27,4 +27,4 @@ pub mod strip;
 mod testing;
 pub mod timeline;
 
-pub use effect::{DURATION_TICKS, Rayscrl};
+pub use effect::Rayscrl;

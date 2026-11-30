@@ -10,7 +10,7 @@
 //! [`reference`](mod@reference): the CPU classic frame, the port's oracle. [`pass`]: the
 //! GPU pass. The whole part, as an `Effect`: [`Alku`].
 
-pub mod effect;
+mod effect;
 pub mod font;
 pub mod pass;
 pub mod reference;
