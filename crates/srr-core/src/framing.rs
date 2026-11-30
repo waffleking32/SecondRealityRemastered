@@ -69,6 +69,14 @@ pub fn slide_centre(centre: f64, painted: (f64, f64), ew: f64) -> f64 {
     centre.max(painted.1 - ew / 2.0).min(painted.0 + ew / 2.0)
 }
 
+/// The middle `max` cells at most of the `len` cells from `start`, as `(start, len)`: how a
+/// part's covering grid is cut to the largest texture the GPU allows. Only frames wider or taller
+/// than about 50:1 lose cells.
+pub fn middle_cells(start: i32, len: u32, max: u32) -> (i32, u32) {
+    let kept = len.min(max);
+    (start + ((len - kept) / 2) as i32, kept)
+}
+
 /// How a full-screen transition made of strips is laid out in a frame:
 /// TECHNO's four wipes and U2E's column.
 ///
@@ -117,6 +125,14 @@ impl StripLayout {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn middle_cells_keeps_the_middle() {
+        assert_eq!(middle_cells(-54, 428, 428), (-54, 428));
+        assert_eq!(middle_cells(-54, 428, 400), (-40, 400));
+        assert_eq!(middle_cells(0, 200, 100), (50, 100));
+        assert_eq!(middle_cells(-3, 7, 4), (-2, 4));
+    }
 
     #[test]
     fn a_portrait_smooth_frame_lays_strips_out_on_its_side() {

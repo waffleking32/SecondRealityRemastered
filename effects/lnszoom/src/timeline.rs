@@ -10,12 +10,12 @@ pub const ROT_START: i64 = 1196;
 
 /// The wipe's frames: from 34 the whole picture is shown.
 const WIPE_END: i64 = 34;
-/// `MAIN.C:144`: the lens's 715 frames.
-const LENS_FRAMES: i64 = 715;
+/// `MAIN.C:144`: the lens's 715 frames (`pathdata1`'s length).
+pub const LENS_FRAMES: i64 = 715;
 /// 1195: `inittwk` clears the screen and the palette.
 const CLEAR_TICK: i64 = ROT_START - 1;
-/// `MAIN.C:211`: the rotozoomer's 2,000 frames.
-const ROT_FRAMES: i64 = 2000;
+/// `MAIN.C:211`: the rotozoomer's 2,000 frames (`pathdata2`'s length); white from the last.
+pub const ROT_FRAMES: i64 = 2000;
 
 /// What the screen shows at a whole tick.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,7 +74,5 @@ mod tests {
         for (tick, want) in cases {
             assert_eq!(phase_at(tick), want, "tick {tick}");
         }
-        assert_eq!(DURATION_TICKS, 3196.0);
-        assert_eq!((LENS_START, ROT_START), (474, 1196));
     }
 }

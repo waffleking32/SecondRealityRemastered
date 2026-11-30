@@ -64,11 +64,10 @@ pub fn all() -> Result<Vec<Source>> {
 
     // LENS: the whole picture with its black border, as smooth draws it.
     let lens = lnszoom::data::data();
-    let index = lnszoom::textures::face_indices();
     out.push(Source::new(
         "lens",
         (320, 200),
-        index,
+        lens.picture.clone(),
         Palette::from_6bit(&lens.palette),
     ));
 

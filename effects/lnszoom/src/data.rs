@@ -8,6 +8,8 @@
 
 use std::sync::OnceLock;
 
+use crate::timeline::{LENS_FRAMES, ROT_FRAMES};
+
 const EX0: &[u8] = include_bytes!("../../../assets/LENS/LENS.EX0");
 const EX1: &[u8] = include_bytes!("../../../assets/LENS/LENS.EX1");
 const EX2: &[u8] = include_bytes!("../../../assets/LENS/LENS.EX2");
@@ -41,12 +43,13 @@ const LENS_DATA_BASE: usize = 120 * 4;
 
 /// `LENS.EXP`: a 4-byte header, `pathdata1` and `pathdata2` (`MAIN.C:296-298`).
 const PATH_HEADER: usize = 4;
-const PATH1_FRAMES: usize = 715;
-const PATH2_FRAMES: usize = 2000;
+const PATH1_FRAMES: usize = LENS_FRAMES as usize;
+const PATH2_FRAMES: usize = ROT_FRAMES as usize;
 
 /// Everything the part reads, built once.
 pub struct Data {
-    /// `LENS.EXB`'s 320×200 index pixels (indices 0–63).
+    /// `LENS.EXB`'s 320×200 index pixels (indices 0–63). Its outermost rows and columns are
+    /// index 0, so smooth's clamping sampler continues the picture's black border beyond it.
     pub picture: Vec<u8>,
     /// The picture plus `MAIN.C:302`'s overrun: 65,536 bytes.
     pub back: Vec<u8>,
@@ -188,8 +191,8 @@ mod tests {
     #[test]
     fn the_data_is_the_ports() {
         let d = data();
-        // The picture: indices 0-63, 64 distinct, a black border, painted
-        // inside x 47-282, y 6-189.
+        // The picture: indices 0-63, 64 distinct (its black border and painted bounds are
+        // `textures::the_face_keeps_its_black_border`'s).
         assert_eq!(d.picture.len(), 64_000);
         assert!(d.picture.iter().all(|&i| i < 64));
         let mut seen = [false; 256];
@@ -197,18 +200,6 @@ mod tests {
             seen[usize::from(i)] = true;
         }
         assert_eq!(seen.iter().filter(|&&s| s).count(), 64);
-        let at = |x: usize, y: usize| d.picture[x + 320 * y];
-        assert!((0..200).all(|y| at(0, y) == 0 && at(319, y) == 0));
-        assert!((0..320).all(|x| at(x, 0) == 0 && at(x, 199) == 0));
-        let (mut x0, mut x1, mut y0, mut y1) = (320, 0, 200, 0);
-        for y in 0..200 {
-            for x in 0..320 {
-                if at(x, y) != 0 {
-                    (x0, x1, y0, y1) = (x0.min(x), x1.max(x), y0.min(y), y1.max(y));
-                }
-            }
-        }
-        assert_eq!((x0, x1, y0, y1), (47, 282, 6, 189));
 
         // `back`: the picture and `MAIN.C:302`'s copy of its last 1,536 bytes.
         assert_eq!(d.back.len(), 65_536);

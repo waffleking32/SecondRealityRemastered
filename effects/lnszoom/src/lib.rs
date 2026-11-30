@@ -1,16 +1,18 @@
-//! LNS&ZOOM remastered: the bald demon face, the glass ball and the
-//! rotozoomer. The port's data and tables ([`data`]), the palettes and the
-//! smooth colour functions ([`palette`]), the times ([`timeline`], spec §3),
-//! the wipe ([`wipe`], §4.2), the lens blitters and simulation ([`lens`],
-//! §4.3) and the CPU classic frame, the port oracle ([`classic`]); smooth's
-//! glass ball ([`sphere`]) and textures ([`textures`]), and the full-screen
-//! [`pass`] (§4.8); the whole [`Lnszoom`] effect ([`effect`]); smooth's tilted rotozoomer
-//! plane ([`tilt`]). Spec
-//! `docs/superpowers/specs/2026-11-02-remastered-lnszoom-design.md`.
+//! LNS&ZOOM remastered: the bald demon face, the glass ball and the rotozoomer, from the
+//! original's `LENS/` (`MAIN.C`, `CALC.C`, `ASM.ASM`) by way of the faithful CPU port
+//! ("the port", SecondRealityRust, linked in README.md: `bins/secondreality/src/parts/lnszoom.rs`).
+//! Spec `docs/superpowers/specs/2026-11-02-remastered-lnszoom-design.md`.
+//!
+//! The shared CPU side: the part's data ([`data`]), its times ([`timeline`], spec §3), palettes
+//! and smooth's colour functions ([`palette`]), the wipe ([`wipe`], §4.2), the lens blitters and
+//! the ball's simulation ([`lens`], §4.3) and the rotozoomer's walk and camera ([`rotozoom`],
+//! §4.5). Classic's CPU frame, the port oracle, and the grid it draws ([`classic`]). Smooth's
+//! glass ball ([`sphere`]), its textures ([`textures`]) and its tilted rotozoomer floor
+//! ([`tilt`]). One full-screen [`pass`] draws both styles (§4.8); [`Lnszoom`] is the effect.
 
 pub mod classic;
 pub mod data;
-pub mod effect;
+mod effect;
 pub mod lens;
 pub mod palette;
 pub mod pass;
@@ -22,3 +24,4 @@ pub mod timeline;
 pub mod wipe;
 
 pub use effect::Lnszoom;
+pub use timeline::DURATION_TICKS;

@@ -18,13 +18,6 @@ pub const PAINTED_Y: (usize, usize) = (6, 189);
 /// `rotpic`'s side.
 pub const ROT_SIDE: u32 = 256;
 
-/// The 320×200 picture's indices, whole: the painted area and its black
-/// border, which every static picture keeps. Its outermost rows and columns are index 0, so
-/// the shader's clamping sampler continues that black beyond the picture.
-pub fn face_indices() -> Vec<u8> {
-    data().picture[..WIDTH * HEIGHT].to_vec()
-}
-
 /// The 256×256 `rotpic` in linear light.
 pub fn rotpic_linear() -> Vec<[f32; 4]> {
     let pal: [[f32; 4]; 64] = srgb::linear_palette(&data().palette, |_| 1.0);
@@ -34,7 +27,8 @@ pub fn rotpic_linear() -> Vec<[f32; 4]> {
 /// The whole 320×200 face in linear light, alpha 1: the picture through `P`.
 pub fn face_linear() -> Vec<[f32; 4]> {
     let pal: [[f32; 4]; 64] = srgb::linear_palette(&data().palette, |_| 1.0);
-    face_indices()
+    data()
+        .picture
         .iter()
         .map(|&i| pal[usize::from(i)])
         .collect()
@@ -75,16 +69,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_textures_are_the_pictures() {
+    fn rotpic_is_the_tile_in_linear_light() {
         let rot = rotpic_linear();
-        let face = face_indices();
-        assert_eq!((face.len(), rot.len()), (64_000, 65_536));
-        let p = data().palette;
-        let lin = |i: u8| srgb::decode6(p[usize::from(i)][1]);
+        assert_eq!(rot.len(), 65_536);
         let d = data();
-        // The picture, whole.
-        assert!(face[..] == d.picture[..64_000]);
-        assert_ne!(face[40 * 320 + 160], 0);
+        let lin = |i: u8| srgb::decode6(d.palette[usize::from(i)][1]);
         assert!(rot[..20 * 256].iter().all(|t| t[..3] == [0.0; 3]));
         assert_eq!(rot[100 * 256 + 128][1], lin(d.rotpic[100 * 256 + 128]));
     }
@@ -138,7 +127,7 @@ mod tests {
     /// rows and columns are too: the black a clamping sampler continues.
     #[test]
     fn the_face_keeps_its_black_border() {
-        let face = face_indices();
+        let face = &data().picture;
         for y in 0..HEIGHT {
             for x in 0..WIDTH {
                 let painted = (PAINTED_X.0..=PAINTED_X.1).contains(&x)

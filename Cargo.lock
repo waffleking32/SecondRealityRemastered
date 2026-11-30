@@ -1168,7 +1168,6 @@ name = "lnszoom"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
- "sha2",
  "srr-core",
  "srr-gpu",
  "srr-music",
@@ -2388,6 +2387,7 @@ dependencies = [
  "anyhow",
  "png",
  "pollster",
+ "sha2",
  "srr-core",
  "wgpu",
 ]

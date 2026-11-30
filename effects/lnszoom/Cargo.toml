@@ -15,4 +15,3 @@ wgpu.workspace = true
 
 [dev-dependencies]
 srr-music.workspace = true
-sha2.workspace = true

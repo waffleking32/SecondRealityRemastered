@@ -84,6 +84,32 @@ pub fn differing_pixels(a: &[u8], b: &[u8]) -> usize {
         .count()
 }
 
+/// The share of the pixels `keep` keeps (by pixel index) whose channels differ by more than `tol`
+/// in any channel, and the largest channel difference among them.
+pub fn differ(a: &[u8], b: &[u8], tol: u8, keep: impl Fn(usize) -> bool) -> (f64, u8) {
+    assert_eq!(a.len(), b.len());
+    let (mut off, mut kept, mut worst) = (0usize, 0usize, 0u8);
+    for (i, (p, q)) in a.chunks(4).zip(b.chunks(4)).enumerate() {
+        if !keep(i) {
+            continue;
+        }
+        let d = (0..3).map(|c| p[c].abs_diff(q[c])).max().unwrap();
+        worst = worst.max(d);
+        off += usize::from(d > tol);
+        kept += 1;
+    }
+    (off as f64 / kept.max(1) as f64, worst)
+}
+
+/// The SHA-256 of `bytes` as lower-case hex: how the tests pin a frame to the port's hashes.
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
 /// `effect` at `ticks`, prepared for and rendered into a `w`×`h` target with the player's sample
 /// count, read back as RGBA8.
 pub fn render_effect(
@@ -209,6 +235,14 @@ mod tests {
                 .join("Cargo.lock")
                 .exists()
         );
+    }
+
+    #[test]
+    fn differ_counts_only_the_kept_pixels() {
+        let a = [0u8; 12];
+        let b = [5, 0, 0, 255, 0, 2, 0, 255, 0, 0, 9, 255];
+        assert_eq!(differ(&a, &b, 3, |_| true), (2.0 / 3.0, 9));
+        assert_eq!(differ(&a, &b, 3, |i| i < 2), (0.5, 5));
     }
 
     #[test]

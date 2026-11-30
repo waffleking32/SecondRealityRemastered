@@ -42,10 +42,9 @@ const ROW: f32 = 1.2;
 // 16/9 units a pixel), where f32 rounding would pick the cell differently per
 // GPU. Classic nudges its cell lookups off such ties.
 const TIE_BIAS: f32 = 1.0 / 256.0;
-// The sphere (spec §4.3); RADIUS and IOR come from `sphere.rs`.
-const T1: vec3<f32> = vec3<f32>(0.0, 5.0, 15.0);
-const T2: vec3<f32> = vec3<f32>(0.0, 7.0, 26.0);
-const T3: vec3<f32> = vec3<f32>(0.0, 9.0, 37.0);
+// The sphere (spec §4.3); RADIUS and IOR come from `sphere.rs`, the tints T1-T3 from
+// `data::TINTS`. TILT_Z_MAX, the deepest the tilted plane goes, and FOG, its density, come
+// from `tilt.rs`.
 const SPOT: vec3<f32> = vec3<f32>(0.68, -0.43, 0.59);
 const RIM_LIGHT: vec3<f32> = vec3<f32>(0.6, 0.7, 1.0);
 // `ASM.ASM`'s aspect: the row step is 307/256 of the column step.
@@ -181,16 +180,29 @@ fn lens(r: vec2<f32>) -> vec3<f32> {
     return mix(face(direct, fw_direct, u.s.b.w), glass, cover);
 }
 
-// The rotozoomer (spec §4.5) at reference position (px, py): `rotpic`'s own
-// pixels, sharp while magnified; `rotpic` built from replacement art is
-// filtered, at the level `pass.rs` gives in its own texels.
-fn rotozoom(px: f32, py: f32) -> vec3<f32> {
+// The rotozoomer's texel position (`ASM.ASM`'s walk, unwrapped) at original pixel (px, py).
+fn rot_texel(px: f32, py: f32) -> vec2<f32> {
     let k = u.s.rot;
     let row = (py + 1.0) / 2.0;
     let col = (px + 1.0) / 2.0;
     let uu = k.x + row * k.z * ASPECT / 1024.0 + col * k.w / 1024.0;
     let vv = k.y + row * k.w * ASPECT / 1024.0 - col * k.z / 1024.0;
-    let t = vec2<f32>(uu, vv);
+    return vec2<f32>(uu, vv);
+}
+
+// The rotozoomer's flash and whitening, in display units, of linear colour `lit`.
+fn flash_whiten(lit: vec3<f32>) -> vec3<f32> {
+    let flashed = min(vec3<f32>(63.0), encode6(lit) + u.s.c.x);
+    let a = u.s.c.y;
+    return srgb_decode6(flashed * (63.0 - a) / 63.0 + a);
+}
+
+// The rotozoomer (spec §4.5) at reference position (px, py): `rotpic`'s own
+// pixels, sharp while magnified; `rotpic` built from replacement art is
+// filtered, at the level `pass.rs` gives in its own texels.
+fn rotozoom(px: f32, py: f32) -> vec3<f32> {
+    let k = u.s.rot;
+    let t = rot_texel(px, py);
     // Wrapped by hand only to keep the numbers small: the sampler repeats.
     let wrapped = t - 256.0 * floor(t / 256.0);
     // The footprint of the affine map, analytic: per output pixel in x the
@@ -200,13 +212,8 @@ fn rotozoom(px: f32, py: f32) -> vec3<f32> {
     let fw = (p / 2048.0)
         * vec2<f32>(length(vec2<f32>(k.w, k.z * q)), length(vec2<f32>(k.z, k.w * q)));
     let size = vec2<f32>(256.0);
-    let c = encode6(picture_pixels(rotpic, rotpic_sampler, wrapped / 256.0, fw, u.s.c.z, size).rgb);
-    let flashed = min(vec3<f32>(63.0), c + u.s.c.x);
-    let a = u.s.c.y;
-    return srgb_decode6(flashed * (63.0 - a) / 63.0 + a);
+    return flash_whiten(picture_pixels(rotpic, rotpic_sampler, wrapped / 256.0, fw, u.s.c.z, size).rgb);
 }
-
-// TILT_Z_MAX, the deepest the tilted plane goes, and FOG, its density, come from `tilt.rs`.
 
 // Smooth's tilted floor (`tilt.rs`): the rotozoomer's plane tilted about the hinge row into a floor that recedes to a horizon, at reference position `r`
 // (units). The point it lands on maps as the flat rotozoomer's does. The texel position is
@@ -221,23 +228,14 @@ fn rotozoom_tilt(r: vec2<f32>) -> vec3<f32> {
     let w = tl.w + d.y * tl.x;
     let z = tl.w / max(w, tl.w / TILT_Z_MAX);
     let p = hinge + z * vec2<f32>(d.x, d.y * tl.y);
-    let k = u.s.rot;
-    let row = (p.y / ROW + 1.0) / 2.0;
-    let col = (p.x + 1.0) / 2.0;
-    let uu = k.x + row * k.z * ASPECT / 1024.0 + col * k.w / 1024.0;
-    let vv = k.y + row * k.w * ASPECT / 1024.0 - col * k.z / 1024.0;
-    let t = vec2<f32>(uu, vv);
+    let t = rot_texel(p.x, p.y / ROW);
     let size = vec2<f32>(256.0);
     let fw = picture_footprint(t);
     let lod = level_for(rotpic, fw, 0.0, size);
     let wrapped = t - 256.0 * floor(t / 256.0);
     let cover = clamp(w / (tl.x * u.misc.z) + 0.5, 0.0, 1.0);
     let light = cover * exp(-FOG * max(z - 1.0, 0.0));
-    let lit = light * picture_pixels(rotpic, rotpic_sampler, wrapped / 256.0, fw, lod, size).rgb;
-    let c = encode6(lit);
-    let flashed = min(vec3<f32>(63.0), c + u.s.c.x);
-    let a = u.s.c.y;
-    return srgb_decode6(flashed * (63.0 - a) / 63.0 + a);
+    return flash_whiten(light * picture_pixels(rotpic, rotpic_sampler, wrapped / 256.0, fw, lod, size).rgb);
 }
 
 @fragment

@@ -7,12 +7,13 @@
 use std::sync::OnceLock;
 
 use crate::data::{LENS_ROWS, PICTURE_BYTES, lens_row, word};
+use crate::timeline::LENS_FRAMES;
 
 /// `MAIN.C:306-307` `lensxs`/`lensys`.
 const HALF_WIDTH: i32 = 76;
 const HALF_HEIGHT: i32 = 58;
 /// The simulation's recorded frames, and one more to interpolate to.
-const SIM_FRAMES: usize = 716;
+const SIM_FRAMES: usize = LENS_FRAMES as usize + 1;
 /// `MAIN.C:162`: the floor opens at frame 600.
 const FLOOR_OPEN: usize = 600;
 

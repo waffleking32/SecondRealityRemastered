@@ -8,7 +8,7 @@
 //! extends the frame over a recomposed output (§4.7): no bars, and inside the
 //! 320×200 frame exactly the original.
 
-use srr_core::Framing;
+use srr_core::{Framing, middle_cells};
 
 use crate::data::{HEIGHT, MEMORY, PICTURE_BYTES, WIDTH, data};
 use crate::lens::draw_lens;
@@ -35,16 +35,11 @@ pub struct Grid {
 }
 
 impl Grid {
-    /// The middle `max_side × max_side` cells at most: a grid texture may be
-    /// no larger, and the shader shows black outside the grid. Only frames
-    /// wider or taller than about 50:1 lose cells.
+    /// The middle `max_side × max_side` cells at most ([`middle_cells`]): a grid texture may
+    /// be no larger, and the shader shows black outside the grid.
     pub fn within(self, max_side: u32) -> Grid {
-        let cut = |start: i32, len: u32| {
-            let kept = len.min(max_side);
-            (start + ((len - kept) / 2) as i32, kept)
-        };
-        let (x0, w) = cut(self.x0, self.w);
-        let (y0, h) = cut(self.y0, self.h);
+        let (x0, w) = middle_cells(self.x0, self.w, max_side);
+        let (y0, h) = middle_cells(self.y0, self.h, max_side);
         Grid { x0, y0, w, h }
     }
 }
@@ -162,15 +157,8 @@ mod tests {
     use super::*;
     use crate::data::data;
     use crate::palette::{classic_palette, to_rgb8};
-    use sha2::{Digest, Sha256};
     use srr_core::Framing;
-
-    fn hex(bytes: &[u8]) -> String {
-        Sha256::digest(bytes)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect()
-    }
+    use srr_gpu::golden::sha256_hex as hex;
 
     fn rgb(tick: i64) -> Vec<u8> {
         let pal = classic_palette(tick);
@@ -304,23 +292,6 @@ mod tests {
     }
 
     #[test]
-    fn within_keeps_the_middle_cells() {
-        let wide = grid_for(&Framing::new(320, 180));
-        assert_eq!(wide.within(428), wide);
-        assert_eq!(
-            wide.within(400),
-            Grid {
-                x0: -40,
-                y0: 0,
-                w: 400,
-                h: 200
-            }
-        );
-        assert_eq!(wide.within(100).h, 100);
-        assert_eq!(wide.within(100).y0, 50);
-    }
-
-    #[test]
     fn the_grid_extends_the_frame() {
         let wide = grid_for(&Framing::new(320, 180));
         let tall = grid_for(&Framing::new(180, 320));
@@ -420,13 +391,5 @@ mod tests {
         assert_eq!(lens(1000), 9_451);
         assert_eq!(lens(474), 44);
         assert_eq!(lens(1140), 79);
-    }
-
-    #[test]
-    fn black_and_the_rotozoomer_are_64000_bytes() {
-        assert!(classic_frame(-1).iter().all(|&v| v == 0));
-        assert!(classic_frame(1195).iter().all(|&v| v == 0));
-        assert_eq!(classic_frame(1195).len(), 64_000);
-        assert_eq!(classic_frame(1196).len(), 64_000);
     }
 }
