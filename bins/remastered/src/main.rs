@@ -5,7 +5,7 @@ mod cli;
 mod flow;
 mod menu;
 
-use remastered::{assets, export, registry, sequence};
+use remastered::{export, registry, sequence};
 
 use std::process::ExitCode;
 
@@ -14,18 +14,13 @@ use clap::Parser;
 fn main() -> ExitCode {
     let cli = cli::Cli::parse();
     if cli.wants_export() {
-        return export(&cli);
+        return run_export(&cli);
     }
+    // clap accepts only registered names for --part and --start.
+    let index = |name| registry::index(name).expect("a registered part");
     let begin = match (cli.part.as_deref(), cli.start.as_deref()) {
-        (Some(name), _) => registry::index(name).map(flow::Flow::part),
-        (None, start) => registry::index(start.unwrap_or(sequence::FIRST)).map(flow::Flow::demo),
-    };
-    let begin = match begin {
-        Ok(begin) => begin,
-        Err(e) => {
-            eprintln!("remastered: {e}");
-            return ExitCode::from(2);
-        }
+        (Some(name), _) => flow::Flow::part(index(name)),
+        (None, start) => flow::Flow::demo(index(start.unwrap_or(sequence::FIRST))),
     };
     let options = app::Options {
         begin,
@@ -47,16 +42,9 @@ fn main() -> ExitCode {
 
 /// `--export` / `--frames`: headless, no window. `--part` exports that part; without it, the
 /// demo from `--start` (spec `2026-11-29-demo-sequence-design.md` §5).
-fn export(cli: &cli::Cli) -> ExitCode {
-    let source = match cli.export_source() {
-        Ok(source) => source,
-        Err(e) => {
-            eprintln!("remastered: {e}");
-            return ExitCode::from(2);
-        }
-    };
-    let job = match cli.export_job() {
-        Ok(job) => job,
+fn run_export(cli: &cli::Cli) -> ExitCode {
+    let (source, job) = match cli.export_source().and_then(|s| Ok((s, cli.export_job()?))) {
+        Ok(both) => both,
         Err(e) => {
             eprintln!("remastered: {e}");
             return ExitCode::from(2);

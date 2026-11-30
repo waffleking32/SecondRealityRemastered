@@ -61,15 +61,6 @@ pub enum DitherMode {
 }
 
 impl DitherMode {
-    /// What `--style` gets in the window when `--dither` is not given: smooth hides the bands,
-    /// classic keeps its pixels as they are. (An export is off unless asked: [`Job::dither`].)
-    pub fn default_for(style: Style) -> DitherMode {
-        match style {
-            Style::Smooth => DitherMode::Temporal,
-            Style::Classic => DitherMode::Off,
-        }
-    }
-
     /// The tonemap's dither for frame number `frame` (presented, or exported).
     pub fn at(self, frame: u64) -> Dither {
         match self {
@@ -383,38 +374,12 @@ pub fn run_sequence_with_path(
     write_output(job, path, codec, &gpu, frames, &mut render, &wav)
 }
 
-/// The sequence's music runs for `seconds` of audio, as `render_runs` writes them and the live
-/// playlist plays them: each run's module, `Start` (the exit fade moved onto it) and share
-/// ([`Sequence::audio`], given each run's lead, so every run's effect tick 0 is heard at its first
-/// part's begin sample).
-pub fn music_runs(seq: &Sequence, seconds: f64) -> anyhow::Result<Vec<srr_music::Run<'static>>> {
-    let mut modules = Vec::with_capacity(seq.music.len());
-    let mut leads = Vec::with_capacity(seq.music.len());
-    for m in &seq.music {
-        let module = assets::module(m.start.song)
-            .with_context(|| format!("no embedded module {}", m.start.song))?;
-        leads.push(srr_music::lead_frames(module, &m.start)?);
-        modules.push(module);
-    }
-    Ok(seq
-        .music
-        .iter()
-        .zip(modules)
-        .zip(seq.audio(seconds, &leads))
-        .map(|((m, module), a)| srr_music::Run {
-            module,
-            start: m.start,
-            frames: a.frames,
-            drop_lead: a.drop_lead,
-        })
-        .collect())
-}
-
-/// The sequence's music runs ([`music_runs`]) back to back for `seconds`, as one WAV.
+/// The sequence's music runs ([`Sequence::music_runs`]) back to back for `seconds`, as one WAV.
 fn sequence_wav(seq: &Sequence, seconds: f64, to: &Path) -> anyhow::Result<()> {
     let rate = f64::from(srr_music::SAMPLE_RATE);
     let total = (seconds * rate).round() as u64;
-    let runs: Vec<_> = music_runs(seq, seconds)?
+    let runs: Vec<_> = seq
+        .music_runs(seconds)?
         .into_iter()
         .filter(|r| r.frames > 0)
         .collect();
@@ -1142,7 +1107,7 @@ mod tests {
                     let duration = limit.map_or(seq.seconds(), |l: f64| l.min(seq.seconds()));
                     let seconds = frame_count(duration, fps) as f64 / f64::from(fps);
                     let total = (seconds * 48_000.0).round() as u64;
-                    let runs = music_runs(&seq, seconds).unwrap();
+                    let runs = seq.music_runs(seconds).unwrap();
                     assert_eq!(runs.len(), seq.music.len());
                     let sum: u64 = runs.iter().map(|r| r.frames).sum();
                     assert_eq!(sum, total, "{start} {fps} {limit:?}");
@@ -1220,7 +1185,7 @@ mod tests {
         let u2e = begin_sample(&seq, "u2e");
         let lead = srr_music::lead_frames(assets::MUSIC0, &seq.music[1].start).unwrap() as usize;
         assert_eq!(lead, 6849);
-        let mut jplogo = music_runs(&seq, 20.0).unwrap()[0];
+        let mut jplogo = seq.music_runs(20.0).unwrap()[0];
         jplogo.frames = u2e as u64;
         let alone = dir.join("jplogo-alone.wav");
         srr_music::render_runs(&[jplogo], &alone).unwrap();

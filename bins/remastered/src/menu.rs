@@ -391,7 +391,7 @@ mod tests {
         assert_eq!(one.selected, 0);
     }
 
-    use crate::registry::{EFFECTS, titles};
+    use remastered::registry::{EFFECTS, titles};
 
     /// Each title starts with its part's name, is ASCII (the font's), and only the hidden part,
     /// last, is marked as playing alone.

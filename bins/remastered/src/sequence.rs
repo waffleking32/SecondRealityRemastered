@@ -2,7 +2,8 @@
 //! §4): which part is on screen at a time since the start, at what local time, and which music
 //! run plays under it.
 //!
-//! Pure: no GPU, no audio. The player and the exporter share it.
+//! No GPU and no audio device: the player and the exporter share it, and both hear the music
+//! runs of [`Sequence::music_runs`].
 //!
 //! The run order is `MAIN/U2.ASM:788-918` (the port's `shell/plan.rs` `PART_ORDER`, without the
 //! hidden part). The music has three stretches, each one song played on without a break
@@ -12,9 +13,11 @@
 //! part's own length, so the parts stay on the music: a longer part is cut where the next starts,
 //! a shorter one is held on its last frame.
 
+use anyhow::Context;
 use srr_core::{Time, tick_seconds};
 use srr_music::Start;
 
+use crate::assets;
 use crate::registry::{self, EffectEntry};
 
 /// One part of the run: its stretch, the stretch tick its tick 0 lands on, and its own length.
@@ -125,9 +128,6 @@ pub fn local_time(global: f64, origin: i64) -> Time {
     let next = tick_seconds(tick + 1);
     if seconds >= next {
         seconds = next.next_down();
-    }
-    if seconds < tick_seconds(tick) {
-        seconds = tick_seconds(tick);
     }
     Time { seconds }
 }
@@ -240,6 +240,33 @@ impl Sequence {
                 drop_lead: k == 0,
             })
             .collect()
+    }
+
+    /// The music runs for `seconds` of audio, as `srr_music::render_runs` writes them and the
+    /// live playlist plays them: each run's module, `Start` (the exit fade moved onto it) and
+    /// share ([`Sequence::audio`], given each run's lead, so every run's effect tick 0 is heard at
+    /// its first part's begin sample).
+    pub fn music_runs(&self, seconds: f64) -> anyhow::Result<Vec<srr_music::Run<'static>>> {
+        let mut modules = Vec::with_capacity(self.music.len());
+        let mut leads = Vec::with_capacity(self.music.len());
+        for m in &self.music {
+            let module = assets::module(m.start.song)
+                .with_context(|| format!("no embedded module {}", m.start.song))?;
+            leads.push(srr_music::lead_frames(module, &m.start)?);
+            modules.push(module);
+        }
+        Ok(self
+            .music
+            .iter()
+            .zip(modules)
+            .zip(self.audio(seconds, &leads))
+            .map(|((m, module), a)| srr_music::Run {
+                module,
+                start: m.start,
+                frames: a.frames,
+                drop_lead: a.drop_lead,
+            })
+            .collect())
     }
 
     /// What is on screen at `seconds` since the start, or `None` at or past the end.

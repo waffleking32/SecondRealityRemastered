@@ -43,8 +43,10 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{Key, NamedKey};
 use winit::window::{Fullscreen, Window, WindowId};
 
-use crate::assets;
-use crate::cli::{BitDepth, DitherMode};
+use remastered::assets;
+use remastered::export::DitherMode;
+
+use crate::cli::BitDepth;
 use crate::flow::{Command, Flow};
 use crate::menu::{self, MenuBlit, MenuState};
 
@@ -641,7 +643,7 @@ impl App {
 
     fn key(&mut self, event_loop: &ActiveEventLoop, key: &Key) {
         let command = match key {
-            Key::Named(NamedKey::Escape) => self.flow.escape(EFFECTS.len()),
+            Key::Named(NamedKey::Escape) => self.flow.escape(),
             Key::Named(NamedKey::Enter) => self.flow.enter(),
             Key::Named(
                 NamedKey::ArrowDown
@@ -649,23 +651,20 @@ impl App {
                 | NamedKey::ArrowLeft
                 | NamedKey::ArrowRight,
             ) => {
-                let rows = self.gfx.as_ref().map(|gfx| {
-                    let size = gfx.window.inner_size();
-                    let rect = picture_rect((size.width, size.height), self.options.letterbox());
-                    menu::layout(&registry::titles(), rect.size()).rows as usize
-                });
+                let Some(gfx) = &self.gfx else { return };
+                let size = self.picture_size(gfx);
                 let Some(state) = self.flow.menu_mut() else {
                     return;
                 };
+                // The columns are as the menu is drawn: laid out at the picture's size.
+                let rows = menu::layout(&registry::titles(), size).rows as usize;
                 match key {
                     Key::Named(NamedKey::ArrowDown) => state.down(),
                     Key::Named(NamedKey::ArrowUp) => state.up(),
-                    Key::Named(NamedKey::ArrowLeft) => state.left(rows.unwrap_or(1)),
-                    _ => state.right(rows.unwrap_or(1)),
+                    Key::Named(NamedKey::ArrowLeft) => state.left(rows),
+                    _ => state.right(rows),
                 }
-                if let Some(gfx) = &self.gfx {
-                    gfx.window.request_redraw();
-                }
+                gfx.window.request_redraw();
                 return;
             }
             _ => return,
@@ -740,7 +739,7 @@ impl App {
                 draw_effect(
                     gpu,
                     &mut enc,
-                    &mut gfx.tonemap,
+                    &gfx.tonemap,
                     (p.effect.as_mut(), &mut p.target),
                     &t,
                     into,
@@ -788,7 +787,7 @@ impl App {
             gfx.window.request_redraw();
         }
         Ok(if ended {
-            self.flow.ended(EFFECTS.len())
+            self.flow.ended()
         } else {
             Command::Stay
         })
@@ -873,7 +872,7 @@ fn live(no_audio: bool, duration: f64, start: impl FnOnce() -> anyhow::Result<Li
 /// export gives it and dropping its lead where the export does, the last playing on (spec §6.2,
 /// §8.1).
 fn demo_playlist(seq: &Sequence) -> anyhow::Result<Playlist> {
-    let runs = remastered::export::music_runs(seq, seq.seconds())?;
+    let runs = seq.music_runs(seq.seconds())?;
     let last = runs.len().saturating_sub(1);
     let mut playlist = Vec::with_capacity(runs.len());
     for (k, run) in runs.into_iter().enumerate() {
@@ -1016,7 +1015,7 @@ struct Placement<'a> {
 fn draw_effect(
     gpu: &Gpu,
     enc: &mut wgpu::CommandEncoder,
-    tonemap: &mut Tonemap,
+    tonemap: &Tonemap,
     (effect, target): (&mut dyn Effect<Gpu>, &mut Target),
     t: &Time,
     into: Placement,
@@ -1126,7 +1125,7 @@ impl ApplicationHandler for App {
 ///   8-bit non-sRGB format's.
 /// - Otherwise, and with `Eight` (which looks at the 10-bit format only when nothing else is
 ///   offered): an sRGB format viewed through its non-sRGB twin when `view_formats_ok`
-///   (`DownlevelFlags::SURFACE_VIEW_FORMATS`), else a non-sRGB 8- or 10-bit format directly.
+///   (`DownlevelFlags::SURFACE_VIEW_FORMATS`), else a non-sRGB 8-bit format directly.
 pub fn choose_format(
     formats: &[wgpu::TextureFormat],
     view_formats_ok: bool,
@@ -1178,12 +1177,7 @@ fn choose_eight_bit(
     view_formats_ok: bool,
 ) -> Option<(wgpu::TextureFormat, wgpu::TextureFormat)> {
     use wgpu::TextureFormat as F;
-    let display = |f: F| {
-        matches!(
-            f.remove_srgb_suffix(),
-            F::Bgra8Unorm | F::Rgba8Unorm | F::Rgb10a2Unorm
-        )
-    };
+    let display = |f: F| matches!(f.remove_srgb_suffix(), F::Bgra8Unorm | F::Rgba8Unorm);
     let shader_encoded = |f: &F| srr_gpu::shader_encode_format(*f);
     let srgb_viewed = formats
         .iter()
@@ -1490,7 +1484,7 @@ mod tests {
                 let framing = Framing::new(rect.width, rect.height);
                 effect.prepare(&gpu, &framing);
                 let mut target = Target::new(&gpu, rect.width, rect.height, SAMPLES);
-                let mut tonemap = Tonemap::with_dither_step(&gpu, SURFACE, 1.0 / 255.0);
+                let tonemap = Tonemap::with_dither_step(&gpu, SURFACE, 1.0 / 255.0);
                 let (texture, view) = surface(&gpu, out);
                 let mut enc = gpu.device.create_command_encoder(&Default::default());
                 let placement = Placement {
@@ -1501,7 +1495,7 @@ mod tests {
                 draw_effect(
                     &gpu,
                     &mut enc,
-                    &mut tonemap,
+                    &tonemap,
                     (effect.as_mut(), &mut target),
                     &Time { seconds },
                     placement,
@@ -1577,7 +1571,7 @@ mod tests {
         for (start, seconds) in [("beglogo", 5.0), ("jplogo", 13.0)] {
             let seq = Sequence::from_start(start).unwrap();
             let path = dir.join(format!("{start}.wav"));
-            let runs = remastered::export::music_runs(&seq, seconds).unwrap();
+            let runs = seq.music_runs(seconds).unwrap();
             assert!(runs.len() >= 2 && runs[0].frames > 0 && runs[1].frames > 0);
             srr_music::render_runs(&runs, &path).unwrap();
             let bytes = std::fs::read(&path).unwrap();

@@ -3,12 +3,10 @@
 use std::path::PathBuf;
 
 use clap::Parser;
-use remastered::export::{Job, Output, PixFmt};
+use remastered::export::{DitherMode, Job, Output, PixFmt};
 use remastered::registry::{self, EffectEntry};
 use remastered::sequence::{self, Sequence};
 use srr_core::Style;
-
-pub use remastered::export::DitherMode;
 
 /// `--bit-depth`: the bits per channel of the window's surface.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, clap::ValueEnum)]
@@ -167,10 +165,13 @@ impl Cli {
         self.export.is_some() || self.frames.is_some()
     }
 
-    /// The live player's dither: `--dither` when given, else the style's default.
+    /// The live player's dither: `--dither` when given, else the style's: smooth hides the
+    /// bands, classic keeps its pixels as they are. (An export is undithered unless asked.)
     pub fn dither_mode(&self) -> DitherMode {
-        self.dither
-            .unwrap_or_else(|| DitherMode::default_for(self.style))
+        self.dither.unwrap_or(match self.style {
+            Style::Smooth => DitherMode::Temporal,
+            Style::Classic => DitherMode::Off,
+        })
     }
 
     /// The export these options ask for.
