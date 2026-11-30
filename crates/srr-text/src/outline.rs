@@ -1,6 +1,5 @@
-//! The glyph outline tracer (ruling R3-T1 of `docs/superpowers/rulings/2026-11-19-review-round3.md`):
-//! a glyph's ink, as whole font pixels, to closed outlines of straight lines and round
-//! fillets, in the manner of a vector font drawn over the pixel art.
+//! The glyph outline tracer: a glyph's ink, as whole font pixels, to closed outlines of
+//! straight lines and round fillets, in the manner of a vector font drawn over the pixel art.
 //!
 //! 1. [`loops`]: the ink's boundary as loops of unit lattice steps, ink on the right of
 //!    travel (y down), diagonal ink neighbours joined.

@@ -495,7 +495,7 @@ impl AlkuPass {
             let line = &bytes[r * row as usize..][..w as usize * 2];
             out.extend(
                 line.chunks(2)
-                    .map(|b| srr_text::f16_to_f32(u16::from_le_bytes([b[0], b[1]]))),
+                    .map(|b| srr_gpu::f16::f16_to_f32(u16::from_le_bytes([b[0], b[1]]))),
             );
         }
         out

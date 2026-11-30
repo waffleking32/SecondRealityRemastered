@@ -2419,7 +2419,7 @@ dependencies = [
 name = "srr-text"
 version = "0.1.0"
 dependencies = [
- "srr-gpu",
+ "srr-core",
 ]
 
 [[package]]

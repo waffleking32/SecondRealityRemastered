@@ -30,18 +30,12 @@ impl Time {
     }
 }
 
-/// Convert an integer cue tick to seconds.
-pub fn cue_seconds(tick: i64) -> f64 {
-    tick as f64 / TICK_HZ
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn a_cue_tick_converts_to_seconds_at_70_086_hz() {
-        assert!((cue_seconds(2641) - 2641.0 / 70.086).abs() < 1e-12);
+    fn a_tick_splits_into_its_whole_tick_and_fraction() {
         assert_eq!(Time::from_ticks(975.5).whole_tick(), 975);
         assert!((Time::from_ticks(975.5).tick_fraction() - 0.5).abs() < 1e-9);
     }

@@ -242,7 +242,7 @@ fn upload_f16_mips(
         .iter()
         .map(|(_, _, v)| {
             v.iter()
-                .flat_map(|&x| srr_text::f32_to_f16(x).to_le_bytes())
+                .flat_map(|&x| srr_gpu::f16::f32_to_f16(x).to_le_bytes())
                 .collect()
         })
         .collect();

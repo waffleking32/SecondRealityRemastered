@@ -204,7 +204,7 @@ mod tests {
                     let half = srr_text::UPSAMPLE / 2;
                     let tx = cx as usize + (gx + pad[0]) * srr_text::UPSAMPLE + half;
                     let ty = cy as usize + (gy + pad[1]) * srr_text::UPSAMPLE + half;
-                    let d = srr_text::f16_to_f32(atlas.texels[ty * atlas.width as usize + tx]);
+                    let d = srr_gpu::f16::f16_to_f32(atlas.texels[ty * atlas.width as usize + tx]);
                     assert!(d < 0.5, "{:#04x} ({gx}, {gy}): field {d}", glyph.ch);
                     if d >= -0.05 {
                         marginal.push((glyph.ch, gx, gy, d));
@@ -231,7 +231,7 @@ mod tests {
             atlas
                 .texels
                 .iter()
-                .all(|&t| srr_text::f16_to_f32(t).abs() <= 2.0)
+                .all(|&t| srr_gpu::f16::f16_to_f32(t).abs() <= 2.0)
         );
 
         let chars = endscrl_chars(scroller());
@@ -249,7 +249,7 @@ mod tests {
             atlas
                 .texels
                 .iter()
-                .all(|&t| srr_text::f16_to_f32(t).abs() <= 2.0)
+                .all(|&t| srr_gpu::f16::f16_to_f32(t).abs() <= 2.0)
         );
     }
 
