@@ -137,7 +137,7 @@ pub struct Cli {
     /// Export from this tick of the part (70.086 a second) instead of its start: the first
     /// frame shows that tick, and the music starts there too. Needs --part.
     #[arg(long, value_name = "TICK", requires = "output")]
-    pub at: Option<u64>,
+    pub at: Option<u32>,
 }
 
 /// What an export renders.
@@ -320,6 +320,10 @@ mod tests {
         let at = Cli::try_parse_from(["remastered", "--frames", "f", "--at", "4656"]).unwrap();
         assert_eq!(at.export_job().unwrap().at_tick, Some(4656));
         assert!(Cli::try_parse_from(["remastered", "--frames", "f", "--at", "-3"]).is_err());
+        // Far past any part, and never wrapped to a negative tick.
+        for huge in ["4294967296", "9223372036854775808", "18446744073709551615"] {
+            assert!(Cli::try_parse_from(["remastered", "--frames", "f", "--at", huge]).is_err());
+        }
         let cli = Cli::try_parse_from(["remastered", "--frames", "f", "--limit", "2.5"]).unwrap();
         let job = cli.export_job().unwrap();
         assert_eq!(job.out, Output::Frames("f".into()));

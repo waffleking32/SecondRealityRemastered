@@ -141,8 +141,9 @@ pub struct Job {
     /// `--limit`: caps the length (seconds) below the effect's duration.
     pub limit_seconds: Option<f64>,
     /// `--at`: the effect tick the first frame shows (0 when `None`); the frames and the music
-    /// start there and the length counts from there.
-    pub at_tick: Option<u64>,
+    /// start there and the length counts from there. A `u32`, far past any part's length, so it
+    /// can never wrap to a negative tick.
+    pub at_tick: Option<u32>,
     /// `--dither` for an export: [`DitherMode::Off`] (the plain frames, as goldens have them)
     /// unless asked; temporal is keyed on the export's frame index, so runs are reproducible.
     pub dither: DitherMode,
@@ -156,7 +157,7 @@ pub fn frame_seconds(job: &Job, i: u64) -> f64 {
     let frame = i as f64 / f64::from(job.fps);
     match job.at_tick {
         None | Some(0) => frame,
-        Some(tick) => tick_seconds(tick as i64) + frame,
+        Some(tick) => tick_seconds(i64::from(tick)) + frame,
     }
 }
 
