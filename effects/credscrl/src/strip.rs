@@ -15,6 +15,9 @@ pub struct Metrics {
     pub fonaw: [usize; 256],
 }
 
+use crate::cred::FONT_ROWS;
+use crate::image::{CRED_FONT_WIDTH, ENDSCRL_FONT_ROWS, ENDSCRL_FONT_WIDTH};
+
 /// The blank's character: `fonap[32]`, `fonaw[32]`.
 pub const BLANK: u8 = b' ';
 
@@ -22,30 +25,46 @@ pub const BLANK: u8 = b' ';
 /// sum): the pen advances `fonaw[ch] + 2`.
 pub const ADVANCE_GAP: usize = 2;
 
+/// What a part's scan reads: its raster's stride in columns, the rows it looks at, and the
+/// blank's `(fonap[32], fonaw[32])`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Scan {
+    pub stride: usize,
+    pub rows: usize,
+    pub blank: (usize, usize),
+}
+
 /// CRED's scan: the 1,500-column raster (`mov dx,05dch`), its `FONAY` 32 rows (the image links
 /// 40) and the blank `fonap[32] = 1500-32`, `fonaw[32] = 8` (`MAIN.C:270-271`).
-pub const CRED_SCAN: (usize, usize, (usize, usize)) = (1500, 32, (1468, 8));
+pub const CRED_SCAN: Scan = Scan {
+    stride: CRED_FONT_WIDTH,
+    rows: FONT_ROWS,
+    blank: (1468, 8),
+};
 
 /// ENDSCRL's scan: the release's 1,550-column raster (`mov dx,060eh`), its 25 scanned rows
 /// (`cmp word [bp-4],19h`) and the blank (1530, 16) (`mov word [43a8h],05fah`,
 /// `mov word [45a8h],10h`).
-pub const ENDSCRL_SCAN: (usize, usize, (usize, usize)) = (1550, 25, (1530, 16));
+pub const ENDSCRL_SCAN: Scan = Scan {
+    stride: ENDSCRL_FONT_WIDTH,
+    rows: ENDSCRL_FONT_ROWS,
+    blank: (1530, 16),
+};
 
-/// The scan (`for(x=0;x<1500 && *fonaorder;)`): while columns and order characters remain,
-/// blank columns are skipped and the next run of inked ones becomes the next character's. A
-/// column is inked when any of its first `rows` rows is non-zero. The blank is written last,
-/// so it wins over any run the order gives it.
+/// The scan (`for(x=0;x<1500 && *fonaorder;)`) of `raster` as `how` says: while columns and
+/// `order` characters remain, blank columns are skipped and the next run of inked ones becomes
+/// the next character's. A column is inked when any of its first `rows` rows is non-zero. The
+/// blank is written last, so it wins over any run the order gives it.
 ///
 /// The loop is the sources' own: a character reached with columns left but no ink after them
 /// gets (`stride`, 0). The port's CRED `scan_rows` breaks there instead and leaves (0, 0); the
 /// shipped rasters have a run for every character, so the two agree on them.
-pub fn scan(
-    raster: &[u8],
-    stride: usize,
-    rows: usize,
-    order: &[u8],
-    blank: (usize, usize),
-) -> Metrics {
+pub fn scan(raster: &[u8], how: Scan, order: &[u8]) -> Metrics {
+    let Scan {
+        stride,
+        rows,
+        blank,
+    } = how;
     assert!(
         raster.len() >= stride * rows,
         "a {stride} x {rows} scan of a {}-byte raster",
@@ -99,16 +118,24 @@ mod tests {
 
     fn cred(rows: usize) -> (image::CredImage, Metrics) {
         let image = image::cred().unwrap();
-        let (stride, _, blank) = CRED_SCAN;
-        let metrics = scan(&image.font, stride, rows, &image.order, blank);
+        let metrics = scan(&image.font, Scan { rows, ..CRED_SCAN }, &image.order);
         (image, metrics)
+    }
+
+    /// A scan of an 8-column test raster's first `rows` rows, the blank (6, 4).
+    fn tiny(rows: usize) -> Scan {
+        Scan {
+            stride: 8,
+            rows,
+            blank: (6, 4),
+        }
     }
 
     #[test]
     fn cred_metrics() {
         // Port `cred.rs` tests `the_metrics_are_the_runs_the_strip_itself_holds` and
         // `the_eight_rows_the_routine_never_reads_do_not_move_a_run`.
-        let (image, metrics) = cred(CRED_SCAN.1);
+        let (image, metrics) = cred(CRED_SCAN.rows);
         assert_eq!(image.order.len(), 47);
         let widths: Vec<usize> = image.order.iter().map(|&ch| metrics.of(ch).1).collect();
         assert!(widths.iter().all(|w| *w > 0), "one run per character");
@@ -130,7 +157,7 @@ mod tests {
         assert_eq!(metrics.of(BLANK), (1468, 8));
         assert_eq!(metrics.of(b'z'), (0, 0));
         // Every run starts on ink; the 40-row array scans the same as the 32 rows read.
-        let (stride, rows, _) = CRED_SCAN;
+        let Scan { stride, rows, .. } = CRED_SCAN;
         for &ch in &image.order {
             let x = metrics.of(ch).0;
             assert!((0..rows).any(|y| image.font[y * stride + x] != 0));
@@ -142,8 +169,8 @@ mod tests {
     fn endscrl_metrics() {
         // Port `endscrl.rs` test `the_strip_and_its_order_are_read_from_the_image`.
         let image = image::endscrl().unwrap();
-        let (stride, rows, blank) = ENDSCRL_SCAN;
-        let metrics = scan(&image.raster, stride, rows, &image.order, blank);
+        let metrics = scan(&image.raster, ENDSCRL_SCAN, &image.order);
+        let Scan { stride, rows, .. } = ENDSCRL_SCAN;
         assert_eq!(metrics.of(b'A'), (1, 20), "the first run");
         assert_eq!(
             metrics.of(0x8f),
@@ -182,7 +209,7 @@ mod tests {
     #[test]
     fn the_caption_widths_are_prtcs() {
         // Port `cred.rs` test `the_credit_text_is_centred_by_the_strips_own_metrics`.
-        let (image, metrics) = cred(CRED_SCAN.1);
+        let (image, metrics) = cred(CRED_SCAN.rows);
         let widths: Vec<usize> = image.captions[0]
             .iter()
             .map(|line| metrics.line_width(line))
@@ -204,7 +231,7 @@ mod tests {
     fn the_scan_skips_blanks_takes_runs_and_writes_the_blank_last() {
         // Two rows of eight: runs at 1..3 and 5..6 (the second inked only in row 1).
         let raster = [0, 1, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0];
-        let metrics = scan(&raster, 8, 2, b"ab c", (6, 4));
+        let metrics = scan(&raster, tiny(2), b"ab c");
         assert_eq!(metrics.of(b'a'), (1, 2));
         assert_eq!(metrics.of(b'b'), (5, 1));
         assert_eq!(
@@ -215,10 +242,10 @@ mod tests {
         assert_eq!(metrics.of(b'c'), (0, 0), "the stride ran out first");
         assert_eq!(metrics.of(b'd'), (0, 0), "not in the order");
         // Over row 0 alone the second run is gone: `b` reaches the stride with no ink.
-        let metrics = scan(&raster, 8, 1, b"ab", (6, 4));
+        let metrics = scan(&raster, tiny(1), b"ab");
         assert_eq!(metrics.of(b'b'), (8, 0));
         // The order ends first.
-        let metrics = scan(&raster, 8, 2, b"a", (6, 4));
+        let metrics = scan(&raster, tiny(2), b"a");
         assert_eq!(metrics.of(b'b'), (0, 0));
     }
 }

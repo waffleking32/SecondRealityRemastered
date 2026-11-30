@@ -96,8 +96,9 @@ pub fn build(screen: &Screen) -> Vec<u8> {
     blur_weighted(&img)
 }
 
-/// The blurred picture of a screen with replacement art: the art boxed down to 160 × 100 in linear light, its alpha the artwork's weight (so a cut-out's
-/// transparent margin is the background), so the backdrop follows the art's composition.
+/// The blurred picture of a screen with replacement art: the art boxed down to 160 × 100 in linear
+/// light, its alpha the artwork's weight (so a cut-out's transparent margin is the background), so
+/// the backdrop follows the art's composition.
 pub fn build_from_art(art: &ArtImage) -> Vec<u8> {
     blur_weighted(&art_weights(art))
 }

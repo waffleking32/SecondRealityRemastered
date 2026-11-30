@@ -13,12 +13,22 @@ const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 const CRED_TICKS: [i64; 4] = [50, 200, 330, 3417];
 const ENDSCRL_TICKS: [i64; 4] = [183, 1000, 5000, 21900];
 
+/// One pass per part and style, each built on first use, as the player builds one per effect.
 struct Rig {
     gpu: Gpu,
     credits: Credits,
     scroller: Scroller,
-    cred: CredPass,
-    endscrl: EndscrlPass,
+    art: Vec<ArtBytes>,
+    creds: [Option<CredPass>; 2],
+    endscrls: [Option<EndscrlPass>; 2],
+}
+
+/// `style`'s place in a [`Rig`]'s passes.
+fn slot(style: Style) -> usize {
+    match style {
+        Style::Classic => 0,
+        Style::Smooth => 1,
+    }
 }
 
 impl Rig {
@@ -34,17 +44,23 @@ impl Rig {
 
     fn with_art(art: Vec<ArtBytes>) -> Option<Rig> {
         let gpu = require_adapter()?;
-        let credits = Credits::new().expect("credits");
-        let scroller = Scroller::new().expect("scroller");
-        let cred = CredPass::with_art(&gpu, &credits, art);
-        let endscrl = EndscrlPass::new(&gpu, &scroller);
         Some(Rig {
             gpu,
-            credits,
-            scroller,
-            cred,
-            endscrl,
+            credits: Credits::new().expect("credits"),
+            scroller: Scroller::new().expect("scroller"),
+            art,
+            creds: [None, None],
+            endscrls: [None, None],
         })
+    }
+
+    /// CRED's pass in `style`.
+    fn cred_pass(&mut self, style: Style) -> &mut CredPass {
+        let Rig {
+            gpu, credits, art, ..
+        } = self;
+        self.creds[slot(style)]
+            .get_or_insert_with(|| CredPass::with_art(gpu, credits, art.clone(), style))
     }
 
     fn cred(&mut self, t: f64, style: Style, w: u32, h: u32) -> Vec<u8> {
@@ -53,9 +69,10 @@ impl Rig {
             Style::Classic => cred::classic_state(t.floor() as i64),
             Style::Smooth => cred::smooth_state(t),
         };
-        let (gpu, pass) = (&self.gpu, &mut self.cred);
+        self.cred_pass(style);
+        let (gpu, pass) = (&self.gpu, self.creds[slot(style)].as_mut().unwrap());
         render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
-            pass.draw(gpu, enc, target, &state, &frame, style)
+            pass.draw(gpu, enc, target, &state, &frame)
         })
     }
 
@@ -65,9 +82,16 @@ impl Rig {
             Style::Classic => endscrl::steps(t.floor() as i64) as f64,
             Style::Smooth => endscrl::smooth_steps(t),
         };
-        let (gpu, pass) = (&self.gpu, &mut self.endscrl);
+        let Rig {
+            gpu,
+            scroller,
+            endscrls,
+            ..
+        } = self;
+        let pass =
+            endscrls[slot(style)].get_or_insert_with(|| EndscrlPass::new(gpu, scroller, style));
         render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
-            pass.draw(gpu, enc, target, steps, &frame, style)
+            pass.draw(gpu, enc, target, steps, &frame)
         })
     }
 }
@@ -307,13 +331,12 @@ fn the_smooth_picture_is_its_pixels() {
     assert!(checked * 10 >= area, "{checked} interior of {area}");
 }
 
-/// Each of the 21 screens has its own enhanced picture (so two screens' holds differ), and
-/// a classic draw between two smooth draws of one tick leaves the smooth frame untouched.
+/// Each of the 21 screens has its own enhanced picture, so two screens' holds differ.
 #[test]
 fn every_screen_has_its_own_enhanced_picture() {
     let Some(mut rig) = Rig::new() else { return };
     assert!(
-        rig.cred.resident_screens().is_empty(),
+        rig.cred_pass(Style::Smooth).resident_screens().is_empty(),
         "nothing loaded before a draw"
     );
     let (w, h) = (320, 180);
@@ -324,10 +347,6 @@ fn every_screen_has_its_own_enhanced_picture() {
         differing * 100 > (w * h) as usize,
         "screens 5 and 6 differ in {differing} pixels"
     );
-    let tick = (5 * cred::SCREEN_TICKS + 200) as f64;
-    rig.cred(tick, Style::Classic, w, h);
-    let again = rig.cred(tick, Style::Smooth, w, h);
-    assert!(a == again, "a classic draw changed the next smooth frame");
 }
 
 /// Smooth holds at most the screen on show and the next: a
@@ -340,7 +359,7 @@ fn smooth_keeps_two_screens_resident() {
     for s in [0usize, 1, 2, 9, 4, 20] {
         let tick = s as i64 * cred::SCREEN_TICKS + 200;
         rig.cred(tick as f64, Style::Smooth, w, h);
-        let resident = rig.cred.resident_screens();
+        let resident = rig.cred_pass(Style::Smooth).resident_screens();
         assert!(resident.contains(&s), "screen {s}: {resident:?}");
         assert!(
             resident.iter().all(|&r| r == s || r == s + 1),
@@ -353,12 +372,12 @@ fn smooth_keeps_two_screens_resident() {
         .sum();
     if credscrl::pass::bundled_art()[20].is_some() {
         assert_eq!(
-            rig.cred.resident_bytes(),
+            rig.cred_pass(Style::Smooth).resident_bytes(),
             art_bytes,
             "screen 20 alone, k = 8"
         );
     }
-    assert!(rig.cred.uploads() >= 6);
+    assert!(rig.cred_pass(Style::Smooth).uploads() >= 6);
 }
 
 /// Classic reads only the index pictures: a pass whose art is not even a PNG draws every
@@ -382,8 +401,9 @@ fn classic_never_reads_art() {
             }
         }
     }
-    assert!(junk.cred.resident_screens().is_empty());
-    assert_eq!(junk.cred.uploads(), 0);
+    let classic = junk.cred_pass(Style::Classic);
+    assert!(classic.resident_screens().is_empty());
+    assert_eq!(classic.uploads(), 0);
 }
 
 /// Lazy loading changes nothing on screen: frames drawn in sequence across screen changes

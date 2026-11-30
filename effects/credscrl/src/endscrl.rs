@@ -201,8 +201,7 @@ impl Scroller {
     /// text (port `Endscrl::init`, `do_scroll`).
     pub fn new() -> anyhow::Result<Scroller> {
         let image = image::endscrl()?;
-        let (stride, scan_rows, blank) = ENDSCRL_SCAN;
-        let metrics = strip::scan(&image.raster, stride, scan_rows, &image.order, blank);
+        let metrics = strip::scan(&image.raster, ENDSCRL_SCAN, &image.order);
         let mut text = image.text;
         read_text_mode(ENDSCROL_TXT, &mut text);
         let raster = image.raster;
@@ -233,7 +232,7 @@ impl Scroller {
             // A control line's `line` counts 0..count but draws nothing; a text line's is the
             // raster row, 0..25.
             ensure!(
-                reader.chars == 0 || count <= scan_rows,
+                reader.chars == 0 || count <= ENDSCRL_SCAN.rows,
                 "a {count}-row text line"
             );
             let chars = reader.textline[..reader.chars].to_vec();

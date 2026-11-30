@@ -371,7 +371,8 @@ mod tests {
     fn the_images_are_the_shipped_builds() {
         // Port `cred.rs` tests `the_images_font_and_order_are_where_init_reads_them`,
         // `the_screens_are_mains_twenty_one_calls_read_from_the_image`; `endscrl.rs`
-        // `the_image_is_the_build_these_offsets_name`, `the_strip_and_its_order_are_read_from_the_image`,
+        // `the_image_is_the_build_these_offsets_name`,
+        // `the_strip_and_its_order_are_read_from_the_image`,
         // `the_text_is_read_in_text_mode_without_its_carriage_returns`.
         let cred_image = unpack(CRED_EXE, "CRED.EXE").unwrap();
         let endscrl_image = unpack(ENDSCRL_EXE, "ENDSCRL.EXE").unwrap();

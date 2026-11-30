@@ -41,12 +41,12 @@ impl Cred {
     /// Reads the screens out of the embedded `CRED.EXE` and builds the pass (with its atlas and
     /// backdrops), once. The data is embedded, so its read failing is a build defect.
     fn ensure(&mut self, gpu: &Gpu) -> &mut (Credits, CredPass) {
-        let art = &mut self.art;
+        let (art, style) = (&mut self.art, self.style);
         self.built.get_or_insert_with(|| {
             let credits = Credits::new().expect("CRED.EXE is embedded and reads");
             let pass = match art.take() {
-                Some(art) => CredPass::with_art(gpu, &credits, art),
-                None => CredPass::new(gpu, &credits),
+                Some(art) => CredPass::with_art(gpu, &credits, art, style),
+                None => CredPass::new(gpu, &credits, style),
             };
             (credits, pass)
         })
@@ -79,7 +79,7 @@ impl Effect<Gpu> for Cred {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("cred"),
             });
-        pass.draw(gpu, &mut enc, target, &state, frame, style);
+        pass.draw(gpu, &mut enc, target, &state, frame);
         gpu.queue.submit([enc.finish()]);
     }
 
@@ -107,9 +107,10 @@ impl Endscrl {
     /// the pass (with its atlas), once. The data is embedded, so its read failing is a build
     /// defect.
     fn ensure(&mut self, gpu: &Gpu) -> &mut (Scroller, EndscrlPass) {
+        let style = self.style;
         self.built.get_or_insert_with(|| {
             let scroller = Scroller::new().expect("ENDSCRL.EXE and its text are embedded");
-            let pass = EndscrlPass::new(gpu, &scroller);
+            let pass = EndscrlPass::new(gpu, &scroller, style);
             (scroller, pass)
         })
     }
@@ -134,7 +135,7 @@ impl Effect<Gpu> for Endscrl {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("endscrl"),
             });
-        pass.draw(gpu, &mut enc, target, steps, frame, style);
+        pass.draw(gpu, &mut enc, target, steps, frame);
         gpu.queue.submit([enc.finish()]);
     }
 

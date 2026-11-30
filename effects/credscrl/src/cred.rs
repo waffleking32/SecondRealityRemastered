@@ -115,8 +115,7 @@ impl Credits {
     /// `init` and `main`'s 21 `screenin` calls, from the shipped image (port `Cred::init`).
     pub fn new() -> anyhow::Result<Credits> {
         let image = image::cred()?;
-        let (stride, rows, blank) = CRED_SCAN;
-        let metrics = strip::scan(&image.font, stride, rows, &image.order, blank);
+        let metrics = strip::scan(&image.font, CRED_SCAN, &image.order);
         let mut screens = Vec::with_capacity(SCREEN_COUNT);
         for (k, (blob, lines)) in image.pictures.iter().zip(&image.captions).enumerate() {
             let picture = sr_assets::load(blob, sr_assets::Format::Origin)
