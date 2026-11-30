@@ -60,7 +60,7 @@ The foundation's binding decisions apply unchanged:
   the same scene model, one sample per reference pixel, dithered between the picture's own palette
   entries (ruling candidate RS6). `BKG.CLX` has no margins of its own to keep.
 - **Smooth's liberties** (ruling candidates RS3–RS5, RS7, RS8): physical reflections of the strip,
-  the strip also reflected in the water, the ripples moving slowly outward, a sharp-pixel strip (RS7, review round 3), and
+  the strip also reflected in the water, the ripples moving slowly outward, a sharp-pixel strip (RS7, 2026-11-19), and
   continuous fades and scroll. Classic keeps none of these.
 
 ### Success criteria
@@ -519,7 +519,7 @@ Smooth renders the model of §4.4 at every output pixel, with 4 rotated-grid sam
   16,752 of the 17,334 direct pixels, and is within one at all of them; `⌊v⌋` equals its band at
   17,188, within one at all. (s = 0 would give 12,255 exact.)
 - **The strip's colour** is `MIEKKA.SCI`'s palette for its index, a 6-bit display value. Smooth
-  (since review round 3, superseding the premultiplied Catmull-Rom with a `smoothstep` edge)
+  (since 2026-11-19, superseding the premultiplied Catmull-Rom with a `smoothstep` edge)
   decodes the strip once through srr-picture's `Enhancer` (`MaskRule::IndexIsNot(0)`, cutout:
   linear colour premultiplied by the mask, alpha the mask, 400 × 34 with mips) and samples it
   with the sharp-pixel sampler `picture_pixels` (sharp-pixels spec §2): every strip texel a crisp
@@ -532,7 +532,7 @@ Smooth renders the model of §4.4 at every output pixel, with 4 rotated-grid sam
   boxes sum to the one-pixel box. The pixel's own footprint sets the hand-over level. Nothing
   past the strip's 400 × 34 is sampled: its edges, and the window's two ends (w = −0.5 and
   157.5), are the coverage of the footprint inside them (`picture_cover`), a hard edge
-  anti-aliased over one output pixel, the JPLOGO edge of the round-3 border ruling. The strip is not fogged and not lit: it shows its palette colours, as the
+  anti-aliased over one output pixel, the JPLOGO edge of the 2026-11-19 border policy (TECHNO spec §4.6). The strip is not fogged and not lit: it shows its palette colours, as the
   original's blit does.
 - **Compositing.** A segment that crosses the strip with coverage c returns
   `c·S + (1 − c)·C_rest`, where S is the strip colour (display units) and `C_rest` the segment's
@@ -556,13 +556,13 @@ Smooth renders the model of §4.4 at every output pixel, with 4 rotated-grid sam
 - Everything is formed in display units and decoded to linear (`srr_gpu::srgb`) once per sample,
   after the fade.
 
-**Update (review round 5, ruling R5-R1).** Round 4 (R4-A1) drew a bundled `sword` replacement
-art (xBRZ 4x) filtered in place of the strip; the reviewer asked for sharp square pixels, so that
+**Update (2026-11-26).** From 2026-11-20 a bundled `sword` replacement art (xBRZ 4x) was drawn
+filtered in place of the strip; the reviewer asked for sharp square pixels, so that
 art, its slot and `RayscrlPass::with_art` are gone. Smooth's strip is always the decoded 400 × 34
-strip read as sharp pixels by `picture_pixels` (review round 3), in the direct view and in every
+strip read as sharp pixels by `picture_pixels` (2026-11-19), in the direct view and in every
 reflection.
 
-**Update (review round 5, ruling R5-R1, the squeeze).** Where a pixel covers more than one texel
+**Update (2026-11-26, the squeeze).** Where a pixel covers more than one texel
 on an axis, the hand-over above no longer goes to the mips at the larger axis's level. The
 samples on the path are also fitted to a linear map (least squares over the rotated grid's
 offsets), whose singular values are the footprint's extents along its major direction d (L) and
@@ -570,9 +570,9 @@ minor direction e (W), texels a pixel. While W < 1 each sample averages `STRIP_T
 boxes spread along d over its quarter of L, each box's footprint per axis the gradient length of
 (L/12 along d, W/4 along e): the minor direction stays sharp. It blends to the mips as W goes
 from 1 to 2 or a box's length from 1 to 2 texels (L from 12 to 24), and is the mips where fewer
-than three samples share the path; the step from round 3's single box to all this is the old
+than three samples share the path; the step from the single box of 2026-11-19 to all this is the old
 hand-over (the larger per-axis footprint from 1 to 2). Pixels within a texel on both axes are
-round 3's exactly. The filter is `effects/rayscrl/src/strip_filter.wgsl`, with no bindings, put
+the single box's exactly. The filter is `effects/rayscrl/src/strip_filter.wgsl`, with no bindings, put
 ahead of `rayscrl.wgsl`; `tests/strip_filter.rs` draws it on synthetic views.
 
 ### 4.8 Rendering
@@ -598,7 +598,7 @@ TECHNO's), recording and submitting its own encoder.
   CPU model's f64 values are 10⁻³ and 10⁻⁶ (§4.4).
 - **Cost**: at 3840 × 2160 × 4 samples, about 33 M camera rays a frame, most ending after two or
   three segments (water, then sky or nothing), each segment a handful of intersection tests. This
-  should be well within the RTX 3090 at 120 fps; the plan checks it by hand (< 8 ms a 4K frame).
+  should be well within the RTX 3090 at 120 fps; the budget is 8 ms a 4K frame, checked by hand.
   Reflections are capped at 5. If the check misses, `SMOOTH_SAMPLES` drops from 4 to 2 (then 1)
   for outputs above 2560 × 1440, and the spec records the measurement.
   Measured 2026-11-02 (Task 4, release, RTX 3090 through Dozen, mean of 30 awaited frames):
@@ -703,7 +703,7 @@ Each is a choice this spec makes; the cost if wrong is stated.
 - **RS7 — smooth's strip filter**: premultiplied Catmull-Rom with a crisp antialiased edge, so the
   near sword's big blocks become smooth shapes; unfogged and unlit, as the original's blit. Cost
   if wrong: the blocky pixel-art character near the camera is lost (classic keeps it).
-  *Superseded in review round 3* ("Sword has bicubic filtering still. That at least should be
+  *Superseded on 2026-11-19* ("Sword has bicubic filtering still. That at least should be
   removed."): smooth's strip is sharp pixels (§4.7), unfogged and unlit as before.
 - **RS8 — smooth's continuous fades and scroll** drop the 62 hold, the fade-out's first-tick
   jump and the `scp < 390` stop (invisible: the strip's last 40 columns are empty). Cost if wrong:

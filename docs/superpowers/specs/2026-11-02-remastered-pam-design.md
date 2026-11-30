@@ -193,7 +193,7 @@ The animation was rendered over the landscape, re-graded:
   48→37, 49→38, 50→39. (47 is the sky, 25,245 pixels; 1–3 are the dim stars.) Panorama indices
   51 and 52 do not occur in columns 320–639: they map to the LUT entry of the panorama index with
   the nearest HOI colour (Euclidean, 6-bit), ties to the lower index; this matters only in shapes
-  wider than 16:9. Computed (plan Task 4): **51 → 1** (HOI (11, 8, 11) ties entries 1 (10, 10, 10)
+  wider than 16:9. Computed: **51 → 1** (HOI (11, 8, 11) ties entries 1 (10, 10, 10)
   and 5 at d² = 6; the lower wins) and **52 → 6** (HOI (13, 11, 13), nearest 6 (11, 11, 14),
   d² = 5).
 - **The grade is darker.** Through PAL.PAL, 31,214 of the 48,000 band pixels have the same 6-bit
@@ -264,7 +264,7 @@ The CPU reference and the GPU pass compute the same thing:
 
   The second line keeps the cloud growing, not frozen, for the four ticks to full white (357–361);
   from 361 the screen is pure white and D is invisible.
-- **The scales** S_0..S_38 are fitted offline (Python, plan Task 3) and pinned as a table: for each
+- **The scales** S_0..S_38 are fitted offline (Python, `effects/pam/tools/fit_scales.py`) and pinned as a table: for each
   pair, the (sx, sy) on a 0.01 grid in [1, 2] × [1, 1.6] (widened to [1, 3] × [1, 3] for pairs
   0–2, where the core grows fastest: the coarse fit put pair 1 at the old bounds) that minimises
   the mean absolute error of the warped D_k against D_{k+1} over D_{k+1}'s difference box. No
@@ -279,7 +279,7 @@ The CPU reference and the GPU pass compute the same thing:
     α = ½): mean error hold **3.32**, crossfade **2.40**, warp **1.61**. Warp is best on 9, ties on
     one (frame 7, S = 1) and loses on one (frame 11: 0.94 against 0.86, the core-dominated phase);
   - all 37 interior mid-frames with the pair-fitted scales: hold 2.74, crossfade 2.01, warp 1.28.
-- **Pinned evidence** (plan Task 4, `effects/pam/tools/fit_scales.py` and `midframe.py`: D in
+- **Pinned evidence** (`effects/pam/tools/fit_scales.py` and `midframe.py`: D in
   linear light, every pixel, full 0.01 grid, no pair on a bound): the warp beats S = 1 on 37 of
   39 pairs (5 and 6 best at S = 1; 7–10 by under 2 %); pairs 15–37 at 1.09–1.17 in x and
   1.05–1.16 in y. Mid-frames, 37 interior frames (2–38), linear-light units: pair-fitted hold
@@ -296,7 +296,7 @@ The CPU reference and the GPU pass compute the same thing:
   (rendered over black) brightens the canvas's sky and ground. Inside rows 25–174 the canvas is the
   Catmull–Rom of the grade page, so base + D is the Catmull–Rom of the original frame (linear
   filtering commutes with the sum).
-- **The stars under the explosion** (review round 3, 2026-11-19). The canvas draws the
+- **The stars under the explosion** (2026-11-19). The canvas draws the
   landscape's stars as sharp points (`landscape_stars_at`), and the background page B the delta
   subtracts has them taken out (`starless_page`). The frames are taken out the same way before
   they are decoded (`smooth_frame_texels`): outside its mask a frame texel is the starless page's,
@@ -390,7 +390,7 @@ S_k, w, phase) written with `queue.write_buffer`. Smooth costs about 27 texture 
   - the scales: for every pair, the pinned S_k's error is ≤ S = (1, 1)'s, and no S_k sits on an
     upper grid bound; the **pair-fitted mid-frame test** (Rust, D in linear light, S_k·S_{k+1}
     at half powers, all 37 interior frames) gives a mean warp error below a threshold fixed from
-    the linear-light ratio measured in the plan's Python step (the 6-bit composite measurement
+    the linear-light ratio measured by `midframe.py` (the 6-bit composite measurement
     is 1.28 against 2.01, 0.64×);
   - the music anchors of §3.1, the gate test, the silent skip, and the chain sums.
 - **GPU tests:**

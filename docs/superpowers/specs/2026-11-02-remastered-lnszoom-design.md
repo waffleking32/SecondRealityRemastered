@@ -45,8 +45,8 @@ The foundation's binding decisions apply unchanged:
   truncated to integers (measured: 0 mismatches over 715 and 2,000 frames). Smooth runs the
   simulations without the truncation and interpolates between frames (ruling LZ3).
 - **Recomposition** keeps the original's 4:3 frame in the middle of every shape. In the face
-  phases smooth shows the picture whole, with its own black border, on the same black (review
-  round 3, 2026-11-19, which withdrew rulings LZ7 and LZ8 for smooth); classic extends the
+  phases smooth shows the picture whole, with its own black border, on the same black (2026-11-19,
+  at the reviewer's note "Leave the black border on the image", which withdrew rulings LZ7 and LZ8 for smooth); classic extends the
   picture's painted edge over the output outside the frame (ruling LZ9). The rotozoomer tiles
   the whole output (ruling LZ4).
 
@@ -366,9 +366,9 @@ The spin d2 accelerates to 0.02 rad a frame.
 - Not kept: the `rotpic90` branch (it equals `rotpic` turned, one texel off), the carry seam, and
   the 2×2 sample blocks.
 
-**Smooth's tilted floor** (review round 4's experiment `lnszoom-tilt`; the reviewer approved the
-look on 2026-11-26 and since review round 5, ruling R5-L1, it is smooth's rotozoomer, with no
-switch: the name `lnszoom-tilt` is gone). Classic is the flat walk above, unchanged.
+**Smooth's tilted floor** (built on 2026-11-20 as the experiment `lnszoom-tilt`; the reviewer
+approved the look on 2026-11-26, and since then it is smooth's rotozoomer, with no switch: the
+name `lnszoom-tilt` is gone). Classic is the flat walk above, unchanged.
 `effects/lnszoom/src/tilt.rs`, `lnszoom.wgsl` `rotozoom_tilt`:
 
 - The plane tilts by φ(k) about the frame's centre row (y_h = 120 units), viewer distance D:
@@ -424,7 +424,7 @@ At whole ticks these equal classic's integers before the truncations, within one
 - **The face phases** (wipe, face, lens; ticks 0–1194). The picture's own border is index 0,
   black: columns 0–46 and 283–319, rows 0–5 and 190–199 (the painted bounds are the first and
   last rows and columns that are not all index 0: x 47–282, y 6–189).
-  - **Smooth** shows the picture whole (review round 3, 2026-11-19: "Leave the black border on
+  - **Smooth** shows the picture whole (2026-11-19: "Leave the black border on
     the image. Same for all static images"). The painted area keeps its black border, and the
     frame beyond the picture is the same black: the picture is a cut-out on its own black
     background, which continues (LOGOS's rule BL3), so no edge shows and there is nothing for
@@ -461,7 +461,7 @@ draws). It branches on a phase uniform.
   the 320×200 picture and the 256×256 `rotpic`, both `Rgba16Float` with full mip chains (2×2 box
   filter in linear light). The picture is sampled where the output pixel falls, with a
   clamping sampler (its outermost rows and columns are black), and `rotpic` uses repeat. The
-  picture texture is the picture itself, border included (review round 3; before, its border
+  picture texture is the picture itself, border included (2026-11-19; before, its border
   held the clamped painted edge, for LZ8). The shader samples them with Catmull–Rom (the 9-tap bilinear form) at a level of detail
   computed once a frame on the CPU, because both mappings are affine: the picture at
   `log2(units per output pixel)`, and `rotpic` at
@@ -472,6 +472,17 @@ draws). It branches on a phase uniform.
   9 taps a level each. Where the ball covers a pixel fully the shader skips the face beneath it,
   and off the ball it takes 18 (9 at level 0). Well within an RTX 3090 at 4K and ≥ 120 fps.
 - The palette effects of §4.6 are uniforms.
+- **With the `lens` art** (bundled since 2026-11-28; recipe in `assets/art/README.md`), smooth's
+  picture texture is the art, filtered, and the ball's tint is the original's arithmetic on the
+  art's display value. `rotpic` is built from the art at the art's scale
+  (`textures::rotpic_from_art`, 1024 × 1024 for 4×): the original's crop and row mapping applied
+  in the art's own rows, its edges the art's black border so it still repeats without a seam, its
+  mips the CPU box chain. Without it the part would switch from the upscaled face to the
+  original pixels at the flash. Through the ball the level of detail is measured in the art's own
+  texels (`level_for` in `lnszoom.wgsl`), so the art is not sampled too fine where the ball's map
+  minifies at its rim; `lod_rot` includes the art's scale. The 4× tile does not shimmer more on
+  the tilted floor than the 1× one did (frame-to-frame change per depth band within 1 % of it at
+  120 fps).
 
 ### 4.9 The styles, side by side
 
@@ -520,8 +531,8 @@ draws). It branches on a phase uniform.
     reaches 3.24) of classic's texel at every sample of k 552 and 1,252; the colour functions against classic's at whole ticks within one unit.
 - **Music** (`srr-music`): the §3.1 anchors, the `musplus` facts, and the ring overflow.
 - **Golden images:** ticks 20, 530, 1000, 1500, 2448 and 3100, at 320×180 and 180×320, in both
-  styles: 24 PNGs; and smooth only at 1896 and 2796 (the tilted floor; round 4's
-  `lnszoom-tilt-*`): 4 more. Smooth's 1500 and 2448 are tilted (1500 just starting, 2448 at
+  styles: 24 PNGs; and smooth only at 1896 and 2796 (the tilted floor; named
+  `lnszoom-tilt-*` until 2026-11-26): 4 more. Smooth's 1500 and 2448 are tilted (1500 just starting, 2448 at
   58°).
   - The tilted floor (`tests/tilt.rs`): its uniforms differ from the flat mapping's only in the
     tilt's lanes and only while tilted; smooth at flat ticks equals the flat mapping byte for
@@ -587,7 +598,7 @@ draws). It branches on a phase uniform.
   one-texel jitter. Classic reads `LENS.EXP`. Cost if wrong: none visible.
 - **LZ4.** Recomposition is `fit_inside(320, 240)` for every phase. In the face phases classic
   fills the output by edge extension (LZ9) and smooth shows the picture on its own black
-  (review round 3). The rotozoomer tiles the whole output in both styles.
+  (2026-11-19). The rotozoomer tiles the whole output in both styles.
   Classic's lens stays inside the picture. Smooth draws the whole ball, fading its effect in over its first 16 ticks,
   which shows only in 9:16. Cost if wrong: a small face in 9:16 (320 of 569 units tall); fitting
   the painted columns 47–282 instead would put the ball's wall bounces off screen.
@@ -599,7 +610,7 @@ draws). It branches on a phase uniform.
   display, as the original does.
 - **LZ7**. No bars in the face phases either. The picture's own border is black
   (index 0), so the extended area must come from the picture, not from a black clamp. Cost if
-  wrong: none beyond LZ8's look. **Withdrawn for smooth in review round 3** (2026-11-19): the
+  wrong: none beyond LZ8's look. **Withdrawn for smooth 2026-11-19** (2026-11-19): the
   user asked for the black border to be left on every static picture.
 - **LZ8**. Smooth clamps the picture to its painted bounds (x 47–282, y 6–189)
   everywhere in the face phases and draws the whole ball over it. Classic's extension is LZ9
@@ -607,7 +618,7 @@ draws). It branches on a phase uniform.
   Cost if wrong: smooth streaks the edge pixels across the extended area: the stones on column
   47 (rows 11–19, 173–181) and 282 (rows 11–18, 172–179) leftward and rightward, row 6's stone
   (x 266–276) upward, row 189's chin and stones downward. The 4:3 margins change in smooth as well.
-  **Withdrawn in review round 3** (2026-11-19): the cost was paid. Smooth shows the picture
+  **Withdrawn 2026-11-19** (2026-11-19): the cost was paid. Smooth shows the picture
   whole, with its black border, on black (§4.7); the ball is still drawn whole.
 - **LZ9** (the binding no-bars rule). Classic also extends the painted edge outside
   the original 320×200 frame: a cell outside 0–319 × 0–199 shows the cell clamped to x 47–282,

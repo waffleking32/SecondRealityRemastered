@@ -163,20 +163,27 @@ pub trait Effect {
   - The codec defaults to `hevc_nvenc` when ffmpeg lists it, else `libx264`. `--codec` and
     `--crf` override it.
   - If ffmpeg is missing, the program says so and exits with an error.
+  - Every thread that holds GPU objects ends before `main` returns: the export writer runs in a
+    `thread::scope`, and the preload worker and the audio pump are joined when dropped. On Dozen
+    the export test binary once died with SIGSEGV at process exit after its tests had passed
+    (2026-11-28; not reproduced in 50 runs under load since), and Dozen has shown other faults
+    that depend on what else the process holds on the GPU (GLENZ spec §5, "One device at a
+    time"), so teardown order on Dozen is the first place to look if it recurs.
 - **CLI:**
   - `--part <name>`; with no part, a menu of the effects.
   - `--aspect 16:9|9:16|4:3|W:H` for the window shape (16:9 when not given).
-  - `--fullscreen`: the display's own shape without `--aspect`; with it (review round 5), the
+  - `--fullscreen`: the display's own shape without `--aspect`; with it (2026-11-26), the
     largest W:H rectangle of the display, centred, black bars around it, the effect told that
     rectangle's size and drawn into it one to one (`app::picture_rect`, `Tonemap::run_at`).
   - `--style <name>`.
   - `--no-audio`.
   - `--export <file>` with `--size W×H`, `--fps N`, `--codec`, `--crf`.
   - `--frames <dir>`, which writes PNGs instead of a video and is used by tests.
-  - No `--experiment`: review round 4 added the switch (experimental looks to try, through the
-    registry's `make(Style, Experiments)`); review round 5 made `lnszoom-tilt` LNS&ZOOM's smooth
-    default and ruling R7-E1 made `endlogo-3d` smooth ENDLOGO's, the last one, so the option,
-    `srr_core::Experiments` and that parameter are gone. The registry's `make` takes the style.
+  - No `--experiment`: from 2026-11-20 the switch turned on experimental looks to try, through
+    the registry's `make(Style, Experiments)`. On 2026-11-26 `lnszoom-tilt` became LNS&ZOOM's
+    smooth default and on 2026-11-28 `endlogo-3d` smooth ENDLOGO's (LOGOS spec §4.4.1), the last
+    one, so the option, `srr_core::Experiments` and that parameter are gone: an option with no
+    valid value is dead weight. The registry's `make` takes the style.
 
 ## 4. PLZPART remastered
 

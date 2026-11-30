@@ -16,4 +16,4 @@
 - Golden images are PNGs under `tests/golden/`; `SRR_BLESS=1` rewrites them; pass when <= 0.5% of pixels differ by more than 3/255 in any channel.
 - Reference: the faithful CPU port, https://github.com/waffleking32/SecondRealityRust at tag `v2026-10-31.0` (MIT, same author). Its code and tests may be adapted; name the port file in each adapted file.
 - Where a test's expected value disagrees with the port, the port wins: fix the test and say so in the commit message. Where the port disagrees with the original source or binary (https://github.com/mtuomi/SecondReality), the original wins.
-- Design documents: `docs/superpowers/specs` (designs, cited as "spec §N") and `docs/superpowers/rulings` (recorded decisions, cited by id such as R5-E1).
+- Design documents: `docs/superpowers/specs` (designs, cited as "spec §N") and `docs/superpowers/rulings` (recorded decisions, cited by id such as MS-P1).

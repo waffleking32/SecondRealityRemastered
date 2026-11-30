@@ -159,7 +159,7 @@ TECHNO therefore needs no `skip`.
   kept, then poll. `render_wav` writes that opening, and `Live` primes its ring with it before
   the audio thread's first fill. Polling first would push out one more poll's oldest samples
   (about 1,370, 14 ms). So export and live both start with the same 0.2 s, as the port's
-  device does. Tests assert the overflow (plan Task 1) and that the primed ring's samples
+  device does. Tests assert the overflow and that the primed ring's samples
   equal `render_wav`'s for TECHNO and PLZPART.
 
 Anchors: effect tick, then the published (order, row). Each pair is the last tick of one row and
@@ -200,7 +200,7 @@ The remaster reads no music at run time. These tests tie its fixed ticks to the 
   output's full height. A column's cleared fraction from the top edge is `z/200`, and the
   timing is unchanged. At 4:3 this is the original.
   - In a portrait frame (height > width) `smooth` lays them out on the frame's side
-    (`srr_core::StripLayout`, review round 3; §4.5): four strips across the frame, each a
+    (`srr_core::StripLayout`, 2026-11-19; §4.5): four strips across the frame, each a
     quarter of the height, the first at the top, each cleared from the right edge. `classic`
     keeps the columns in every shape.
 - **Bars** are drawn unclipped over the whole output, about the original centre. Their long
@@ -293,12 +293,12 @@ offset 0. It differs at 60,496 pixels and is not reproduced (ruling candidate TC
 - the flash amount i piecewise linear through (1246, 0), (1247, 32), (1248, 64), (1249, 192),
   (1250, 256).
 - so smooth's flash ramps across 1246→1247 and 1249→1250 (into the wipe's white) rather than
-  cutting there. The spec wins over the plan's "hard cuts" list, which names both boundaries.
+  cutting there. The spec wins over the "hard cuts" list first planned, which named both boundaries.
 
 The first pass's bands stay crisp: colour = `PAL0[⌊φ − n⌋ mod 8]`. `PAL0` is one blue level on
 black, with nothing to interpolate; a ramp would blur it.
 
-The second pass reads its tables as ramps (review round 3, rulings of 2026-11-19; `rings::ramp`).
+The second pass reads its tables as ramps (2026-11-19; `rings::ramp`).
 Entry e's own colour sits in the middle of its band, at `φ − k = e + ½`, and a straight line in
 6-bit display units runs from each entry to the next, around the table:
 
@@ -437,9 +437,9 @@ Measured:
 In smooth, the iteration count `n = t − S_b + 1` is fractional, so `z = n(n+1)/2`. a is
 piecewise linear through the table's points.
 So smooth's first wipe starts falling during 1302→1303 (n runs 0 to 1), not as a cut at 1303;
-the spec wins over the plan's "hard cuts".
+the spec wins over the "hard cuts" first planned.
 
-**The strip layout** (review round 3, rulings of 2026-11-19; `srr_core::StripLayout`). A
+**The strip layout** (2026-11-19; `srr_core::StripLayout`). A
 landscape or square frame (width ≥ height) is its own layout: the four columns. In a portrait
 frame `smooth` takes the layout of the same frame lying on its side, `height × width`, and shows
 it turned a quarter turn clockwise, as classic TUNNELI turns its tunnel: the layout's left edge is the
@@ -458,7 +458,7 @@ four columns in every shape. U2E's intro uses the same layout (its spec §4.2).
   border, columns 0–43 and 277–319 (the original artwork). A texel outside 0–319 × 0–399 takes
   the nearest edge texel (clamp to edge), so 9:16 repeats the top and bottom rows and 16:9
   shows black beyond the border (grey under the fade).
-- **Outside the painting, `smooth`: the stage** (review round 3, 2026-11-19; it replaces the
+- **Outside the painting, `smooth`: the stage** (2026-11-19; it replaces the
   edge extension of rulings TC4 and TC6 for smooth). The request: "Leave the black border on the
   image. Same for all static images", and of JPLOGO: "The way the black border is handled in
   this section is excellent! Please use this method when black boarders are needed."

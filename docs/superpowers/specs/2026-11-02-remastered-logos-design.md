@@ -20,7 +20,7 @@ The three picture parts of Second Reality. They are short and artwork-heavy, so 
   (`JPLOGO/ICEKNGDM.UP`, cropped to 184 columns) drops in from the top, hits the floor and wobbles
   like jelly: it squashes and bulges, springs up, stretches thin, and settles. 785 ticks.
 - **ENDLOGO** is the end picture. The Future Crew logo (`END/PIC.UH`) fades in out of white,
-  holds until a music cue, then fades to black. 608 ticks. Since ruling R7-E1 (review round 7)
+  holds until a music cue, then fades to black. 608 ticks. Since ruling EL-N1 (2026-11-28)
   the smooth style draws the logo's two hex nuts as ray-marched 3D geometry under the picture's
   fades (§4.4.1); classic draws the picture.
 
@@ -290,7 +290,7 @@ All three originals are 320×400 screens at 4:3, so a row is 0.6 units and the s
   style:
   - **Classic is anchored at the bottom** (ruling JL2): the output's bottom edge is row 400,
     the floor. 9:16 shows rows −311 to 400.
-  - **Smooth centres the settled picture** (review round 3, 2026-11-19: "In 9:16 the image end
+  - **Smooth centres the settled picture** (2026-11-19: "In 9:16 the image end
     up at the bottom of the screen. Would be nice if it ended up centered"): the picture at
     rest, rows 0–400, is as far from the top edge as from the bottom. 9:16 shows rows −155.6
     to 555.6, so the floor is mid-frame, 155.6 rows above the bottom edge, with stage below
@@ -344,22 +344,23 @@ All three originals are 320×400 screens at 4:3, so a row is 0.6 units and the s
   fade-out `c = 63 − (T − 543)` for 543 ≤ T ≤ 606 (entries `p·c/64`, truncated); black after.
 - **Smooth:** fade-in `c = clamp(t − 47, 0, 128)`. Fade-out `c = clamp(64 − (t − 542), 0, 64)`,
   `pal = p·c/64`: it starts from the held picture at 542 (classic's first step already drops 63 to
-  62) and reaches black at 606 (ruling EL3). Since ruling R7-E1 this fade is applied to the nuts
+  62) and reaches black at 606 (ruling EL3). Since ruling EL-N1 this fade is applied to the nuts
   (§4.4.1), not to the picture: smooth ENDLOGO no longer draws the picture.
 
-#### 4.4.1 The 3D nuts: smooth's ENDLOGO (review round 4; the default since ruling R7-E1)
+#### 4.4.1 The 3D nuts: smooth's ENDLOGO (built 2026-11-20; the default since ruling EL-N1)
 
 Smooth ENDLOGO draws its two hex nuts as geometry instead of the picture (`nuts.rs`,
-`nuts_pass.rs`, `nuts.wgsl`). Review round 4 built them behind `--experiment endlogo-3d`
-(ruling R4-E1); rounds 5 and 6 refined them (R5-E1, R6-E1); the reviewer approved them on
-2026-11-28 ("Looks good! Let's use the new 3d nut scene."), and ruling R7-E1 made them smooth's
-ENDLOGO and retired the switch. `Logo::endlogo(Style::Smooth)` builds only the nuts' pass (no
+`nuts_pass.rs`, `nuts.wgsl`). They were built on 2026-11-20 behind `--experiment endlogo-3d`
+and refined on 2026-11-26 (the fillets, the letters' highlights) and 2026-11-27 (the moving
+camera, the rough surface, the stability below); the reviewer approved them on 2026-11-28
+("Looks good! Let's use the new 3d nut scene."), and ruling EL-N1 made them smooth's ENDLOGO and
+retired the switch. `Logo::endlogo(Style::Smooth)` builds only the nuts' pass (no
 picture, no timeline, no enhancer); classic builds only the picture pass and is the picture
 byte for byte, as before. ENDLOGO has no replacement-art slot.
 
 - **Scene.** Two identical chamfered hex nuts (apothem 1, height 0.718, end-face radius 0.953,
   30° chamfer both ends) at the pose fitted to the painting (focal 683.7 screen units; refitted
-  in review round 5 to the chamfer arcs painted on the E W face, ruling R5-E1); the FUTURE nut
+  on 2026-11-26 to the chamfer arcs painted on the E W face); the FUTURE nut
   is scaled about the camera by 0.8928 (same projection) so it rests on the CREW nut. Edges
   rounded as sharply as painted: every blend's band at most one picture pixel on the CREW nut
   (0.005–0.0097 apothems). A 60° internal thread of pitch 0.12, root radius 0.58, under a 45°
@@ -369,11 +370,12 @@ byte for byte, as before. ENDLOGO has no replacement-art slot.
   outline that straddle its joints (the U's stems on its bowl, the R's bars and leg on its
   bowl, the W's crossing strokes), so the union's distance bound `min(dᵢ)` stays near the true
   depth inside the letter (at least half of it past two fillets) and the floor's fillet and the
-  soft shadow see no joints (review round 4's fixes).
+  soft shadow see no joints.
 - **Camera and framing.** A pinhole through screen units: for the fitted camera, the ray
   through `(x, y)` (units of §4.1's ENDLOGO transform) is `((x − 160)/f, (120 − y)/f, −1)`,
-  so every shape frames the scene by the picture's fit-inside rule. Review round 6 (ruling
-  R6-E1): the camera moves, a pure function of the tick (`nuts::Camera::at`).
+  so every shape frames the scene by the picture's fit-inside rule. Since 2026-11-27 the camera
+  moves, a pure function of the tick (`nuts::Camera::at`), at the reviewer's request for "some
+  subtle animation moving the camera", to make it obvious that this is a real-time render.
   - It orbits the point between the nuts' centres. Azimuth is −7°·`sin(π (t − 358) / 900)`;
     elevation is 1.2°·`sin(π (t − 358) / 1400)`.
   - The push-in and the aim follow the two angles, solved so that the outline's left and right
@@ -381,23 +383,30 @@ byte for byte, as before. ENDLOGO has no replacement-art slot.
     the 16:9 width, and the camera closes in by 11 % over the part.
   - It passes through the fitted pose at tick 358.
   - Both nuts stay in every frame shape, never overhanging the cropped 9:16 and 1:1 frames
-    more than the fit does.
+    more than the fit does (the framing rule crops those to the painted width, screen units 12
+    to 306, and the fitted nuts already reach 11.9 and 307.9). A wider orbit would need more
+    push-in to keep the portrait frame.
+  - The eye moves 0.0018–0.0036 apothems a tick and never stops between the white and the
+    black; azimuth runs from −0.95·7° at tick 0 to +0.76·7° at 607.
 - **Light.** A key light from the right, a little in front and low (`nuts::KEY`), fixed in
-  the world. Its ±15° sweep over the hold went in review round 6, when the camera started to
-  move. A blue fill from the upper left; a studio reflection.
+  the world. Its ±15° sweep over the hold went on 2026-11-27, when the camera started to
+  move: one motion is subtler than two, and a still light on a moving object shades as a real
+  one does. A blue fill from the upper left; a studio reflection.
   Soft shadows (closest-approach penumbra, a plain bore in the shadow scene; inside the bore an
   analytic tube visibility) and five-tap ambient occlusion. The letters' floors are dark
-  violet-grey metal with faint brushed lines along the strokes (round 5). They reflect the
-  studio's lamps (`nuts::LAMPS`, round 5), each placed where one face's
+  violet-grey metal with faint brushed lines along the strokes. They reflect the
+  studio's lamps (`nuts::LAMPS`), each placed where one face's
   floor reflects it at a glow the painting has (the E's top bar, the W's right inner stroke,
   the T bar's left end, the U's right stem, the R's leg on C R, a sheen on F U), its lobe
-  widened by the reflection's sweep across the pixel. Since round 6 the lamps stand still in
-  the world, 0.2 apothems off their streaks, each lighting only its own face's letters. The
+  widened by the reflection's sweep across the pixel. The lamps stand still in
+  the world, 0.2 apothems off their streaks, each lighting only its own face's letters (lamps at infinity,
+  placed for the fitted camera, would let the streaks glide 0.8 to 1.0 apothems and leave every
+  letter as the camera moves; a lamp farther out lets its streak leave its letter). The
   lobe is measured as the eye sees the lamp's mirror image in the floor, so the streaks glide
   0.05–0.10 apothems over their letters as the camera moves. The letters' walls are the
   body's satin: a light rim where lit, a dark line where not.
-- **Surface** (review round 6, ruling R6-E1, task "texture"). The bodies are rough cast steel,
-  as the painting's speckle reads. A micro-relief fixed in each nut's own frame (`relief` in
+- **Surface** (2026-11-27, at the reviewer's note "the nuts are very smooth. I think some rough
+  texture could help"). The bodies are rough cast steel, as the painting's speckle reads. A micro-relief fixed in each nut's own frame (`relief` in
   `nuts.wgsl`):
   - Four octaves of value noise, wavelengths 0.0035–0.028 apothems, each turned against the
     last. They tilt the shading normal and shade the tone a little.
@@ -410,10 +419,12 @@ byte for byte, as before. ENDLOGO has no replacement-art slot.
   periodic), one filtered fetch an octave. Band-limited: an octave fades out between four and
   two pixel footprints a wavelength, its slopes going into the highlight's roughness (Toksvig);
   the satin's base lobe is sharpened by the grain's whole slope variance, so a face keeps its
-  tone at every size. The letters' floors carry round 4's marbling again, fixed to the letters,
+  tone at every size. The letters' floors carry the first version's marbling again (asked for: "a little bit of the
+  texture in the letters"), fixed to the letters,
   soft-edged, a quarter of its strength, its mean taken out (`marble`), faded out where a vein
   nears a pixel's footprint.
-- **Passes.** All every frame since round 6; only the buffers are made once per output size.
+- **Passes.** All every frame (the camera moves, so the geometry is found anew each frame); only
+  the buffers are made once per output size.
   1. The geometry buffer (`Rgba32Float`: octahedral normal, occlusion, nut·64 + material·16 +
      distance). Each ray is marched only within the nuts' prisms, found exactly.
   2. `cs_edges` lists the pixels whose 3×3 neighbourhood shows a silhouette, material, depth
@@ -425,12 +436,54 @@ byte for byte, as before. ENDLOGO has no replacement-art slot.
      countersink's lip (its `R_BORE` rounding) is narrower than a pixel, its polished
      reflection fades out (`lip_keep`, between a quarter and half the rounding's radius a
      footprint), as the crests' does where their normal turns within the pixel: five samples
-     caught the lip's thin reflection in one frame and missed it in the next (review round 6,
-     task "fix").
+     caught the lip's thin reflection in one frame and missed it in the next.
   5. `fs_shade` lights the rest.
 
-  The frame takes 7.85–7.98 ms at 3840×2160 and 5.8–6.0 ms at 2160×3840 (RTX 3090 through
-  Dozen; the surface texture adds 0.05–0.2 ms).
+  Each ray is marched only inside the two nuts' prisms, from the prism's surface (so a flat face
+  is hit at once), over-relaxed (ω 1.4) away from the bores and the contact; a letter far from
+  the point is skipped by its cell box; the normal comes from the hit nut alone; the soft shadow
+  is five samples on the own nut, followed out of an engraving in the face's plane, and marched
+  against the other nut only within its widened prism. Without these, marching every frame
+  took 25.8 ms at 4K. A pixel eases from its centre's colour to the samples' mean from a depth
+  step of 0.9 of the threshold or a normal turn of 22°; a silhouette, the other nut or another
+  material counts in full only when one of the pixel's own samples meets it, so pixels beside a
+  crease do not switch between the two from frame to frame. The edge list's binding limit
+  (128 MiB) is why supersampled references above about 26 M pixels cannot be rendered.
+
+  **Budget.** The frame should stay within 8 ms at 3840×2160, so 120 fps holds with room for the
+  rest of the frame. It takes 7.85–8.0 ms at 3840×2160 and 5.8–6.0 ms at 2160×3840 (RTX 3090
+  through Dozen; `frame_time_at_4k`, ignored by default), at that edge, so new shading must pay
+  for itself: the surface's noise is a 64³ texture made once on the CPU (1 MB, no asset) because
+  hashing it in the shader cost 0.39 ms, and `letters` and `floor_tone` keep one call site each
+  (with two, register pressure cost 0.3 ms).
+- **Stability** (2026-11-27). A moving camera makes any detail narrower than a pixel twinkle,
+  caught by a sample in one frame and missed in the next. The measures, each found by switching
+  shading terms off in turn and counting "bounces" (a change of 10/255 or more that the next
+  significant change reverses) over one second at 120 fps:
+  - **The thread's reflection.** The thread's profile has sharp corners, and a normal from finite
+    differences rounds each by about a pixel, drawing a glint along every crest where it turns
+    through the bore's way out to the sky. On the thread (not the countersink) the reflection
+    takes the profile's analytic normal, its corners rounded `THREAD_ROUND` = 5 pixel footprints
+    wide along the axis (at most `THREAD_ROUND_MAX` = 0.012 apothems), keeps the energy the
+    one-pixel rounding gave it, and sees the sky through a softened way out
+    (`bore_light_soft`): a crest's glint is a soft band a few pixels wide at about its old mean.
+    The sharp profile alone was calmer but at 640×480 lost 13–14 levels of the bores' tone
+    against the painting.
+  - **The letters' top fillet.** The fillet from a face down into a letter's wall is body down
+    to 0.002 apothems and letter below; shaded as satin, the body's part was a dark line past
+    the key's terminator, moving a third of a pixel a frame. A body point within 0.01 of a
+    lettered face's plane, within `R_LETTER` of a letter and turned toward a wall now takes the
+    wall's shading by the same weight as the letter's side.
+  - **The lamps** are widened by the pixel's own angle only, not by the normal spread of the
+    whole pixel, which in an edge pixel included the wall samples and lit the floor samples'
+    tails for the frame the wall was inside.
+  - **The countersink's lip** fades its reflection where it is narrower than a pixel
+    (`lip_keep`, pass 4 above).
+
+  Measured at 3840×2160 from tick 330: 21,185 bounces in the whole frame before these, 731
+  after; at 1920×1080 7,936 and 359. What is left is sampling: the thread's bands where the CREW
+  nut's silhouette crosses the FUTURE bore, and in 9:16 one band edge. The `tests/nuts_3d.rs`
+  twinkle tests bound it (below).
 - **Fades.** The shaded colour's display value goes through `fade::art_fade`: white before 47,
   in over 47–175, out over 542–606, black after, as the picture.
 - **Tests.**
@@ -445,7 +498,7 @@ byte for byte, as before. ENDLOGO has no replacement-art slot.
       assumes.
   - `tests/nuts_3d.rs`:
     - goldens `endlogo-{96,300,358,576}-smooth-{320x180, 180x320}` (named
-      `endlogo-3d-*` until ruling R7-E1);
+      `endlogo-3d-*` until ruling EL-N1);
     - rendered silhouette IoU ≥ 0.95 at tick 358;
     - the faces' tones and the letters' highlights against the painting's, per face;
     - whites and blacks; which style draws what (`only_endlogo_smooth_draws_the_nuts`; smooth
@@ -516,7 +569,7 @@ at column x (integer) takes `DOL.C`'s byte: with `a` clamped as `zoom_row` (`min
   - *The look:* the blurred display value keeps `BACKDROP_SATURATION` = 0.7 of its chroma
     (mixed toward its Rec. 709 luma) and is scaled to `BACKDROP_GAIN` = 0.2 of its display
     brightness, then decoded. The painting's grey sky gives a dark grey field (about 25–45/255),
-    with the hair's warm glow above the jelly in 9:16 (and, since review round 3 centred
+    with the hair's warm glow above the jelly in 9:16 (and, since 2026-11-19 centred
     smooth's frame, the grey of the painting's lower half below it). Chosen by eye at
     3840×2160 and 2160×3840.
   - *Test:* in held smooth frames (ticks 175, 300, 635) at 16:9 and 9:16 no full-width row band
@@ -558,7 +611,7 @@ has its own resources, §4.4.1).
 | JPLOGO entry | the 83 integer scrolls | the closed-form fall |
 | JPLOGO jelly | `doit` with the guard, integer rows and even widths | the spring at f/4, real rows and widths, AA silhouette |
 | recomposed rows above JPLOGO's screen | marched by the replay | analytic |
-| ENDLOGO | the picture | the two nuts, ray-marched (§4.4.1, ruling R7-E1) |
+| ENDLOGO | the picture | the two nuts, ray-marched (§4.4.1, ruling EL-N1) |
 
 ### 4.8 Out of scope
 
@@ -579,7 +632,7 @@ has its own resources, §4.4.1).
     painted boxes of §3;
   - the classic DACs, widened as the port's dump `(v·259 + 33) >> 6` and rendered over the
     picture, hash to the port's `.rgb`: BEGLOGO ticks 0, 43, 45, 100, 170; ENDLOGO ticks 48, 96,
-    175, 543, 576, 605 (hashes in the plan);
+    175, 543, 576, 605 (the hashes are pinned in `fade.rs`'s tests);
   - the spring's first entries and the extremes of §3.3; the 83 scrolls; the widths 164–224;
   - the classic JPLOGO row table, rasterised to 320×400 indices for rows 0–399 with the entry's
     offset, hashes to the port's `.idx` at ticks 0, 1, 40, 84, 85, 100, 150, 235, 300, 378, 435,
@@ -594,7 +647,7 @@ has its own resources, §4.4.1).
 - **Music** (`srr-music`): the anchor tables of §3.1–§3.3, the ENDLOGO `musplus` facts, the
   JPLOGO gate facts, and JPLOGO's ring overflow.
 - **Golden images** at 320×180 and 180×320, both styles: BEGLOGO 20, 100, 171; JPLOGO 40, 100,
-  235, 300, 635; ENDLOGO 96, 300, 576: 44 PNGs. Since ruling R7-E1 the smooth ENDLOGO ones are
+  235, 300, 635; ENDLOGO 96, 300, 576: 44 PNGs. Since ruling EL-N1 the smooth ENDLOGO ones are
   the nuts' (`tests/nuts_3d.rs`, with 358 too); the pass draws ENDLOGO's in classic only.
   Golden-free:
   - classic at 1600×1200 (5 × 3 output pixels per original pixel): every cell centre equals the
@@ -638,10 +691,10 @@ has its own resources, §4.4.1).
   chain (11 ticks later). Cost if wrong: the jelly lands 11 ticks earlier relative to the music
   than in the port's block 3.
 - **JL2 — JPLOGO is floor-anchored**, `fit_inside(240, 240)`; 9:16 shows 311 rows above the screen.
-  Cost: look only. **Classic only since review round 3** (2026-11-19): smooth centres the
+  Cost: look only. **Classic only since 2026-11-19** (2026-11-19): smooth centres the
   settled picture in a portrait frame (§4.1).
 - **JL3 — the entry is scaled to the output height** in 9:16 (k = H_rows/400 ≈ 1.78), so the fall
-  is faster there. Cost: look only. Since review round 3 the scale is the rows from the top
+  is faster there. Cost: look only. Since 2026-11-19 the scale is the rows from the top
   edge to the floor over 400: still 1.78 for classic, 1.39 for smooth's centred frame.
 - **JL4 — classic marches rows above the screen** with the same replay and guard. Cost: none in
   4:3/16:9.
@@ -660,4 +713,12 @@ has its own resources, §4.4.1).
   frame's own composition, not a crop of it. Cost: look only.
 - **SR1 — smooth's de-ringed Catmull-Rom** (clamp to the 2×2 nearest taps). Cost: slightly softer
   edges than plain Catmull-Rom.
+- **EL-N1 — smooth ENDLOGO is the 3D nuts** (2026-11-28, the reviewer's "Looks good! Let's use
+  the new 3d nut scene."; §4.4.1). Smooth ENDLOGO draws the ray-marched nuts under the picture's
+  fades and builds no picture, timeline or decode; classic ENDLOGO stays the original picture,
+  byte for byte; BEGLOGO and JPLOGO are untouched in both styles. `endlogo-3d` was the last
+  experiment, so `--experiment` went with it (foundation spec §3), and ENDLOGO's replacement-art
+  slot went too (nothing read it, and no `endlogo.png` ever shipped). The credit still `cred-19`
+  shows the nuts at tick 358, the painting's pose. Cost if wrong: a 4K frame costs about 8 ms
+  where the picture cost almost nothing.
 - **sha2** stays a dev-dependency (TC3).

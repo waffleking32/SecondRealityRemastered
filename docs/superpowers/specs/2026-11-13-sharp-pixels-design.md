@@ -1,8 +1,8 @@
 # Second Reality Remastered: sharp pixels ("C+")
 
 Date: 2026-11-13. Status: look decided by the reviewer (2026-11-13), design by the designer, revised
-after review (§11), awaiting plan execution. Supersedes the algorithm of
-`docs/superpowers/specs/2026-11-09-picture-enhancer-design.md` (§8 lists exactly what). Touches the
+after review (§11), built 2026-11-13. Supersedes the algorithm of the picture enhancer of
+2026-11-09 (§8 says what it was and what of it stands). Touches the
 smooth style only; every classic code path, its byte-identity tests and its goldens stay as they
 are.
 
@@ -222,7 +222,8 @@ pictures are premultiplied cut-outs (`MaskRule::Green`, `cutout: true`): rgb is 
 the mask, so a mixed edge pixel is `(coverage × colour, coverage)` and CRED's
 `lin = c.rgb·cov + lin·(1 − c.a·cov)` composites it correctly over the backdrop with no halo.
 MNTSCRL's leaves and PAM's frames are coverage textures (`cutout: false`): colour and α are
-interpolated separately, as today, and their composites (ruling A2, A3) are unchanged.
+interpolated separately, as today, and their composites (§8: cut-out or coverage, PAM's
+composite) are unchanged.
 
 ### 2.6 Replacement art
 
@@ -231,9 +232,11 @@ interpolated separately, as today, and their composites (ruling A2, A3) are unch
 as it is today, with the `lod` its consumer already computes from `Enhanced::scale()`. Nothing
 else about the art slot changes (§5).
 
-**Update (review round 4).** The slot is no longer empty: `hillback-leaves` and `hillback-sky`
-ship (ruling R4-A2 in `rulings/2026-11-20-review-round4.md`; round 4's `sword`, R4-A1, was
-removed in review round 5, R5-R1, so RAYSCRL's strip is sharp pixels again). Their
+**Update (2026-11-20).** The slot is no longer empty: MNTSCRL's `hillback-leaves` and
+`hillback-sky` ship (MNTSCRL spec §4.6; every shipped file and its recipe is in
+`assets/art/README.md`). A `sword` file for RAYSCRL shipped from 2026-11-20 to 2026-11-26 and was
+removed at the reviewer's request for sharp square pixels, so RAYSCRL's strip is sharp pixels
+again (RAYSCRL spec §4.7). Their
 consumers pass `picture_pixels` the level in the art's own texels (the footprint times
 `picture_art_scale`), so art is filtered at its true level rather than at level 0.
 
@@ -301,8 +304,7 @@ touch nine crates for no behaviour (ruling SP9).
 - `srr_picture::tuning`, `Tuning`, `Enhancer::with_tuning`.
 - `Enhanced`'s scratch (`Scratch`, `S`, `E`), `edge_texture`, `deband_texture`, and the `scale`
   argument of `Enhanced::new`.
-- In `tests/enhancer.rs`, every test of `E`, `S`, de-banding, the xBR fill and tuning (the plan
-  lists them by name); the tests of masks, mips, palettes, purity of two runs and the run budget
+- In `tests/enhancer.rs`, every test of `E`, `S`, de-banding, the xBR fill and tuning; the tests of masks, mips, palettes, purity of two runs and the run budget
   stay, on the decode.
 - `tools/picture-review`'s `--tuning` and its `edge` dump (§4.12).
 
@@ -380,7 +382,7 @@ and passes `fw` and `lod` to its four `jelly_sample(p + rgss[i], fw, lod)` calls
 footprint wide therefore tile the pixel exactly on an axis-aligned edge, and the strip's edges are
 near axis-aligned (rows are horizontal, columns bend only with the jelly's width): the four
 together are the one-pixel box, a ramp of 1.0 pixel. Half the footprint would give a 1.25-pixel
-trapezoid and the whole footprint about 1.6. The tie-break is the 4K look (plan Task 2 Step 5):
+trapezoid and the whole footprint about 1.6. The tie-break is the 4K look:
 if a strongly slanted column edge shows steps at 0.25, 0.5 is the fallback, recorded as a ruling.
 
 **The strip's left edge.** A sharp box at `col < fw.x / 2` would reach whole-picture column 69,
@@ -396,7 +398,7 @@ troll_sampler, · / size, fw, lod, size)` with `fw = vec2(u.troll_view.x, u.trol
 clamped sample sits on a pixel centre in x (§2.4 rule 4). The art flash branch (`u.misc.w`) is
 unchanged. `pass.rs`: `SCALE` 4 → 1.
 
-> Amended in review round 3 (2026-11-19): TC6's clamped column is gone. Smooth draws the painting
+> Amended 2026-11-19, at the reviewer's note "Leave the black border on the image": TC6's clamped column is gone. Smooth draws the painting
 > whole, its edge by `picture_cover`, on its stage (TECHNO's spec §4.6); PANICEND's band squeezes
 > that frame (its spec §4.3).
 
@@ -431,7 +433,7 @@ unchanged. `pass.rs`: `SCALE` 4 → 1.
   `TechnoPass` and `PanicendPass` side by side, so it only holds when both have switched: with
   TECHNO on the 1× pixels and PANICEND still on mips of the 4× xBR and de-banded troll, band edges
   sit about half a palette step apart. TECHNO and PANICEND therefore switch in one code commit and
-  one goldens commit (plan Task 2).
+  one goldens commit.
 - `pass.rs`: `SCALE` 4 → 1.
 
 ### 4.5 CRED (`credscrl.wgsl:183`)
@@ -447,7 +449,7 @@ size, vec2(u.view.x, u.view.y / ROW_UNITS), u.glyph.z, size)`, `size = (160, 100
 `size = (320, 200)`. The clamp to the painted bounds stays (§2.4 rule 4), and so does the early
 return where the wipe's `mask <= 0`: `picture_pixels` takes no derivatives itself.
 
-> Amended in review round 3 (2026-11-19): the clamp to the painted bounds is gone. Smooth shows
+> Amended 2026-11-19, at the reviewer's note "Leave the black border on the image": the clamp to the painted bounds is gone. Smooth shows
 > the picture whole, with its black border (LNS&ZOOM's spec §4.7).
 
 `lens(r)` is restructured so the refracted position exists for every fragment:
@@ -528,7 +530,7 @@ is untouched, as are the letters.
 
 ### 4.9 The landscape canvas (ALKU, U2A, PAM)
 
-> **Reversed for the landscape (review round 3; the reviewer's note of 2026-11-18, "Landscape
+> **Reversed for the landscape (2026-11-19; the reviewer's note of 2026-11-18, "Landscape
 > background is too blocky.").** The canvas is no longer drawn as sharp pixels:
 > `landscape_canvas_at(pos, lod)` is `picture_sample` (de-ringed Catmull-Rom with mips) at every
 > magnification, for the 1× canvas and the 2× art canvas alike, and the ground keeps its level and
@@ -536,12 +538,13 @@ is untouched, as are the letters.
 > (SP14 is void). PAM's delta samples its background page the same way (`picture_sample`), so
 > `base − b` inside the mask stays a smooth difference. Its frames are filtered too (§4.10's note). The canvas stays 1×:
 > a 2× canvas of the same pixels would filter to the same picture. The text below is the design as
-> it was built; read `picture_pixels` there as `picture_sample` and ignore `fw`/`fwg`. Ruling
-> record: `docs/superpowers/rulings/2026-11-19-review-round3.md`, "ALKU: Landscape background".
+> it was built; read `picture_pixels` there as `picture_sample` and ignore `fw`/`fwg`. The
+> reason: a band texel is 12 × 14.4 px at 4K, and the band's sharp blocks read as a mosaic where
+> the filtered band reads as the painted landscape.
 
 **The canvas becomes 1×**: 640 × 950, sky rows from the star indices one to one, the band the
 palette-decoded panorama, the ground rows the band's rows mirrored (`canvas::ground_source_row`) at
-the per-row gains. It is composed on the GPU by the same one pass as today (ruling A4 stands) and
+the per-row gains. It is composed on the GPU by the same one pass as today (§8) and
 `Enhancer::mips` builds its chain. Every texel of it is an original (or star-field, or gained
 ground) pixel, so the canvas goes through `picture_pixels` with `size = (640, 950)` like any other
 picture. A 2× canvas of doubled pixels with a sampler that reads level 1 was the alternative; it
@@ -635,7 +638,7 @@ fn landscape_smooth(X: f32, Y: f32, lod: f32, centre: f32) -> vec3<f32> {
 
 ### 4.10 PAM frames (`pam.wgsl:90`–`:94`)
 
-> **Reversed for PAM (review round 3; the reviewer's note of 2026-11-19, "Explosion effect is very
+> **Reversed for PAM (2026-11-19; the reviewer's note of 2026-11-19, "Explosion effect is very
 > pixelated.").** `pam_delta(slot, p)` samples its slot and the background page with
 > `picture_sample(·, landscape_linear_clamp, uv, u.lod)` at every tick, key frames and in-betweens
 > alike; the footprint `fw` is gone. There is no block grid, so the grid ghost below is void, and
@@ -652,14 +655,14 @@ let fw = vec2<f32>(px, px / 1.2);
 ```
 
 A layer scaled up by `s` has `1/s` of the footprint. The composite
-`base + Σ w_j · s_j.a · (s_j.rgb − b.rgb)` (ruling A3) is unchanged; frame and background are
+`base + Σ w_j · s_j.a · (s_j.rgb − b.rgb)` (§8) is unchanged; frame and background are
 sampled at the same position with the same footprint, so the difference is exactly zero wherever
 the frame is the background. `pass.rs`: `ENHANCE_SCALE` 4 → 1 (the two slots and the background);
 a slot's re-run every 4 ticks is now a 320×200 decode. The `U.lod` comment in `pam.wgsl` ("in the
 4× pictures' levels") and `pam_delta`'s doc comment change with the code, in the same commit.
 
-Two looks change character and are judged on a 4K frame before the goldens are blessed (plan
-Task 3 Step 12), then by the reviewer (§6.5):
+Two looks change character and are judged on a 4K frame before the goldens are blessed, then by
+the reviewer (§6.5):
 
 - **The ghost.** `docs/superpowers/rulings/2026-11-02-pam.md` records a faint landscape ghost
   inside the cloud on in-betweens. The result is `base(p) + s.a·(s(p′) − b(p′))`, the base on the
@@ -676,7 +679,7 @@ Task 3 Step 12), then by the reviewer (§6.5):
 
 Classic, in every effect. Fonts and glyph passes. The JL-M2 and CR-M1 backdrops (blurred on
 purpose). PANICEND's box average in y. MNTSCRL's letters and surface pass. RAYSCRL's and GLENZ's
-classic-only pictures. (RAYSCRL's strip, the sword, adopted `picture_pixels` later, in review round 3: RAYSCRL spec
+classic-only pictures. (RAYSCRL's strip, the sword, adopted `picture_pixels` later, on 2026-11-19: RAYSCRL spec
 §4.7.)
 
 ### 4.12 `tools/picture-review`
@@ -698,7 +701,9 @@ Unchanged in behaviour and not extended:
 - An effect with art present makes the same texture it makes today, computes the same `lod` from
   its `scale()`, applies the same art fade or flash, and `picture_pixels` returns `picture_sample`
   for it (§2.6). `hoi` art makes the same 2× canvas (§4.9).
-- MNTSCRL and PAM still have no slot (PE3).
+- MNTSCRL and PAM still have no slot: their palettes change every tick, and the enhancer's design
+  gave them none. (MNTSCRL has had one since 2026-11-20, §2.6; PAM's landscape draws the `hoi`
+  files since 2026-11-28, `assets/art/README.md`.)
 - `assets/art/README.md` changes one sentence: without a file a picture is "drawn from its original
   pixels" rather than "through the enhancer".
 
@@ -765,8 +770,8 @@ square and not integer where the picture's are not) asserting, for every interio
 the picture's area, the palette colour of the source pixel within 2/255, and that at least 10 % of
 the area was interior. The expected colour is the CPU's (the picture's index through the palette
 the smooth frame is drawn with); classic's frame stands in only where classic provably shows the
-same palette at that tick. The test is written first and fails on the enhancer's output. Details
-per effect are in the plan.
+same palette at that tick. The test is written first and fails on the enhancer's output. The
+interior tests are in each effect's golden test file.
 
 **Motion, on the real path.** The sampler's motion tests (§6.1) are synthetic. One landscape probe
 pins the no-shimmer claim for the stars through `landscape_smooth` itself: a patch of the star
@@ -779,7 +784,7 @@ below the edge, far from the centre column, asserts the sheared footprint of §4
 pixels are their block's colour and a column edge is mixed over more than one pixel of the row,
 not hard.
 
-*(2026-11-19, review round 3: the landscape is filtered and its stars are procedural points. The
+*(2026-11-19: the landscape is filtered and its stars are procedural points. The
 star probe now pans one of those points by ⅛ px steps at 1:1 and at 4K and holds its light within
 1 %; the sheared-footprint row is removed with the footprint.)*
 
@@ -830,32 +835,44 @@ Looks left to the reviewer's judgement (the rulings file lists them under that h
 
 ## 8. Superseded
 
-In `docs/superpowers/specs/2026-11-09-picture-enhancer-design.md`:
+The picture enhancer (designed and built 2026-11-09; its documents are no longer kept) put every
+smooth picture through a hybrid on the GPU: per pixel, a large colour jump was an edge and was
+upscaled by an xBR level-2 rule (rewritten from Hyllian's algorithm), a small jump between
+neighbouring palette steps was shading and was de-banded (a bilateral filter gated on the count of
+distinct colours in a 5×5 window) before a Catmull-Rom upscale, the two blended by a per-pixel edge
+measure, at 4× the picture's size. The reviewer chose sharp pixels instead (§1). Gone with it: the
+edge measure, both passes, the de-banding, the xBR fill, its tuning constants
+(`srr_picture::tuning`, `Enhancer::with_tuning`) and their tests; `Enhanced`'s scratch textures
+and the `scale` argument of `new` (§3).
 
-- §1's hybrid and §1.1's "Hybrid, not uniform" and "Our own WGSL" (xBR): superseded by §1 here.
-  "Runtime GPU", "Replacement art is embedded" and "Classic untouched" stand.
-- §2: the output is the picture at scale 1 (`scale` only describes art).
-- §3.1–§3.5 (distance, both passes, masks in the distance, tuning): superseded by §3.1 here.
-  §3.4's composites and §3.6 (re-running) stand.
-- §4.1's API: amended by §3.2 here. §4.2–§4.7: "`picture_sample`" reads "`picture_pixels`", and
-  §4.5's `scale` = 2 reads 1.
-- §5 (art): stands whole.
-- §7.1 (the algorithm's tests): superseded by §6.1–§6.2 here. §7.3's re-bless rule: by §7 here.
-- §9 A10 (de-banding gate): superseded. A4: stands, the canvas is 1× (2× only for art). A7: the
-  tool is repurposed (§4.12). A9: `edge_texture`, `deband_texture` and `new`'s `scale` are gone.
-  A1, A2, A3, A5, A6, A8 stand.
+What stands of its design, and is relied on here and in the code:
 
-In `docs/superpowers/rulings/2026-11-09-picture-enhancer.md`:
-
-- PE2 (distance space): superseded, there is no distance. PE1, PE3 stand.
-- "stair test ideal crossings", "production tuning stays constants; `Enhancer::with_tuning`",
-  "tuning frozen" and the "Frozen tuning" section: superseded (deleted code).
-- "the AK-M2 ground blur floor now counts 2× levels": superseded for the 1× canvas, which counts
-  1× levels again; it still describes the art canvas.
-- "the plan double-counted the canvas scale": moot, `canvas_lod` is now in 1× levels.
-- "Looks left to the reviewer's judgement" (crisp stars, harder stipple): closed; they are the
-  original pixels.
-- The performance table stands as history; the run is now cheaper.
+- **One shared GPU path, smooth only.** `crates/srr-picture` decodes an index picture through a
+  palette on the GPU into a linear-light `Rgba16Float` texture with a full mip chain, and runs
+  again whenever the palette changes (MNTSCRL and PAM change theirs every tick). Classic keeps its
+  own index textures, palettes and samplers.
+- **Fractional palettes.** `Palette` is 256 × `[f32; 4]` in 6-bit units, so MNTSCRL's smooth palette
+  with fractional entries fits; `[[u8; 3]; 256]` palettes convert losslessly.
+- **Cut-out or coverage** (`Input::cutout`). `true` (CRED) premultiplies the colour by the mask;
+  `false` (MNTSCRL's leaves, PAM's frames) keeps the colour everywhere and uses α as coverage,
+  because MNTSCRL draws sky colour under the letters and uses α only to hide them, so
+  premultiplying would blacken the sky.
+- **PAM's composite.** PAM blends two frames a tick (k and k + 1, each scaled about the centre)
+  over its background page B as `base + Σ w_j · s_j.a · (s_j.rgb − b.rgb)`.
+- **The landscape canvas** is composed on the GPU in one pass; `canvas.rs` keeps the star hash,
+  the histogram, `ground_source_row` and the gains.
+- **MNTSCRL's classic** keeps its own shader functions; only smooth's picture binding is the
+  decoded texture. **JPLOGO** decodes the whole 320×400 picture; the shader maps strip column
+  `c < 184` to picture x `70 + c` and draws the strip's border itself.
+- **Levels of detail** are counted in the texture's own levels,
+  `log2(scale × source texels per output pixel)`, floored at 0.
+- **Replacement art** is embedded at build time (`build.rs`, `include_bytes!` from
+  `assets/art/`), never read from disk at run time, so the executable stays self-contained; a file
+  is the whole picture at a whole multiple, validated by `cargo test -p srr-picture`
+  (`assets/art/README.md`). Art has no palette, so it fades as `mix(k, sample, t)` in linear
+  light (`logos::fade::art_fade`): white k = 1, t = 0; fading in k = 1, t = c/128; held t = 1;
+  fading out k = 0, t = c/64; black k = 0, t = 0. That is exact for the DAC fade of any colour.
+- `tools/picture-review` stays, repurposed (§4.12).
 
 Per-effect rulings that stand and are relied on here: SR1 (the de-ringed Catmull-Rom, now the
 filtered path only), AK-M2 (ground), AK-S1 (prefer analytic to `fwidth`), MS-M3, JL5, JL-M2, CR-M1,
@@ -921,7 +938,7 @@ reason.
   `landscape_view` passing `centre = 160 + o`): the x gradient per output pixel is
   `px·rho·(1, −(X − centre)·rho/72)`, 2.4 times `px·rho` at 160 columns from the centre. §4.9 now
   passes `fwg`; the sentence "ignores the ground's small shear" is gone; a ground probe is added
-  (§6.3, plan Task 3 Step 7). One refinement of the review's wording: `fwg` reduces to `fw` at the
+  (§6.3). One refinement of the review's wording: `fwg` reduces to `fw` at the
   band's edge only on the centre column. Off it the footprint steps there, which is right (the
   column edges kink at the edge), so the join test compares near the centre column only.
 - **TECHNO then PANICEND could not each end green: accepted.**
@@ -929,12 +946,12 @@ reason.
   allows 0.5 % of pixels to differ by more than 3/255; between the two switches one draws the 1×
   pixels and the other mips of the 4× de-banded troll. Not run (no cargo in this revision), but
   the mechanism is concrete, and joining the two costs nothing. They are one code commit and one
-  goldens commit (§4.4, §7, SP15, plan Task 2).
+  goldens commit (§4.4, §7, SP15).
 
 ### Advice taken
 
 - **PANICEND's base level is unclamped** (`pass.rs:122`–`:128`): §4.4's "lod rises through 0..1"
-  was wrong and is corrected; the plan says to keep it unclamped. `timeline::mix` reaches 1 at
+  was wrong and is corrected: it stays unclamped. `timeline::mix` reaches 1 at
   `R/H = 4`, checked.
 - **Lens and jelly hand-over level: taken, with one change.** The review's inline
   `max(lod, log2(max(fw.x, fw.y)))` would also raise the level of replacement art, whose `lod` is
@@ -948,11 +965,11 @@ reason.
 - **`jelly_coord` finite everywhere, and the strip's left edge**: `max(a + 1.0, 1e-3)` and, for
   the same reason, `max(y2 − y1, 1e-3)`; the sample position is clamped to half a footprint from
   the strip's left edge so column 69 is never read (§4.2).
-- **`lens_at` without an early return**, the footprint of the face-space value: §4.6 and the plan
-  say so explicitly. Today's `lens` does return early on `cover <= 0` (`lnszoom.wgsl:113`), so
+- **`lens_at` without an early return**, the footprint of the face-space value: §4.6 says so
+  explicitly. Today's `lens` does return early on `cover <= 0` (`lnszoom.wgsl:113`), so
   this needed saying.
 - **PAM's ghost and the squared mask ramp**: §4.10, a look step before the bless, the fallback and
-  the stale comments in the Task 3 commit.
+  the stale comments in the same commit as the code.
 - **The scalar hand-over** is ruling SP12. **LOGOS, TECHNO and PANICEND take `lod` from the row
   axis**: a comment in each, not a `max` (§4): the `max` would change no value.
 - **Tests**: the landscape motion probe (§6.3); the join test at `Y = 150 ± 0.01` near the centre
@@ -962,7 +979,7 @@ reason.
 - **`gains[0]` is 1**: already pinned by `canvas.rs`'s `the_ground_gains_start_at_one`
   (`:219`); the canvas test relies on it and says so.
 - **The two grep exceptions** (`docs/` and `assets/art/README.md`'s `xbrz-cli`) go into the
-  rulings file (plan Task 4).
+  rulings file (`rulings/2026-11-13-sharp-pixels.md`).
 
 ### Advice noted, nothing changed
 

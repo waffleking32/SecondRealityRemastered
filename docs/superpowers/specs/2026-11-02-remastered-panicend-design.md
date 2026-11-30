@@ -44,7 +44,7 @@ The foundation's binding decisions apply unchanged:
   452 ticks (6.449 s). It ends on the tick before MNTSCRL's first frame.
 - **Smooth is a CRT switch-off over the whole output** (ruling PE4). The whole screen TECHNO
   leaves at rest collapses toward the centre, across the full width: the painting on its stage
-  (TECHNO's spec §4.6; review round 3, 2026-11-19). Above and below the band is black. Smooth
+  (TECHNO's spec §4.6; 2026-11-19). Above and below the band is black. Smooth
   adds an analytic CRT glow around the band, the line and the dot (ruling PE5).
 - **Classic is the port's frame**, placed exactly where TECHNO's troll sits. Outside it,
   clamp-to-edge applies: classic keeps the original artwork's own margins (TC6).
@@ -219,7 +219,7 @@ times are in ticks.
 - **The squeeze.** An output point at troll row `y` lies in the band when `|y − c(t)| ≤ H(t)`.
   It shows source row `200 + (y − c(t))·R/H(t)`: the whole TECHNO rest frame compressed into
   the band. That frame is the painting, columns 44–276 and rows 0–399, on its stage (TECHNO's
-  spec §4.6; review round 3):
+  spec §4.6; 2026-11-19):
   - inside the painting's columns and rows, the painting;
   - left and right of its columns, and in 9:16 above and below its rows, the stage
     (`picture_stage` at the source position, with TECHNO's box and frame);
@@ -395,7 +395,7 @@ per pixel, at most 16 taps and 8 prefix-sum loads. That is lighter than TECHNO's
     sizing order) is kept as the port draws it.
 - **PE4.** Recomposition.
   - Smooth: the CRT collapse covers the whole output. The band spans the full width: it
-    squeezes TECHNO's whole rest frame, the painting on its stage (review round 3; before, the
+    squeezes TECHNO's whole rest frame, the painting on its stage (2026-11-19; before, the
     painted-edge extension of TC4 and TC6). The line runs from the output edges in to x 160.5.
   - Classic: the port's frame at TECHNO's troll placement, with clamp-to-edge and its own black
     margins.

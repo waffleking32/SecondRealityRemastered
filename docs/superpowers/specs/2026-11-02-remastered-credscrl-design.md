@@ -497,7 +497,7 @@ Dozen some entries, such as 6-bit 32 and 53, land 1/255 low).
 - **The pictures' own black** (ruling CR-M1a): pure-black texels 4-connected to a picture's edge
   are the screen's background (the BL3 rule), so smooth shows the backdrop there; black inside
   the artwork stays.
-- **The stills** (review round 4, ruling R4-C1): smooth draws each screen's picture from
+- **The stills** (2026-11-20, ruling CR-S1): smooth draws each screen's picture from
   `assets/art/cred-NN.png`, a 1280 × 800 still of the remaster at the moment the original
   picture shows (`tools/cred-stills`; the table and masks are in `assets/art/README.md`), filtered,
   with its alpha as the cut-out (CR-M1a's background where the still is transparent). With art
@@ -575,8 +575,7 @@ does steps 2–3 with ALKU's AK6 method:
    - c = the value's display weight (CRED v/9, ENDSCRL v/3);
    - CRED rows 0–29, ENDSCRL rows 0–20;
    - c is 0 outside the glyph.
-2. **Outline** (round 3, ruling R3-T1 of `docs/superpowers/rulings/2026-11-19-review-round3.md`,
-   superseding the Catmull-Rom upsampling cut at 0.5): the pixels of c ≥ 0.4 (CRED v ≥ 4,
+2. **Outline** (2026-11-19, ALKU's ruling AK-T1, superseding the Catmull-Rom upsampling cut at 0.5): the pixels of c ≥ 0.4 (CRED v ≥ 4,
    ENDSCRL v ≥ 2) traced to lines and fillets, each line placed by the grey levels along it
    (ALKU spec §4.7.1 step 2). Measured by the crate's tests:
 
@@ -600,7 +599,7 @@ does steps 2–3 with ALKU's AK6 method:
      origin, drawn into an output-size `R16Float` coverage target
      cleared to 0, with blend `Max`;
    - each fragment writes α = clamp(0.5 − d/s, 0, 1), d one bilinear sample of the field and s
-     the units per output pixel from the view (ALKU's AK-S1; round 3 dropped AK-S2's 0.3-unit
+     the units per output pixel from the view (ALKU's AK-S1; AK-T1 dropped AK-S2's 0.3-unit
      disc average with the Catmull-Rom field it smoothed).
    - Instances are static per part, built once in `prepare`. Per draw a uniform carries the
      motion: CRED's rise and screen, ENDSCRL's s, v and H. The CPU picks the instance range: the
@@ -621,7 +620,7 @@ Resources:
   the output size;
 - CRED:
   - an `Rg8Uint` 2D array of the 21 index pictures (160 × 100 × 21; g marks artwork);
-  - smooth only, at most two screens' decoded pictures at a time (ruling R4-C1): the screen on
+  - smooth only, at most two screens' decoded pictures at a time (ruling CR-S1): the screen on
     show and the next, whose art a thread decodes and mips during the current screen and which
     is uploaded as soon as it is ready (about 4.5 ms, once, mid-screen); a draw of any other
     screen (a seek) loads it on the spot. `Cred::prepare` loads screen 0. At k = 8 that is
@@ -800,9 +799,11 @@ Resources:
 - **CR-M1a — a picture's edge-connected black is the screen's own black** (BL3), so smooth shows
   the backdrop there; black inside the artwork stays. Cost if wrong: smooth no longer shows the
   pictures' black letterboxes, and screen 20's text floats over the backdrop.
-- **R4-C1 — the credit pictures are stills of the remaster** (review round 4; ruling file
-  `docs/superpowers/rulings/2026-11-20-review-round4.md`): 21 bundled `cred-NN` stills at
-  k = 8, the backdrop built from the art, two screens resident. Cost if wrong: about 7.4 MB of
+- **CR-S1 — the credit pictures are stills of the remaster** (2026-11-20, the reviewer's
+  request: "Images used here should be hi-res images pulled from the remastered version."): 21 bundled `cred-NN` stills at k = 8, rendered from the remaster's own smooth parts
+  by `tools/cred-stills` (`assets/art/README.md`, "The credit stills"), the backdrop built from
+  the art, two screens resident. The original pictures that were edited or staged (00, 01, 10)
+  take the closest real moment of the remaster, 12 and 18 the full 4:3 frame. Cost if wrong: about 7.4 MB of
   executable, and the stills go stale when a part's smooth look changes (re-run the tool).
 - **CR-M2 — classic rounds the recomposed offsets away from the hold** (§4.2), not the floor of
   the draft, so 9:16's τ 3 stays black. Identical only at 4:3; at 16:9 the rise is whole but
