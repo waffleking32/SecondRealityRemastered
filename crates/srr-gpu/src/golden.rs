@@ -71,16 +71,17 @@ pub fn check_in(dir: &Path, name: &str, w: u32, h: u32, rgba: &[u8], bless: bool
 
 /// Pixels where any channel differs by more than [`CHANNEL_TOLERANCE`].
 pub fn differing_pixels(a: &[u8], b: &[u8]) -> usize {
+    differing_by(a, b, CHANNEL_TOLERANCE)
+}
+
+/// Pixels where any channel (alpha included) differs by more than `step`.
+pub fn differing_by(a: &[u8], b: &[u8], step: u8) -> usize {
     assert_eq!(a.len(), b.len());
     a.as_chunks::<4>()
         .0
         .iter()
         .zip(b.as_chunks::<4>().0)
-        .filter(|(p, q)| {
-            p.iter()
-                .zip(*q)
-                .any(|(x, y)| x.abs_diff(*y) > CHANNEL_TOLERANCE)
-        })
+        .filter(|(p, q)| p.iter().zip(*q).any(|(x, y)| x.abs_diff(*y) > step))
         .count()
 }
 

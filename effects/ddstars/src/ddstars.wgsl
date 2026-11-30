@@ -15,7 +15,7 @@ struct U {
     extent: vec4<f32>,
     // classic's grid: c0, q0, cols, rows.
     grid: vec4<i32>,
-    // member count, tiles A, tiles B, style (0 smooth, 1 classic).
+    // member count, tiles A, tiles B, 0.
     info: vec4<i32>,
     // f, one output pixel in ref units, text A (continuous), text fade.
     misc: vec4<f32>,

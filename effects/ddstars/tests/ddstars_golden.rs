@@ -27,7 +27,7 @@ fn render(gpu: &Gpu, pass: &mut DdstarsPass, tick: f64, style: Style, w: u32, h:
     let state = timeline().at(tick, style);
     let frame = Framing::new(w, h);
     render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
-        pass.draw(gpu, enc, target, &state, &frame, style)
+        pass.draw(gpu, enc, target, &state, &frame)
     })
 }
 
@@ -74,7 +74,7 @@ fn classic_cells_are_the_cpu_frame() {
                 let index = screen[q * 320 + c] as usize;
                 lit += usize::from(index != 0);
                 let (px, py) = (5 * c + 2, 3 * q + 1);
-                let p = &rgba[(py * w as usize + px) * 4..][..3];
+                let p = golden::pixel(&rgba, w, px, py);
                 for k in 0..3 {
                     let want = display6(pal[index][k]);
                     assert!(
@@ -201,7 +201,7 @@ fn smooth_text_rises_out_of_the_slot() {
     let frame = Framing::new(w, h);
     let mut draw = |state: &ddstars::timeline::DdstarsState| {
         render_to_rgba_samples(&gpu, w, h, SAMPLES, |enc, target| {
-            pass.draw(&gpu, enc, target, state, &frame, Style::Smooth)
+            pass.draw(&gpu, enc, target, state, &frame)
         })
     };
     let with = draw(&state);
@@ -291,7 +291,7 @@ fn a_zero_frame_draws_nothing() {
     for style in Style::ALL {
         let state = timeline().at(2900.0, style);
         render_to_rgba_samples(&gpu, 320, 180, SAMPLES, |enc, target| {
-            pass.draw(&gpu, enc, target, &state, &Framing::new(0, 0), style)
+            pass.draw(&gpu, enc, target, &state, &Framing::new(0, 0))
         });
     }
     assert_eq!(pass.builds(), (0, 0), "a 0×0 frame built something");
@@ -303,12 +303,8 @@ fn a_zero_frame_draws_nothing() {
         // Within a step: Dozen's 4-sample blending of overlapping comets
         // varies by 1/255 at a few pixels from run to run (see
         // `resolve_step` in `effect.rs`).
-        let differ = a
-            .chunks(4)
-            .zip(b.chunks(4))
-            .filter(|(p, q)| p.iter().zip(q.iter()).any(|(x, y)| x.abs_diff(*y) > 1));
         assert_eq!(
-            differ.count(),
+            golden::differing_by(&a, &b, 1),
             0,
             "{style:?}: the frame after a 0×0 one differs"
         );

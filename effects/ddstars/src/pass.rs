@@ -171,86 +171,60 @@ impl DdstarsPass {
                 u8::from(p0[byte] & bit != 0) | u8::from(p1[byte] & bit != 0) << 1
             })
             .collect();
-        let text = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("ddstars text"),
-            size: extent(320, 200),
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::R8Uint,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        gpu.queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: &text,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
+        let text_view = srr_gpu::texture_with_data(
+            gpu,
+            "ddstars text",
+            wgpu::TextureFormat::R8Uint,
+            (320, 200, 1),
             &texels,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(320),
-                rows_per_image: Some(200),
-            },
-            extent(320, 200),
-        );
-        let text_view = text.create_view(&Default::default());
+        )
+        .create_view(&Default::default());
 
         let all = wgpu::ShaderStages::VERTEX_FRAGMENT | wgpu::ShaderStages::COMPUTE;
-        let entry = |binding, visibility, ty| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility,
-            ty,
-            count: None,
-        };
-        let uniform = wgpu::BindingType::Buffer {
-            ty: wgpu::BufferBindingType::Uniform,
-            has_dynamic_offset: false,
-            min_binding_size: None,
-        };
-        let storage_ty = |read_only| wgpu::BindingType::Buffer {
-            ty: wgpu::BufferBindingType::Storage { read_only },
-            has_dynamic_offset: false,
-            min_binding_size: None,
-        };
-        let texture_ty = |sample_type| wgpu::BindingType::Texture {
-            sample_type,
-            view_dimension: wgpu::TextureViewDimension::D2,
-            multisampled: false,
-        };
-        let layout = |label, entries: &[wgpu::BindGroupLayoutEntry]| {
-            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some(label),
-                entries,
-            })
-        };
-        let data_layout = layout(
+        let uniform = srr_gpu::buffer_binding(wgpu::BufferBindingType::Uniform);
+        let storage =
+            |read_only| srr_gpu::buffer_binding(wgpu::BufferBindingType::Storage { read_only });
+        let data_layout = srr_gpu::bind_group_layout(
+            device,
             "ddstars data",
+            all,
             &[
-                entry(0, all, uniform),
-                entry(1, all, uniform),
-                entry(2, all, storage_ty(true)),
-                entry(3, all, storage_ty(true)),
-                entry(4, all, texture_ty(wgpu::TextureSampleType::Uint)),
+                uniform,
+                uniform,
+                storage(true),
+                storage(true),
+                srr_gpu::texture_2d(wgpu::TextureSampleType::Uint),
             ],
         );
-        let compute_layout = layout(
+        let compute_layout = srr_gpu::bind_group_layout(
+            device,
             "ddstars comets out",
-            &[entry(0, wgpu::ShaderStages::COMPUTE, storage_ty(false))],
+            wgpu::ShaderStages::COMPUTE,
+            &[storage(false)],
         );
+        // These two bind at the numbers the shader gives them in group 1.
+        let layout = |label, binding, visibility, ty| {
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some(label),
+                entries: &[wgpu::BindGroupLayoutEntry {
+                    binding,
+                    visibility,
+                    ty,
+                    count: None,
+                }],
+            })
+        };
         let draw_layout = layout(
             "ddstars comets in",
-            &[entry(3, wgpu::ShaderStages::VERTEX, storage_ty(true))],
+            3,
+            wgpu::ShaderStages::VERTEX,
+            storage(true),
         );
         let grid_layout = layout(
             "ddstars grid",
-            &[entry(
-                4,
-                wgpu::ShaderStages::FRAGMENT,
-                texture_ty(wgpu::TextureSampleType::Float { filterable: false }),
-            )],
+            4,
+            wgpu::ShaderStages::FRAGMENT,
+            srr_gpu::texture_2d(wgpu::TextureSampleType::Float { filterable: false }),
         );
         let data_group = srr_gpu::bind_group(
             device,
@@ -394,7 +368,7 @@ impl DdstarsPass {
         }
     }
 
-    /// Records `state` into `target` (any sample count; into `msaa_view`,
+    /// Records `state`, in its own style, into `target` (any sample count; into `msaa_view`,
     /// resolved into `view`, when it has samples). A frame with no pixels
     /// records nothing.
     ///
@@ -407,29 +381,22 @@ impl DdstarsPass {
         target: &Target,
         state: &DdstarsState,
         frame: &Framing,
-        style: Style,
     ) {
         if frame.width == 0 || frame.height == 0 {
             return;
         }
         let grid = Grid::for_framing(frame).within(gpu.max_texture_side());
-        let n = self.fill_uniforms(frame, &grid, state, style);
+        let n = self.fill_uniforms(frame, &grid, state);
         self.ensure_targeted(gpu, target.samples());
-        match style {
+        match state.style {
             Style::Classic => self.draw_classic(gpu, enc, target, &grid, n),
             Style::Smooth => self.draw_smooth(gpu, enc, target, n),
         }
     }
 
-    /// The uniform block for this frame, except the comet capacity; the
-    /// number of star indices.
-    fn fill_uniforms(
-        &mut self,
-        frame: &Framing,
-        grid: &Grid,
-        state: &DdstarsState,
-        style: Style,
-    ) -> u32 {
+    /// The uniform block for this frame, except [`Uniforms::sizes`], which
+    /// `draw_smooth` sets; the number of star indices.
+    fn fill_uniforms(&mut self, frame: &Framing, grid: &Grid, state: &DdstarsState) -> u32 {
         let u = &mut *self.uniforms;
         debug_assert!(
             state.members.len() <= MAX_MEMBERS,
@@ -443,12 +410,7 @@ impl DdstarsPass {
         u.to_ref = frame.pixel_to_reference(REF_W, REF_H);
         u.extent = extent;
         u.grid = [grid.c0, grid.q0, grid.cols as i32, grid.rows as i32];
-        u.info = [
-            members.len() as i32,
-            ta,
-            tb,
-            i32::from(style == Style::Classic),
-        ];
+        u.info = [members.len() as i32, ta, tb, 0];
         let (src0, a) = state.text.unwrap_or((0, 0.0));
         u.misc = [
             state.f as f32,
@@ -468,11 +430,7 @@ impl DdstarsPass {
         for (k, &(s, family)) in members.iter().enumerate() {
             u.members[k / 4][k % 4] = s * 4 + family_code(family);
         }
-        let n = members.len() as u32 * ((2 * ta + 1) * (tb + 1)) as u32 * STARS as u32;
-        // The dispatch's row width, as `draw_smooth` dispatches.
-        let row = n.div_ceil(WORKGROUP).min(MAX_GROUPS_X);
-        u.sizes = [n, 0, row * WORKGROUP, 0];
-        n
+        members.len() as u32 * ((2 * ta + 1) * (tb + 1)) as u32 * STARS as u32
     }
 
     fn write_uniforms(&self, gpu: &Gpu) {
@@ -515,7 +473,10 @@ impl DdstarsPass {
         let c = self.comets.as_mut().expect("ensured above");
         let drawn = n.min(c.capacity);
         c.drawn = drawn;
-        self.uniforms.sizes[1] = c.capacity;
+        // `cs_comets` finds its star index as `gid.x + gid.y · sizes.z`.
+        let groups = drawn.div_ceil(WORKGROUP);
+        let x = groups.min(MAX_GROUPS_X);
+        self.uniforms.sizes = [n, c.capacity, x * WORKGROUP, 0];
         self.write_uniforms(gpu);
         let c = self.comets.as_ref().expect("ensured above");
         if drawn > 0 {
@@ -525,8 +486,6 @@ impl DdstarsPass {
             });
             pass.set_bind_group(0, &self.data_group, &[]);
             pass.set_bind_group(1, &c.compute_group, &[]);
-            let groups = drawn.div_ceil(WORKGROUP);
-            let x = groups.min(MAX_GROUPS_X);
             pass.set_pipeline(&self.cs_comets);
             pass.dispatch_workgroups(x, groups.div_ceil(x), 1);
         }
@@ -614,7 +573,11 @@ impl DdstarsPass {
         }
         let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("ddstars grid"),
-            size: extent(w, h),
+            size: wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -783,14 +746,6 @@ fn render_pipeline(
         multiview_mask: None,
         cache: None,
     })
-}
-
-fn extent(width: u32, height: u32) -> wgpu::Extent3d {
-    wgpu::Extent3d {
-        width,
-        height,
-        depth_or_array_layers: 1,
-    }
 }
 
 #[cfg(test)]

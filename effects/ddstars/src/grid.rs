@@ -2,7 +2,7 @@
 //! 4:3 frame, 320 × 240 units, fitted inside the output and centred: column
 //! `c` spans `[c, c + 1)` and scanline `q` spans `[0.6q, 0.6q + 0.6)`.
 
-use srr_core::Framing;
+use srr_core::{Framing, middle_cells};
 
 pub(crate) const REF_W: f64 = 320.0;
 pub(crate) const REF_H: f64 = 240.0;
@@ -57,16 +57,13 @@ impl Grid {
         }
     }
 
-    /// The middle `max_side × max_side` cells at most: a grid texture may be
-    /// no larger, and `fs_composite` shows cells outside the grid black. Only
-    /// frames taller than about 1:30 or wider than about 68:1 lose cells.
+    /// The middle `max_side × max_side` cells at most ([`middle_cells`]): a
+    /// grid texture may be no larger, and `fs_composite` shows cells outside
+    /// the grid black. Only frames taller than about 1:30 or wider than about
+    /// 68:1 lose cells.
     pub fn within(self, max_side: u32) -> Grid {
-        let cut = |start: i32, len: u32| {
-            let kept = len.min(max_side);
-            (start + ((len - kept) / 2) as i32, kept)
-        };
-        let (c0, cols) = cut(self.c0, self.cols);
-        let (q0, rows) = cut(self.q0, self.rows);
+        let (c0, cols) = middle_cells(self.c0, self.cols, max_side);
+        let (q0, rows) = middle_cells(self.q0, self.rows, max_side);
         Grid { c0, q0, cols, rows }
     }
 

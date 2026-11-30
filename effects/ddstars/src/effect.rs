@@ -51,7 +51,7 @@ impl Effect<Gpu> for Ddstars {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("ddstars"),
             });
-        pass.draw(gpu, &mut enc, target, &state, frame, style);
+        pass.draw(gpu, &mut enc, target, &state, frame);
         gpu.queue.submit([enc.finish()]);
     }
 

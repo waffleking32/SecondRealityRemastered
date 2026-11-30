@@ -18,15 +18,13 @@ const LAST_INSTANT: f64 = DURATION_TICKS - 0.001;
 /// What the screen shows at one instant.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DdstarsState {
-    /// The whole tick.
-    pub t: i64,
+    pub style: Style,
     /// The fraction of a pass the members are extrapolated by: 0 in classic.
     pub f: f64,
     /// The passes the frame shows (spec §4.2), built at `t`.
     pub members: Vec<(i32, Family)>,
-    /// The fade's `b`: classic's integer one, smooth's continuous one.
-    pub b: f64,
-    /// The eight entries, 6-bit display values.
+    /// The eight entries, 6-bit display values, faded by the fade's `b`:
+    /// classic's integer one, smooth's continuous one.
     pub palette: [[f32; 3]; 8],
     /// The block's first source row and `A` (whole in classic).
     pub text: Option<(usize, f64)>,
@@ -68,10 +66,9 @@ impl Timeline {
                 let b = fade_b(t);
                 let text = band(t as f64);
                 DdstarsState {
-                    t,
+                    style,
                     f: 0.0,
                     members: members(t),
-                    b: f64::from(b),
                     palette: palette(b).map(|c| c.map(f32::from)),
                     text,
                     clear_298: text.is_some_and(|(_, a)| clears_298(a as i64)),
@@ -83,10 +80,9 @@ impl Timeline {
                 let scale = |c: [u32; 3]| c.map(|c| (f64::from(c) * b / 256.0) as f32);
                 let fixed = |c: [u8; 3]| c.map(f32::from);
                 DdstarsState {
-                    t,
+                    style,
                     f: tau - t as f64,
                     members: members(t),
-                    b,
                     palette: [
                         [0.0; 3],
                         scale(STAR_COLOURS[0]),
@@ -115,23 +111,25 @@ mod tests {
         assert_eq!(tl.lives().xy.len(), 36_784);
 
         let c = tl.at(1486.7, Style::Classic);
-        assert_eq!((c.t, c.f), (1486, 0.0));
+        assert_eq!(c.f, 0.0);
         assert_eq!(c.text, Some((1, 32.0)));
         assert_eq!(c.members, members(1486));
-        assert_eq!(c.b, 255.0);
+        assert_eq!(c.palette, palette(255).map(|c| c.map(f32::from)));
         assert!(!c.clear_298);
         assert!(tl.at(2696.2, Style::Classic).clear_298);
 
         let s = tl.at(1486.5, Style::Smooth);
-        assert_eq!((s.t, s.f), (1486, 0.5));
+        assert_eq!(s.f, 0.5);
         assert_eq!(s.text, Some((1, 32.5)));
         assert_eq!(s.members, members(1486));
 
-        assert_eq!(tl.at(0.0, Style::Smooth).b, 0.0);
-        assert_eq!(tl.at(1.0, Style::Smooth).b, 16.0);
-        assert_eq!(tl.at(0.5, Style::Smooth).b, 6.0);
-        assert_eq!(tl.at(0.0, Style::Classic).b, 8.0);
-        assert_eq!(tl.at(40.0, Style::Smooth).b, 255.0);
+        // The fade's b through entry 3's blue (63 · b / 256): smooth's is 0
+        // at tick 0, 6 at 0.5 and 16 at 1; classic's starts at 8.
+        let blue = |t: f64, style| tl.at(t, style).palette[3][2];
+        assert_eq!(blue(0.0, Style::Smooth), 0.0);
+        assert_eq!(blue(0.5, Style::Smooth), (63.0 * 6.0 / 256.0) as f32);
+        assert_eq!(blue(1.0, Style::Smooth), (63.0 * 16.0 / 256.0) as f32);
+        assert_eq!(blue(0.0, Style::Classic), 1.0);
 
         // The palettes: classic's integer one, smooth's continuous one.
         let cp = tl.at(31.0, Style::Classic).palette;
@@ -148,7 +146,7 @@ mod tests {
             assert_eq!(tl.at(-3.0, style), tl.at(0.0, style));
             assert_eq!(tl.at(f64::NAN, style), tl.at(0.0, style));
         }
-        assert_eq!(tl.at(9000.0, Style::Classic).t, 5169);
+        assert_eq!(tl.at(9000.0, Style::Classic).members, members(5169));
         assert!(tl.at(0.0, Style::Classic).members.is_empty());
     }
 }

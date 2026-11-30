@@ -81,7 +81,7 @@ fn classic_cells_are_the_cpu_frame() {
             lit += usize::from(index != 0);
             let entry = pal[usize::from(index)];
             let (px, py) = (10 * a + 5, 6 * s + 3);
-            let p = &rgba[(py * w as usize + px) * 4..][..3];
+            let p = golden::pixel(&rgba, w, px, py);
             for c in 0..3 {
                 let want = display6(f32::from(entry[c]));
                 assert!(
@@ -114,9 +114,8 @@ fn portrait_shows_foreground_below_the_frame() {
                 continue;
             }
             for px in 0..w {
-                let p = &rgba[((py * w + px) * 4) as usize..][..3];
                 checked += 1;
-                black += usize::from(is_black(p));
+                black += usize::from(is_black(&golden::pixel(&rgba, w, px as usize, py as usize)));
             }
         }
         assert!(checked > 0);
@@ -159,8 +158,8 @@ fn smooth_is_a_function_of_time_and_fills_the_sides() {
         // The bottom row's outer 20 pixels each side: x_ref < −20 or > 346.
         let y = 179usize;
         for x in (0..20).chain(300..320) {
-            let p = &rgba[(y * 320 + x) * 4..][..3];
-            assert!(!is_black(p), "{style:?} bottom row x {x}: black");
+            let p = golden::pixel(&rgba, 320, x, y);
+            assert!(!is_black(&p), "{style:?} bottom row x {x}: black");
         }
     }
 }
@@ -181,10 +180,7 @@ fn smooth_has_a_dim_night_sky_classic_stays_black() {
     let pixel_row = |row: f64| ((row * 1.2 - top) / eh * f64::from(h)) as u32;
     let at = |rgba: &[u8], py: u32| -> Vec<[u8; 3]> {
         (0..w)
-            .map(|px| {
-                let p = &rgba[((py * w + px) * 4) as usize..][..3];
-                [p[0], p[1], p[2]]
-            })
+            .map(|px| golden::pixel(rgba, w, px as usize, py as usize))
             .collect()
     };
     let sum = |rows: &[Vec<[u8; 3]>]| -> u32 {
