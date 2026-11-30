@@ -9,7 +9,6 @@
 
 use srr_core::{Framing, Style};
 use srr_gpu::{COLOR_FORMAT, Gpu, Target};
-use wgpu::util::DeviceExt;
 
 use crate::model::TRIANGLES;
 use crate::plate;
@@ -112,7 +111,9 @@ impl GlenzPass {
         let device = &gpu.device;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("glenz"),
-            source: wgpu::ShaderSource::Wgsl(srr_gpu::with_wgsl(include_str!("glenz.wgsl")).into()),
+            source: wgpu::ShaderSource::Wgsl(
+                srr_gpu::with_wgsl(&(plate::wgsl_constants() + include_str!("glenz.wgsl"))).into(),
+            ),
         });
         let params = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("glenz params"),
@@ -126,7 +127,15 @@ impl GlenzPass {
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let fc = upload_fc(gpu);
+        let picture = plate::decode(plate::FC_UH).expect("FC.UH is a Uh1 picture");
+        let fc = srr_gpu::texture_with_data(
+            gpu,
+            "glenz FC.UH",
+            wgpu::TextureFormat::R8Uint,
+            (plate::WIDTH as u32, plate::HEIGHT as u32, 1),
+            &picture.pixels,
+        )
+        .create_view(&Default::default());
 
         let vertex_layout = wgpu::VertexBufferLayout {
             array_stride: 16,
@@ -331,10 +340,7 @@ impl GlenzPass {
             0,
             bytemuck::cast_slice(&params(state, frame, style)),
         );
-        // Smooth's fall-in puts the first solid into the plate's rest in a
-        // frame narrower than 4:3; it is drawn there too.
-        let any_solid = matches!(state.phase, Phase::Plate | Phase::Main)
-            && state.solids.iter().any(Option::is_some);
+        let any_solid = state.solids.iter().any(Option::is_some);
         if any_solid {
             gpu.queue.write_buffer(
                 &self.vertices,
@@ -372,31 +378,6 @@ impl GlenzPass {
         pass.set_bind_group(0, &coverage.composite, &[]);
         pass.draw(0..3, 0..1);
     }
-}
-
-/// `FC.UH`'s 320×200 indices as an `R8Uint` texture.
-fn upload_fc(gpu: &Gpu) -> wgpu::TextureView {
-    let picture = plate::decode(plate::FC_UH).expect("FC.UH is a Uh1 picture");
-    let texture = gpu.device.create_texture_with_data(
-        &gpu.queue,
-        &wgpu::TextureDescriptor {
-            label: Some("glenz FC.UH"),
-            size: wgpu::Extent3d {
-                width: plate::WIDTH as u32,
-                height: plate::HEIGHT as u32,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::R8Uint,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        },
-        wgpu::util::TextureDataOrder::LayerMajor,
-        &picture.pixels,
-    );
-    texture.create_view(&Default::default())
 }
 
 #[cfg(test)]

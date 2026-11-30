@@ -12,8 +12,8 @@ use glenz::model::TRIANGLES;
 use glenz::pass::GlenzPass;
 use glenz::timeline::{GlenzState, Phase, Timeline};
 use srr_core::{Framing, Style};
-use srr_gpu::golden::is_black;
-use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
+use srr_gpu::golden::{display8, is_black};
+use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 
@@ -141,12 +141,6 @@ fn the_plate_shows_under_the_solid() {
     }
 }
 
-/// The 6-bit display value `c` as the 8-bit sRGB value the target reads
-/// back: `/63`, decoded to linear, encoded again by the tonemap.
-fn display(c: f32) -> u8 {
-    (srgb::encode(srgb::decode(c / 63.0)) * 255.0).round() as u8
-}
-
 /// A state with only the first solid's face 0 (vertices 0, 1, 8) and its
 /// mirror face 17 (1, 0, 13) on: every other vertex sits on vertex 8, so
 /// every other triangle is degenerate. Face 0's group is base A, face 17's
@@ -197,9 +191,9 @@ fn a_front_triangle_is_counted_as_front() {
             // The centroid (160, 93.3) in rows is (160, 112) in pixels at 4:3.
             let at = ((112 * w + 160) * 4) as usize;
             let want = if reversed {
-                [display(15.0), display(8.0), display(0.0)]
+                display8([15, 8, 0])
             } else {
-                [display(40.0), display(20.0), display(50.0)]
+                display8([40, 20, 50])
             };
             let got = &rgba[at..at + 3];
             assert!(

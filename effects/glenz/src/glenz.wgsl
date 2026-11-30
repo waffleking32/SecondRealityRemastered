@@ -1,5 +1,6 @@
 // GLENZ's two passes (spec §4.6). `srgb_decode` comes from srr-gpu's `srgb.wgsl`, prepended by
-// `srr_gpu::with_wgsl`, and the composite's vertex stage is srr-gpu's `vs_fullscreen`.
+// `srr_gpu::with_wgsl`, and the composite's vertex stage is srr-gpu's `vs_fullscreen`; the plate's
+// constants come from `plate::wgsl_constants`.
 //
 // 1. Coverage: the solids' 48 triangles, projected on the CPU, drawn with no culling and additive
 //    blending into an `Rgba16Float` coverage texture (4 samples in smooth, 1 in classic):
@@ -71,33 +72,30 @@ fn classic() -> bool {
     return params.misc.y > 0.5;
 }
 
-// `plate::procedural_index`: smooth's analytic perspective checkerboard fitted to FC.UH, at
-// picture column x and picture row p.
+// `plate::procedural_index`, with its constants (`PLATE_*`) prepended from `plate.rs`: smooth's
+// analytic perspective checkerboard fitted to FC.UH, at picture column x and picture row p.
 fn procedural_index(x: f32, p: f32) -> u32 {
-    let top = 1.0;
-    let front = 100.0;
-    let horizon = -140.0;
-    if p < top || p >= 108.0 {
+    if p < PLATE_TOP || p >= PLATE_EDGE_END {
         return 0u;
     }
-    let depth = p - horizon;
-    let half_width = 160.0 * depth / (front - horizon);
+    let depth = p - PLATE_HORIZON;
+    let half_width = 160.0 * depth / (PLATE_FRONT - PLATE_HORIZON);
     let across = (x - 160.0) / half_width;
     if abs(across) >= 1.0 {
         return 0u;
     }
-    if p >= front + 1.0 {
-        return 12u;
+    if p >= PLATE_FRONT + 1.0 {
+        return PLATE_EDGE;
     }
-    let u = 10.0 / 2.0 * (1.0 + across) - 0.14;
-    let near = 1.0 / (top - horizon);
-    let far = 1.0 / (front - horizon);
-    let v = 6.0 * (near - 1.0 / depth) / (near - far);
+    let u = PLATE_CHECKS.x / 2.0 * (1.0 + across) + PLATE_U_SHIFT;
+    let near = 1.0 / (PLATE_TOP - PLATE_HORIZON);
+    let far = 1.0 / (PLATE_FRONT - PLATE_HORIZON);
+    let v = PLATE_CHECKS.y * (near - 1.0 / depth) / (near - far);
     let s = i32(floor(u)) + i32(floor(v));
     if ((s % 2) + 2) % 2 == 1 {
-        return 6u;
+        return PLATE_LIGHT;
     }
-    return 2u;
+    return PLATE_DARK;
 }
 
 // The plate's index at reference point r (spec §4.3), with the erase (§4.5).

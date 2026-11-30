@@ -1,11 +1,15 @@
-//! GLENZ remastered: the CPU side of the glenz-vector part. The wipe and the
-//! plate's bounce ([`intro`]), the two solids' model ([`model`]), the 16-bit
-//! main-loop replay ([`physics`]), the solids' transform, projection, facing
-//! and shade ([`geometry`]), classic's integer facing and shade ([`fixed`]
-//! over [`tables`]), the plate picture ([`plate`]), the palettes
+//! GLENZ remastered: the glass solids bouncing on the checkered plate. The
+//! source is `GLENZ/` (`MAIN.C`, `ZOOMER.C`, `NEW.ASM`, `VID.ASM`), through
+//! the port's `parts/glenz/`.
+//!
+//! The CPU side: the wipe and the plate's bounce ([`intro`]), the two solids'
+//! model ([`model`]), the 16-bit main-loop replay ([`physics`]), the solids'
+//! transform, projection, facing and shade ([`geometry`]), classic's integer
+//! facing and shade ([`fixed`] over [`tables`]), smooth's fall-in in tall
+//! frames ([`entry`]), the plate picture ([`plate`]), the palettes
 //! ([`palette`]), classic's slot replay ([`slots`]) and the part as a
-//! function of time ([`timeline`]); the GPU passes ([`pass`]) and the whole
-//! effect ([`Glenz`]). Spec
+//! function of time ([`timeline`]). The GPU side: the coverage and composite
+//! passes ([`pass`]) and the whole effect ([`Glenz`]). Spec
 //! `docs/superpowers/specs/2026-11-02-remastered-glenz-design.md`.
 
 /// The reference frame every phase fits inside (spec §4.1), in square
@@ -29,3 +33,4 @@ pub mod tables;
 pub mod timeline;
 
 pub use effect::Glenz;
+pub use timeline::DURATION_TICKS;

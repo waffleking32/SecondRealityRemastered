@@ -14,13 +14,14 @@ use srr_core::Style;
 use crate::model::{self, CLIP_UNTIL};
 use crate::physics::MainFrame;
 
-const Y_OFFSET: f64 = model::Y_OFFSET as f64;
-const ZPOS: f64 = model::ZPOS as f64;
+/// [`model`]'s source constants as `f64`.
+pub(crate) const Y_OFFSET: f64 = model::Y_OFFSET as f64;
+pub(crate) const ZPOS: f64 = model::ZPOS as f64;
 const FLOOR: f64 = model::FLOOR as f64;
 const ADD_X: f64 = model::ADD_X as f64;
-const ADD_Y: f64 = model::ADD_Y as f64;
+pub(crate) const ADD_Y: f64 = model::ADD_Y as f64;
 const MUL_X: f64 = model::MUL_X as f64;
-const MUL_Y: f64 = model::MUL_Y as f64;
+pub(crate) const MUL_Y: f64 = model::MUL_Y as f64;
 /// The second solid's guard `frame>800` (`MAIN.C:618`).
 const SECOND_FROM: usize = 800;
 /// Smooth's `ypos` hold: over F 744–800 the replay hunts between −2799 and
@@ -72,7 +73,7 @@ fn bracket(frames: &[MainFrame], f: f64) -> (usize, usize, f64) {
     (k, (k + 1).min(last), f - k as f64)
 }
 
-fn lerp(a: f64, b: f64, t: f64) -> f64 {
+pub(crate) fn lerp(a: f64, b: f64, t: f64) -> f64 {
     a + (b - a) * t
 }
 

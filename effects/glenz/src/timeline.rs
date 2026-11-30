@@ -5,9 +5,10 @@
 use srr_core::{Framing, Style};
 
 use crate::entry::{self, Fall};
+use crate::geometry::{self, lerp};
 use crate::model::{POINTS, POINTSB, TRIANGLES, WORDS1};
 use crate::physics::{self, MainFrame};
-use crate::{REF_H, REF_W, fixed, geometry, intro, palette, slots};
+use crate::{REF_H, REF_W, fixed, intro, palette, slots};
 
 /// Wipe body 1's tick (`musplus` reaches −19).
 pub const WIPE_FIRST: i64 = 709;
@@ -81,11 +82,7 @@ const ERASE_DONE_ROW: f64 = 200.0;
 const EARLIEST_FALL: f64 = (BOUNCE_FIRST - 1 + intro::BOUNCE_BODIES as i64 - MAIN_ORIGIN) as f64;
 
 /// The last instant `at` evaluates.
-const LAST_TICK: f64 = DURATION_TICKS - 0.001;
-
-fn lerp(a: f64, b: f64, t: f64) -> f64 {
-    a + (b - a) * t
-}
+const LAST_INSTANT: f64 = DURATION_TICKS - 0.001;
 
 fn f32s(pal: [[u8; 3]; 16]) -> [[f32; 3]; 16] {
     pal.map(|rgb| rgb.map(f32::from))
@@ -142,7 +139,7 @@ impl Timeline {
     }
 
     fn at_with(&self, ticks: f64, style: Style, fall: Option<&Fall>) -> GlenzState {
-        let ticks = ticks.min(LAST_TICK);
+        let ticks = ticks.min(LAST_INSTANT);
         let mut state = GlenzState {
             phase: Phase::Black,
             wipe: (0.0, 0.0, 0.0),

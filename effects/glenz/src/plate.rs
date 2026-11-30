@@ -97,6 +97,22 @@ pub fn procedural_index(x: f64, p: f64) -> u8 {
     }
 }
 
+/// The WGSL constants `glenz.wgsl`'s `procedural_index` reads, so smooth's
+/// plate on the GPU is the function above, which the `FC.UH` fit test checks.
+pub(crate) fn wgsl_constants() -> String {
+    format!(
+        "const PLATE_TOP: f32 = {TOP:?};\n\
+         const PLATE_FRONT: f32 = {FRONT:?};\n\
+         const PLATE_HORIZON: f32 = {HORIZON:?};\n\
+         const PLATE_EDGE_END: f32 = {EDGE_END:?};\n\
+         const PLATE_U_SHIFT: f32 = {U_SHIFT:?};\n\
+         const PLATE_CHECKS: vec2<f32> = vec2<f32>({CHECKS_U:?}, {CHECKS_V:?});\n\
+         const PLATE_LIGHT: u32 = {LIGHT}u;\n\
+         const PLATE_DARK: u32 = {DARK}u;\n\
+         const PLATE_EDGE: u32 = {EDGE}u;\n"
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
