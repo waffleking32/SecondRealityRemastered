@@ -1,5 +1,7 @@
-//! The WGSL every shader shares, and a pass of one triangle that covers the viewport: how test
-//! probes and tools draw a picture over a whole target.
+//! The WGSL every shader gets prepended (sRGB functions and `vs_fullscreen`), and the helpers for
+//! the most common pass, one triangle over the viewport into one colour target: the effects build
+//! their bufferless passes with [`fullscreen_pipeline_in`] and [`clear_pass`], and probes and tools
+//! draw whole pictures with [`fullscreen_pipeline`] and [`draw_fullscreen`].
 
 use crate::{Gpu, srgb};
 

@@ -61,8 +61,9 @@ pub fn check_in(dir: &Path, name: &str, w: u32, h: u32, rgba: &[u8], bless: bool
         crate::image::write_png(&actual, w, h, rgba).expect("write png");
         panic!(
             "{name}: {:.3}% of pixels differ by more than {CHANNEL_TOLERANCE}/255 \
-             ({differing} of {total}; limit 0.5%); actual written to {}",
+             ({differing} of {total}; limit {}%); actual written to {}",
             differing as f64 * 100.0 / total as f64,
+            PIXEL_SHARE_PER_MILLE as f64 / 10.0,
             actual.display()
         );
     }

@@ -1,4 +1,5 @@
-//! Headless GPU tests: clears go through the float target, tonemap and readback.
+//! Headless GPU tests of the target, the tonemap (plain, dithered, 10-bit, letterboxed with
+//! `run_at`) and readback (the ring and `read_f16`).
 
 use srr_gpu::f16::f32_to_f16;
 use srr_gpu::{
@@ -820,7 +821,7 @@ fn placed_through(
     ring.next_ready(gpu, true).expect("frame").1
 }
 
-/// The live player's letterbox (`--fullscreen --aspect`): the picture lands one to one in its
+/// The live player's letterbox (fullscreen, the default, with `--aspect`): the picture lands one to one in its
 /// rectangle, dithered exactly as a plain run at its own size, and everything else is black.
 #[test]
 fn run_at_places_the_picture_unscaled_and_leaves_the_rest_black() {
