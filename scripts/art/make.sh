@@ -52,13 +52,15 @@ for f in hillback-leaves hillback-sky; do
     [ -f "$src/$f.png" ] || { echo "missing $src/$f.png (run picture-review)" >&2; exit 1; }
 done
 ff() { "$ffmpeg" -hide_banner -loglevel error -y "$@"; }
+# Prints a written file's size, pixel format and bytes.
+report() { echo "$1: $("${ffmpeg%ffmpeg}ffprobe" -v error -show_entries stream=width,height,pix_fmt -of csv=p=0 "$out/$1" 2>/dev/null || true) $(stat -c %s "$out/$1") bytes"; }
 
 # The leaves: plain xBRZ 4x. xbrz-cli keeps the alpha channel and blends colour by alpha, so the
 # transparent texels' colour does not matter and an edge has no dark fringe.
 "$xbrz" -f 4 -o "$work/leaves.png" "$src/hillback-leaves.png"
 ff -i "$work/leaves.png" -pix_fmt rgba "$out/hillback-leaves.png"
 
-echo "hillback-leaves.png: $("${ffmpeg%ffmpeg}ffprobe" -v error -show_entries stream=width,height,pix_fmt -of csv=p=0 "$out/hillback-leaves.png" 2>/dev/null || true) $(stat -c %s "$out/hillback-leaves.png") bytes"
+report hillback-leaves.png
 
 # ---- The learned stage (optional) ----
 if [ -z "${SRR_UPSCALERS:-}" ]; then
@@ -96,7 +98,7 @@ rm -f "$xfer/troll-cugan.png"
 ff -i "$xfer/troll-cugan.png" -filter_complex \
     "[0]split=3[a][b][c];[a]crop=1:1600:176:0,scale=176:1600:flags=neighbor[l];[b]crop=932:1600:176:0[m];[c]crop=1:1600:1107:0,scale=172:1600:flags=neighbor[r];[l][m][r]hstack=inputs=3,format=rgb24" \
     -pred mixed -compression_level 100 "$out/troll.png"
-echo "troll.png: $("${ffmpeg%ffmpeg}ffprobe" -v error -show_entries stream=width,height,pix_fmt -of csv=p=0 "$out/troll.png" 2>/dev/null || true) $(stat -c %s "$out/troll.png") bytes"
+report troll.png
 
 # The lens face. 1: aspect correction (a picture pixel is 5:6 on screen): nearest neighbour to
 # 1600x1200, then an area reduction to square pixels, 320x240. 2: Real-ESRGAN
@@ -113,7 +115,7 @@ rm -f "$xfer/lens-esr.png"
 ff -i "$xfer/lens-esr.png" \
     -vf "format=gbrp,scale=1280:800:flags=lanczos+accurate_rnd:param0=3,format=rgb24,crop=944:736:188:24,pad=1280:800:188:24:black,format=rgb24" \
     -pred mixed -compression_level 100 "$out/lens.png"
-echo "lens.png: $("${ffmpeg%ffmpeg}ffprobe" -v error -show_entries stream=width,height,pix_fmt -of csv=p=0 "$out/lens.png" 2>/dev/null || true) $(stat -c %s "$out/lens.png") bytes"
+report lens.png
 
 # The landscape band, in HOI's colours (hoi) and in PAM's grade (hoi-pam: the grade recolours by
 # palette index, so the graded band is its own file, made the same way). The source is
@@ -143,7 +145,7 @@ for f in hoi hoi-pam; do
         "$work/$f-model.rgb" "$work/$f-out.rgb"
     ff -f rawvideo -pix_fmt rgb24 -s 1280x300 -i "$work/$f-out.rgb" \
         -pred mixed -compression_level 100 "$out/$f.png"
-    echo "$f.png: $("${ffmpeg%ffmpeg}ffprobe" -v error -show_entries stream=width,height,pix_fmt -of csv=p=0 "$out/$f.png" 2>/dev/null || true) $(stat -c %s "$out/$f.png") bytes"
+    report "$f.png"
 done
 
 # MNTSCRL's sky (filled under the leaves; the leaves are their own file). 1: aspect correction, as
@@ -166,4 +168,4 @@ ff -i "$src/hillback-sky.png" -f rawvideo -pix_fmt rgb24 "$work/sky-src.rgb"
 python3 "$root/scripts/art/sky_top.py" "$work/sky-src.rgb" "$work/sky-model.rgb" "$work/sky-out.rgb"
 ff -f rawvideo -pix_fmt rgb24 -s 1280x800 -i "$work/sky-out.rgb" \
     -pred mixed -compression_level 100 "$out/hillback-sky.png"
-echo "hillback-sky.png: $("${ffmpeg%ffmpeg}ffprobe" -v error -show_entries stream=width,height,pix_fmt -of csv=p=0 "$out/hillback-sky.png" 2>/dev/null || true) $(stat -c %s "$out/hillback-sky.png") bytes"
+report hillback-sky.png

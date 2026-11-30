@@ -11,8 +11,8 @@ OUT.rgb     the result (1280x800, raw RGB).
 
 The picture's top rows are a flat sky in palette entry 1, (2,2,7) in 6 bits, (8,8,28) in 8 bits
 (rows 0-9 are all entry 1; under the top-right tree the sky layer is filled with it too). In
-portrait the smooth style continues that colour above the picture, so the art's top rows must be entry 1 exactly, or the join shows. Real-ESRGAN darkens the flat
-sky to about (8,8,26) and leaves a +-1 grain. The flat sky is the texels of the source equal to
+portrait the smooth style continues that colour above the picture, so the art's top rows must be
+entry 1 exactly, or the join shows. Real-ESRGAN darkens the flat sky to about (8,8,26) and leaves a +-1 grain. The flat sky is the texels of the source equal to
 entry 1 that are 4-connected to row 0. Each 4x pixel takes entry 1's colour weighted by
 w = clamp((d - 1) / 4, 0, 1), in linear light, d the distance in 4x pixels from the pixel's
 centre to the nearest texel (a 4 x 4 square) outside the flat sky. So the flat sky more than
@@ -23,28 +23,13 @@ and the model's sky fades into entry 1 over four 4x pixels. Python's standard li
 import math
 import sys
 
+from rgb import decode, encode, read
+
 W, H = 320, 200
 K = 4
 OW, OH = W * K, H * K
 ENTRY_1 = (8, 8, 28)
 REACH = 2  # texels searched for the nearest one outside the flat sky (enough for w)
-
-
-def read(path, w, h):
-    data = open(path, "rb").read()
-    assert len(data) == w * h * 3, (path, len(data))
-    return data
-
-
-def decode(v):
-    c = v / 255.0
-    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
-
-
-def encode(l):
-    l = min(max(l, 0.0), 1.0)
-    c = l * 12.92 if l <= 0.0031308 else 1.055 * l ** (1 / 2.4) - 0.055
-    return int(c * 255.0 + 0.5)
 
 
 def flat_sky(src):
