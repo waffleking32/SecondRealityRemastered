@@ -181,8 +181,8 @@ mod tests {
 
     #[test]
     fn classic_dacs_hash_to_the_ports_rgb() {
-        // `--part beglogo` (tick n = boot 404 + n) and `--block 4` (tick n =
-        // boot 4317 + n), `~/.cache/srr-scratch/logos/{beg,begk,b4k}`.
+        // The port's `--part beglogo` (tick n = boot 404 + n) and `--block 4`
+        // (tick n = boot 4317 + n) frame dumps.
         let beg = picture::beglogo().unwrap();
         for (t, want) in [
             (

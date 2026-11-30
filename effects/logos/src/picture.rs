@@ -174,8 +174,8 @@ mod tests {
 
     #[test]
     fn the_pictures_are_the_ports() {
-        // The port's held `.idx`: `--part beglogo` boot 654, `--block 4`
-        // boot 4617 (`~/.cache/srr-scratch/logos/{beg,b4k}`).
+        // The port's held `.idx` frame dumps: `--part beglogo` boot 654,
+        // `--block 4` boot 4617.
         let beg = beglogo().unwrap();
         assert_eq!((beg.width, beg.height), (WIDTH, HEIGHT));
         assert_eq!(
@@ -231,8 +231,8 @@ mod tests {
         assert!(strip.palette[171..].iter().all(|&e| e == [0, 0, 0]));
         assert_eq!(strip.palette[170][2], 0);
 
-        // The port's settled picture, `--part jplogo` tick 84
-        // (`~/.cache/srr-scratch/logos/jp/jplogo_000084.idx`): the strip at
+        // The port's settled picture, its `--part jplogo` frame dump at tick
+        // 84: the strip at
         // x 68–252 of the 320×400 screen, index 0 elsewhere.
         let mut screen = vec![0u8; WIDTH * HEIGHT];
         for (y, row) in strip.pixels.as_chunks::<STRIP_WIDTH>().0.iter().enumerate() {
