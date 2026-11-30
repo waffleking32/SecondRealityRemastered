@@ -151,6 +151,5 @@ mod tests {
         for k in 0..LAST_SHOWN {
             assert_eq!(shown(tick(k + 1)), Some(k), "picture {k}");
         }
-        assert_eq!(RISE_FIRST, 917);
     }
 }

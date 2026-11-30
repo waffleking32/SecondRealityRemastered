@@ -191,7 +191,7 @@ fn the_view_transform_centres_the_4_3_frame() {
     assert!((ndc(t, -160.0 / 3.0, 0.0).0 + 1.0).abs() < 1e-5);
 }
 
-/// Ruling SF8: smooth's night sky at 9:16, tick 500 (fully risen). The top
+/// Smooth's night sky at 9:16, tick 500 (fully risen). The top
 /// rows are lit but no brighter than 6-bit 3 a channel; the rows just above
 /// the horizon (reference row 79.5) are brighter than the top rows. Classic's
 /// sky stays black.
@@ -279,17 +279,13 @@ fn line_of(values: &[u8]) -> Line {
     }
 }
 
-/// Review round 3, "the same color banding issues that were fixed in
-/// PLZPART": smooth's colour has no quantisation of its own. Down one
-/// column and along one row of a single hillside at tick 700.86, 1280×720
-/// (found in a 3840×2160 export, frame 20 at 2 fps), green and blue each
-/// cross 39 to 104 codes: never a step back, never a step of more than one
-/// 8-bit code, so every code between the ends is there.
-///
-/// Before, with 6-bit integer palette entries and one slope a word under the
-/// light, the same four lines stepped back 18, 28, 39 and 68 times, by up to
-/// 6 codes at a time, and took 67 of 105, 63 of 85, 52 of 53 and 43 of 43
-/// codes.
+/// Smooth's colour has no quantisation of its own, so its gradients show no
+/// bands. Down one column and along one row of a single hillside at tick
+/// 700.86, 1280×720, green and blue each cross 39 to 104 codes: never a step
+/// back, never a step of more than one 8-bit code, so every code between the
+/// ends is there. (Integer 6-bit palette entries and a per-word slope under
+/// the light would step back up to 68 times on these lines, by up to 6
+/// codes.)
 #[test]
 fn smooth_gradients_have_no_bands() {
     let Some(gpu) = require_adapter() else { return };

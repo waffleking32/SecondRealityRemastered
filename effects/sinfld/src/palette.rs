@@ -54,7 +54,7 @@ fn shrunk(v: f64, loss: f64) -> f64 {
     (v.abs() - loss).max(0.0).copysign(v)
 }
 
-/// Smooth's palette (spec §4.7; review round 3): entries 0..127 in real
+/// Smooth's palette (spec §4.7): entries 0..127 in real
 /// arithmetic, six-bit units. [`palette`]'s formula has five integer
 /// divisions; they leave its ramps as stairs, up to three entries flat and
 /// then a step of up to 3, which smooth's interpolation between entries draws

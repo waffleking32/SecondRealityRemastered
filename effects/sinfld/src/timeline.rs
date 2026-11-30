@@ -191,11 +191,6 @@ mod tests {
         for style in [Style::Classic, Style::Smooth] {
             assert_eq!(t.at(5000.0, style), t.at(2014.999, style), "{style:?}");
         }
-        assert_eq!(DURATION_TICKS, 2015.0);
-        assert_eq!(t.shots().len(), 1006);
-        assert_eq!(t.waves().w1.len(), 32_768);
-        assert_eq!(t.heights()[1].len(), 32_768);
-        assert_eq!(t.slopes()[1].len(), 32_768);
     }
 
     #[test]

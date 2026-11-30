@@ -12,9 +12,10 @@
 //!   the light's slopes live in two read-only storage buffers, a (height,
 //!   slope) pair a word, uploaded once. The palette is the real-valued
 //!   [`smooth_palette`]; classic's is the port's integers. Before the terrain,
-//!   in the same pass, a full-screen night sky (ruling SF8): near-black at
-//!   the top rising to a faint deep-blue glow at the horizon row, scaled by
-//!   [`sky_fade`] so it is black whenever the risen terrain is.
+//!   in the same pass, a full-screen night sky, so the terrain's horizon
+//!   does not end against flat black: near-black at the top rising to a
+//!   faint deep-blue glow at the horizon row, scaled by [`sky_fade`] so it is
+//!   black whenever the risen terrain is.
 //!
 //! Before tick 2 (`picture` is `None`) both styles clear to black; classic's
 //! sky stays black.
@@ -26,11 +27,8 @@ use srr_gpu::{COLOR_FORMAT, DEPTH_FORMAT, Gpu, Target, srgb};
 use crate::palette::{DRAWN, palette, smooth_palette};
 use crate::raster::{self, Grid};
 use crate::timeline::{SinfldState, Timeline};
-use crate::world::{self, MAX_PATCHES, PATCH_QUADS};
+use crate::world::{self, MAX_PATCHES, PATCH_QUADS, REF_H, REF_W};
 
-/// The reference frame, 320 × 240 units (a 320×200 row is 1.2 units).
-const REF_W: f64 = 320.0;
-const REF_H: f64 = 240.0;
 /// The tables' (P, Q) period in bytes.
 const PQ_PERIOD: f64 = 65_536.0;
 /// A patch's vertices a side.
@@ -100,9 +98,9 @@ fn light(psi: f64) -> [f32; 4] {
     [l[0] as f32, l[1] as f32, l[2] as f32, (1.0 / l[2]) as f32]
 }
 
-/// Smooth's sky brightness for `startrise` `sr` (ruling SF8): 1 when fully
-/// risen, falling linearly to 0 at `sr` 112 (the terrain's black-out) and
-/// above, so the sky rises and sinks with the terrain.
+/// Smooth's sky brightness for `startrise` `sr`: 1 when fully risen,
+/// falling linearly to 0 at `sr` 112 (the terrain's black-out) and above, so
+/// the sky rises and sinks with the terrain.
 pub fn sky_fade(sr: f64) -> f64 {
     (1.0 - sr / SKY_BLACK_SR).clamp(0.0, 1.0)
 }
