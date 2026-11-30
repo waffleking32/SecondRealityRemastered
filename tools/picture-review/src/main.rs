@@ -190,7 +190,7 @@ fn art_sources(dir: &Path) -> Result<()> {
             h: landscape::panorama::BAND_ROWS,
             data: starless
                 .iter()
-                .flat_map(|&i| palette[usize::from(i)].map(to_8bit))
+                .flat_map(|&i| palette[usize::from(i)].map(|c| to_8bit(f32::from(c))))
                 .collect(),
         };
         band.write(&dir.join(format!("{name}.png")))?;
@@ -200,8 +200,8 @@ fn art_sources(dir: &Path) -> Result<()> {
 }
 
 /// A 6-bit palette value to 8 bits, `round(c · 255 / 63)`.
-fn to_8bit(c: u8) -> u8 {
-    ((f32::from(c) / 63.0 * 255.0).round()) as u8
+fn to_8bit(c: f32) -> u8 {
+    (c / 63.0 * 255.0).round() as u8
 }
 
 /// The sharp view: the whole picture over the whole target, through `picture_pixels` at level 0.
@@ -231,7 +231,6 @@ struct Review {
 
 impl Review {
     fn new(gpu: &Gpu) -> Review {
-        let device = &gpu.device;
         let pipe = fullscreen_pipeline(
             gpu,
             "picture-review sharp",
@@ -242,13 +241,7 @@ impl Review {
         Review {
             decoder: PictureDecoder::new(gpu),
             pipe,
-            sampler: device.create_sampler(&wgpu::SamplerDescriptor {
-                label: Some("picture-review linear clamp"),
-                mag_filter: wgpu::FilterMode::Linear,
-                min_filter: wgpu::FilterMode::Linear,
-                mipmap_filter: wgpu::MipmapFilterMode::Linear,
-                ..Default::default()
-            }),
+            sampler: srr_picture::picture_sampler(gpu, "picture-review"),
         }
     }
 
@@ -338,14 +331,18 @@ fn dump(
 
     // 1x source in palette colours.
     let colour = |i: u8| s.palette.0[usize::from(i)];
-    let to8 = |v: f32| (v / 63.0 * 255.0).round() as u8;
     let src = Rgb {
         w,
         h,
         data: s
             .index
             .iter()
-            .flat_map(|&i| colour(i)[..3].iter().map(|&v| to8(v)).collect::<Vec<_>>())
+            .flat_map(|&i| {
+                colour(i)[..3]
+                    .iter()
+                    .map(|&v| to_8bit(v))
+                    .collect::<Vec<_>>()
+            })
             .collect(),
     };
     src.write(&file("src"))?;
@@ -499,8 +496,8 @@ mod tests {
     }
 
     #[test]
-    fn the_removed_tuning_flag_and_a_missing_folder_are_usage_errors() {
-        assert!(parse(&["--tuning", "0.06,0.14,0.05,1.4", "out"]).is_err());
+    fn an_unknown_flag_and_a_missing_folder_are_usage_errors() {
+        assert!(parse(&["--nope", "out"]).is_err());
         assert!(parse(&[]).is_err());
         assert!(parse(&["a", "b"]).is_err());
     }
