@@ -30,15 +30,16 @@
 //! and its `Depth32Float` depth are made at the output's size and remade
 //! only when that size changes.
 //!
-//! Not adapted from the port: the port draws the original's blitter. The
-//! reference-to-output transform is TECHNO's (`effects/techno/src/pass.rs`).
+//! Not adapted from the port, which draws the original's blitter. The output-to-reference map is
+//! `Framing::pixel_to_units` over `fit_inside(320, 240)` ([`view_transform`]), with smooth's
+//! portrait anchor.
 
 use srr_core::{Framing, Style};
 use srr_gpu::{COLOR_FORMAT, Gpu, Target};
 use srr_picture::{Input, MaskRule, Palette, PictureDecoder, PictureTexture, art};
 
 use crate::classic;
-use crate::data::{HEIGHT, STRIP_ROWS, STRIP_WIDTH, WIDTH};
+use crate::data::{HEIGHT, NO_LIST, STRIP_ROWS, STRIP_WIDTH, WIDTH};
 use crate::smooth::{self, LEAF_INDEX};
 use crate::surface::{MESH_U_MAX, MESH_U_MIN, Vertex};
 use crate::timeline::{MntscrlState, Timeline};
@@ -572,9 +573,17 @@ impl MntscrlPass {
             label: Some("mntscrl"),
             source: wgpu::ShaderSource::Wgsl(
                 srr_picture::shader_source(&format!(
-                    "const MESH_U_MIN: f32 = {:?};\nconst MESH_U_MAX: f32 = {:?};\n{}",
+                    "const MESH_U_MIN: f32 = {:?};\nconst MESH_U_MAX: f32 = {:?};\n\
+                     const NO_LIST: u32 = {}u;\nconst LEAF_INDEX: u32 = {}u;\n\
+                     const SCROLL_TICK: i32 = {};\nconst FONT_OFFSET: i32 = {};\n\
+                     const SCP_MAX: i32 = {};\n{}",
                     MESH_U_MIN as f32,
                     MESH_U_MAX as f32,
+                    NO_LIST,
+                    LEAF_INDEX,
+                    classic::SCROLL_TICK,
+                    classic::FONT_OFFSET,
+                    classic::SCP_MAX,
                     include_str!("mntscrl.wgsl")
                 ))
                 .into(),
@@ -679,16 +688,7 @@ impl MntscrlPass {
         );
         let down_binds = picture_levels[..picture_levels.len() - 1]
             .iter()
-            .map(|v| {
-                device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("mntscrl down"),
-                    layout: &layouts.down,
-                    entries: &[wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: view(v),
-                    }],
-                })
-            })
+            .map(|v| srr_gpu::bind_group(device, "mntscrl down", &layouts.down, &[view(v)]))
             .collect();
 
         let Pipelines {

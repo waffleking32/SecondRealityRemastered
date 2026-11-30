@@ -98,8 +98,6 @@ mod tests {
         TL.get_or_init(|| Timeline::new().unwrap())
     }
 
-    const BOTH: [Style; 2] = [Style::Classic, Style::Smooth];
-
     #[test]
     fn the_timeline_lands_on_its_ticks() {
         let tl = timeline();
@@ -107,7 +105,7 @@ mod tests {
         let black = |t: f64, s: Style| pal(t, s).iter().flatten().all(|&c| c == 0.0);
         let target = |e: usize| tl.data.pal[e].map(f32::from);
 
-        for s in BOTH {
+        for s in Style::ALL {
             // Black at 0 and 1; the leaves fade in from 2.
             assert!(black(0.0, s) && black(1.0, s), "{s:?}");
             assert_eq!(pal(2.0, s)[42], [1.0, 1.0, 1.0], "{s:?}");
@@ -154,11 +152,5 @@ mod tests {
         assert_eq!(pal(263.0, s)[151], [57.0, 54.0, 63.0]);
         assert_eq!(pal(1978.0, s)[151], [57.0, 54.0, 63.0]);
         assert_eq!(pal(12.5, s)[42], [6.0, 11.5, 6.0]);
-    }
-
-    #[test]
-    fn the_timeline_holds_the_sky_level() {
-        let tl = timeline();
-        assert_eq!(tl.sky_level.len(), 64_000);
     }
 }

@@ -66,11 +66,8 @@ struct U {
 const PIC: vec2<f32> = vec2<f32>(320.0, 200.0);
 const FRAME: vec2<f32> = vec2<f32>(320.0, 240.0);
 const ROW: f32 = 1.2;
-const NO_LIST: u32 = 0xffffffffu;
-const LEAF_INDEX: u32 = 32u;
-const SCROLL_TICK: i32 = 136;
-const FONT_OFFSET: i32 = 104;
-const SCP_MAX: i32 = 640;
+// NO_LIST and LEAF_INDEX come from `data.rs` and `smooth.rs`, SCROLL_TICK, FONT_OFFSET and
+// SCP_MAX from `classic.rs`.
 const RAMP: i32 = 128;
 const RAMP_LAST: i32 = 159;
 // Some output pixel centres land exactly on a cell boundary (180×320 is
@@ -90,8 +87,6 @@ const EXT_DARK_RANGE: f32 = 96.0;
 fn to_ref(p: vec2<f32>) -> vec2<f32> {
     return p * u.view.xy + u.view.zw;
 }
-
-// ---- Full screen ----
 
 // ---- Classic (spec §4.3) ----
 

@@ -8,8 +8,8 @@
 //! centre, with a second-difference penalty (λ = 0.1) along both directions
 //! that makes the map continue linearly where there is no data.
 //!
-//! Not adapted from the port: the port draws the lists. The definition is
-//! the spec's, and was measured with a Python model of it.
+//! Not adapted from the port: the port draws the lists. The definition and its bounds are the
+//! spec's (§4.4).
 
 use crate::data::{Data, WIDTH};
 
@@ -333,9 +333,6 @@ mod tests {
         }
         let n = samples.len() as f64;
         let (hit, near) = (hit as f64 / n * 100.0, near as f64 / n * 100.0);
-        eprintln!(
-            "fit: forward RMS {rms:.4} px, own cell {hit:.3} %, within ½ col / 1 row {near:.3} %"
-        );
         assert!(rms <= 1.43, "forward RMS {rms}");
         assert!(hit >= 85.9, "own cell {hit} %");
         assert!(near >= 98.4, "within half a column and a row {near} %");
@@ -366,7 +363,6 @@ mod tests {
         assert!((tall.1[0] + 137.04).abs() < 0.01 && (tall.0[1] - 320.0).abs() < 1e-9);
         let (x0, y0) = s.map(MESH_U_MIN, 0.0);
         let (x1, y1) = s.map(MESH_U_MIN, V_MAX);
-        eprintln!("F(-30, 0) = ({x0:.2}, {y0:.2}), F(-30, 31) = ({x1:.2}, {y1:.2})");
         assert!((x0 + 112.5).abs() < 1.0 && (y0 - 310.0).abs() < 1.0);
         assert!((x1 + 131.8).abs() < 1.0 && (y1 - 345.1).abs() < 1.0);
         for iv in 0..MESH_NV {
@@ -401,19 +397,13 @@ mod tests {
         assert!(indices.iter().all(|&i| (i as usize) < vertices.len()));
     }
 
+    /// The map folds over itself in about 3,937 grid samples, some in the far part the
+    /// golden test `the_nearer_surface_wins` checks, none in the drawn near part.
     #[test]
-    fn the_folds_are_where_measured() {
+    fn the_folds_are_few_and_beyond_the_drawn_near_part() {
         let (_, s) = fitted();
         let folds = s.folds();
-        let near = folds.iter().filter(|f| f.0 < MESH_U_MIN).count();
-        let far = folds
-            .iter()
-            .filter(|f| (119.0..=237.0).contains(&f.0))
-            .count();
-        eprintln!(
-            "folds: {} grid samples, {near} at u < -30, {far} at u in [119, 237]",
-            folds.len()
-        );
+        assert!(folds.iter().any(|f| (119.0..=237.0).contains(&f.0)));
         let total = folds.len() as f64;
         assert!((total - 3937.0).abs() <= 0.03 * 3937.0, "{total} folds");
         assert!(
