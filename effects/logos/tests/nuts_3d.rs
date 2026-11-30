@@ -1,13 +1,12 @@
-//! ENDLOGO smooth's two nuts as ray-marched geometry (review round 4's `endlogo-3d` experiment,
-//! smooth's ENDLOGO since ruling R7-E1), driven through `Effect` into a 4-sample target as the
-//! player and export create it. Goldens at the picture's three ticks (96 fading in, 300 held, 576
-//! fading out) and at the fit (358) in both aspects; the silhouette against the painting; the
-//! faces' tones, the letters' fill and their highlights' streaks against the painting's; the
-//! fades' whites and blacks; which style draws what (smooth the nuts, classic the picture); the
-//! moving camera (review round 6: each frame's own geometry); the metal's grain and the letters'
-//! faint marbling at 4K (review round 6, task "texture"); the bore's lip, still as the camera
-//! moves (task "fix"); the FUTURE bore's thread and the letters' outlines, still too (task
-//! "stability"); and an ignored 4K frame-time measurement.
+//! ENDLOGO smooth's two nuts as ray-marched geometry, driven through `Effect` into a 4-sample
+//! target as the player and export create it. Goldens at the picture's three ticks (96 fading
+//! in, 300 held, 576 fading out) and at the fit (358) in both aspects; the silhouette against
+//! the painting; the faces' tones, the letters' fill and their highlights' streaks against the
+//! painting's; the fades' whites and blacks; which style draws what (smooth the nuts, classic
+//! the picture); the moving camera (each frame its own geometry); the edge buffers' room; the
+//! metal's grain and the letters' faint marbling at 4K; the bore's lip, the FUTURE bore's thread
+//! and the letters' outlines, still as the camera moves; and an ignored 4K frame-time
+//! measurement.
 
 mod common;
 
@@ -25,7 +24,7 @@ const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 /// Ticks across the part: white, fading in, held, the fit, fading out, black.
 const TICKS: [f64; 7] = [20.0, 96.0, 200.5, 300.0, 358.0, 576.0, 607.0];
 
-/// Ruling R7-E1: ENDLOGO's smooth style draws the nuts; classic, BEGLOGO and JPLOGO do not.
+/// ENDLOGO's smooth style draws the nuts; classic, BEGLOGO and JPLOGO do not.
 #[test]
 fn only_endlogo_smooth_draws_the_nuts() {
     assert!(Logo::endlogo(Style::Smooth).draws_nuts());
@@ -138,11 +137,10 @@ fn the_rendered_silhouette_fits_the_painting() {
     assert!(iou >= 0.95, "IoU {iou}");
 }
 
-/// Review round 4: the letters' chrome showed dotted bright lines along their walls and the
-/// fillets at their feet, where a pixel's one sample of the streaked environment caught a vein
-/// here and there (a wall seen edge on, a normal turning within the pixel). Lone sparks, pixels
-/// brighter by 12/255 in luma than all eight neighbours, are counted over the frame at tick 350
-/// at 1920 × 1080 and 1080 × 1920.
+/// The letters' chrome does not sparkle: where a pixel's one sample of the streaked environment
+/// can catch a vein here and there (a wall seen edge on, a normal turning within the pixel), lone
+/// sparks, pixels brighter by 12/255 in luma than all eight neighbours, are counted over the
+/// frame at tick 350 at 1920 × 1080 and 1080 × 1920.
 #[test]
 fn the_letters_chrome_does_not_sparkle() {
     let Some(gpu) = require_adapter() else { return };
@@ -181,10 +179,8 @@ fn the_letters_chrome_does_not_sparkle() {
     }
 }
 
-/// The most [`the_letters_chrome_does_not_sparkle`] allows: 402 at 1920 × 1080 before the
-/// fix, 25 after it (the remaining few at sharp tips such as the W's notches); review round 5
-/// (the small fillets, the lamps, the satin walls) 23 and 23 on Dozen; ruling R5-E1 (the crisp
-/// streaks, faded out at the walls; the bore's crest edges damped) 14 and 19.
+/// The most [`the_letters_chrome_does_not_sparkle`] allows (a few remain at sharp tips such as
+/// the W's notches; measured 14 and 19).
 const SPARKS: usize = 40;
 
 /// Draws `pass` at tick `t` (the part's fade) at `w × h` and reads it back.
@@ -199,7 +195,7 @@ fn draw_pass(gpu: &Gpu, pass: &mut NutsPass, t: f64, w: u32, h: u32) -> Vec<u8> 
     })
 }
 
-/// Review round 6: every frame marches its own geometry from its own camera. Two ticks in the
+/// Every frame marches its own geometry from its own camera. Two ticks in the
 /// hold give different silhouettes (the pixels that are black in one frame and not in the
 /// other: the nuts moved); the same tick drawn twice, and after another tick in between, gives
 /// the same bytes.
@@ -269,8 +265,7 @@ fn an_8k_frame_fits_the_binding_limits() {
 
 /// `cargo test -p logos --release --test nuts_3d -- --ignored --nocapture frame_time_at_4k`:
 /// the GPU time of a whole frame (geometry, edges, shading) at 3840×2160 and 2160×3840, every
-/// frame at its own tick, so its own camera (review round 6: nothing is cached but the
-/// buffers): 120 frames 2.5 ticks apart through the hold, after 10 to warm up; the mean, the
+/// frame at its own tick, so its own camera (nothing is cached but the buffers): 120 frames 2.5 ticks apart through the hold, after 10 to warm up; the mean, the
 /// median and the worst. Wall time from submit to the queue's completion, one frame at a time.
 #[test]
 #[ignore]
@@ -477,31 +472,31 @@ fn region_means(pic: &picture::Picture, rgba: &[u8]) -> Vec<(Region, usize, [f64
         .collect()
 }
 
-/// Review round 5, ruling R5-E1: the faces' tones as painted. The CREW nut's end face and its
+/// The faces' tones as painted. The CREW nut's end face and its
 /// chamfer are dark navy, darker than its side faces; C R deep teal-blue; E W the brightest,
 /// a pale grey-blue; FUTURE's T U mid grey-blue and its end face lighter. Every visible
 /// surface's mean colour (the letters left out) within 15/255 a channel of the painting's at
 /// tick 358, and where two surfaces' painted lumas differ by 10 or more, the render keeps
 /// their order. The bore's thread stays legible: its luma spread (p90 − p10) at least 40.
-/// Measured on Dozen (painting → render; round 5's first pass in brackets):
+/// Measured (painting → render):
 ///
-/// | surface                | painting       | render         | (before)        |
-/// |------------------------|----------------|----------------|-----------------|
-/// | CREW side C R          | (18, 49, 72)   | (16, 50, 73)   | (32, 50, 76)    |
-/// | CREW side E W          | (133,135,143)  | (122,133,145)  | (141,146,155)   |
-/// | FUTURE side F U        | (24, 55, 78)   | (18, 51, 75)   | (23, 49, 80)    |
-/// | FUTURE side T U        | (67, 87,108)   | (78, 95,111)   | (115,122,137)   |
-/// | FUTURE side R E        | (98,111,126)   | (103,113,125)  | (142,147,156)   |
-/// | CREW end face          | (19, 49, 72)   | (21, 48, 71)   | (62, 76, 97)    |
-/// | CREW upper chamfer     | (45, 69, 90)   | (43, 70, 93)   | (87,100,121)    |
-/// | CREW lower chamfer     | (67, 87,108)   | (68, 86,106)   | (33, 46, 64)    |
-/// | FUTURE lower end face  | (13, 39, 62)   | (23, 47, 68)   | (10, 25, 44)    |
-/// | FUTURE lower chamfer   | (63, 84,103)   | (51, 75, 97)   | (30, 44, 64)    |
-/// | FUTURE upper chamfer   | (44, 69, 91)   | (40, 63, 86)   | (104,113,129)   |
-/// | CREW bore              | (113,122,132)  | (108,115,121)  | (85,101,122)    |
-/// | FUTURE bore            | (35, 61, 83)   | (27, 50, 70)   | (37, 52, 74)    |
+/// | surface                | painting       | render         |
+/// |------------------------|----------------|----------------|
+/// | CREW side C R          | (18, 49, 72)   | (16, 50, 73)   |
+/// | CREW side E W          | (133,135,143)  | (122,133,145)  |
+/// | FUTURE side F U        | (24, 55, 78)   | (18, 51, 75)   |
+/// | FUTURE side T U        | (67, 87,108)   | (78, 95,111)   |
+/// | FUTURE side R E        | (98,111,126)   | (103,113,125)  |
+/// | CREW end face          | (19, 49, 72)   | (21, 48, 71)   |
+/// | CREW upper chamfer     | (45, 69, 90)   | (43, 70, 93)   |
+/// | CREW lower chamfer     | (67, 87,108)   | (68, 86,106)   |
+/// | FUTURE lower end face  | (13, 39, 62)   | (23, 47, 68)   |
+/// | FUTURE lower chamfer   | (63, 84,103)   | (51, 75, 97)   |
+/// | FUTURE upper chamfer   | (44, 69, 91)   | (40, 63, 86)   |
+/// | CREW bore              | (113,122,132)  | (108,115,121)  |
+/// | FUTURE bore            | (35, 61, 83)   | (27, 50, 70)   |
 ///
-/// The bore's spread: 187 (97 before).
+/// The bore's spread: 187.
 #[test]
 fn the_faces_take_the_paintings_tones() {
     let Some(gpu) = require_adapter() else { return };
@@ -716,9 +711,8 @@ fn painted_and_rendered_floors() -> Option<(Floors, Floors)> {
     Some((painting, ours))
 }
 
-/// Review round 5, the owner: "The original also has some nice highlights in the text." The
-/// painting's letter pixels (its dark fill and mint streaks, as `nuts.rs` classifies them)
-/// against the render, face by face. Measured on Dozen after ruling R5-E1 (painting → render;
+/// The painting's letter pixels (its dark fill and mint streaks, as `nuts.rs` classifies them)
+/// against the render, face by face. Measured (painting → render;
 /// the bright area is the share of the letters' whole area, so the painting's unclassified
 /// points count as not bright):
 ///
@@ -730,8 +724,7 @@ fn painted_and_rendered_floors() -> Option<(Floors, Floors)> {
 /// | T U  | (66,71,85) → (59,63,73)          | 200 → 193  | 8.0 → 7.6 %   |
 /// | R E  | (51,55,70) → (53,58,72)          | 92 → 80    | 0 → 0 %       |
 ///
-/// The bounds (ruling R5-E1, tightened from round 5's first pass, which allowed 30 %, 20 and 8
-/// points): each face's brightest streaks (p98) within 12 % of the painting's where it has
+/// The bounds: each face's brightest streaks (p98) within 12 % of the painting's where it has
 /// streaks (bright area ≥ 1 %) and 15 % where it has only sheens (F U, R E), its mean within
 /// 12 a channel, its bright area within 3 points, and where the painting has streaks their
 /// centroid within 0.05 apothems of the painted one.
@@ -785,13 +778,13 @@ fn the_letters_shine_as_painted() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// Review round 5, ruling R5-E1: the painted highlights are crisp, near-white streaks along
+/// The painted highlights are crisp, near-white streaks along
 /// their strokes, a fraction of a stroke wide, in a softer glow. Each streak's lamp (peak at
 /// least 0.3; the sheens stay under luma 120) whose painted streak reaches luma 120 (`streak`):
 /// the render's streak within 0.03 apothems of the painted one, its peak (p98) within 12 % of
 /// the painted, and, where the painted one is drawn out (σ along at least 1.5 times σ across),
 /// drawn out the same way: along an axis within 20° of the painted and at least 1.5 times as
-/// long as wide. Measured on Dozen (painting → render): the R's leg 0.004 apothems off, peak
+/// long as wide. Measured (painting → render): the R's leg 0.004 apothems off, peak
 /// 162 → 148; the E's bar 0.004, 249 → 235, axis 2° → 1°, σ 0.072 × 0.013 → 0.048 × 0.008; the
 /// W's stroke 0.001, 249 → 250, 63° → 70°; the T's bar 0.023, 249 → 250, 4° → 5°; the U's stem
 /// 0.018, 200 → 199, 78° → 92°.
@@ -852,9 +845,7 @@ fn the_highlights_are_the_paintings_streaks() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-// ---- Review round 6, task "texture" (ruling R6-E1): the owner, "the nuts are very smooth. I
-// think some rough texture could help. Maybe bring back just a little bit of the texture in the
-// letters too." ----
+// ---- The metal's grain and the letters' marbling ----
 
 /// A frame drawn through the effect at `w × h` and tick `t`, and its pixel at screen units.
 struct Frame {
@@ -989,8 +980,7 @@ fn patch_at(f: &Frame, t: f64, nut: usize, q: [f64; 3], n: usize) -> (usize, usi
 
 /// The nuts' bodies are rough metal at 4K: inside a plain face, under the lights, the
 /// fine-scale relief (each pixel against its 5 × 5 neighbourhood) has an rms of `GRAIN` luma
-/// levels, where the smooth round-5 metal had almost none; it stays a texture, never noise
-/// louder than the face (at most `GRAIN.1`). And the texture does not shift the faces' tones:
+/// levels, as the painting's speckle; it stays a texture, never noise louder than the face (at most `GRAIN.1`). And the texture does not shift the faces' tones:
 /// the same patch's mean at 960 × 540, where the finest grain has faded out to its mean (and
 /// into the highlights' roughness), is the 4K one's within 2.5 levels. (The faces' means against
 /// the painting: `the_faces_take_the_paintings_tones`.)
@@ -1063,11 +1053,9 @@ fn the_grain_is_fixed_to_the_nut() {
     assert!(still <= 0.3, "left in place {still:.3}");
 }
 
-/// The letters keep a faint marbling (the owner: "just a little bit of the texture in the
-/// letters"): on the floors of C R and T U (away from the streaks), at 4K, the mottling and veins
+/// The letters keep a faint marbling: on the floors of C R and T U (away from the streaks), at 4K, the mottling and veins
 /// (each pixel's 3 × 3 mean against its 21 × 21 neighbourhood) have an rms of `MARBLE` luma
-/// levels: there, but low in contrast (round 4's veins measured about 3–5 times that), and never
-/// a streak's brightness. The streaks themselves stay as painted
+/// levels: there, but low in contrast, and never a streak's brightness. The streaks themselves stay as painted
 /// (`the_highlights_are_the_paintings_streaks`, `the_letters_shine_as_painted`).
 #[test]
 fn the_letters_keep_a_faint_marbling() {
@@ -1139,8 +1127,7 @@ fn the_letters_keep_a_faint_marbling() {
 /// The bounds on [`the_letters_keep_a_faint_marbling`]'s marbling (rms luma levels at 4K).
 const MARBLE: (f64, f64) = (1.5, 5.0);
 
-// ---- Review round 6, task "fix" (ruling R6-E1): the CREW bore's right tip twinkled as the
-// camera moved. ----
+// ---- Nothing twinkles as the camera moves ----
 
 /// A run of frames as lumas, one `Vec` a frame.
 type Lumas = std::sync::Arc<Vec<Vec<u8>>>;
@@ -1200,9 +1187,9 @@ fn bounces(frames: &[Vec<u8>], w: usize, (x0, y0, ww, wh): (usize, usize, usize,
 /// The CREW bore's lip does not twinkle as the camera moves: bounces (`bounces`) over the frames
 /// from tick 330 (`frames_from_330`), in a window at 3840 × 2160 about the bore's right tip,
 /// where the lip, seen almost edge on, is narrower than a pixel, and at 1920 × 1080 about the
-/// whole bore, where it is narrower than a pixel all round. Its polished reflection of the sky
-/// caught one of a pixel's five samples in one frame and none in the next (`nuts.wgsl`'s
-/// `lip_keep`). On Dozen: 100 and 360 before the fix, 2 and 10 after.
+/// whole bore, where it is narrower than a pixel all round, so its polished reflection of the
+/// sky could catch one of a pixel's five samples in one frame and none in the next
+/// (`nuts.wgsl`'s `lip_keep`). Measured 2 and 10.
 #[test]
 fn the_bore_lip_does_not_twinkle() {
     let Some(gpu) = require_adapter() else { return };
@@ -1223,15 +1210,11 @@ fn the_bore_lip_does_not_twinkle() {
 /// The most [`the_bore_lip_does_not_twinkle`] allows at 3840 × 2160 and at 1920 × 1080.
 const LIP_BOUNCES: (usize, usize) = (20, 40);
 
-// ---- Review round 6, task "stability" (ruling R6-E1): the FUTURE bore's thread and the
-// letters' rims still twinkled as the camera moved. ----
-
 /// The FUTURE nut's bore, seen from below by the E W face's right edge, does not twinkle: its
-/// thread's crests drew thin bright lines, each the polished reflection of the sky on a corner of
-/// the profile that the normal's finite differences round by one pixel, so narrower than a pixel
-/// at any size, caught by a sample in one frame and missed in the next (`nuts.wgsl`'s
-/// `thread_normal`, `bore_light_soft`). Bounces over the frames from tick 330 in that window at
-/// 3840 × 2160 and at 1920 × 1080. On Dozen: 306 and 131 before the fix, 24 and 11 after.
+/// thread's crests reflect the sky on the profile's corners, which drawn a pixel wide are caught
+/// by a sample in one frame and missed in the next (`nuts.wgsl`'s `thread_normal`,
+/// `bore_light_soft`). Bounces over the frames from tick 330 in that window at 3840 × 2160 and
+/// at 1920 × 1080. Measured 24 and 11.
 #[test]
 fn the_future_bore_does_not_twinkle() {
     let Some(gpu) = require_adapter() else { return };
@@ -1252,13 +1235,11 @@ fn the_future_bore_does_not_twinkle() {
 /// The most [`the_future_bore_does_not_twinkle`] allows at 3840 × 2160 and at 1920 × 1080.
 const THREAD_BOUNCES: (usize, usize) = (60, 30);
 
-/// The letters' outlines do not crawl: as an outline passes a pixel, its value moves one way.
-/// Two faults made it dip and spike instead, and so bounce: the engraving's top fillet changed
-/// its shading where its material turns from the body to the letter, two pixels of key-lit
-/// satin's terminator against the wall's lighter rim (E W); and an edge pixel's floor samples
-/// took the lamps' lobe widened by the normals' spread of its wall samples, a step brighter than
-/// the floor beside it (C R). Bounces over the frames from tick 330 at 3840 × 2160 in windows on
-/// the E W letters and on C R's R. On Dozen: 961, 703 and 500 before the fix, 38, 11 and 0 after.
+/// The letters' outlines do not crawl: as an outline passes a pixel, its value moves one way
+/// rather than dipping and spiking (the engraving's top fillet keeps one shading across its
+/// change of material, E W; an edge pixel's floor samples do not take a lamp lobe widened by its
+/// wall samples, C R). Bounces over the frames from tick 330 at 3840 × 2160 in windows on the
+/// E W letters and on C R's R. Measured 38, 11 and 0.
 #[test]
 fn the_letters_outlines_do_not_crawl() {
     let Some(gpu) = require_adapter() else { return };
@@ -1282,8 +1263,7 @@ fn the_letters_outlines_do_not_crawl() {
 const OUTLINE_BOUNCES: usize = 60;
 
 /// No part of the frame twinkles: over the frames from tick 330 at 3840 × 2160, every 500 × 250
-/// window (at steps of half a window) holds at most [`WINDOW_BOUNCES`] bounces. On Dozen: 974
-/// (E W's letters) before the fixes of task "stability", 46 after.
+/// window (at steps of half a window) holds at most [`WINDOW_BOUNCES`] bounces. Measured 46.
 #[test]
 fn no_part_of_the_frame_twinkles() {
     let Some(gpu) = require_adapter() else { return };

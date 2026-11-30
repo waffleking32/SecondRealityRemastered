@@ -1,6 +1,5 @@
-//! Smooth ENDLOGO's nuts on the GPU (review round 4's `endlogo-3d` experiment, smooth's ENDLOGO
-//! since ruling R7-E1): `nuts.wgsl`'s three passes, every frame (review
-//! round 6, ruling R6-E1: the camera moves, so each frame has its own geometry). The geometry
+//! Smooth ENDLOGO's nuts on the GPU: `nuts.wgsl`'s three passes, every frame (the camera
+//! moves, so each frame has its own geometry). The geometry
 //! pass stores each pixel's centre surface in an `Rgba32Float` buffer; the edge pass (compute)
 //! marks the pixels whose 3×3 neighbourhood shows an edge and stores four more surfaces inside
 //! each (up to [`EDGE_SHARE`] of the pixels); the shading pass, into the target's resolved
@@ -48,8 +47,21 @@ fn max_binding(gpu: &Gpu) -> u64 {
 
 /// The uniform block's slots before the lamps: 6, 4 per nut, the camera's eye and its 3 axes.
 const LAMPS_AT: usize = 18;
-/// The uniform block: [`LAMPS_AT`] slots, then 4 per lamp (see `nuts.wgsl`'s `U`).
-type Uniforms = [[f32; 4]; LAMPS_AT + 4 * nuts::LAMPS.len()];
+/// The lamps' slots, 4 per lamp.
+const LAMP_SLOTS: usize = 4 * nuts::LAMPS.len();
+/// The uniform block: [`LAMPS_AT`] slots, then the lamps' (see `nuts.wgsl`'s `U`).
+type Uniforms = [[f32; 4]; LAMPS_AT + LAMP_SLOTS];
+
+/// `nuts.wgsl`'s constants that the CPU side defines.
+fn shader_prelude() -> String {
+    format!(
+        "const N_LAMPS: i32 = {};\nconst LAMP_SLOTS: u32 = {LAMP_SLOTS};\n\
+         const GRAIN_CELLS: f32 = {:?};\nconst GRAIN_GRAD: f32 = {:?};\n",
+        nuts::LAMPS.len(),
+        nuts::GRAIN_CELLS as f32,
+        nuts::GRAIN_GRAD as f32,
+    )
+}
 
 fn nut_slots(pose: &Pose) -> [[f32; 4]; 4] {
     let r = &pose.r;
@@ -67,13 +79,32 @@ fn nut_slots(pose: &Pose) -> [[f32; 4]; 4] {
     ]
 }
 
-/// The uniforms for the frame at tick `t` under fade `f`.
-pub fn uniforms(frame: &Framing, f: FadeC, t: f64) -> Uniforms {
+fn vec4(a: [f64; 3], w: f64) -> [f32; 4] {
+    [a[0] as f32, a[1] as f32, a[2] as f32, w as f32]
+}
+
+/// The lamps' uniform slots (see `nuts.wgsl`'s `U`); they do not change with the frame.
+fn lamp_slots() -> [[f32; 4]; LAMP_SLOTS] {
+    let mut u = [[0.0; 4]; LAMP_SLOTS];
+    for (i, lamp) in nuts::LAMPS.iter().enumerate() {
+        let lobe = lamp.frame();
+        let c = nuts::LAMP_COLOUR.map(|v| (v * lamp.peak) as f32);
+        let face = &nuts::FACES[lamp.face];
+        u[4 * i] = vec4(lobe.axis, lobe.sigma_along);
+        u[4 * i + 1] = vec4(lobe.along, lobe.sigma_across);
+        u[4 * i + 2] = [c[0], c[1], c[2], (face.nut * 6 + face.index) as f32];
+        u[4 * i + 3] = vec4(lobe.position, 0.0);
+    }
+    u
+}
+
+/// The uniforms for the frame at tick `t` under fade `f`, with the lamps' slots `lamps`.
+fn uniforms(frame: &Framing, f: FadeC, t: f64, lamps: &[[f32; 4]; LAMP_SLOTS]) -> Uniforms {
     let view = transform(Kind::End, frame, Style::Smooth);
     let key = nuts::key_light();
     let cam = nuts::Camera::at(t);
     let (k, show) = fade::art_fade(f.kind, f.c);
-    let mut u: Uniforms = [[0.0; 4]; LAMPS_AT + 4 * nuts::LAMPS.len()];
+    let mut u: Uniforms = [[0.0; 4]; LAMPS_AT + LAMP_SLOTS];
     u[0] = view;
     u[1] = [
         nuts::FOCAL as f32,
@@ -104,21 +135,11 @@ pub fn uniforms(frame: &Framing, f: FadeC, t: f64) -> Uniforms {
     for (i, pose) in nuts::poses().iter().enumerate() {
         u[6 + 4 * i..10 + 4 * i].copy_from_slice(&nut_slots(pose));
     }
-    let v = |a: [f64; 3], w: f64| [a[0] as f32, a[1] as f32, a[2] as f32, w as f32];
-    u[14] = v(cam.eye, 0.0);
+    u[14] = vec4(cam.eye, 0.0);
     for j in 0..3 {
-        u[15 + j] = v([cam.r[0][j], cam.r[1][j], cam.r[2][j]], 0.0);
+        u[15 + j] = vec4([cam.r[0][j], cam.r[1][j], cam.r[2][j]], 0.0);
     }
-    for (i, lamp) in nuts::LAMPS.iter().enumerate() {
-        let lobe = lamp.frame();
-        let c = nuts::LAMP_COLOUR.map(|v| (v * lamp.peak) as f32);
-        let at = LAMPS_AT + 4 * i;
-        u[at] = v(lobe.axis, lobe.sigma_along);
-        u[at + 1] = v(lobe.along, lobe.sigma_across);
-        let face = &nuts::FACES[lamp.face];
-        u[at + 2] = [c[0], c[1], c[2], (face.nut * 6 + face.index) as f32];
-        u[at + 3] = v(lobe.position, 0.0);
-    }
+    u[LAMPS_AT..].copy_from_slice(lamps);
     u
 }
 
@@ -185,7 +206,7 @@ struct Geometry {
     count: wgpu::Buffer,
 }
 
-/// The metal's grain (review round 6, ruling R6-E1, task "texture"): [`nuts::grain_texels`]
+/// The metal's grain: [`nuts::grain_texels`]
 /// as a 3D texture that repeats, sampled with linear filtering.
 fn grain_texture(gpu: &Gpu) -> (wgpu::TextureView, wgpu::Sampler) {
     let n = nuts::GRAIN_SIZE as u32;
@@ -243,6 +264,7 @@ pub struct NutsPass {
     edge_rw_layout: wgpu::BindGroupLayout,
     edge_ro_layout: wgpu::BindGroupLayout,
     params: wgpu::Buffer,
+    lamps: [[f32; 4]; LAMP_SLOTS],
     geometry: Option<Geometry>,
 }
 
@@ -272,7 +294,9 @@ impl NutsPass {
         let device = &gpu.device;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("endlogo nuts"),
-            source: wgpu::ShaderSource::Wgsl(srgb::with_wgsl(include_str!("nuts.wgsl")).into()),
+            source: wgpu::ShaderSource::Wgsl(
+                srgb::with_wgsl(&(shader_prelude() + include_str!("nuts.wgsl"))).into(),
+            ),
         });
         let params = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("endlogo nuts params"),
@@ -475,6 +499,7 @@ impl NutsPass {
             edge_rw_layout,
             edge_ro_layout,
             params,
+            lamps: lamp_slots(),
             geometry: None,
         }
     }
@@ -695,7 +720,7 @@ impl NutsPass {
         t: f64,
         frame: &Framing,
     ) {
-        let u = uniforms(frame, f, t);
+        let u = uniforms(frame, f, t, &self.lamps);
         gpu.queue
             .write_buffer(&self.params, 0, bytemuck::cast_slice(&u));
         self.prepare(gpu, frame);
