@@ -5,44 +5,18 @@
 
 mod common;
 
-use common::interior;
+use common::{classic, frame_origin, interior, smooth};
 use lnszoom::Lnszoom;
-use lnszoom::classic::{classic_grid, grid_for};
-use lnszoom::palette::{classic_palette, to_rgb8};
-use lnszoom::pass::{
-    Draw, LnszoomPass, ROT, smooth_uniforms, smooth_uniforms_with, view_transform,
-};
+use lnszoom::palette::to_rgb8;
+use lnszoom::pass::{LnszoomPass, ROT, smooth_uniforms, smooth_uniforms_with};
 use lnszoom::rotozoom::smooth_params;
 use lnszoom::tilt::{tilt_at, tilt_uv};
 use lnszoom::timeline::ROT_START;
-use srr_core::{Effect, Framing, Style, Time};
-use srr_gpu::golden::pixel;
-use srr_gpu::{Gpu, SAMPLES, render_to_rgba_samples, require_adapter};
+use srr_core::{Framing, Style};
+use srr_gpu::golden::{differing_pixels, pixel, render_effect};
+use srr_gpu::require_adapter;
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
-
-fn render_effect(gpu: &Gpu, effect: &mut Lnszoom, ticks: f64, w: u32, h: u32) -> Vec<u8> {
-    let frame = Framing::new(w, h);
-    effect.prepare(gpu, &frame);
-    render_to_rgba_samples(gpu, w, h, SAMPLES, |_, target| {
-        effect.render(gpu, target, &Time::from_ticks(ticks), &frame)
-    })
-}
-
-fn render_pass(
-    gpu: &Gpu,
-    pass: &mut LnszoomPass,
-    tick: f64,
-    tilt: bool,
-    w: u32,
-    h: u32,
-) -> Vec<u8> {
-    let frame = Framing::new(w, h);
-    let u = smooth_uniforms_with(tick, &frame, pass.face_scale(), tilt);
-    render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
-        pass.draw(gpu, enc, target, &frame, Draw::Smooth(u))
-    })
-}
 
 /// The default uniforms are the tilted ones; against the flat mapping they differ only in the
 /// tilt's lanes and only while the plane is tilted.
@@ -79,37 +53,26 @@ fn flat_frames_are_the_flat_mapping_byte_for_byte() {
     let Some(gpu) = require_adapter() else { return };
     let mut pass = LnszoomPass::new(&gpu);
     for (w, h) in SHAPES {
-        let mut smooth = Lnszoom::new(Style::Smooth);
+        let mut smooth_effect = Lnszoom::new(Style::Smooth);
         for tick in [20.0, 1000.0, 1200.5, 1459.0, 1460.0, 3012.0, 3100.0, 3195.5] {
-            let flat = render_pass(&gpu, &mut pass, tick, false, w, h);
+            let flat = smooth(&gpu, &mut pass, tick, false, w, h);
             assert!(
-                render_effect(&gpu, &mut smooth, tick, w, h) == flat,
+                render_effect(&gpu, &mut smooth_effect, tick, w, h) == flat,
                 "flat {tick} {w}x{h}"
             );
         }
         for tick in [1500.0, 2448.0, 2796.0] {
-            let flat = render_pass(&gpu, &mut pass, tick, false, w, h);
-            let tilted = render_pass(&gpu, &mut pass, tick, true, w, h);
-            let got = render_effect(&gpu, &mut smooth, tick, w, h);
+            let flat = smooth(&gpu, &mut pass, tick, false, w, h);
+            let tilted = smooth(&gpu, &mut pass, tick, true, w, h);
+            let got = render_effect(&gpu, &mut smooth_effect, tick, w, h);
             assert!(got == tilted, "tilted {tick} {w}x{h}");
             assert!(got != flat, "flat at {tick} {w}x{h}");
         }
-        let mut classic = Lnszoom::new(Style::Classic);
-        let frame = Framing::new(w, h);
+        let mut classic_effect = Lnszoom::new(Style::Classic);
         for tick in [1500i64, 1896, 2448, 2796] {
-            let grid = grid_for(&frame);
-            let cells = classic_grid(tick, &grid);
-            let palette = classic_palette(tick);
-            let want = render_to_rgba_samples(&gpu, w, h, SAMPLES, |enc, target| {
-                let draw = Draw::Classic {
-                    grid: &grid,
-                    cells: &cells,
-                    palette: &palette,
-                };
-                pass.draw(&gpu, enc, target, &frame, draw)
-            });
+            let want = classic(&gpu, &mut pass, tick, w, h);
             assert!(
-                render_effect(&gpu, &mut classic, tick as f64, w, h) == want,
+                render_effect(&gpu, &mut classic_effect, tick as f64, w, h) == want,
                 "classic {tick} {w}x{h}"
             );
         }
@@ -131,13 +94,9 @@ fn the_tilt_starts_and_ends_without_a_pop() {
                 "tick {tick}: {:?}",
                 on.tilt
             );
-            let flat = render_pass(&gpu, &mut pass, tick, false, w, h);
-            let tilted = render_pass(&gpu, &mut pass, tick, true, w, h);
-            let off = flat
-                .chunks(4)
-                .zip(tilted.chunks(4))
-                .filter(|(a, b)| a.iter().zip(b.iter()).any(|(x, y)| x.abs_diff(*y) > 3))
-                .count();
+            let flat = smooth(&gpu, &mut pass, tick, false, w, h);
+            let tilted = smooth(&gpu, &mut pass, tick, true, w, h);
+            let off = differing_pixels(&flat, &tilted);
             assert!(
                 off * 1000 <= (w * h) as usize,
                 "{w}x{h} tick {tick}: {off} pixels off by more than 3/255"
@@ -162,13 +121,11 @@ fn the_tilted_floor_is_the_cpu_reference() {
         let frame = Framing::new(w, h);
         let u = smooth_uniforms(tick, &frame, 1);
         assert_eq!((u.phase, u.flash, u.whiten), (ROT, 0.0, 0.0));
-        let upp = f64::from(view_transform(&frame).units_per_px);
+        let (left, top, upp) = frame_origin(&frame);
         let k = tick - ROT_START as f64;
         let params = smooth_params(k);
         let tilt = tilt_at(k, &frame, upp).unwrap();
-        let rgba = render_pass(&gpu, &mut pass, tick, true, w, h);
-        let left = 160.0 - upp * f64::from(w) / 2.0;
-        let top = 120.0 - upp * f64::from(h) / 2.0;
+        let rgba = smooth(&gpu, &mut pass, tick, true, w, h);
         let horizon_row = ((tilt.horizon() - top) / upp).floor();
         let (mut near, mut checked, mut sky) = (0usize, 0usize, 0usize);
         for py in 0..h as usize {
@@ -226,7 +183,7 @@ fn the_far_floor_fades_into_the_horizon() {
     let Some(gpu) = require_adapter() else { return };
     let mut pass = LnszoomPass::new(&gpu);
     let (w, h) = (360u32, 640u32);
-    let rgba = render_pass(&gpu, &mut pass, 2600.0, true, w, h);
+    let rgba = smooth(&gpu, &mut pass, 2600.0, true, w, h);
     let luma = |y0: usize, y1: usize| {
         let mut sum = 0.0;
         for y in y0..y1 {
