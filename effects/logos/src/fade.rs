@@ -78,9 +78,8 @@ pub fn art_fade(kind: Kind, c: f64) -> (f64, f64) {
 }
 
 /// The picture's palette under the smooth fade `f`, real 6-bit values: the
-/// palette the picture is decoded through. `part` is kept for
-/// symmetry with [`classic`] (both parts fade the same way).
-pub fn smooth_palette(_part: Part, pic: &Picture, f: FadeC) -> [[f32; 3]; 256] {
+/// palette the picture is decoded through (both parts fade the same way).
+pub fn smooth_palette(pic: &Picture, f: FadeC) -> [[f32; 3]; 256] {
     pic.palette
         .map(|e| e.map(|v| apply(f.kind, f.c, f64::from(v)) as f32))
 }
@@ -118,8 +117,8 @@ pub fn classic(part: Part, pic: &Picture, tick: i64) -> [[u8; 3]; 256] {
 ///
 /// - BEGLOGO: `c = clamp(t − 42, 0, 128)`.
 /// - ENDLOGO: fade-in `c = clamp(t − 47, 0, 128)`; held to 542; fade-out
-///   `c = 64 − (t − 542)` from the held picture at 542 to black at 606
-///   (ruling EL3).
+///   `c = 64 − (t − 542)` from the held picture at 542 to black at 606, one
+///   `c` above classic's, so the fade starts from the held picture.
 pub fn smooth_c(part: Part, t: f64) -> FadeC {
     let (first, out) = match part {
         Part::Beg => (BEG_FADE_IN as f64, f64::INFINITY),
@@ -310,7 +309,7 @@ mod tests {
             for t in 0..640 {
                 let dac = classic(part, &pic, t);
                 let f = smooth_c(part, t as f64);
-                // Smooth's fade-out runs one c above classic's (EL3).
+                // Smooth's fade-out runs one c above classic's.
                 if f.kind == Kind::Out {
                     continue;
                 }

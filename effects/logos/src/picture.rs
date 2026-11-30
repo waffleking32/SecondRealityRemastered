@@ -126,28 +126,6 @@ pub fn jplogo() -> anyhow::Result<Picture> {
     Ok(picture)
 }
 
-/// The first and last column and row holding a non-background index:
-/// `(x0, x1, y0, y1)`, inclusive. A picture of background alone gives
-/// `(0, 0, 0, 0)`.
-pub fn painted_box(p: &Picture) -> (usize, usize, usize, usize) {
-    let (mut x0, mut x1, mut y0, mut y1) = (usize::MAX, 0, usize::MAX, 0);
-    for (y, row) in p.pixels.chunks_exact(p.width).enumerate() {
-        for (x, &i) in row.iter().enumerate() {
-            if i != p.background {
-                x0 = x0.min(x);
-                x1 = x1.max(x);
-                y0 = y0.min(y);
-                y1 = y1.max(y);
-            }
-        }
-    }
-    if x0 == usize::MAX {
-        (0, 0, 0, 0)
-    } else {
-        (x0, x1, y0, y1)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -158,6 +136,28 @@ mod tests {
             .iter()
             .map(|b| format!("{b:02x}"))
             .collect()
+    }
+
+    /// The first and last column and row holding a non-background index:
+    /// `(x0, x1, y0, y1)`, inclusive. A picture of background alone gives
+    /// `(0, 0, 0, 0)`.
+    pub fn painted_box(p: &Picture) -> (usize, usize, usize, usize) {
+        let (mut x0, mut x1, mut y0, mut y1) = (usize::MAX, 0, usize::MAX, 0);
+        for (y, row) in p.pixels.chunks_exact(p.width).enumerate() {
+            for (x, &i) in row.iter().enumerate() {
+                if i != p.background {
+                    x0 = x0.min(x);
+                    x1 = x1.max(x);
+                    y0 = y0.min(y);
+                    y1 = y1.max(y);
+                }
+            }
+        }
+        if x0 == usize::MAX {
+            (0, 0, 0, 0)
+        } else {
+            (x0, x1, y0, y1)
+        }
     }
 
     fn at(p: &Picture, x: usize, y: usize) -> u8 {

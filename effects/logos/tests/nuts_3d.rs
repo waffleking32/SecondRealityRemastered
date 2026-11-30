@@ -9,29 +9,21 @@
 //! moves (task "fix"); the FUTURE bore's thread and the letters' outlines, still too (task
 //! "stability"); and an ignored 4K frame-time measurement.
 
+mod common;
+
+use common::render;
 use logos::Logo;
 use logos::nuts_pass::NutsPass;
 use logos::pass::LogoPass;
 use logos::picture;
 use logos::timeline::{Kind, Timeline};
-use srr_core::{Effect, Framing, Style, Time};
+use srr_core::{Framing, Style};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 
 /// Ticks across the part: white, fading in, held, the fit, fading out, black.
 const TICKS: [f64; 7] = [20.0, 96.0, 200.5, 300.0, 358.0, 576.0, 607.0];
-
-fn render(gpu: &Gpu, effect: &mut Logo, ticks: f64, w: u32, h: u32) -> Vec<u8> {
-    let frame = Framing {
-        width: w,
-        height: h,
-    };
-    effect.prepare(gpu, &frame);
-    render_to_rgba_samples(gpu, w, h, SAMPLES, |_, target| {
-        effect.render(gpu, target, &Time::from_ticks(ticks), &frame)
-    })
-}
 
 /// Ruling R7-E1: ENDLOGO's smooth style draws the nuts; classic, BEGLOGO and JPLOGO do not.
 #[test]
@@ -51,7 +43,7 @@ fn classic_draws_the_picture() {
     let Some(gpu) = require_adapter() else { return };
     let pic = picture::endlogo().unwrap();
     let timeline = Timeline::new(Kind::End, &pic);
-    let mut pass = LogoPass::new(&gpu, Kind::End, &pic);
+    let mut pass = LogoPass::new(&gpu, Kind::End, &pic, Style::Classic);
     let mut effect = Logo::endlogo(Style::Classic);
     for (w, h) in SHAPES {
         let frame = Framing {
@@ -61,7 +53,7 @@ fn classic_draws_the_picture() {
         for t in TICKS {
             let state = timeline.at(t, Style::Classic);
             let want = render_to_rgba_samples(&gpu, w, h, SAMPLES, |enc, target| {
-                pass.draw(&gpu, enc, target, &state, &frame, Style::Classic)
+                pass.draw(&gpu, enc, target, &state, &frame)
             });
             assert!(
                 render(&gpu, &mut effect, t, w, h) == want,

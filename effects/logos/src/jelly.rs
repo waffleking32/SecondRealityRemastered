@@ -11,7 +11,7 @@
 //! The port draws into a 320×400 surface. Here the replay keeps, for every
 //! screen row in [−160, 400), what the row shows: black, or the strip row `b`
 //! zoomed to width `a` ([`Row`]). Rows −160..−1 are rows the original never
-//! had (ruling JL4); they march by the same rules, with their own
+//! had; they march by the same rules, with their own
 //! `lasty`/`lasts`, so a 9:16 output shows the picture's top where it flies
 //! above row 0. Rows 0–399 are the port's.
 
@@ -201,8 +201,7 @@ pub fn zoom_byte(strip_row: &[u8], a: i32, x: i32) -> u8 {
     }
 }
 
-/// `⌊s·k⌋`: the classic entry's display offset scaled to the output (ruling
-/// JL3).
+/// `⌊s·k⌋`: the classic entry's display offset scaled to the output.
 pub fn scaled_offset(s: i32, k: f64) -> i32 {
     (f64::from(s) * k).floor() as i32
 }
@@ -267,13 +266,6 @@ impl Jelly {
         }
     }
 
-    /// [`Jelly::entry_s`] scaled to the output: `⌊s·k⌋`. The shader maps any
-    /// output row r to memory row `r + ⌊s·k⌋` at width 184, black outside
-    /// 0–399 (spec §4.5).
-    pub fn entry_offset(&self, tick: i64, k: f64) -> Option<i32> {
-        self.entry_s(tick).map(|s| scaled_offset(s, k))
-    }
-
     /// `doit`'s counter at a doit tick: `min(T − 84, 700)`.
     pub fn counter(tick: i64) -> i64 {
         (tick - (DOIT_FIRST_TICK - 1)).clamp(1, FRAME_CAP)
@@ -333,7 +325,7 @@ impl Jelly {
     }
 
     /// The spring at counter f (real), through the 200-step tables at f/4
-    /// (spec §4.5, ruling JL5), in rows; f is held after 511 as classic.
+    /// (spec §4.5), in rows; f is held after 511 as classic.
     fn spring_at(&self, f: f64) -> (f64, f64) {
         let p = (f.min(FREEZE_AFTER as f64) / 4.0).max(0.0);
         let i = (p.floor() as usize).min(198);
@@ -615,17 +607,17 @@ mod tests {
     fn the_entry_offsets() {
         let jelly = Jelly::new();
         let scrolls = entry_scrolls();
-        assert_eq!(jelly.entry_offset(0, 1.0), Some(400));
-        assert_eq!(jelly.entry_offset(1, 1.0), Some(399));
-        assert_eq!(jelly.entry_offset(83, 1.0), Some(0));
-        assert_eq!(jelly.entry_offset(84, 1.0), Some(0));
+        let offset = |tick, k| jelly.entry_s(tick).map(|s| scaled_offset(s, k));
+        assert_eq!(offset(0, 1.0), Some(400));
+        assert_eq!(offset(1, 1.0), Some(399));
+        assert_eq!(offset(83, 1.0), Some(0));
+        assert_eq!(offset(84, 1.0), Some(0));
         assert_eq!(
-            jelly.entry_offset(40, 1.778),
+            offset(40, 1.778),
             Some((f64::from(scrolls[39]) * 1.778).floor() as i32)
         );
-        assert_eq!(jelly.entry_offset(0, 1.778), Some(711));
-        assert_eq!(jelly.entry_offset(85, 1.0), None);
-        assert_eq!(jelly.entry_offset(85, 1.778), None);
+        assert_eq!(offset(0, 1.778), Some(711));
+        assert_eq!(offset(85, 1.0), None);
     }
 
     fn close(a: f64, b: f64) -> bool {

@@ -3,7 +3,7 @@
 //! port's frames per whole tick; smooth runs at continuous ticks. BEGLOGO
 //! lasts 172 ticks, JPLOGO 785 and ENDLOGO 608 (spec §3); after the end the
 //! last whole tick holds. Smooth ENDLOGO draws its two nuts as ray-marched
-//! geometry instead ([`NutsPass`], ruling R7-E1), under the picture's fades.
+//! geometry instead ([`NutsPass`]), under the picture's fades.
 
 use srr_core::{Effect, Framing, Style, Time};
 use srr_gpu::{Gpu, Target};
@@ -61,19 +61,11 @@ impl Logo {
         self.kind == Kind::End && self.style == Style::Smooth
     }
 
-    pub fn kind(&self) -> Kind {
-        self.kind
-    }
-
-    pub fn style(&self) -> Style {
-        self.style
-    }
-
     /// Builds what draws the part, once: the nuts' pass, or the part's picture (JPLOGO: its
     /// strip) decoded, its timeline (JPLOGO: the jelly) and the picture pass. The pictures are
     /// embedded, so their decode failing is a build defect.
     fn ensure(&mut self, gpu: &Gpu) -> &mut Draw {
-        let (kind, nuts) = (self.kind, self.draws_nuts());
+        let (kind, style, nuts) = (self.kind, self.style, self.draws_nuts());
         self.built.get_or_insert_with(|| {
             if nuts {
                 return Draw::Nuts(Box::new(NutsPass::new(gpu)));
@@ -86,7 +78,7 @@ impl Logo {
             .expect("the LOGOS pictures are embedded and decode");
             Draw::Pass(Box::new((
                 Timeline::new(kind, &picture),
-                LogoPass::new(gpu, kind, &picture),
+                LogoPass::new(gpu, kind, &picture, style),
             )))
         })
     }
@@ -112,7 +104,7 @@ impl Effect<Gpu> for Logo {
             Draw::Pass(built) => {
                 let (tl, pass) = &mut **built;
                 let state = tl.at(t.ticks(), style);
-                pass.draw(gpu, &mut enc, target, &state, frame, style);
+                pass.draw(gpu, &mut enc, target, &state, frame);
             }
             Draw::Nuts(nuts) => {
                 let tick = t.ticks().clamp(0.0, last as f64);
