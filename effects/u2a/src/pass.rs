@@ -107,12 +107,7 @@ impl U2aPass {
             label: Some("u2a"),
             source: wgpu::ShaderSource::Wgsl(source.into()),
         });
-        let params = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("u2a params"),
-            size: PARAMS_BYTES,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let params = srr_gpu::uniform_buffer(gpu, "u2a params", PARAMS_BYTES);
         let layout = srr_gpu::bind_group_layout(
             device,
             "u2a",

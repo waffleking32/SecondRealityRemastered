@@ -77,12 +77,7 @@ impl U2ePass {
                 visu::objects::with_wgsl(include_str!("u2e.wgsl")).into(),
             ),
         });
-        let params = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("u2e params"),
-            size: PARAMS_BYTES,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let params = srr_gpu::uniform_buffer(gpu, "u2e params", PARAMS_BYTES);
         let layout = srr_gpu::bind_group_layout(
             device,
             "u2e",

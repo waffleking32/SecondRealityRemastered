@@ -116,12 +116,7 @@ impl TunneliPass {
                 srr_gpu::with_wgsl(include_str!("tunneli.wgsl")).into(),
             ),
         });
-        let view = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("tunneli view"),
-            size: (VIEW_FLOATS * 4) as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let view = srr_gpu::uniform_buffer(gpu, "tunneli view", (VIEW_FLOATS * 4) as u64);
         let instances = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("tunneli dots"),
             size: (MAX_DOTS * std::mem::size_of::<Dot>()) as u64,

@@ -1,4 +1,7 @@
-//! Bind groups and their layouts whose entries are numbered from 0 in order.
+//! Bind groups and their layouts whose entries are numbered from 0 in order, and the uniform
+//! buffers they bind.
+
+use crate::Gpu;
 
 /// A bind group layout whose binding `i` is `types[i]`, visible to `visibility`.
 pub fn bind_group_layout(
@@ -72,5 +75,15 @@ pub fn bind_group(
         label: Some(label),
         layout,
         entries: &entries,
+    })
+}
+
+/// A zero-filled uniform buffer of `size` bytes, for the queue to write into.
+pub fn uniform_buffer(gpu: &Gpu, label: &str, size: u64) -> wgpu::Buffer {
+    gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some(label),
+        size,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
     })
 }

@@ -143,12 +143,7 @@ fn pipeline(
         entry,
         format.into(),
     );
-    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("landscape probe"),
-        size: 32,
-        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
+    let buffer = srr_gpu::uniform_buffer(gpu, "landscape probe", 32);
     gpu.queue
         .write_buffer(&buffer, 0, bytemuck::cast_slice(&values));
     let bind = srr_gpu::bind_group(

@@ -22,7 +22,9 @@ mod tonemap;
 
 pub use srr_core::f16;
 
-pub use bind::{bind_group, bind_group_layout, buffer_binding, texture_2d, texture_2d_array};
+pub use bind::{
+    bind_group, bind_group_layout, buffer_binding, texture_2d, texture_2d_array, uniform_buffer,
+};
 pub use device::{Gpu, instance, require_adapter};
 pub use fullscreen::{
     clear_pass, clear_pass_to, draw_fullscreen, fullscreen_pipeline, fullscreen_pipeline_in,

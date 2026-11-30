@@ -197,15 +197,6 @@ fn texture_2d(
     })
 }
 
-fn uniform(gpu: &Gpu, label: &str, size: u64) -> wgpu::Buffer {
-    gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some(label),
-        size,
-        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    })
-}
-
 impl PictureTexture {
     fn build(gpu: &Gpu, picture: (u32, u32), scale: u32) -> PictureTexture {
         let size = (picture.0 * scale, picture.1 * scale);
@@ -235,8 +226,8 @@ impl PictureTexture {
             level_views,
             picture,
             scale,
-            params: uniform(gpu, "srr-picture params", 32),
-            palette: uniform(gpu, "srr-picture palette", 256 * 16),
+            params: srr_gpu::uniform_buffer(gpu, "srr-picture params", 32),
+            palette: srr_gpu::uniform_buffer(gpu, "srr-picture palette", 256 * 16),
         }
     }
 

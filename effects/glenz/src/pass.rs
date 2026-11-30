@@ -115,12 +115,7 @@ impl GlenzPass {
                 srr_gpu::with_wgsl(&(plate::wgsl_constants() + include_str!("glenz.wgsl"))).into(),
             ),
         });
-        let params = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("glenz params"),
-            size: (PARAMS_VEC4S * 16) as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let params = srr_gpu::uniform_buffer(gpu, "glenz params", (PARAMS_VEC4S * 16) as u64);
         let vertices = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("glenz vertices"),
             size: (VERTICES * 16) as u64,

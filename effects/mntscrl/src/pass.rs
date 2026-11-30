@@ -569,12 +569,8 @@ impl MntscrlPass {
                 .into(),
             ),
         });
-        let params = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("mntscrl params"),
-            size: std::mem::size_of::<Params>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let params =
+            srr_gpu::uniform_buffer(gpu, "mntscrl params", std::mem::size_of::<Params>() as u64);
         let pic = (WIDTH as u32, HEIGHT as u32);
 
         // Static textures.

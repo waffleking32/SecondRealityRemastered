@@ -108,12 +108,7 @@ impl Probe {
             0.0,
             0.0,
         ];
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("pixels probe"),
-            size: 48,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let buffer = srr_gpu::uniform_buffer(gpu, "pixels probe", 48);
         gpu.queue
             .write_buffer(&buffer, 0, bytemuck::cast_slice(&uniform));
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {

@@ -252,12 +252,7 @@ impl Review {
         let view = index.create_view(&Default::default());
         let decoded = PictureTexture::new(gpu, s.size);
         let sizes = [ow as f32, oh as f32, s.size.0 as f32, s.size.1 as f32];
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("picture-review sharp"),
-            size: 16,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let buffer = srr_gpu::uniform_buffer(gpu, "picture-review sharp", 16);
         gpu.queue.write_buffer(
             &buffer,
             0,

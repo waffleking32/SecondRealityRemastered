@@ -336,12 +336,8 @@ impl LogoPass {
                 srr_picture::shader_source(&(shader_prelude() + include_str!("logos.wgsl"))).into(),
             ),
         });
-        let params = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("logos params"),
-            size: std::mem::size_of::<Uniforms>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let params =
+            srr_gpu::uniform_buffer(gpu, "logos params", std::mem::size_of::<Uniforms>() as u64);
         let mut own: Palette = [[0; 4]; 256];
         palette_entries(&mut own, &picture.palette);
         let storage = |label: &str, contents: &[u8]| {

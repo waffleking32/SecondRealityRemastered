@@ -119,18 +119,8 @@ impl ObjectPass {
             label: Some("visu objects"),
             source: wgpu::ShaderSource::Wgsl(with_wgsl(include_str!("visu.wgsl")).into()),
         });
-        let params = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("visu params"),
-            size: PARAMS_BYTES,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let palette = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("visu palette"),
-            size: 256 * 16,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let params = srr_gpu::uniform_buffer(gpu, "visu params", PARAMS_BYTES);
+        let palette = srr_gpu::uniform_buffer(gpu, "visu palette", 256 * 16);
         let vertices = vertex_buffer(gpu, INITIAL_VERTICES);
 
         let uniform = srr_gpu::buffer_binding(wgpu::BufferBindingType::Uniform);

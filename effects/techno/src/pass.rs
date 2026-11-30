@@ -365,12 +365,8 @@ impl TechnoPass {
                 .into(),
             ),
         });
-        let params = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("techno params"),
-            size: std::mem::size_of::<Uniforms>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let params =
+            srr_gpu::uniform_buffer(gpu, "techno params", std::mem::size_of::<Uniforms>() as u64);
         let mut tables: Vec<i32> = SIN1024.iter().map(|&v| i32::from(v)).collect();
         for c in &picture.palette {
             tables.extend([i32::from(c[0]), i32::from(c[1]), i32::from(c[2]), 0]);

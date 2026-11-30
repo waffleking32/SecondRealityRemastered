@@ -229,16 +229,9 @@ impl LnszoomPass {
                 .into(),
             ),
         });
-        let uniform = |label, size: usize| {
-            device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(label),
-                size: size as u64,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            })
-        };
-        let params = uniform("lnszoom params", std::mem::size_of::<Params>());
-        let palette = uniform("lnszoom palette", 256 * 16);
+        let params =
+            srr_gpu::uniform_buffer(gpu, "lnszoom params", std::mem::size_of::<Params>() as u64);
+        let palette = srr_gpu::uniform_buffer(gpu, "lnszoom palette", 256 * 16);
         let tile = |scale: u32, texels: Vec<[f32; 4]>| {
             let side = ROT_SIDE * scale;
             let image = ArtImage {

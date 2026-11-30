@@ -362,12 +362,7 @@ fn upload_stars(gpu: &Gpu, list: &[Star], palette: &[[u8; 3]; PALETTE_ENTRIES]) 
             storage,
             bytemuck::cast_slice(&entries),
         ),
-        clock: buffer(
-            gpu,
-            "landscape clock",
-            wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            bytemuck::cast_slice(&[0.0f32; 4]),
-        ),
+        clock: srr_gpu::uniform_buffer(gpu, "landscape clock", 16),
     }
 }
 

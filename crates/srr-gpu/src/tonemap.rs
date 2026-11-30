@@ -201,12 +201,7 @@ impl Tonemap {
             &[wgpu::BindingResource::TextureView(&src.view)],
         );
         let noise = (dither != Dither::Off).then(|| {
-            let params = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("tonemap dither"),
-                size: PARAMS_SIZE,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
+            let params = crate::uniform_buffer(gpu, "tonemap dither", PARAMS_SIZE);
             // A buffer per call, so two calls before one submit each keep their own phase.
             gpu.queue.write_buffer(
                 &params,

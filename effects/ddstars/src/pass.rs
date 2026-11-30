@@ -124,12 +124,11 @@ impl DdstarsPass {
                 srr_gpu::with_wgsl(include_str!("ddstars.wgsl")).into(),
             ),
         });
-        let params = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("ddstars params"),
-            size: std::mem::size_of::<Uniforms>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let params = srr_gpu::uniform_buffer(
+            gpu,
+            "ddstars params",
+            std::mem::size_of::<Uniforms>() as u64,
+        );
         let init = |label, contents: &[u8], usage| {
             let buffer = device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),

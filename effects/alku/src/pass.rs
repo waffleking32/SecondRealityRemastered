@@ -228,12 +228,8 @@ impl AlkuPass {
             label: Some("alku"),
             source: wgpu::ShaderSource::Wgsl(source.into()),
         });
-        let params = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("alku params"),
-            size: std::mem::size_of::<Params>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let params =
+            srr_gpu::uniform_buffer(gpu, "alku params", std::mem::size_of::<Params>() as u64);
 
         let bytes: Vec<u8> = data.masks.concat();
         assert_eq!(bytes.len(), WIDTH * HEIGHT * data.masks.len(), "mask sizes");

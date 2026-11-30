@@ -278,12 +278,11 @@ impl NutsPass {
                 srr_gpu::with_wgsl(&(shader_prelude() + include_str!("nuts.wgsl"))).into(),
             ),
         });
-        let params = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("endlogo nuts params"),
-            size: std::mem::size_of::<Uniforms>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let params = srr_gpu::uniform_buffer(
+            gpu,
+            "endlogo nuts params",
+            std::mem::size_of::<Uniforms>() as u64,
+        );
         let letters = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("endlogo nuts letters"),
             contents: bytemuck::cast_slice(&letter_table()),

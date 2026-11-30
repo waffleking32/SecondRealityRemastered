@@ -239,19 +239,17 @@ impl RayscrlPass {
                 .into(),
             ),
         });
-        let frame_buf = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("rayscrl frame"),
-            size: std::mem::size_of::<FrameUniforms>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let frame_buf = srr_gpu::uniform_buffer(
+            gpu,
+            "rayscrl frame",
+            std::mem::size_of::<FrameUniforms>() as u64,
+        );
         let su = scene_uniforms();
-        let scene_buf = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("rayscrl scene"),
-            size: std::mem::size_of::<SceneUniforms>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let scene_buf = srr_gpu::uniform_buffer(
+            gpu,
+            "rayscrl scene",
+            std::mem::size_of::<SceneUniforms>() as u64,
+        );
         gpu.queue
             .write_buffer(&scene_buf, 0, bytemuck::cast_slice(&su));
         let palettes = device.create_buffer(&wgpu::BufferDescriptor {

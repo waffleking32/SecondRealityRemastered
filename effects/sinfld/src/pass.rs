@@ -122,12 +122,8 @@ impl SinfldPass {
             label: Some("sinfld"),
             source: wgpu::ShaderSource::Wgsl(srr_gpu::with_wgsl(&shader_source()).into()),
         });
-        let params = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("sinfld params"),
-            size: std::mem::size_of::<Uniforms>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let params =
+            srr_gpu::uniform_buffer(gpu, "sinfld params", std::mem::size_of::<Uniforms>() as u64);
         let init = |label, contents: &[u8], usage: wgpu::BufferUsages| {
             let buffer = device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),

@@ -199,12 +199,11 @@ impl PanicendPass {
                     .into(),
             ),
         });
-        let params = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("panicend params"),
-            size: std::mem::size_of::<Uniforms>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let params = srr_gpu::uniform_buffer(
+            gpu,
+            "panicend params",
+            std::mem::size_of::<Uniforms>() as u64,
+        );
         let dac = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("panicend dac"),
             contents: bytemuck::cast_slice(&[0i32; 256 * 4]),

@@ -134,12 +134,11 @@ impl MinvballPass {
                 srr_gpu::with_wgsl(include_str!("minvball.wgsl")).into(),
             ),
         });
-        let params = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("minvball params"),
-            size: std::mem::size_of::<Uniforms>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let params = srr_gpu::uniform_buffer(
+            gpu,
+            "minvball params",
+            std::mem::size_of::<Uniforms>() as u64,
+        );
         let instances = |label, size| {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),

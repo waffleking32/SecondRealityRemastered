@@ -131,12 +131,7 @@ impl Probe {
                 0.0, 0.0, 0.0, 0.0, at[0], at[1], filter, 1.0, scale0, growth, dv_dy, shear,
             ],
         };
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("strip filter probe"),
-            size: 48,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let buffer = srr_gpu::uniform_buffer(gpu, "strip filter probe", 48);
         gpu.queue
             .write_buffer(&buffer, 0, bytemuck::cast_slice(&uniform));
         // The pass's strip sampler.
