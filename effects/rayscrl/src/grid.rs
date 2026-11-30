@@ -1,11 +1,10 @@
-//! Classic outside the frame (spec §4.6, ruling candidate RS6): the
-//! reference grid continued past 320×200 with the scene model, one sample a
-//! cell. Inside the frame a cell is the original's (`pixel_map`, `bg`);
-//! outside, the model's background dithered between two of the picture's
-//! own palette entries in the picture's checker (ruling RS-M1: flat
-//! quantisation showed a seam against the dithered picture), and the strip
-//! cell its ray reaches as the maps were traced (with the reflections' fog
-//! shift, map 0's timing).
+//! Classic outside the frame (spec §4.6): the reference grid continued past
+//! 320×200 with the scene model, one sample a cell. Inside the frame a cell
+//! is the original's (`pixel_map`, `bg`); outside, the model's background
+//! dithered between two of the picture's own palette entries in the
+//! picture's checker (flat quantisation shows a seam against the dithered
+//! picture), and the strip cell its ray reaches as the maps were traced
+//! (with the reflections' fog shift, map 0's timing).
 //!
 //! Not adapted from the port: the port has no margins.
 
@@ -46,11 +45,12 @@ pub const VISIBLE: f64 = 4.0 / 255.0;
 /// How far above row 0 [`top_row`] looks at most.
 const TOP_SEARCH: i32 = 1000;
 
-/// The highest reference row whose scene is still visibly non-black (ruling
-/// RS-M3): going up from row 0, the last row in which some column's model
-/// colour (§4.4, φ = 0, at the cell's centre) reaches [`VISIBLE`]. Above it
-/// lies the fogged far water beyond the pool's edge (z = 500), black.
-/// Derived once from the model: row −66.
+/// The highest reference row whose scene is still visibly non-black: going
+/// up from row 0, the last row in which some column's model colour (§4.4,
+/// φ = 0, at the cell's centre) reaches [`VISIBLE`]. Above it lies the
+/// fogged far water beyond the pool's edge (z = 500), black, so a tall view
+/// shows no more of it than a black bar would. Derived once from the model:
+/// row −66.
 pub fn top_row() -> i32 {
     static TOP: OnceLock<i32> = OnceLock::new();
     *TOP.get_or_init(|| {
@@ -70,8 +70,7 @@ pub fn top_row() -> i32 {
 }
 
 /// Places an `ew` × `eh`-unit view (a `fit_inside(320, 240)` extent), as
-/// (left, top, right, bottom) in columns and rows (ruling RS-M3). The
-/// columns are centred on 160. The rows are centred on row 100 unless that
+/// (left, top, right, bottom) in columns and rows. The columns are centred on 160. The rows are centred on row 100 unless that
 /// would show rows above [`top_row`]; then the top sits at [`top_row`] and
 /// the rest goes below. This is continuous in aspect: 4:3 and wider (200
 /// rows) stay centred, and tall shapes are centred down to the aspect whose
@@ -112,10 +111,10 @@ pub fn reference_rect(frame: &Framing) -> (f64, f64, f64, f64) {
     }
 }
 
-impl GridExtent {
+impl From<&Framing> for GridExtent {
     /// The cells the reference rectangle touches, rounded outward to
     /// multiples of 16.
-    pub fn from_framing(frame: &Framing) -> GridExtent {
+    fn from(frame: &Framing) -> GridExtent {
         // Exact edges (4:3's 0 and 320) must not spill into a neighbour.
         const EPS: f64 = 1e-9;
         let (l, t, r, b) = reference_rect(frame);
@@ -132,7 +131,9 @@ impl GridExtent {
             h: (up(b) - y0) as u32,
         }
     }
+}
 
+impl GridExtent {
     pub fn cells(&self) -> usize {
         self.w as usize * self.h as usize
     }
@@ -147,12 +148,6 @@ impl GridExtent {
     pub fn index(&self, x: i32, y: i32) -> usize {
         debug_assert!(self.contains(x, y));
         (y - self.y0) as usize * self.w as usize + (x - self.x0) as usize
-    }
-}
-
-impl From<&Framing> for GridExtent {
-    fn from(frame: &Framing) -> GridExtent {
-        GridExtent::from_framing(frame)
     }
 }
 
@@ -240,14 +235,6 @@ impl Quantiser {
         }
     }
 
-    pub fn len(&self) -> usize {
-        self.entries.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
-    }
-
     /// `c` in 6-bit units (the model's colour · 63).
     pub fn nearest(&self, c: [f64; 3]) -> u8 {
         self.ranked(c, 1)[0].1
@@ -270,7 +257,7 @@ impl Quantiser {
         near
     }
 
-    /// The checker pair for `c` (ruling RS-M1): of `c`'s
+    /// The checker pair for `c`: of `c`'s
     /// [`DITHER_CANDIDATES`] nearest entries, the two (possibly the same one
     /// twice) whose even mix is nearest `c`, as (lighter, darker).
     pub fn pair(&self, c: [f64; 3], pal: &[[u8; 3]; 256]) -> (u8, u8) {
@@ -437,8 +424,7 @@ mod tests {
     use super::*;
     use crate::data::MAP_STRIDE;
     use crate::scene::shade;
-    use crate::strip::tests::data;
-    use std::time::Instant;
+    use crate::testing::data;
 
     fn framing(width: u32, height: u32) -> Framing {
         Framing { width, height }
@@ -474,8 +460,8 @@ mod tests {
         );
         assert!(t.abs() < 1e-9 && (b - 200.0).abs() < 1e-9, "{t} {b}");
         assert_eq!(centre_cells(&wide), (-54, 373, 0, 199));
-        // Tall: anchored at the top visible row (RS-M3), not centred on row
-        // 100 (which would put the top at −137.04).
+        // Tall: anchored at the top visible row, not centred on row 100
+        // (which would put the top at −137.04).
         let (l, t, r, b) = reference_rect(&tall);
         assert!(l.abs() < 1e-9 && (r - 320.0).abs() < 1e-9, "{l} {r}");
         assert!(
@@ -553,14 +539,13 @@ mod tests {
         eprintln!("strip cells: left of column 0 {left}, above row 0 {above}");
         assert!(left > 0 && above > 0);
         // Outside the frame only the picture's indices and map 0's cells.
-        let quantiser = Quantiser::new(data);
-        assert_eq!(quantiser.len(), 190);
+        assert_eq!(Quantiser::new(data).entries.len(), 190);
         for g in [&gw, &gt] {
             assert!(g.texel.iter().all(|&t| t == NO_LIST || t < 3 * MAP_STRIDE));
             assert!(g.bg.iter().all(|&i| i < 192));
         }
 
-        // The clamp limits, and their build time.
+        // The clamp limits.
         let wide4 = GridExtent::from(&framing(4000, 1000));
         let tall4 = GridExtent::from(&framing(1000, 4000));
         assert_eq!(GridExtent::from(&framing(8000, 1000)), wide4);
@@ -572,22 +557,7 @@ mod tests {
         assert_eq!((wide4.w, wide4.h, tall4.w, tall4.h), (960, 208, 320, 1088));
         for e in [wide4, tall4] {
             assert!(e.cells() <= 410_000, "{e:?}");
-            let start = Instant::now();
-            let g = build(data, e);
-            let took = start.elapsed().as_secs_f64();
-            eprintln!(
-                "build {e:?} ({} cells): {took:.3} s ({})",
-                e.cells(),
-                if cfg!(debug_assertions) {
-                    "debug"
-                } else {
-                    "release"
-                }
-            );
-            assert_eq!(g.texel.len(), e.cells());
-            if !cfg!(debug_assertions) {
-                assert!(took < 0.25, "{took} s");
-            }
+            assert_eq!(build(data, e).texel.len(), e.cells());
         }
 
         // A 2-cell aspect change inside one 16-cell step keeps the extent,

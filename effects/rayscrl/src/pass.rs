@@ -10,11 +10,11 @@
 //!   as a textured plane on every segment (§4.7).
 //!
 //! Static resources: the strip `font` (`R8Uint` 400×34), the strip palette
-//! (linear, alpha 1 for a non-zero index), smooth's decoded strip (an
+//! (linear, alpha 1 for a non-zero index), smooth's decoded strip (a
 //! `PictureTexture` 400×34 with mips: linear colour premultiplied by the mask
-//! `index ≠ 0`, alpha the mask; read as sharp pixels by `picture_pixels`,
-//! review round 3) with a linear clamping sampler, and the scene's constants
-//! in a uniform block, all from [`crate::scene`] and [`crate::strip`].
+//! `index ≠ 0`, alpha the mask; read as sharp pixels by `strip_filter.wgsl`)
+//! with a linear clamping sampler, and the scene's constants in a uniform
+//! block, all from [`crate::scene`] and [`crate::strip`].
 //!
 //! Not adapted from the port: the port draws the original's blitter. The
 //! reference-to-output transform is TECHNO's (`effects/techno/src/pass.rs`).
@@ -23,19 +23,15 @@ use srr_core::{Framing, Style};
 use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
 use srr_picture::{Input, MaskRule, Palette, PictureDecoder, PictureTexture};
 
-use crate::data::{Data, FONT_LEN, STRIP_ROWS, STRIP_WIDTH};
+use crate::data::{FONT_LEN, STRIP_ROWS, STRIP_WIDTH};
 use crate::grid::{self, Grid, GridExtent};
 use crate::scene::{self, Material, V3};
-use crate::smooth::{STRIP_SHIFT, WATER_REFLECTS_STRIP};
+use crate::smooth::STRIP_SHIFT;
 use crate::strip::{COL, ROW};
 use crate::timeline::{RayscrlState, Timeline};
 
-/// Smooth's samples a pixel: 4 rotated-grid samples (spec §4.7), the
-/// shader's `SAMPLES`.
-pub const SMOOTH_SAMPLES: u32 = 4;
-
-/// Smooth's strip filter (`strip_filter.wgsl`, ruling R5-R1): WGSL with no bindings, after the
-/// picture module and ahead of `rayscrl.wgsl`.
+/// Smooth's strip filter and sample pattern (`strip_filter.wgsl`): WGSL with no bindings, after
+/// the picture module and ahead of `rayscrl.wgsl`.
 pub const STRIP_FILTER_WGSL: &str = include_str!("strip_filter.wgsl");
 
 /// `rayscrl.wgsl`'s `Frame`, as `vec4` slots.
@@ -43,7 +39,6 @@ pub const STRIP_FILTER_WGSL: &str = include_str!("strip_filter.wgsl");
 #[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct FrameUniforms {
     pub view: [f32; 4],
-    pub size: [f32; 4],
     pub time: [f32; 4],
     pub fade_limit: [f32; 4],
     pub fade_sub: [f32; 4],
@@ -52,13 +47,13 @@ pub struct FrameUniforms {
 }
 
 /// `rayscrl.wgsl`'s `Scene`, as `vec4` slots.
-type SceneUniforms = [[f32; 4]; 27];
+type SceneUniforms = [[f32; 4]; 26];
 
 /// `[kx, ky, cx, cy]`: an output pixel position (pixels, y down) to
 /// reference units `(x, 1.2·row)`, `ref = p · k + c`, onto
 /// [`grid::view_rect`]: `fit_inside(320, 240)` centred on column 160, and
-/// on row 100 unless a tall shape's top would pass the top visible row
-/// (ruling RS-M3). Both styles use it.
+/// on row 100 unless a tall shape's top would pass the top visible row.
+/// Both styles use it.
 pub fn view_transform(frame: &Framing) -> [f32; 4] {
     let (l, t, r, b) = grid::view_rect(frame);
     let row = grid::ROW_UNITS;
@@ -85,7 +80,6 @@ pub fn frame_uniforms(
     });
     FrameUniforms {
         view: view_transform(frame),
-        size: [frame.width as f32, frame.height as f32, 0.0, 0.0],
         time: [
             state.tick as f32,
             state.n_s.unwrap_or(0.0) as f32,
@@ -174,7 +168,6 @@ pub fn scene_uniforms() -> SceneUniforms {
         scene::BOX_A_MAX as f32,
         scene::BOX_B_MAX as f32,
     ]);
-    u.push([f32::from(u8::from(WATER_REFLECTS_STRIP)), 0.0, 0.0, 0.0]);
     u.try_into().expect("the Scene block's slot count")
 }
 
@@ -206,14 +199,12 @@ struct Shared {
 
 /// The pass: its pipelines, uniform buffers, textures and classic's grid.
 pub struct RayscrlPass {
-    data: Data,
     shared: Shared,
     classic: wgpu::RenderPipeline,
     smooth: wgpu::RenderPipeline,
     /// Smooth binds a 1×1 placeholder grid.
     smooth_group: wgpu::BindGroup,
     grid: Option<GridResources>,
-    grid_builds: usize,
 }
 
 const PALETTE_BYTES: u64 = 256 * 16;
@@ -271,7 +262,7 @@ impl RayscrlPass {
     /// scene's constants.
     pub fn new(gpu: &Gpu, timeline: &Timeline) -> RayscrlPass {
         let device = &gpu.device;
-        let data = timeline.data.clone();
+        let data = &timeline.data;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("rayscrl"),
             source: wgpu::ShaderSource::Wgsl(
@@ -444,31 +435,29 @@ impl RayscrlPass {
         );
         let smooth_group = shared.bind_group(device, &one_texel, &one_bg);
         RayscrlPass {
-            data,
             shared,
             classic,
             smooth,
             smooth_group,
             grid: None,
-            grid_builds: 0,
         }
     }
 
     /// Builds classic's grid for `frame` ahead of the first classic draw
     /// (from `Effect::prepare`), so that frame does not wait for it.
-    pub fn prepare_classic(&mut self, gpu: &Gpu, frame: &Framing) {
-        self.ensure_grid(gpu, frame);
+    pub fn prepare_classic(&mut self, gpu: &Gpu, timeline: &Timeline, frame: &Framing) {
+        self.ensure_grid(gpu, timeline, frame);
     }
 
     /// Classic's grid for `frame`, built and uploaded when its extent is new.
     /// A resize that changes the extent rebuilds it synchronously in `draw`
-    /// (≤ 0.03 s in release at the clamp limits), so export stays
+    /// (measured at ≤ 0.03 s in release at the clamp limits), so export stays
     /// deterministic; a live window drag rebuilds only when it crosses a
     /// 16-cell step.
-    fn ensure_grid(&mut self, gpu: &Gpu, frame: &Framing) -> GridExtent {
+    fn ensure_grid(&mut self, gpu: &Gpu, timeline: &Timeline, frame: &Framing) -> GridExtent {
         let extent = GridExtent::from(frame);
         if self.grid.as_ref().is_none_or(|g| g.extent != extent) {
-            let Grid { texel, bg, .. } = grid::build(&self.data, extent);
+            let Grid { texel, bg, .. } = grid::build(&timeline.data, extent);
             let texel = upload(
                 gpu,
                 "rayscrl grid texel",
@@ -487,17 +476,12 @@ impl RayscrlPass {
             );
             let bind_group = self.shared.bind_group(&gpu.device, &texel, &bg);
             self.grid = Some(GridResources { extent, bind_group });
-            self.grid_builds += 1;
         }
         extent
     }
 
-    /// How many classic grids were built so far.
-    pub fn grid_builds(&self) -> usize {
-        self.grid_builds
-    }
-
-    /// Draws `state` over the whole of `target.view` (single-sample).
+    /// Draws `state` (in its own style) over the whole of `target.view`
+    /// (single-sample).
     ///
     /// The uniforms are written with `queue.write_buffer`, so draw at most
     /// once per submitted encoder.
@@ -506,13 +490,13 @@ impl RayscrlPass {
         gpu: &Gpu,
         enc: &mut wgpu::CommandEncoder,
         target: &Target,
+        timeline: &Timeline,
         state: &RayscrlState,
         frame: &Framing,
-        style: Style,
     ) {
-        let extent = match style {
+        let extent = match state.style {
             Style::Classic => {
-                let extent = self.ensure_grid(gpu, frame);
+                let extent = self.ensure_grid(gpu, timeline, frame);
                 let pal = linear_palette(&state.palette, |_| 1.0);
                 gpu.queue
                     .write_buffer(&self.shared.palettes, 0, bytemuck::cast_slice(&pal));
@@ -523,7 +507,7 @@ impl RayscrlPass {
         let u = frame_uniforms(state, frame, extent);
         gpu.queue
             .write_buffer(&self.shared.frame_buf, 0, bytemuck::bytes_of(&u));
-        let (pipeline, group) = match style {
+        let (pipeline, group) = match state.style {
             Style::Classic => (
                 &self.classic,
                 &self.grid.as_ref().expect("built above").bind_group,
@@ -618,8 +602,8 @@ mod tests {
         assert!((x - 320.0).abs() < 1e-4 && (y - 200.0).abs() < 1e-4);
         let (l, _) = apply(view_transform(&frame(320, 180)), 0.0, 0.0);
         assert!((l + 53.333).abs() < 1e-3, "{l}");
-        // 9:16 is anchored at the top visible row (RS-M3), and still holds
-        // the whole original.
+        // 9:16 is anchored at the top visible row, and still holds the
+        // whole original.
         let k = view_transform(&frame(180, 320));
         let (l, top) = apply(k, 0.0, 0.0);
         assert!(l.abs() < 1e-4 && (top + 66.0).abs() < 1e-4, "{l} {top}");
@@ -643,6 +627,5 @@ mod tests {
         assert_eq!(u[8][0], COL[0] as f32);
         assert_eq!(u[11][0], ROW[0] as f32);
         assert_eq!(u[14], [33.0, 10.0, -33.0, 20.0]);
-        assert_eq!(u[26][0], 1.0);
     }
 }

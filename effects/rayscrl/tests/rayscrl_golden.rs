@@ -56,7 +56,7 @@ impl Rig {
         let state = self.timeline.at(tick, style);
         let (gpu, pass) = (&self.gpu, &mut self.pass);
         render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
-            pass.draw(gpu, enc, target, &state, &frame, style)
+            pass.draw(gpu, enc, target, &self.timeline, &state, &frame)
         })
     }
 }
@@ -117,8 +117,8 @@ fn longest_black_band(rgba: &[u8], w: u32, h: u32) -> f64 {
     f64::from(longest) / f64::from(h)
 }
 
-/// Ruling RS-M3 (no bars): in tall shapes, at the hold, no band of output
-/// rows taller than 2 % of the frame is black (every pixel below 4/255).
+/// Tall shapes show the scene, not bars: at the hold, no band of output rows
+/// taller than 2 % of the frame is black (every pixel below 4/255).
 #[test]
 fn tall_frames_have_no_black_band() {
     let Some(mut rig) = Rig::new() else { return };
@@ -205,12 +205,11 @@ fn smooth_matches_the_cpu_model() {
     assert!(mean <= 3.0, "{mean}");
 }
 
-/// Sharp pixels (review round 3: "Sword has bicubic filtering still"): at
-/// 4:3, 1600×1200, tick 1500.5, every output pixel whose four samples all see
-/// the strip directly (no reflection), inside the window and inside one inked
-/// strip texel, away from its edges, is that texel's palette colour. Review
-/// round 5 ("We should keep sharp square pixels on this on.") checks it on
-/// the pass as the player builds it: there is no replacement art.
+/// The strip is drawn as sharp square pixels, not filtered: at 4:3,
+/// 1600×1200, tick 1500.5, every output pixel whose four samples all see the
+/// strip directly (no reflection), inside the window and inside one inked
+/// strip texel, away from its edges, is that texel's palette colour, through
+/// the pass as the player builds it.
 #[test]
 fn the_strips_interior_pixels_are_its_texels() {
     let Some(mut rig) = Rig::new() else { return };
@@ -282,8 +281,8 @@ fn the_strips_interior_pixels_are_its_texels() {
 }
 
 /// The GPU frame time at 4K, both shapes and styles, around tick 1500: the
-/// mean wall time of 30 submitted and awaited frames (the plan's perf gate,
-/// < 8 ms on the RTX 3090). `SRR_RAYSCRL_TICK` moves the first tick. Run with
+/// mean wall time of 30 submitted and awaited frames (8.33 ms is 120 fps).
+/// `SRR_RAYSCRL_TICK` moves the first tick. Run with
 /// `cargo test --release -p rayscrl --test rayscrl_golden -- --ignored --nocapture frame_time`.
 #[test]
 #[ignore]
@@ -304,7 +303,7 @@ fn frame_time_at_4k() {
                 let start = std::time::Instant::now();
                 let mut enc = rig.gpu.device.create_command_encoder(&Default::default());
                 rig.pass
-                    .draw(&rig.gpu, &mut enc, &target, &state, &frame, style);
+                    .draw(&rig.gpu, &mut enc, &target, &rig.timeline, &state, &frame);
                 let index = rig.gpu.queue.submit([enc.finish()]);
                 rig.gpu
                     .device
@@ -325,34 +324,6 @@ fn frame_time_at_4k() {
                 times[0],
                 times[times.len() - 1]
             );
-        }
-    }
-}
-
-/// Writes 4K frames of both styles and shapes to `$SRR_RAYSCRL_4K_DIR` for
-/// inspection by eye. Run with `--ignored --nocapture render_4k`.
-#[test]
-#[ignore]
-fn render_4k_frames() {
-    let Ok(dir) = std::env::var("SRR_RAYSCRL_4K_DIR") else {
-        eprintln!("SRR_RAYSCRL_4K_DIR unset");
-        return;
-    };
-    let dir = std::path::PathBuf::from(dir);
-    let Some(mut rig) = Rig::new() else { return };
-    for tick in [500.0, 1000.0, 1500.5] {
-        for (style, name) in STYLES {
-            for (w, h) in [(3840, 2160), (2160, 3840)] {
-                let rgba = rig.render(tick, style, w, h);
-                golden::check_in(
-                    &dir,
-                    &format!("rayscrl-{tick}-{name}-{w}x{h}"),
-                    w,
-                    h,
-                    &rgba,
-                    true,
-                );
-            }
         }
     }
 }

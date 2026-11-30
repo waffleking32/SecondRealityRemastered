@@ -41,16 +41,16 @@ impl Rayscrl {
 
 /// Works with a target of any sample count: the pass draws single-sample
 /// into the target's resolved `view`. `render` records and submits its own
-/// encoder. `prepare` derives the framing's top row and, in classic, builds
-/// the grid for the initial frame; a later render at a new extent rebuilds
-/// the grid synchronously.
+/// encoder. `prepare` computes the scene's top visible row (which places
+/// tall views; once a run) and, in classic, builds the grid for the initial
+/// frame; a later render at a new extent rebuilds the grid synchronously.
 impl Effect<Gpu> for Rayscrl {
     fn prepare(&mut self, gpu: &Gpu, frame: &Framing) {
         let style = self.style;
-        let (_, pass) = self.ensure(gpu);
+        let (tl, pass) = self.ensure(gpu);
         crate::grid::top_row();
         if style == Style::Classic {
-            pass.prepare_classic(gpu, frame);
+            pass.prepare_classic(gpu, tl, frame);
         }
     }
 
@@ -64,7 +64,7 @@ impl Effect<Gpu> for Rayscrl {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("rayscrl"),
             });
-        pass.draw(gpu, &mut enc, target, &state, frame, style);
+        pass.draw(gpu, &mut enc, target, tl, &state, frame);
         gpu.queue.submit([enc.finish()]);
     }
 

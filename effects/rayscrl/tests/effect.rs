@@ -26,17 +26,14 @@ fn is_black(p: &[u8]) -> bool {
 #[test]
 fn the_effect_is_rayscrl_and_lasts_2053_ticks() {
     let effect = Rayscrl::new(Style::Classic);
-    assert_eq!(effect.style(), Style::Classic);
     let effect: &dyn Effect<Gpu> = &effect;
     assert_eq!(effect.name(), "rayscrl");
     assert!((effect.duration().ticks() - 2053.0).abs() < 1e-9);
-    assert_eq!(rayscrl::DURATION_TICKS, 2053.0);
 }
 
 #[test]
 fn rendering_is_a_pure_function_of_time() {
     let Some(gpu) = require_adapter() else { return };
-    assert_eq!(SAMPLES, 4);
     for (style, _) in STYLES {
         for (w, h) in SHAPES {
             let mut fresh = Rayscrl::new(style);

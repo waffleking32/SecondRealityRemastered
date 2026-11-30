@@ -10,8 +10,6 @@
 struct Frame {
     // Output pixel to reference units: ref = p · view.xy + view.zw.
     view: vec4<f32>,
-    // x, y: the output's size in pixels.
-    size: vec4<f32>,
     // Smooth: t (ticks), N_s, 1 when N_s exists, φ (wavelengths).
     time: vec4<f32>,
     // Smooth's fade, 6-bit units: displayed = max(0, min(C, limit) − sub).
@@ -56,8 +54,6 @@ struct Scene {
     ripple: vec4<f32>,
     // strip shift (0.5), strip a max (100), box |a| max, box |b| max
     strip: vec4<f32>,
-    // x: 1 when the water reflects the strip.
-    flags: vec4<f32>,
 };
 
 struct Palettes {
@@ -143,11 +139,7 @@ const HIT_EPS: f32 = 1e-4;
 const NORMAL_OFFSET: f32 = 1e-2;
 // The camera segment plus at most 5 reflections.
 const LEVELS: u32 = 6u;
-// SMOOTH_SAMPLES in `pass.rs`.
-const SAMPLES: u32 = 4u;
-// The samples' extent in output pixels (−3/8..3/8).
-const SAMPLE_EXTENT: f32 = 0.75;
-// SAMPLE_FOOTPRINT and STRIP_SIZE are strip_filter.wgsl's.
+// SAMPLES, SAMPLE_EXTENT, SAMPLE_FOOTPRINT and STRIP_SIZE are strip_filter.wgsl's.
 
 const NONE: u32 = 0u;
 const SPHERE0: u32 = 1u;
@@ -327,17 +319,6 @@ fn strip_uvw(a: f32, b: f32) -> vec3<f32> {
     return vec3<f32>(u, v, w);
 }
 
-// The strip at strip position (u, v) as sharp pixels (review rounds 3 and 5;
-// the sharp-pixels spec §2): premultiplied linear rgb and coverage. `fw` is
-// the whole output pixel's footprint in strip texels per axis and `sp` the
-// pixel's samples on this path; `strip_filter` (strip_filter.wgsl) gives each
-// sample its share and hands over to the mips only where the footprint
-// minifies on both axes. Nothing past the strip's 400 × 34 is sampled: its
-// edges are the coverage of the footprint inside it.
-fn strip_pixels(uv: vec2<f32>, fw: vec2<f32>, sp: StripSpread) -> vec4<f32> {
-    return strip_filter(strip_tex, strip_sampler, uv, fw, sp);
-}
-
 // One segment's shading is a map of the colour beyond it, per channel:
 // x ↦ min(hk, ak + bk·x) (§4.4's clamped level, then §4.7's strip over it).
 // Such maps compose into the same form, so `fs_smooth` folds a path front to
@@ -345,11 +326,12 @@ fn strip_pixels(uv: vec2<f32>, fw: vec2<f32>, sp: StripSpread) -> vec4<f32> {
 // F = (hi, a, b), F ∘ (hk, ak, bk) = (min(hi, a + b·hk), a + b·ak, b·bk).
 
 // The strip's colour (display units) and coverage at (u, v, w), the output
-// pixel's footprint `fw` in strip texels per axis, its samples' fit `sp`. The
-// window's columns [−0.5, 157.5) are a hard edge as the strip's own.
+// pixel's footprint `fw` in strip texels per axis, its samples' fit `sp`, as
+// sharp pixels (`strip_filter`). The window's columns [−0.5, 157.5) are a
+// hard edge as the strip's own.
 fn strip_colour(uvw: vec3<f32>, fw: vec2<f32>, sp: StripSpread) -> vec4<f32> {
     let window = picture_cover(uvw.z, max(fw.x * SAMPLE_FOOTPRINT, PICTURE_MIN_FOOTPRINT), -0.5, 157.5);
-    let f = strip_pixels(uvw.xy, fw, sp);
+    let f = strip_filter(strip_tex, strip_sampler, uvw.xy, fw, sp);
     if (window <= 0.0 || f.a <= 1e-4) {
         return vec4<f32>(0.0);
     }
@@ -364,11 +346,10 @@ fn strip_seen_at(r: vec2<f32>, k: u32, want: u32) -> vec3<f32> {
     var o = scene.cam_l.xyz;
     var d = camera_ray(r);
     var id = 1u;
-    var test = true;
     for (var level = 0u; level < LEVELS; level++) {
         let h = nearest(o, d);
         if (level == k) {
-            if (id == want && test) {
+            if (id == want) {
                 let sh = strip_box_hit(o, d);
                 if (sh.x > 0.0 && sh.x < h.t) {
                     return vec3<f32>(strip_uvw(sh.y, sh.z).xy, 1.0);
@@ -382,7 +363,6 @@ fn strip_seen_at(r: vec2<f32>, k: u32, want: u32) -> vec3<f32> {
         let p = o + d * h.t;
         let n = normal_at(p, d, h.surface);
         id = id * 5u + h.surface;
-        test = h.surface != WATER || scene.flags.x > 0.5;
         o = p + n * NORMAL_OFFSET;
         d = reflect(d, n);
     }
@@ -401,7 +381,6 @@ fn trace(pos: vec2<f32>, s: u32) -> vec3<f32> {
     var o = scene.cam_l.xyz;
     var d = camera_ray(to_cell(pos + rgss(s)));
     var id = 1u;
-    var strip_test = true;
     // F = x ↦ min(f_hi, f_a + f_b·x), the identity to start.
     var f_hi = vec3<f32>(3.4e38);
     var f_a = vec3<f32>(0.0);
@@ -410,16 +389,15 @@ fn trace(pos: vec2<f32>, s: u32) -> vec3<f32> {
         let h = nearest(o, d);
         // The strip over this segment: coverage c, colour st.
         var st = vec4<f32>(0.0);
-        if (has_strip && strip_test) {
+        if (has_strip) {
             let sh = strip_box_hit(o, d);
             if (sh.x > 0.0 && sh.x < h.t) {
                 let uvw = strip_uvw(sh.y, sh.z);
                 // The pixel's footprint in strip texels: the spread of (u, v)
                 // over its samples on the same path, per axis, over the
                 // samples' extent (no screen-space derivatives: the path
-                // branches per sample).
-                // The same samples, fitted, give the footprint's
-                // direction (ruling R5-R1).
+                // branches per sample). The same samples, fitted, give the
+                // footprint's direction.
                 var lo = uvw.xy;
                 var hi = lo;
                 var sp = strip_spread(s);
@@ -474,7 +452,6 @@ fn trace(pos: vec2<f32>, s: u32) -> vec3<f32> {
             break;
         }
         id = id * 5u + h.surface;
-        strip_test = h.surface != WATER || scene.flags.x > 0.5;
         o = off;
         d = rd;
     }

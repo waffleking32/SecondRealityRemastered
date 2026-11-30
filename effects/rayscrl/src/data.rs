@@ -60,7 +60,6 @@ pub struct ListPixel {
 }
 
 /// Everything the part reads, built once.
-#[derive(Clone)]
 pub struct Data {
     /// `BKG.CLX`'s 64,000 indices, row-major (its own palette is unused).
     pub bg: Vec<u8>,
@@ -165,14 +164,7 @@ fn pos_list(name: &str, bytes: &[u8]) -> anyhow::Result<PosList> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sha2::{Digest, Sha256};
-
-    fn hex(bytes: &[u8]) -> String {
-        Sha256::digest(bytes)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect()
-    }
+    use crate::testing::hex;
 
     /// The runs `first..=last` of the `true` positions of `flags`.
     fn runs(flags: impl IntoIterator<Item = bool>) -> Vec<(usize, usize)> {

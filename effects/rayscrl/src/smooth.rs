@@ -1,5 +1,4 @@
-//! Smooth's continuous strip coordinates, fades and ripples (spec §4.7,
-//! ruling candidates RS3–RS5, RS8).
+//! Smooth's continuous strip coordinates, fades and ripples (spec §4.7).
 //!
 //! Not adapted from the port: the port's steps are classic's
 //! ([`crate::classic`]); these are their continuous counterparts.
@@ -14,11 +13,9 @@ use crate::strip::{col_plus, row};
 pub const STRIP_SHIFT: f64 = 0.5;
 /// The scroll's origin: every map shows N = n at T = 656 + 3n.
 pub const SCROLL_ORIGIN: f64 = 656.0;
-/// The ripples' speed in wavelengths a second (ruling candidate RS5); 0 is
-/// the original's still water.
+/// The ripples' speed in wavelengths a second; 0 would be the original's
+/// still water.
 pub const RIPPLE_SPEED: f64 = 0.2;
-/// The water reflects the strip (ruling candidate RS4).
-pub const WATER_REFLECTS_STRIP: bool = true;
 /// The fade-in's first and the fade-out's red start (spec §4.7's table).
 pub const FADE_IN_START: f64 = 8.0;
 pub const FADE_OUT_START: f64 = FADE_OUT_TICK as f64 - 0.5;
@@ -77,7 +74,7 @@ mod tests {
     use super::*;
     use crate::classic;
     use crate::scene::Path;
-    use crate::strip::tests::{data, traced_lists};
+    use crate::testing::{data, traced_lists};
 
     #[test]
     fn smooth_scroll_agrees_with_classic() {
@@ -149,6 +146,5 @@ mod tests {
 
         assert_eq!(ripple_phase(0.0), 0.0);
         assert!((ripple_phase(TICK_HZ * 5.0) - 1.0).abs() < 1e-12);
-        const { assert!(WATER_REFLECTS_STRIP) };
     }
 }
