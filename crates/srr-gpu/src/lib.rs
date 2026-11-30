@@ -4,6 +4,7 @@
 //! sRGB 8-bit image, and [`Readback`] brings frames back to the CPU for export and golden tests.
 
 mod device;
+mod fullscreen;
 pub mod golden;
 mod readback;
 pub mod srgb;
@@ -13,6 +14,7 @@ mod tonemap;
 pub use srr_core::f16;
 
 pub use device::{Gpu, instance, require_adapter};
+pub use fullscreen::{FULLSCREEN_VS, draw_fullscreen, fullscreen_pipeline};
 pub use readback::{
     Readback, ReadbackStats, RgbaOut, read_f16, render_to_rgba, render_to_rgba_samples,
 };

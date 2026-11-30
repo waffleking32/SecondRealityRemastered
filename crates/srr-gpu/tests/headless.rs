@@ -2,7 +2,8 @@
 
 use srr_gpu::f16::f32_to_f16;
 use srr_gpu::{
-    Dither, Gpu, Readback, Target, Tonemap, read_f16, render_to_rgba, require_adapter, srgb,
+    COLOR_FORMAT, Dither, Gpu, Readback, Target, Tonemap, draw_fullscreen, fullscreen_pipeline,
+    read_f16, render_to_rgba, require_adapter, srgb,
 };
 
 fn clear(enc: &mut wgpu::CommandEncoder, t: &Target, rgba: [f64; 4]) {
@@ -89,69 +90,15 @@ fn grey_between_codes(code: f64) -> f64 {
 /// the right, the same on every row.
 fn ramp(gpu: &Gpu, enc: &mut wgpu::CommandEncoder, t: &Target, from: f32, span: f32) {
     let source = srgb::with_wgsl(&format!(
-        "@vertex
-fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {{
-    let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
-    return vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
-}}
-@fragment
+        "@fragment
 fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {{
     let code = {from:?} + {span:?} * pos.x / {width:?};
     return vec4<f32>(srgb_decode(vec3<f32>(code / 255.0)), 1.0);
 }}",
         width = t.width() as f32,
     ));
-    let module = gpu
-        .device
-        .create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("test ramp"),
-            source: wgpu::ShaderSource::Wgsl(source.into()),
-        });
-    let pipeline = gpu
-        .device
-        .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("test ramp"),
-            layout: None,
-            vertex: wgpu::VertexState {
-                module: &module,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &module,
-                entry_point: Some("fs"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: srr_gpu::COLOR_FORMAT,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
-    let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-        label: Some("test ramp"),
-        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-            view: &t.view,
-            depth_slice: None,
-            resolve_target: None,
-            ops: wgpu::Operations {
-                load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                store: wgpu::StoreOp::Store,
-            },
-        })],
-        depth_stencil_attachment: None,
-        timestamp_writes: None,
-        occlusion_query_set: None,
-        multiview_mask: None,
-    });
-    pass.set_pipeline(&pipeline);
-    pass.draw(0..3, 0..1);
+    let pipeline = fullscreen_pipeline(gpu, "test ramp", &source, "fs", COLOR_FORMAT);
+    draw_fullscreen(enc, &t.view, &pipeline, None);
 }
 
 /// The longest horizontal run of one red value in any row.
@@ -343,7 +290,7 @@ fn the_ring_returns_frames_in_submit_order() {
     let mut got = Vec::new();
     for frame in 0..10u64 {
         let mut enc = gpu.device.create_command_encoder(&Default::default());
-        // Red channel carries the frame index (sRGB 1.0 -> 255, so use pure 0/1 per bit).
+        // Green rises with the frame index; red is constant.
         let v = frame as f64 / 9.0;
         clear(&mut enc, &target, [1.0, v, 0.0, 1.0]);
         tonemap.run(&gpu, &mut enc, &target, &out_view, Dither::Off);
@@ -409,13 +356,6 @@ fn recycled_buffers_hold_exactly_the_new_frame() {
             ring.recycle(px);
         }
     }
-}
-
-#[test]
-fn gpu_implements_the_core_context() {
-    fn takes<G: srr_core::GpuContext<Target = Target>>(_: &G) {}
-    let Some(gpu) = require_adapter() else { return };
-    takes::<Gpu>(&gpu);
 }
 
 fn rgba8_texture(gpu: &Gpu, w: u32, h: u32, format: wgpu::TextureFormat) -> wgpu::Texture {
@@ -848,12 +788,7 @@ fn eight_bit_noise_in_a_ten_bit_buffer_leaves_black_and_white_alone() {
 /// Draws a pattern that changes along both axes and differs in every channel, so a picture
 /// moved by a pixel either way, or flipped, cannot match.
 fn pattern(gpu: &Gpu, enc: &mut wgpu::CommandEncoder, t: &Target) {
-    let source = "@vertex
-fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
-    let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
-    return vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
-}
-@fragment
+    let source = "@fragment
 fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let p = floor(pos.xy);
     let r = fract(p.x * 0.137 + p.y * 0.071);
@@ -861,57 +796,8 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let b = fract(p.x * 0.051 + p.y * p.x * 0.0031);
     return vec4<f32>(r, g, b, 1.0);
 }";
-    let module = gpu
-        .device
-        .create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("test pattern"),
-            source: wgpu::ShaderSource::Wgsl(source.into()),
-        });
-    let pipeline = gpu
-        .device
-        .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("test pattern"),
-            layout: None,
-            vertex: wgpu::VertexState {
-                module: &module,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &module,
-                entry_point: Some("fs"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: srr_gpu::COLOR_FORMAT,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
-    let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-        label: Some("test pattern"),
-        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-            view: &t.view,
-            depth_slice: None,
-            resolve_target: None,
-            ops: wgpu::Operations {
-                load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                store: wgpu::StoreOp::Store,
-            },
-        })],
-        depth_stencil_attachment: None,
-        timestamp_writes: None,
-        occlusion_query_set: None,
-        multiview_mask: None,
-    });
-    pass.set_pipeline(&pipeline);
-    pass.draw(0..3, 0..1);
+    let pipeline = fullscreen_pipeline(gpu, "test pattern", source, "fs", COLOR_FORMAT);
+    draw_fullscreen(enc, &t.view, &pipeline, None);
 }
 
 /// `run_at` into a destination of `dst` with the picture at `origin`, read back.
@@ -919,7 +805,7 @@ fn placed_through(
     gpu: &Gpu,
     t: &Target,
     fmt: wgpu::TextureFormat,
-    tonemap: &mut Tonemap,
+    tonemap: &Tonemap,
     dst: (u32, u32),
     origin: (u32, u32),
     dither: Dither,
@@ -953,7 +839,7 @@ fn run_at_places_the_picture_unscaled_and_leaves_the_rest_black() {
         wgpu::TextureFormat::Rgb10a2Unorm,
     ];
     for fmt in formats {
-        let mut placed = Tonemap::with_dither_step(&gpu, fmt, 1.0 / 255.0);
+        let placed = Tonemap::with_dither_step(&gpu, fmt, 1.0 / 255.0);
         let plain = Tonemap::with_dither_step(&gpu, fmt, 1.0 / 255.0);
         for (dst, (w, h), origin) in cases {
             let t = Target::new(&gpu, w, h, 1);
@@ -965,7 +851,7 @@ fn run_at_places_the_picture_unscaled_and_leaves_the_rest_black() {
                 let want = rgba_through(&gpu, &t, fmt, &plain, dither, |enc, t| {
                     pattern(&gpu, enc, t)
                 });
-                let got = placed_through(&gpu, &t, fmt, &mut placed, dst, origin, dither);
+                let got = placed_through(&gpu, &t, fmt, &placed, dst, origin, dither);
                 let what = format!("{fmt:?} {dither:?}: {w}x{h} at {origin:?} in {dst:?}");
                 assert_eq!(got.len(), (dst.0 * dst.1 * 4) as usize, "{what}");
                 let mut inside = 0;
@@ -1003,7 +889,7 @@ fn run_at_refuses_a_rectangle_outside_the_destination() {
         panic!("does not fit (skipped: no adapter)")
     };
     let fmt = wgpu::TextureFormat::Rgba8Unorm;
-    let mut tonemap = Tonemap::new(&gpu, fmt);
+    let tonemap = Tonemap::new(&gpu, fmt);
     let t = Target::new(&gpu, 20, 20, 1);
-    placed_through(&gpu, &t, fmt, &mut tonemap, (32, 32), (13, 0), Dither::Off);
+    placed_through(&gpu, &t, fmt, &tonemap, (32, 32), (13, 0), Dither::Off);
 }

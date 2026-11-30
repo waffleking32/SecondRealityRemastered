@@ -3,7 +3,10 @@
 mod common;
 
 use common::{ALL_SCALES, checker_png, encode_png};
-use srr_gpu::{COLOR_FORMAT, Gpu, read_f16, render_to_rgba, require_adapter, srgb};
+use srr_gpu::{
+    COLOR_FORMAT, Gpu, draw_fullscreen, fullscreen_pipeline, read_f16, render_to_rgba,
+    require_adapter, srgb,
+};
 use srr_picture::Enhanced;
 use srr_picture::mips::mip_chain;
 
@@ -45,12 +48,6 @@ fn art_png() -> Vec<u8> {
 const PROBE: &str = r"
 @group(0) @binding(0) var tex: texture_2d<f32>;
 @group(0) @binding(1) var samp: sampler;
-
-@vertex
-fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
-    let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
-    return vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
-}
 
 // One output pixel per picture texel, sampled at its centre.
 @fragment
@@ -106,31 +103,7 @@ fn fs_outside(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
 fn probe(gpu: &Gpu, e: &Enhanced, entry: &str) -> Vec<u8> {
     let device = &gpu.device;
     let source = srgb::with_wgsl(&srr_picture::with_wgsl(PROBE));
-    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("picture probe"),
-        source: wgpu::ShaderSource::Wgsl(source.into()),
-    });
-    let pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("picture probe"),
-        layout: None,
-        vertex: wgpu::VertexState {
-            module: &shader,
-            entry_point: Some("vs"),
-            compilation_options: Default::default(),
-            buffers: &[],
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: &shader,
-            entry_point: Some(entry),
-            compilation_options: Default::default(),
-            targets: &[Some(COLOR_FORMAT.into())],
-        }),
-        primitive: Default::default(),
-        depth_stencil: None,
-        multisample: Default::default(),
-        multiview_mask: None,
-        cache: None,
-    });
+    let pipe = fullscreen_pipeline(gpu, "picture probe", &source, entry, COLOR_FORMAT);
     let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
         mag_filter: wgpu::FilterMode::Linear,
         min_filter: wgpu::FilterMode::Linear,
@@ -152,25 +125,7 @@ fn probe(gpu: &Gpu, e: &Enhanced, entry: &str) -> Vec<u8> {
         ],
     });
     render_to_rgba(gpu, 4, 2, |enc, target| {
-        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("picture probe"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &target.view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
-        pass.set_pipeline(&pipe);
-        pass.set_bind_group(0, &group, &[]);
-        pass.draw(0..3, 0..1);
+        draw_fullscreen(enc, &target.view, &pipe, Some(&group));
     })
 }
 

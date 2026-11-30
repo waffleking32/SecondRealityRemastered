@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use image::Rgb;
 use sources::Source;
-use srr_gpu::{COLOR_FORMAT, Gpu, Target, read_f16, srgb};
+use srr_gpu::{COLOR_FORMAT, Gpu, Target, draw_fullscreen, fullscreen_pipeline, read_f16, srgb};
 use srr_picture::{Enhanced, Enhancer, Input, MaskRule};
 
 /// The default `--mag`: a 320-column picture across 2880 pixels, the 4:3 fit of a 4K 16:9 frame.
@@ -198,12 +198,6 @@ struct P {
 @group(0) @binding(1) var tex: texture_2d<f32>;
 @group(0) @binding(2) var samp: sampler;
 
-@vertex
-fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
-    let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
-    return vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
-}
-
 @fragment
 fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
     // An output pixel's footprint in source pixels, per axis: (1/M, 1/(M·aspect)).
@@ -222,31 +216,13 @@ struct Review {
 impl Review {
     fn new(gpu: &Gpu) -> Review {
         let device = &gpu.device;
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("picture-review sharp"),
-            source: wgpu::ShaderSource::Wgsl(srr_picture::with_wgsl(SHARP).into()),
-        });
-        let pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("picture-review sharp"),
-            layout: None,
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs"),
-                compilation_options: Default::default(),
-                targets: &[Some(COLOR_FORMAT.into())],
-            }),
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        let pipe = fullscreen_pipeline(
+            gpu,
+            "picture-review sharp",
+            &srr_picture::with_wgsl(SHARP),
+            "fs",
+            COLOR_FORMAT,
+        );
         Review {
             enhancer: Enhancer::new(gpu),
             pipe,
@@ -313,27 +289,7 @@ impl Review {
             &s.palette,
             &decoded,
         );
-        {
-            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("picture-review sharp"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &target.view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            pass.set_pipeline(&self.pipe);
-            pass.set_bind_group(0, &group, &[]);
-            pass.draw(0..3, 0..1);
-        }
+        draw_fullscreen(&mut enc, &target.view, &self.pipe, Some(&group));
         gpu.queue.submit([enc.finish()]);
         let (w, h, px) = read_f16(gpu, &target.texture, 0);
         anyhow::ensure!(
