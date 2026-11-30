@@ -574,10 +574,12 @@ fn a_demo_videos_sound_is_in_step_with_its_frames() {
 #[test]
 fn a_demo_export_refuses_at() {
     let seq = Sequence::from_start(remastered::sequence::FIRST).unwrap();
-    let mut j = job((16, 10), 10, 1.0, Output::Frames(scratch("demo-at")));
+    // Refused before anything touches the directory, which is never made.
+    let mut j = job((16, 10), 10, 1.0, Output::Frames("unused".into()));
     j.at_tick = Some(5);
     let e = export::run_sequence(&j, &seq).unwrap_err().to_string();
     assert!(e.contains("--at needs --part"), "{e}");
+    assert!(!Path::new("unused").exists());
 }
 
 /// A size larger than the GPU's textures is refused before anything is written, for a part and
