@@ -6,10 +6,9 @@ use credscrl::cred::{self, Credits};
 use credscrl::endscrl::{self, GREYS, Scroller};
 use credscrl::pass::{ArtBytes, CredPass, EndscrlPass, bundled_art, endscrl_height_rows};
 use srr_core::{Framing, Style};
-use srr_gpu::golden::{assert_colour, dark_bands, display6, pixel};
+use srr_gpu::golden::{SHAPES, assert_colour, dark_bands, display6, pixel};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
 
-const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 const CRED_TICKS: [i64; 4] = [50, 200, 330, 3417];
 const ENDSCRL_TICKS: [i64; 4] = [183, 1000, 5000, 21900];
 

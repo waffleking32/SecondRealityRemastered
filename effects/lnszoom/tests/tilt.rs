@@ -13,10 +13,8 @@ use lnszoom::rotozoom::smooth_params;
 use lnszoom::tilt::{tilt_at, tilt_uv};
 use lnszoom::timeline::ROT_START;
 use srr_core::{Framing, Style};
-use srr_gpu::golden::{differing_pixels, pixel, render_effect};
+use srr_gpu::golden::{SHAPES, differing_pixels, pixel, render_effect};
 use srr_gpu::require_adapter;
-
-const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 
 /// The default uniforms are the tilted ones; against the flat mapping they differ only in the
 /// tilt's lanes and only while the plane is tilted.

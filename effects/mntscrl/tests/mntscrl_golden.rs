@@ -18,10 +18,9 @@ use mntscrl::pass::{MntscrlPass, view_transform_centred};
 use mntscrl::smooth::{self, LEAF_INDEX};
 use mntscrl::surface::{MESH_U_MAX, MESH_U_MIN, V_MAX};
 use srr_core::{Framing, Style};
-use srr_gpu::golden::{assert_colour, differ, display6, pixel, reduce};
+use srr_gpu::golden::{SHAPES, assert_colour, differ, display6, pixel, reduce};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
 
-const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 const TICKS: [i64; 6] = [12, 200, 681, 1281, 1881, 2010];
 
 /// The golden's tick: smooth's 1281 at 1281.5, between whole ticks.

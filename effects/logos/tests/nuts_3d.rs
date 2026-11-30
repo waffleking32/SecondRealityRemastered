@@ -14,10 +14,8 @@ use logos::pass::LogoPass;
 use logos::picture;
 use logos::timeline::{Kind, Timeline};
 use srr_core::{Framing, Style};
-use srr_gpu::golden::render_effect;
+use srr_gpu::golden::{SHAPES, render_effect};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
-
-const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 
 /// Ticks across the part: white, fading in, held, the fit, fading out, black.
 const TICKS: [f64; 7] = [20.0, 96.0, 200.5, 300.0, 358.0, 576.0, 607.0];

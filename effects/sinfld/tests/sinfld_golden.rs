@@ -3,8 +3,7 @@
 //! both styles, landscape and portrait, rendered through `SinfldPass` into a
 //! 4-sample target, as the player and export create it.
 
-use srr_gpu::golden::display6;
-use srr_gpu::golden::is_black;
+use srr_gpu::golden::{SHAPES, display6, is_black};
 use std::sync::OnceLock;
 
 use sinfld::palette::palette;
@@ -14,8 +13,6 @@ use sinfld::replay::shown;
 use sinfld::timeline::Timeline;
 use srr_core::{Framing, Style};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
-
-const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 
 fn timeline() -> &'static Timeline {
     static T: OnceLock<Timeline> = OnceLock::new();

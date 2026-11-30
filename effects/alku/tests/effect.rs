@@ -3,32 +3,14 @@
 
 use alku::Alku;
 use srr_core::Style;
-use srr_gpu::golden::render_effect;
+use srr_gpu::golden::{assert_end_holds, assert_pure_function_of_time, render_effect};
 use srr_gpu::{require_adapter, srgb};
 
-const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
-
-/// Tick 4600 rendered cold equals tick 4600 rendered after other ticks: no
-/// history (uniforms, the coverage target) carries between frames.
+/// No history (uniforms, the coverage target) carries between frames.
 #[test]
 fn rendering_is_a_pure_function_of_time() {
     let Some(gpu) = require_adapter() else { return };
-    for style in Style::ALL {
-        for (w, h) in SHAPES {
-            let mut fresh = Alku::new(style);
-            let direct = render_effect(&gpu, &mut fresh, 4600.0, w, h);
-            let mut used = Alku::new(style);
-            for tick in [0.0, 3550.0, 4599.0] {
-                render_effect(&gpu, &mut used, tick, w, h);
-            }
-            let after = render_effect(&gpu, &mut used, 4600.0, w, h);
-            assert!(
-                direct.chunks(4).any(|p| p[..3] != direct[..3]),
-                "{style:?} {w}x{h}: a flat frame"
-            );
-            assert!(direct == after, "{style:?} {w}x{h}: frames differ");
-        }
-    }
+    assert_pure_function_of_time(&gpu, Alku::new, 4600.0, &[0.0, 3550.0, 4599.0]);
 }
 
 /// From `END` (5549) the frame holds, through the part's end and past it.
@@ -39,16 +21,13 @@ fn rendering_is_a_pure_function_of_time() {
 #[test]
 fn after_the_end_the_last_frame_holds() {
     let Some(gpu) = require_adapter() else { return };
-    for style in Style::ALL {
-        for (w, h) in SHAPES {
-            let mut effect = Alku::new(style);
-            let last = render_effect(&gpu, &mut effect, 5550.0, w, h);
-            for t in [5551.9, 5552.0, 9000.0] {
-                let other = render_effect(&gpu, &mut effect, t, w, h);
-                assert!(last == other, "{style:?} {w}x{h} tick {t}: frames differ");
-            }
-        }
-    }
+    assert_end_holds(
+        &gpu,
+        Alku::new,
+        5550.0,
+        &[5551.9, 5552.0, 9000.0],
+        |_, _, _, _| {},
+    );
 }
 
 /// The sky at viewing distance: `rgba` (`w` × `h`)

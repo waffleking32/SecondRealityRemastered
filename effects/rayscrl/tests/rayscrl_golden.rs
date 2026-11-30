@@ -15,10 +15,9 @@ use rayscrl::scene::{CAM_L, Path, camera_ray, shade, strip_path};
 use rayscrl::smooth;
 use rayscrl::timeline::Timeline;
 use srr_core::{Framing, Style};
-use srr_gpu::golden::{display6, pixel};
+use srr_gpu::golden::{SHAPES, display6, pixel};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
 
-const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 const TICKS: [i64; 5] = [20, 500, 1000, 1500, 2010];
 
 /// The golden's tick: smooth's 1500 at 1500.5, between whole ticks.

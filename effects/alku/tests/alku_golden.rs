@@ -13,9 +13,9 @@ use alku::reference;
 use alku::timeline;
 use landscape::panorama::to_8bit;
 use srr_core::{Framing, Style};
+use srr_gpu::golden::SHAPES;
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
 
-const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 /// Spec §5's golden ticks: card 1, card 3 (the Dolby logo), the picture
 /// fading in, batches 0, 2 and 3, the bare late pan and the end.
 const GOLDEN_TICKS: [i64; 8] = [1296, 2296, 2730, 3550, 4600, 5200, 5420, 5551];

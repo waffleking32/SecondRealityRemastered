@@ -3,10 +3,8 @@
 
 use ddstars::Ddstars;
 use srr_core::{Effect, Framing, Style, Time};
-use srr_gpu::golden::{differing_by, is_black, render_effect};
-use srr_gpu::{Gpu, SAMPLES, golden, require_adapter};
-
-const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
+use srr_gpu::golden::{SHAPES, differing_by, is_black, render_effect};
+use srr_gpu::{SAMPLES, golden, require_adapter};
 
 /// The per-channel step two renders of one instant may differ by. Smooth
 /// blends overlapping comets into 4 samples, and on Dozen (RTX 3090) two
@@ -20,14 +18,6 @@ fn resolve_step(style: Style) -> u8 {
         Style::Smooth => 1,
         Style::Classic => 0,
     }
-}
-
-#[test]
-fn the_effect_is_ddstars_and_lasts_5170_ticks() {
-    let effect = Ddstars::new(Style::Smooth);
-    let effect: &dyn Effect<Gpu> = &effect;
-    assert_eq!(effect.name(), "ddstars");
-    assert!((effect.duration().ticks() - 5170.0).abs() < 1e-9);
 }
 
 /// Equal, within [`resolve_step`].

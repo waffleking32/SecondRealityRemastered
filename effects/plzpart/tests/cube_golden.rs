@@ -4,10 +4,8 @@
 
 use plzpart::Plzpart;
 use srr_core::Style;
-use srr_gpu::golden::render_effect;
+use srr_gpu::golden::{SHAPES, render_effect};
 use srr_gpu::{golden, require_adapter};
-
-const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 
 #[test]
 fn cube_frames_match_their_goldens() {

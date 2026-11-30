@@ -12,10 +12,8 @@ use glenz::model::TRIANGLES;
 use glenz::pass::GlenzPass;
 use glenz::timeline::{GlenzState, Phase, Timeline};
 use srr_core::{Framing, Style};
-use srr_gpu::golden::{display8, is_black};
+use srr_gpu::golden::{SHAPES, display8, is_black};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
-
-const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 
 fn draw(
     gpu: &Gpu,

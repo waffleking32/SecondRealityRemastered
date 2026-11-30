@@ -6,13 +6,12 @@
 //! (the pass draws single-sample into the resolved `view`).
 
 use srr_core::{Framing, Style};
-use srr_gpu::golden::{assert_colour, display6, pixel, reduce};
+use srr_gpu::golden::{SHAPES, assert_colour, display6, pixel, reduce};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
 use techno::pass::{TechnoPass, troll_transform, view_transform};
 use techno::rings;
 use techno::timeline::{Scene, Timeline};
 
-const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 const TICKS: [i64; 8] = [100, 1000, 1248, 1320, 1480, 2750, 3370, 3505];
 
 /// The golden's tick: smooth's wipe at 1320.5, between whole ticks, so the

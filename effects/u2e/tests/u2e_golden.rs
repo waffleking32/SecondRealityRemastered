@@ -5,6 +5,7 @@
 //! smooth into `msaa_view` with depth).
 
 use srr_core::{Framing, Style};
+use srr_gpu::golden::SHAPES;
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
 use u2e::extended::{Set, set_for};
 use u2e::mesh;
@@ -15,7 +16,6 @@ use u2e::timeline::{Timeline, U2eState};
 use visu::mesh::Vertex;
 use visu::reference::CLEAR;
 
-const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 /// The golden ticks (spec §5): the band fading, the first wall, roofs and the
 /// ship, `s01`'s forced distance, the logo, fade step 8.
 const GOLDEN_TICKS: [u32; 6] = [85, 284, 1400, 2300, 3700, 3890];

@@ -4,8 +4,7 @@
 //! 4-sample target, as the player and export create it; and the golden-free
 //! checks against the CPU model.
 
-use srr_gpu::golden::display6;
-use srr_gpu::golden::is_black;
+use srr_gpu::golden::{SHAPES, display6, is_black, linear_luminance};
 use std::sync::OnceLock;
 
 use ddstars::comets;
@@ -14,9 +13,7 @@ use ddstars::grid::{Grid, SCANLINE, tiles};
 use ddstars::pass::DdstarsPass;
 use ddstars::timeline::Timeline;
 use srr_core::{Framing, Style};
-use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
-
-const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
+use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
 
 fn timeline() -> &'static Timeline {
     static T: OnceLock<Timeline> = OnceLock::new();
@@ -346,27 +343,19 @@ fn the_grid_texture_follows_the_target() {
     assert_eq!(pass.builds().0, 3);
 }
 
-/// The mean Rec.709 linear luminance of a decoded RGBA8 frame.
-fn mean_luminance(rgba: &[u8]) -> f64 {
-    let lin = |c: u8| f64::from(srgb::decode(f32::from(c) / 255.0));
-    let sum: f64 = rgba
-        .chunks(4)
-        .map(|p| 0.2126 * lin(p[0]) + 0.7152 * lin(p[1]) + 0.0722 * lin(p[2]))
-        .sum();
-    sum / (rgba.len() / 4) as f64
-}
-
 /// Smooth does not read as noise: its mean linear luminance is within ±15% of
 /// classic's at 720p in both shapes (the 320×180 goldens are not held to it:
 /// an output pixel spans 1.33-1.78 reference units there).
 #[test]
 fn smooth_is_as_bright_as_classic() {
+    let mean_luminance =
+        |rgba: Vec<u8>| rgba.chunks(4).map(linear_luminance).sum::<f64>() / (rgba.len() / 4) as f64;
     let Some(gpu) = require_adapter() else { return };
     let mut pass = DdstarsPass::new(&gpu, timeline());
     for (w, h) in [(1280, 720), (720, 1280)] {
         for tick in [1000.0, 2900.0, 5000.0] {
-            let smooth = mean_luminance(&render(&gpu, &mut pass, tick, Style::Smooth, w, h));
-            let classic = mean_luminance(&render(&gpu, &mut pass, tick, Style::Classic, w, h));
+            let smooth = mean_luminance(render(&gpu, &mut pass, tick, Style::Smooth, w, h));
+            let classic = mean_luminance(render(&gpu, &mut pass, tick, Style::Classic, w, h));
             let ratio = smooth / classic;
             eprintln!("{w}x{h} tick {tick}: smooth / classic {ratio:.3}");
             assert!(

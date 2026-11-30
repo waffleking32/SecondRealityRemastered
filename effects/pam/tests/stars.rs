@@ -11,16 +11,12 @@ use pam::pass::{
     star_visibility, starless_page,
 };
 use srr_core::{Framing, Style};
-use srr_gpu::{SAMPLES, render_to_rgba_samples, require_adapter, srgb};
+use srr_gpu::golden::linear_luminance;
+use srr_gpu::{SAMPLES, render_to_rgba_samples, require_adapter};
 
 /// Linear luminance of each pixel.
 fn luminance(rgba: &[u8]) -> Vec<f32> {
-    rgba.chunks(4)
-        .map(|p| {
-            let c = [p[0], p[1], p[2]].map(|v| srgb::decode(f32::from(v) / 255.0));
-            0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
-        })
-        .collect()
+    rgba.chunks(4).map(|p| linear_luminance(p) as f32).collect()
 }
 
 /// At three ticks where two frames blend at different scales, at 2560 × 1440

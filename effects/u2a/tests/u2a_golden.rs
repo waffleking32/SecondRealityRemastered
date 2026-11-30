@@ -8,6 +8,7 @@
 use std::sync::OnceLock;
 
 use srr_core::{Framing, Style};
+use srr_gpu::golden::SHAPES;
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
 use u2a::pass::{FULL_GRID, Frame, ORIGINAL_GRID, U2aPass};
 use u2a::scene::{background, palette};
@@ -16,7 +17,6 @@ use visu::fixed::{DrawConfig, OrderHacks};
 use visu::poses::{PoseSource, Stream};
 use visu::reference::{self, Clear};
 
-const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 /// Spec §5's golden ticks: the hold, the Sippi overhead, the Sippi receding,
 /// three ships near, the ships banking away, the last specks.
 const GOLDEN_TICKS: [u32; 6] = [500, 1100, 1250, 1320, 1400, 1545];

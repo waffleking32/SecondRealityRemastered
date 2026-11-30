@@ -10,13 +10,12 @@ use panicend::pass::{PanicendPass, classic_transform};
 use panicend::replay::Replay;
 use panicend::timeline;
 use srr_core::{Framing, Style};
-use srr_gpu::golden::{display6, pixel, reduce};
+use srr_gpu::golden::{SHAPES, display6, pixel, reduce};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
 use techno::pass::TechnoPass;
 use techno::timeline::Timeline;
 use techno::troll::{Picture, decode};
 
-const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 const TICKS: [(f64, &str); 4] = [(1.5, "1.5"), (4.0, "4"), (30.0, "30"), (61.0, "61")];
 
 struct Rig {

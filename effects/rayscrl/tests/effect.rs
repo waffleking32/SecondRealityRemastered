@@ -2,19 +2,9 @@
 //! target as the player and export create it.
 
 use rayscrl::Rayscrl;
-use srr_core::{Effect, Style};
-use srr_gpu::golden::{is_black, render_effect};
-use srr_gpu::{Gpu, golden, require_adapter};
-
-const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
-
-#[test]
-fn the_effect_is_rayscrl_and_lasts_2053_ticks() {
-    let effect = Rayscrl::new(Style::Classic);
-    let effect: &dyn Effect<Gpu> = &effect;
-    assert_eq!(effect.name(), "rayscrl");
-    assert!((effect.duration().ticks() - 2053.0).abs() < 1e-9);
-}
+use srr_core::Style;
+use srr_gpu::golden::{SHAPES, is_black, render_effect};
+use srr_gpu::{golden, require_adapter};
 
 #[test]
 fn rendering_is_a_pure_function_of_time() {

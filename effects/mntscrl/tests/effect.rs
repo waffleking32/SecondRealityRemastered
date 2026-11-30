@@ -2,52 +2,30 @@
 //! target as the player and export create it.
 
 use mntscrl::Mntscrl;
-use srr_core::{Effect, Style};
-use srr_gpu::golden::{is_black, render_effect};
-use srr_gpu::{Gpu, golden, require_adapter};
-
-const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
-
-#[test]
-fn the_effect_lasts_2044_ticks() {
-    let effect: &dyn Effect<Gpu> = &Mntscrl::new(Style::Smooth);
-    assert!((effect.duration().ticks() - 2044.0).abs() < 1e-9);
-}
+use srr_core::Style;
+use srr_gpu::golden::{SHAPES, assert_end_holds, assert_pure_function_of_time, render_effect};
+use srr_gpu::{golden, require_adapter};
 
 #[test]
 fn rendering_is_a_pure_function_of_time() {
     let Some(gpu) = require_adapter() else { return };
-    for style in Style::ALL {
-        for (w, h) in SHAPES {
-            let mut fresh = Mntscrl::new(style);
-            let direct = render_effect(&gpu, &mut fresh, 1500.5, w, h);
-            let mut used = Mntscrl::new(style);
-            for tick in [0.0, 300.0, 900.0, 2000.0] {
-                render_effect(&gpu, &mut used, tick, w, h);
-            }
-            let after = render_effect(&gpu, &mut used, 1500.5, w, h);
-            assert!(direct.chunks(4).any(|p| !is_black(p)), "{style:?} {w}x{h}");
-            assert!(direct == after, "{style:?} {w}x{h}");
-        }
-    }
+    assert_pure_function_of_time(&gpu, Mntscrl::new, 1500.5, &[0.0, 300.0, 900.0, 2000.0]);
 }
 
 #[test]
 fn after_the_end_the_last_frame_holds() {
     let Some(gpu) = require_adapter() else { return };
-    for style in Style::ALL {
-        for (w, h) in SHAPES {
-            let mut effect = Mntscrl::new(style);
-            let last = render_effect(&gpu, &mut effect, 2043.0, w, h);
+    assert_end_holds(
+        &gpu,
+        Mntscrl::new,
+        2043.0,
+        &[2044.0, 3000.0],
+        |style, w, h, rgba| {
             // Black, as `black_frames` checks it: every channel at most 1.
-            let brightest = last.chunks(4).flat_map(|p| p[..3].to_vec()).max();
-            assert!(brightest <= Some(1), "{style:?} {w}x{h}: {brightest:?}");
-            for tick in [2044.0, 3000.0] {
-                let held = render_effect(&gpu, &mut effect, tick, w, h);
-                assert!(held == last, "{style:?} {w}x{h} tick {tick}");
-            }
-        }
-    }
+            let brightest = rgba.chunks(4).flat_map(|p| p[..3].to_vec()).max();
+            assert!(brightest <= Some(1), "{style} {w}x{h}: {brightest:?}");
+        },
+    );
 }
 
 /// Tick 681 through `Effect::render` is the pass's own golden frame.

@@ -6,7 +6,7 @@
 use std::fs::File;
 use std::path::{Path, PathBuf};
 
-use srr_core::{Effect, Framing, Time};
+use srr_core::{Effect, Framing, Style, Time};
 
 use crate::{Gpu, SAMPLES, render_to_rgba_samples, srgb};
 
@@ -14,6 +14,9 @@ use crate::{Gpu, SAMPLES, render_to_rgba_samples, srgb};
 pub const CHANNEL_TOLERANCE: u8 = 3;
 /// Allowed share of differing pixels, in thousandths (5 = 0.5%).
 pub const PIXEL_SHARE_PER_MILLE: usize = 5;
+
+/// The frame sizes the effects' tests render: one landscape and one portrait 16:9 frame.
+pub const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 
 /// The workspace's `tests/golden/`, fixed at compile time so it does not depend on the cwd.
 pub fn golden_dir() -> PathBuf {
@@ -120,11 +123,90 @@ pub fn render_effect(
     w: u32,
     h: u32,
 ) -> Vec<u8> {
+    render_effect_at(gpu, effect, Time::from_ticks(ticks), w, h)
+}
+
+/// [`render_effect`] at a [`Time`], as the exporter renders a frame time.
+pub fn render_effect_at(
+    gpu: &Gpu,
+    effect: &mut dyn Effect<Gpu>,
+    t: Time,
+    w: u32,
+    h: u32,
+) -> Vec<u8> {
     let frame = Framing::new(w, h);
     effect.prepare(gpu, &frame);
     render_to_rgba_samples(gpu, w, h, SAMPLES, |_, target| {
-        effect.render(gpu, target, &Time::from_ticks(ticks), &frame)
+        effect.render(gpu, target, &t, &frame)
     })
+}
+
+/// In both styles and both [`SHAPES`]: the effect `make` builds, rendered fresh at tick `at`, is
+/// not [flat](is_flat) and equals one that first rendered each tick of `before`, so no history
+/// (uniforms, buffers, cached targets) carries from frame to frame.
+pub fn assert_pure_function_of_time<E: Effect<Gpu>>(
+    gpu: &Gpu,
+    make: impl Fn(Style) -> E,
+    at: f64,
+    before: &[f64],
+) {
+    for style in Style::ALL {
+        for (w, h) in SHAPES {
+            let mut fresh = make(style);
+            let direct = render_effect(gpu, &mut fresh, at, w, h);
+            let mut used = make(style);
+            for &tick in before {
+                render_effect(gpu, &mut used, tick, w, h);
+            }
+            let after = render_effect(gpu, &mut used, at, w, h);
+            let name = fresh.name();
+            assert!(
+                !is_flat(&direct),
+                "{name} {style} {w}x{h} tick {at}: a flat frame"
+            );
+            assert!(
+                direct == after,
+                "{name} {style} {w}x{h} tick {at}: frames differ"
+            );
+        }
+    }
+}
+
+/// In both styles and both [`SHAPES`]: the frame the effect `make` builds renders at tick `last`
+/// is the one it renders at every tick of `later` (past the part's end), and passes `check_last`.
+pub fn assert_end_holds<E: Effect<Gpu>>(
+    gpu: &Gpu,
+    make: impl Fn(Style) -> E,
+    last: f64,
+    later: &[f64],
+    check_last: impl Fn(Style, u32, u32, &[u8]),
+) {
+    for style in Style::ALL {
+        for (w, h) in SHAPES {
+            let mut effect = make(style);
+            let frame = render_effect(gpu, &mut effect, last, w, h);
+            check_last(style, w, h, &frame);
+            for &tick in later {
+                let held = render_effect(gpu, &mut effect, tick, w, h);
+                let name = effect.name();
+                assert!(
+                    held == frame,
+                    "{name} {style} {w}x{h}: tick {tick} differs from {last}"
+                );
+            }
+        }
+    }
+}
+
+/// Whether every pixel of an RGBA frame has the first pixel's colour (alpha is not looked at).
+pub fn is_flat(rgba: &[u8]) -> bool {
+    rgba.chunks(4).all(|p| p[..3] == rgba[..3])
+}
+
+/// The Rec. 709 luminance of an RGBA8 pixel in linear light.
+pub fn linear_luminance(p: &[u8]) -> f64 {
+    let lin = |c: u8| f64::from(srgb::decode(f32::from(c) / 255.0));
+    0.2126 * lin(p[0]) + 0.7152 * lin(p[1]) + 0.0722 * lin(p[2])
 }
 
 /// Whether an RGBA pixel's colour is black (alpha is not looked at).

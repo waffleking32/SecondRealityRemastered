@@ -3,10 +3,9 @@
 
 use logos::Logo;
 use srr_core::{Effect, Style};
-use srr_gpu::golden::render_effect;
+use srr_gpu::golden::{SHAPES, assert_end_holds, assert_pure_function_of_time, render_effect};
 use srr_gpu::{golden, require_adapter};
 
-const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 /// A part's constructor.
 type Make = fn(Style) -> Logo;
 
@@ -15,44 +14,23 @@ const MAKERS: [Make; 3] = [Logo::beglogo, Logo::jplogo, Logo::endlogo];
 #[test]
 fn rendering_is_a_pure_function_of_time() {
     let Some(gpu) = require_adapter() else { return };
-    let cases: [(Make, f64); 2] = [(Logo::jplogo, 300.5), (Logo::endlogo, 560.5)];
-    for (make, at) in cases {
-        for style in Style::ALL {
-            for (w, h) in SHAPES {
-                let mut fresh = make(style);
-                let direct = render_effect(&gpu, &mut fresh, at, w, h);
-                let mut used = make(style);
-                for tick in [0.0, 100.0, 463.0, 784.0] {
-                    render_effect(&gpu, &mut used, tick, w, h);
-                }
-                let after = render_effect(&gpu, &mut used, at, w, h);
-                let name = fresh.name();
-                assert!(
-                    direct.chunks(4).any(|p| p[..3] != [0, 0, 0]),
-                    "{name} {style:?} {w}x{h}"
-                );
-                assert!(direct == after, "{name} {style:?} {w}x{h}");
-            }
-        }
-    }
+    let before = [0.0, 100.0, 463.0, 784.0];
+    assert_pure_function_of_time(&gpu, Logo::jplogo, 300.5, &before);
+    assert_pure_function_of_time(&gpu, Logo::endlogo, 560.5, &before);
 }
 
 #[test]
 fn after_the_end_the_last_frame_holds() {
     let Some(gpu) = require_adapter() else { return };
     for make in MAKERS {
-        for style in Style::ALL {
-            for (w, h) in SHAPES {
-                let mut effect = make(style);
-                let duration = effect.duration().ticks();
-                let last = render_effect(&gpu, &mut effect, duration - 1.0 + 0.9, w, h);
-                for tick in [duration, 10_000.0] {
-                    let held = render_effect(&gpu, &mut effect, tick, w, h);
-                    let name = effect.name();
-                    assert!(held == last, "{name} {style:?} {w}x{h} tick {tick}");
-                }
-            }
-        }
+        let duration = make(Style::Smooth).duration().ticks();
+        assert_end_holds(
+            &gpu,
+            make,
+            duration - 0.1,
+            &[duration, 10_000.0],
+            |_, _, _, _| {},
+        );
     }
 }
 

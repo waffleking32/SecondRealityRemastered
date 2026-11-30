@@ -23,10 +23,9 @@ use lnszoom::pass::{LnszoomPass, smooth_uniforms};
 use lnszoom::rotozoom::{smooth_params, smooth_uv};
 use lnszoom::timeline::ROT_START;
 use srr_core::{Framing, Style};
-use srr_gpu::golden::pixel;
+use srr_gpu::golden::{SHAPES, pixel};
 use srr_gpu::{Gpu, golden, require_adapter};
 
-const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 const TICKS: [i64; 6] = [20, 530, 1000, 1500, 2448, 3100];
 /// Smooth only: the tilted floor. Classic's
 /// rotozoom is flat, and its frames at these ticks are no different from 1500's and 2448's.

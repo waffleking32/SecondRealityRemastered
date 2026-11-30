@@ -2,51 +2,30 @@
 //! as the player and export create it.
 
 use srr_core::Style;
-use srr_gpu::golden::render_effect;
+use srr_gpu::golden::{SHAPES, assert_end_holds, assert_pure_function_of_time, render_effect};
 use srr_gpu::{golden, require_adapter};
 use u2e::U2e;
 
-const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
-
-/// Tick 3000 rendered cold equals tick 3000 rendered after other ticks: no
-/// history (vertex buffer growth, uniforms, palette) carries between frames.
+/// No history (vertex buffer growth, uniforms, palette) carries between frames.
 #[test]
 fn rendering_is_a_pure_function_of_time() {
     let Some(gpu) = require_adapter() else { return };
-    for style in Style::ALL {
-        for (w, h) in SHAPES {
-            let mut fresh = U2e::new(style);
-            let direct = render_effect(&gpu, &mut fresh, 3000.0, w, h);
-            let mut used = U2e::new(style);
-            for tick in [0.0, 1000.0, 2000.0] {
-                render_effect(&gpu, &mut used, tick, w, h);
-            }
-            let after = render_effect(&gpu, &mut used, 3000.0, w, h);
-            assert!(
-                direct.chunks(4).any(|p| p[..3] != direct[..3]),
-                "{style:?} {w}x{h}: a flat frame"
-            );
-            assert!(direct == after, "{style:?} {w}x{h}: frames differ");
-        }
-    }
+    assert_pure_function_of_time(&gpu, U2e::new, 3000.0, &[0.0, 1000.0, 2000.0]);
 }
 
 #[test]
 fn after_the_end_the_last_frame_holds() {
     let Some(gpu) = require_adapter() else { return };
-    for style in Style::ALL {
-        let mut effect = U2e::new(style);
-        let (w, h) = SHAPES[0];
-        let last = render_effect(&gpu, &mut effect, 3898.9, w, h);
-        assert!(
-            last.chunks(4).all(|p| p[..3].iter().all(|&c| c >= 254)),
-            "{style:?}: not white"
-        );
-        for t in [3899.0, 5000.0] {
-            let other = render_effect(&gpu, &mut effect, t, w, h);
-            assert!(last == other, "{style:?} tick {t}: frames differ");
-        }
-    }
+    assert_end_holds(
+        &gpu,
+        U2e::new,
+        3898.9,
+        &[3899.0, 5000.0],
+        |style, w, h, rgba| {
+            let white = rgba.chunks(4).all(|p| p[..3].iter().all(|&c| c >= 254));
+            assert!(white, "{style} {w}x{h}: not white");
+        },
+    );
 }
 
 /// Tick 1400 through `Effect::render` is the pass's own golden frame.

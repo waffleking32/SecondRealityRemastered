@@ -11,10 +11,8 @@ use minvball::pass::MinvballPass;
 use minvball::raster::{Grid, classic};
 use minvball::timeline::Timeline;
 use srr_core::{Framing, Style};
-use srr_gpu::golden::{assert_colour, pixel};
+use srr_gpu::golden::{SHAPES, assert_colour, pixel};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
-
-const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 
 fn timeline() -> &'static Timeline {
     static T: OnceLock<Timeline> = OnceLock::new();

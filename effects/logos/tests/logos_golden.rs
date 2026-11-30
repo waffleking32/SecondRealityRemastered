@@ -12,10 +12,9 @@ use logos::pass::{LogoPass, entry_scale, transform};
 use logos::picture::{self, Picture};
 use logos::timeline::{Kind, Timeline};
 use srr_core::{Framing, Style};
-use srr_gpu::golden::{dark_bands, display6, pixel};
+use srr_gpu::golden::{SHAPES, dark_bands, display6, pixel};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
 
-const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 const KINDS: [Kind; 3] = [Kind::Beg, Kind::Jp, Kind::End];
 
 fn load(kind: Kind) -> Picture {

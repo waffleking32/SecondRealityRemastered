@@ -5,9 +5,8 @@
 use plzpart::plasma::PlasmaPass;
 use plzpart::timeline::plasma_at;
 use srr_core::{Framing, Style};
+use srr_gpu::golden::SHAPES;
 use srr_gpu::{Gpu, golden, render_to_rgba, require_adapter};
-
-const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 
 fn render(gpu: &Gpu, pass: &PlasmaPass, ticks: f64, style: Style, w: u32, h: u32) -> Vec<u8> {
     let state = plasma_at(ticks, style).expect("the plasma is running");

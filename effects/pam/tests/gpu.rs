@@ -7,10 +7,10 @@ use landscape::panorama::U2A_COLUMN;
 use pam::pass::{PamPass, Params};
 use pam::{Pam, anim, reference, timeline};
 use srr_core::{Framing, Style};
+use srr_gpu::golden::SHAPES;
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
 use u2a::U2a;
 
-const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 /// Spec §5's golden ticks: the hold, the flash, the early ring under wash 4,
 /// the mid ring, the wide band, the rising wash, the dome, the white.
 const GOLDEN_TICKS: [u32; 8] = [100, 198, 214, 262, 300, 330, 352, 370];
@@ -350,21 +350,7 @@ fn smooth_is_continuous_and_classic_steps() {
 #[test]
 fn rendering_is_a_pure_function_of_time() {
     let Some(gpu) = require_adapter() else { return };
-    for style in Style::ALL {
-        for (w, h) in SHAPES {
-            let direct = golden::render_effect(&gpu, &mut Pam::new(style), 300.0, w, h);
-            let mut used = Pam::new(style);
-            for tick in [360.0, 120.0] {
-                golden::render_effect(&gpu, &mut used, tick, w, h);
-            }
-            let after = golden::render_effect(&gpu, &mut used, 300.0, w, h);
-            assert!(
-                direct.chunks(4).any(|p| p[..3] != direct[..3]),
-                "{style} {w}x{h}: a flat frame"
-            );
-            assert!(direct == after, "{style} {w}x{h}: frames differ");
-        }
-    }
+    golden::assert_pure_function_of_time(&gpu, Pam::new, 300.0, &[360.0, 120.0]);
     for (w, h) in SHAPES {
         // An in-between (t = 263: frames 15 and 16 at α = ½) twice alike.
         let mut smooth = Pam::new(Style::Smooth);
