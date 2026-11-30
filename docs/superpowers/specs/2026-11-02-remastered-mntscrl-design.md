@@ -1,6 +1,6 @@
 # Second Reality Remastered: MNTSCRL
 
-Date: 2026-11-02. Status: approved by controller under the user's autonomy grant. Builds on the foundation spec
+Date: 2026-11-02. Status: implemented. Builds on the foundation spec
 `docs/superpowers/specs/2026-11-01-remastered-plzpart-design.md` (§1 intent and decisions, §2 the
 `Effect` interface, §3 time, music and output, §5 testing, §6 rules). Nothing here changes the
 foundation. The only change outside the new effect is a new constant, `srr_music::MNTSCRL_START`,
@@ -425,7 +425,7 @@ extension above stands. Classic is unchanged.
 
 All colours are 6-bit display values. A 6-bit value is divided by 63 and decoded from sRGB to
 linear with srr-gpu's shared snippet (PLZPART ruling R12): WGSL through
-`srr_gpu::srgb::with_wgsl`, CPU checks through `srr_gpu::srgb::decode`. The port's dumps convert
+`srr_gpu::with_wgsl`, CPU checks through `srr_gpu::srgb::decode`. The port's dumps convert
 6 to 8 bits by `round(v·255/63)`, which matters only when comparing with them.
 
 Smooth's palette is classic's with continuous steps (ruling MS5):
@@ -559,7 +559,7 @@ At 4K the composite is 16 taps of two textures plus 16 taps of the strip a pixel
   lettering, instead of TC4's clamp to edge, whose streaks covered about 40 % of a 9:16 frame.
   Inside the frame classic is byte-identical. Cost if wrong: classic's margins are less literal,
   and it differs from the TC4/LZ9 clamp precedent (a consistency question for maintenance).
-- **MS-P1.** (Review round 4, the owner's choice of round 3's proposal P1.) Smooth in portrait
+- **MS-P1.** (Review round 4, the reviewer's choice of round 3's proposal P1.) Smooth in portrait
   stands the 4:3 frame on the bottom of the screen and continues the night sky above it
   (§4.1, §4.6), fully from 3:4 on, mixed between 1:1 and 3:4, unchanged up to 1:1. Cost if
   wrong: 58 % of a 9:16 screen is near-empty dark sky.

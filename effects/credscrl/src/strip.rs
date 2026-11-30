@@ -23,7 +23,7 @@ pub const BLANK: u8 = b' ';
 pub const ADVANCE_GAP: usize = 2;
 
 /// CRED's scan: the 1,500-column raster (`mov dx,05dch`), its `FONAY` 32 rows (the image links
-/// 40, port A8) and the blank `fonap[32] = 1500-32`, `fonaw[32] = 8` (`MAIN.C:270-271`).
+/// 40) and the blank `fonap[32] = 1500-32`, `fonaw[32] = 8` (`MAIN.C:270-271`).
 pub const CRED_SCAN: (usize, usize, (usize, usize)) = (1500, 32, (1468, 8));
 
 /// ENDSCRL's scan: the release's 1,550-column raster (`mov dx,060eh`), its 25 scanned rows

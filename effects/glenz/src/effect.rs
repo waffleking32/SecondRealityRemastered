@@ -24,10 +24,6 @@ impl Glenz {
         }
     }
 
-    pub fn style(&self) -> Style {
-        self.style
-    }
-
     /// Builds the timeline (the replays) and the pass, once.
     fn ensure(&mut self, gpu: &Gpu) {
         self.timeline.get_or_insert_with(Timeline::new);

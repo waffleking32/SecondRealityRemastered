@@ -4,7 +4,7 @@
 > the hybrid algorithm, its tuning and its tests are gone; the crate, the art slot and the
 > adoptions stand.
 
-Date: 2026-11-09. Status: approved by the user in brainstorming (algorithm, crate and adoption,
+Date: 2026-11-09. Status: approved by the reviewer in brainstorming (algorithm, crate and adoption,
 embedded art, testing), awaiting plan. Builds on the foundation spec
 `docs/superpowers/specs/2026-11-01-remastered-plzpart-design.md` (§1 intent, §3 output, §5 testing,
 §6 rules). Touches the smooth style only; every classic code path and its byte-identity test
@@ -28,7 +28,7 @@ noticeably. De-dithering is therefore a small term inside de-banding, not a feat
 
 A pixel-art edge upscaler alone (xBRZ, tried at 6× on the troll, the title, the cube, the face
 and the forest) makes edges clean but treats every palette step as an edge, turning skin and
-shading into contour rings. Catmull-Rom alone keeps shading and blurs edges. The user chose a
+shading into contour rings. Catmull-Rom alone keeps shading and blurs edges. The reviewer chose a
 **hybrid**: per pixel, a large colour jump is an edge and gets edge-tracing upscaling; a small
 jump between neighbouring palette steps is shading and is smoothed across the step before
 interpolation.
@@ -36,7 +36,7 @@ interpolation.
 The enhancer is one shared GPU path, `crates/srr-picture`, that every smooth picture goes
 through, and it also removes the six per-effect copies of `catmull_rom` the survey found.
 **Replacement art** compiled into the executable takes the place of the enhancer for any picture
-where the user prefers a hand-made or offline-upscaled version (§5).
+where the reviewer prefers a hand-made or offline-upscaled version (§5).
 
 ### 1.1 Decisions
 
@@ -139,7 +139,7 @@ as options; the per-effect goldens (§7.3) freeze the result.
   so the starting values stay.
 - De-banding smeared fine textures until it was gated on the 5×5 distinct-colour count (A10):
   two colours are a band and are smoothed, three or more are texture and are kept.
-- Stars and stipple become crisp xBR shapes; whether that suits them is left to the user's
+- Stars and stipple become crisp xBR shapes; whether that suits them is left to the reviewer's
   judgement on the Windows build.
 
 ### 3.6 Re-running
@@ -184,7 +184,7 @@ pub mod tuning { pub const T_LO: f32; pub const T_HI: f32; pub const SIGMA_C: f3
 
 `Enhanced` owns no sampler and no bind group layout for sampling; consumers bind its view with
 their own sampler (clamp, mirror-repeat, linear-clamp) exactly as they bind their canvases
-today. `WGSL` is prepended to a consumer's shader the way `srr_gpu::srgb::with_wgsl` is.
+today. `WGSL` is prepended to a consumer's shader the way `srr_gpu::with_wgsl` is.
 
 Dependencies: `srr-gpu`, `png` (already pinned at `=0.18.1` in the workspace), `anyhow`,
 `bytemuck`/`half` as the workspace already uses. The crate has no CPU picture decoding; effects
@@ -282,7 +282,7 @@ sRGB → linear, premultiplies by α, uploads as `Rgba16Float`, builds mips. An 
 
 A test in `srr-picture` fails if any file in `assets/art/` has a name outside the list, a size
 that is not a 2–8× multiple of its picture's size, or a bit depth other than 8. So a bad
-drop-in fails `cargo test`, not the user's screen.
+drop-in fails `cargo test`, not the reviewer's screen.
 
 ### 5.4 Producing one
 
@@ -290,7 +290,7 @@ drop-in fails `cargo test`, not the user's screen.
 `xbrz-cli -f 6 -o assets/art/troll.png troll-source.png`, where the source is the picture
 dumped at 1× (the repo gains no dump tool; the README names `sr_assets::load_any` and the
 pictures' paths). The folder starts empty; the first release ships every picture through the
-enhancer, and replacements are added only where the user prefers one after looking.
+enhancer, and replacements are added only where the reviewer prefers one after looking.
 
 ## 6. Rulings
 
@@ -329,8 +329,8 @@ Small synthetic pictures through the real passes, each a mutation check on one c
 ### 7.3 Effects
 
 - the smooth goldens of LOGOS, CRED, TECHNO, LNS&ZOOM, ALKU, U2A, MNTSCRL and PAM are re-blessed
-  once, after the controller has reviewed 4K crops of each picture and sent the user
-  before/after pairs; the re-bless is one commit per effect that names the reason;
+  once, after 4K crops of each picture and before/after pairs have been
+  looked at; the re-bless is one commit per effect that names the reason;
 - every existing classic byte-identity test passes unchanged; `git diff` on classic-only files
   is empty apart from the shared-function renames;
 - the no-bars tests (16:9 and 9:16, both styles) stay and pass.
@@ -342,7 +342,7 @@ A test times `Enhancer::run` for a 320×400 picture at 4× (both passes and mips
 gated by the adapter's name). MNTSCRL and PAM's export fps must not drop by more than 5 %
 against the current build (measured once, recorded in the plan's completion report).
 
-### 7.5 Hand check for the user
+### 7.5 Checks by eye
 
 The Windows build: all nine pictures in smooth at 16:9 and 9:16; MNTSCRL and PAM in motion for
 any shimmer from the per-tick reruns; BEGLOGO's and ENDLOGO's fades.

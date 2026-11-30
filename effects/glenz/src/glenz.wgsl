@@ -1,5 +1,5 @@
 // GLENZ's two passes (spec §4.6). `srgb_decode` comes from srr-gpu's `srgb.wgsl`, prepended by
-// `srr_gpu::srgb::with_wgsl`.
+// `srr_gpu::with_wgsl`, and the composite's vertex stage is srr-gpu's `vs_fullscreen`.
 //
 // 1. Coverage: the solids' 48 triangles, projected on the CPU, drawn with no culling and additive
 //    blending into an `Rgba16Float` coverage texture (4 samples in smooth, 1 in classic):
@@ -66,13 +66,6 @@ fn fs_coverage(in: CoverageOut, @builtin(front_facing) front: bool) -> @location
 
 // ---------------------------------------------------------------------------------------------
 // Composite
-
-@vertex
-fn vs_composite(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
-    // One triangle covering the viewport.
-    let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
-    return vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
-}
 
 fn classic() -> bool {
     return params.misc.y > 0.5;

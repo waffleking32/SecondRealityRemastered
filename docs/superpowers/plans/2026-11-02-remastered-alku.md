@@ -1,6 +1,5 @@
 # Remastered ALKU Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add ALKU to the player, live and exported, at any shape and refresh rate, in `smooth`
 and `classic` styles, on the original's music cues. ALKU is the black opening, three title cards,
@@ -30,7 +29,7 @@ in the workspace, as a dev-dependency only (ruling TC3). No new dependencies.
 **Spec:** `docs/superpowers/specs/2026-11-02-remastered-alku-design.md` (drafted in
 `.superpowers/drafts/`). §3 holds every tick and §4 every formula. Read it with this plan.
 
-**Reference implementation:** the faithful port at `/home/ew/workplace/reality/SecondRealityRust`,
+**Reference implementation:** the faithful port (https://github.com/waffleking32/SecondRealityRust),
 `bins/secondreality/src/parts/alku.rs`:
 - `Strip`, `prt`/`prtc`, `text_into_tbuf`, `CARDS`, `draw_batch`;
 - `build_ramps`/`take_palette`, `dofade_step`, `CopperState::slot0`;
@@ -49,13 +48,13 @@ secondreality --part alku --headless --no-audio --dump-dir <dir> --dump-frames 4
 
 That is all 5,557 frames, cross-checked against `--block 1`. A Python model built from the spec's
 §3 and §4 equals every pixel of 34 sampled frames, and 3,558 sampled pixels on every frame
-404–5952. The scratch dumps are in `/home/ew/.cache/srr-scratch/alku/` (`full/`, `b1/`,
+404–5952. The scratch dumps are in a scratch folder (`full/`, `b1/`,
 `py/model.py`); re-dump there (disk) if they are gone, never under `/tmp`.
 
 ## Global Constraints
 
-- **Repo:** `/home/ew/workplace/reality/SecondRealityRemastered`, on branch `main`, remote
-  `origin` (private). Push, merge and tag only with the user's explicit go-ahead.
+- **Repo:** this repository, on branch `main`, remote
+  `origin`. Push, merge and tag only with the maintainer's explicit go-ahead.
 - **Git dependencies:** HTTPS, tag `v2026-10-31.0`. **Versions:** pin every direct dependency
   with `=x.y.z`, and commit `Cargo.lock`.
 - **Music:** `PlayerOptions { quality: Quality::Enhanced, ..Default::default() }`, 48,000 Hz,
@@ -315,7 +314,7 @@ const ALKU_ANCHORS: [(i64, (u8, u8)); 18] = [
     - Its even lines equal `landscape::panorama::page_rgb(&data.panorama, 320)`.
 - [ ] **Step 2:** Run. Expected: FAIL.
 - [ ] **Step 3: Implement.** If a hash differs, diff it against the dump
-  (`/home/ew/.cache/srr-scratch/alku/full/alku_<boot>.rgb`) and fix the model. The port wins.
+  (`alku_<boot>.rgb`) and fix the model. The port wins.
 - [ ] **Step 4:** Run, then the gate.
 - [ ] **Step 5: Commit:** "alku: the timeline and the CPU reference, hashed against the port".
 

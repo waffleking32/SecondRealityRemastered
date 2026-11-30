@@ -9,8 +9,8 @@ use std::path::Path;
 const CHANNELS: u16 = 2;
 const HEADER_LEN: u64 = 44;
 
-/// Write a 44-byte header with zero data length; [`finish`] patches the sizes.
-pub fn write_header<W: Write>(w: &mut W) -> std::io::Result<()> {
+/// Writes a 44-byte header with zero data length; [`finish`] patches the sizes.
+fn write_header<W: Write>(w: &mut W) -> std::io::Result<()> {
     let block = CHANNELS * 2;
     w.write_all(b"RIFF")?;
     w.write_all(&0u32.to_le_bytes())?;
@@ -26,8 +26,9 @@ pub fn write_header<W: Write>(w: &mut W) -> std::io::Result<()> {
     w.write_all(&0u32.to_le_bytes())
 }
 
-/// Patch the RIFF and data sizes for `data_bytes` of sample data, leaving the cursor at the end.
-pub fn finish<W: Write + Seek>(w: &mut W, data_bytes: u64) -> std::io::Result<()> {
+/// Patches the RIFF and data sizes for `data_bytes` of sample data, leaving the cursor at the
+/// end.
+fn finish<W: Write + Seek>(w: &mut W, data_bytes: u64) -> std::io::Result<()> {
     let too_big = || std::io::Error::new(std::io::ErrorKind::InvalidInput, "WAV data too large");
     let data_bytes = u32::try_from(data_bytes).map_err(|_| too_big())?;
     let riff = data_bytes.checked_add(36).ok_or_else(too_big)?;
@@ -56,29 +57,17 @@ pub fn render_wav_from(
     path: &Path,
 ) -> Result<u64> {
     anyhow::ensure!(skip >= 0.0, "a negative skip ({skip} s)");
-    let frames = (seconds * f64::from(SAMPLE_RATE)).round() as u64;
-    let skipped = (skip * f64::from(SAMPLE_RATE)).round() as usize * usize::from(CHANNELS);
-    let want = frames as usize * usize::from(CHANNELS);
-    let mut music = Music::new(module_bytes, start)?;
-    let mut samples: Vec<i16> = Vec::with_capacity(skipped + want + 4096);
-    music.opening(&mut samples, skipped + want);
-    anyhow::ensure!(
-        samples.len() >= skipped + want,
-        "the song fell silent before {} s",
-        skip + seconds
-    );
-    samples.truncate(skipped + want);
-    let samples = &samples[skipped..];
-    let mut out = BufWriter::new(File::create(path)?);
-    write_header(&mut out)?;
-    for s in samples {
-        out.write_all(&s.to_le_bytes())?;
-    }
-    out.flush()?;
-    let mut file = out.into_inner().map_err(|e| e.into_error())?;
-    finish(&mut file, frames * u64::from(CHANNELS) * 2)?;
-    debug_assert_eq!(file.metadata()?.len(), HEADER_LEN + frames * 4);
-    Ok(frames)
+    let run = Run {
+        module: module_bytes,
+        start: *start,
+        frames: (seconds * f64::from(SAMPLE_RATE)).round() as u64,
+        drop_lead: false,
+    };
+    let skip = (skip * f64::from(SAMPLE_RATE)).round() as u64;
+    write_wav(path, |out| {
+        write_run(out, &run, skip, &mut Vec::new())?;
+        Ok(run.frames)
+    })
 }
 
 /// One song of a sequence's audio: `frames` stereo frames of the song from `start`, from its own
@@ -96,45 +85,62 @@ pub struct Run<'a> {
 /// is exactly [`render_wav`]'s samples for its length, streamed to disk as they are polled, so
 /// memory does not grow with the length.
 pub fn render_runs(runs: &[Run<'_>], path: &Path) -> Result<u64> {
+    write_wav(path, |out| {
+        let mut buf = Vec::with_capacity(32 * 1024);
+        for run in runs {
+            write_run(out, run, 0, &mut buf)?;
+        }
+        Ok(runs.iter().map(|r| r.frames).sum())
+    })
+}
+
+/// A WAV at `path` whose samples `body` writes; `body` returns the frames it wrote.
+fn write_wav(path: &Path, body: impl FnOnce(&mut BufWriter<File>) -> Result<u64>) -> Result<u64> {
     let mut out = BufWriter::new(File::create(path)?);
     write_header(&mut out)?;
-    let mut total = 0u64;
-    let mut buf: Vec<i16> = Vec::with_capacity(32 * 1024);
-    for run in runs {
-        let want = run.frames as usize * usize::from(CHANNELS);
-        let mut music = Music::new(run.module, &run.start)?;
-        if run.drop_lead {
-            music.discard_pending();
-        }
-        let mut written = 0usize;
-        // `Music::opening`'s order: what `new` left pending first, then a poll at a time.
-        buf.clear();
-        music.drain(&mut buf);
-        loop {
-            let take = buf.len().min(want - written);
-            for s in &buf[..take] {
-                out.write_all(&s.to_le_bytes())?;
-            }
-            written += take;
-            if written == want {
-                break;
-            }
-            buf.clear();
-            music.poll();
-            music.drain(&mut buf);
-            anyhow::ensure!(
-                !buf.is_empty(),
-                "the song {} fell silent after {} frames",
-                run.start.song,
-                written / usize::from(CHANNELS)
-            );
-        }
-        total += run.frames;
-    }
+    let frames = body(&mut out)?;
     out.flush()?;
     let mut file = out.into_inner().map_err(|e| e.into_error())?;
-    finish(&mut file, total * u64::from(CHANNELS) * 2)?;
-    Ok(total)
+    finish(&mut file, frames * u64::from(CHANNELS) * 2)?;
+    debug_assert_eq!(file.metadata()?.len(), HEADER_LEN + frames * 4);
+    Ok(frames)
+}
+
+/// Writes `run`'s `frames` frames after dropping the first `skip` frames of its song, streamed
+/// a poll at a time after what `Music::new` left pending. `buf` is scratch space.
+fn write_run(out: &mut impl Write, run: &Run<'_>, skip: u64, buf: &mut Vec<i16>) -> Result<()> {
+    let channels = usize::from(CHANNELS);
+    let mut skip = skip as usize * channels;
+    let want = run.frames as usize * channels;
+    let mut music = Music::new(run.module, &run.start)?;
+    if run.drop_lead {
+        music.discard_pending();
+    }
+    let mut written = 0usize;
+    buf.clear();
+    music.drain(buf);
+    loop {
+        let dropped = buf.len().min(skip);
+        skip -= dropped;
+        let samples = &buf[dropped..];
+        let take = samples.len().min(want - written);
+        for s in &samples[..take] {
+            out.write_all(&s.to_le_bytes())?;
+        }
+        written += take;
+        if written == want {
+            return Ok(());
+        }
+        buf.clear();
+        music.poll();
+        music.drain(buf);
+        anyhow::ensure!(
+            !buf.is_empty(),
+            "the song {} fell silent after {} frames",
+            run.start.song,
+            written / channels
+        );
+    }
 }
 
 #[cfg(test)]
@@ -216,10 +222,10 @@ mod tests {
         assert_eq!(&bytes[40..44], &(96_000u32 * 4).to_le_bytes());
     }
 
-    /// Pinned before `Start::fade_from` existed: the fade must leave every part but ENDSCRL
-    /// byte-identical.
+    /// The first 5 s of PLZPART's music, byte for byte: any change to the player, the start
+    /// table or the WAV writer shows here.
     #[test]
-    fn plzpart_wav_is_unchanged_by_the_fade() {
+    fn the_plzpart_wav_is_pinned() {
         use sha2::{Digest, Sha256};
         let path = tmp("pin.wav");
         render_wav(MUSIC1, &PLZPART_START, 5.0, &path).unwrap();

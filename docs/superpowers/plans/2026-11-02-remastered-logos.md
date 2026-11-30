@@ -1,6 +1,5 @@
 # Remastered LOGOS (BEGLOGO, JPLOGO, ENDLOGO) Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add the three picture parts to the player, live and exported, at any shape and refresh
 rate, in `smooth` and `classic`, on the demo's music: `beglogo` (the title out of white),
@@ -28,7 +27,7 @@ dev-dependency) for the port-hash tests. No new dependencies.
 `.superpowers/drafts/`). §3 holds every tick, §4 every formula, §7 the rulings. Read it with this
 plan.
 
-**Reference implementation:** the faithful port at `/home/ew/workplace/reality/SecondRealityRust`,
+**Reference implementation:** the faithful port (https://github.com/waffleking32/SecondRealityRust),
 `bins/secondreality/src/parts/`: `logo.rs`, `beglogo.rs`, `endlogo.rs`, `jplogo.rs`,
 `sin1024.rs`; `shell/music.rs`. MIT, same author: CPU code and unit tests may be adapted; note
 the port file in each adapted file.
@@ -37,12 +36,11 @@ Where a test's expected value in this plan disagrees with what the port actually
 wins. Fix the test and say so in the commit message. Every value below was measured on 2026-11-02
 from the port's release binary (`--part beglogo|jplogo|endlogo` and `--block 1|3|4`, `--headless
 --no-audio --dump-frames … --positions …`), or from Python models that reproduce its dumps byte
-for byte (`~/.cache/srr-scratch/logos/py/{fade,jpcheck,jp}.py`).
+for byte (a scratch folder).
 
 ## Global Constraints
 
-- **Repo:** `/home/ew/workplace/reality/SecondRealityRemastered`, branch `main`, remote `origin`
-  (private). Push, merge and tag only with the user's explicit go-ahead.
+- **Repo:** this repository, branch `main`, remote `origin`. Push, merge and tag only with the maintainer's explicit go-ahead.
 - **Git dependencies:** `{ git = "https://github.com/waffleking32/SecondRealityRust", tag = "v2026-10-31.0" }`
   for `sr-audio`, `sr-assets`, `sr-engine` (HTTPS).
 - **Versions:** pin every direct dependency with `=x.y.z` in `[workspace.dependencies]`; commit
@@ -431,7 +429,7 @@ What the shader does:
   - Cues to hear and see: BEGLOGO fade 0.60–2.43 s (ticks 42–170), end 2.45 s; JPLOGO lands 1.18 s
     (83), jelly from 1.21 s (85), settled 6.61 s (463), end 11.20 s; ENDLOGO fade-in 0.67–2.50 s
     (47–175), fade-out from 7.75 s (543) on the 26:49 cue, black 8.65 s (606), end 8.68 s.
-  - Note in the report that smoothness at 120 Hz is checked by the user on a native desktop.
+  - Note in the report that smoothness at 120 Hz is checked by the reviewer on a native desktop.
 - [ ] **Step 5: Commit:** "logos: the BEGLOGO, JPLOGO and ENDLOGO effects and their registry
   entries".
 

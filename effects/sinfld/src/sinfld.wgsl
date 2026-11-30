@@ -1,5 +1,5 @@
 // 3DSINFLD's passes (spec §4.3, §4.6, §4.8). `srgb_decode` comes from srr-gpu's `srgb.wgsl`,
-// prepended by `srr_gpu::srgb::with_wgsl`. Reference units are (x, 1.2·row) of the 320×200
+// prepended by `srr_gpu::with_wgsl`. Reference units are (x, 1.2·row) of the 320×200
 // screen; colours are 6-bit display values.
 //
 // - classic: `fs_classic`, one full-screen pass into the target: the grid's index under the pixel
@@ -7,10 +7,11 @@
 // - smooth: the instanced terrain patches (33 × 33 vertices, 48 bytes apart), depth-tested, into
 //   the target's samples. `vs_terrain` places each vertex on the ground `ground_z(h, j)` through
 //   the march's pinhole; `fs_terrain` evaluates the colour formula, the relief light and the far
-//   fade at the fragment's world point. Before it, `fs_sky` paints the night sky (ruling SF8)
-//   full-screen into the same samples, below the terrain (no depth test or write).
-//   Nothing on smooth's colour path is quantised (review round 3): the palette entries are real
-//   and interpolated by the real index, and the light's slope is interpolated between words.
+//   fade at the fragment's world point. Before it, `fs_sky` paints the night sky full-screen into
+//   the same samples, below the terrain (no depth test or write).
+//   Nothing on smooth's colour path is quantised, so its gradients show no bands: the palette
+//   entries are real and interpolated by the real index, and the light's slope is interpolated
+//   between words.
 
 struct U {
     // Reference units to NDC: `ndc = ref · view.xy + view.zw`.
@@ -35,13 +36,6 @@ const ROW_UNITS: f32 = 1.2;
 
 fn to_reference(frag: vec2<f32>) -> vec2<f32> {
     return frag * u.to_ref.xy + u.to_ref.zw;
-}
-
-@vertex
-fn vs_full(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
-    // One triangle covering the viewport.
-    let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
-    return vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
 }
 
 // ---- classic ----
@@ -181,7 +175,7 @@ fn fs_terrain(in: TerrainOut) -> @location(0) vec4<f32> {
     let a = sample_w1(pq.x * 0.5);
     let b = sample_w2(pq.y * 0.5);
     let h = a.x + b.x;
-    // The colour formula, clamped where classic wraps (ruling SF3).
+    // The colour formula, clamped where classic wraps to the dark entries.
     let v = h + zwave(j) - GROUND_OFFSET + COLOUR_OFFSET - j / 8.0;
     let index = clamp((v + 256.0) * 0.5, 0.0, MAX_INDEX);
     let i = u32(floor(index));
@@ -198,7 +192,7 @@ fn fs_terrain(in: TerrainOut) -> @location(0) vec4<f32> {
     return vec4<f32>(srgb_decode(c / 63.0), 1.0);
 }
 
-// ---- smooth's sky (ruling SF8) ----
+// ---- smooth's sky ----
 
 // 6-bit colours: near-black at the top of the output, a faint deep-blue glow at the horizon row.
 const SKY_TOP: vec3<f32> = vec3<f32>(0.0, 0.25, 1.0);

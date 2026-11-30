@@ -8,7 +8,7 @@
 //! single-sample into the resolved `view`).
 
 use alku::Data;
-use alku::pass::{AlkuPass, HOLD_GRID, ORIGINAL_GRID};
+use alku::pass::{AlkuPass, ORIGINAL_GRID};
 use alku::reference;
 use alku::timeline;
 use srr_core::{Framing, Style};
@@ -23,10 +23,6 @@ const ORACLE_TICKS: [i64; 19] = [
     0, 1138, 1296, 1500, 1526, 1896, 2296, 2672, 2746, 2797, 3096, 3426, 3596, 3696, 4096, 4596,
     5196, 5496, 5548,
 ];
-
-fn framing(width: u32, height: u32) -> Framing {
-    Framing { width, height }
-}
 
 fn setup() -> Option<(Gpu, Data, AlkuPass)> {
     let gpu = require_adapter()?;
@@ -52,13 +48,13 @@ fn draw(
 
 /// Classic at `ticks` in a `w`×`h` frame, through the band's view.
 fn classic(gpu: &Gpu, pass: &mut AlkuPass, ticks: f64, w: u32, h: u32) -> Vec<u8> {
-    let xform = landscape::band_transform(&framing(w, h));
+    let xform = landscape::band_transform(&Framing::new(w, h));
     draw(gpu, pass, ticks, Style::Classic, (w, h), xform)
 }
 
 /// Smooth at `ticks` in a `w`×`h` frame, through the band's view.
 fn smooth(gpu: &Gpu, pass: &mut AlkuPass, ticks: f64, w: u32, h: u32) -> Vec<u8> {
-    let xform = landscape::band_transform(&framing(w, h));
+    let xform = landscape::band_transform(&Framing::new(w, h));
     draw(gpu, pass, ticks, Style::Smooth, (w, h), xform)
 }
 
@@ -103,8 +99,8 @@ fn classic_is_the_reference_on_the_original_grid() {
     }
 }
 
-/// Spec §1 success criterion 5: the end, through the hold page's grid, is
-/// U2A's page.
+/// Spec §1 success criterion 5: the end, on a 320 × 200 target through the
+/// original grid (one pixel a row of U2A's page), is U2A's page.
 #[test]
 fn classic_ends_on_u2as_page() {
     let Some((gpu, data, mut pass)) = setup() else {
@@ -116,7 +112,7 @@ fn classic_ends_on_u2as_page() {
         5551.0,
         Style::Classic,
         (320, 200),
-        HOLD_GRID,
+        ORIGINAL_GRID,
     );
     let page = landscape::panorama::page_rgb(&data.panorama, 320);
     let (count, first) = mismatches(&rgba, &page, 1);
@@ -136,47 +132,58 @@ fn alku_classic_frames_match_their_goldens() {
     }
 }
 
+/// Both styles are black before the cards and between card 3 and the picture.
 #[test]
-fn classic_is_black_before_the_cards_and_between_card_3_and_the_picture() {
+fn black_before_the_cards_and_between_card_3_and_the_picture() {
     let Some((gpu, _, mut pass)) = setup() else {
         return;
     };
-    for (w, h) in SHAPES {
-        for tick in [600.0, 2600.0] {
-            let rgba = classic(&gpu, &mut pass, tick, w, h);
-            assert!(
-                rgba.chunks(4).all(|p| p[..3] == [0; 3]),
-                "{tick} {w}x{h}: not black"
-            );
+    for style in [Style::Classic, Style::Smooth] {
+        for (w, h) in SHAPES {
+            for tick in [600.0, 2600.0] {
+                let xform = landscape::band_transform(&Framing::new(w, h));
+                let rgba = draw(&gpu, &mut pass, tick, style, (w, h), xform);
+                assert!(
+                    rgba.chunks(4).all(|p| p[..3] == [0; 3]),
+                    "{style:?} {tick} {w}x{h}: not black"
+                );
+            }
         }
     }
 }
 
+/// Both styles hold the pan's last step, 5549, on exact ticks past it.
 #[test]
-fn classic_holds_the_end() {
+fn the_end_holds() {
     let Some((gpu, _, mut pass)) = setup() else {
         return;
     };
-    for (w, h) in SHAPES {
-        let end = classic(&gpu, &mut pass, 5549.0, w, h);
-        assert!(end.chunks(4).any(|p| p[..3] != [0; 3]), "{w}x{h}: black");
-        for tick in [5551.0, 6000.0] {
+    for style in [Style::Classic, Style::Smooth] {
+        for (w, h) in SHAPES {
+            let xform = landscape::band_transform(&Framing::new(w, h));
+            let end = draw(&gpu, &mut pass, 5549.0, style, (w, h), xform);
             assert!(
-                classic(&gpu, &mut pass, tick, w, h) == end,
-                "{tick} {w}x{h} differs from 5549"
+                end.chunks(4).any(|p| p[..3] != [0; 3]),
+                "{style:?} {w}x{h}: black"
             );
+            for tick in [5551.0, 6000.0] {
+                assert!(
+                    draw(&gpu, &mut pass, tick, style, (w, h), xform) == end,
+                    "{style:?} {tick} {w}x{h} differs from 5549"
+                );
+            }
         }
     }
 }
 
-/// Ruling AK3: classic keeps the original's black above and below the band.
+/// Classic keeps the original's black above and below the band.
 #[test]
 fn classic_portrait_margins_are_black() {
     let Some((gpu, _, mut pass)) = setup() else {
         return;
     };
     let (w, h) = (180u32, 320u32);
-    let (_, eh) = framing(w, h).fit_inside(320.0, 180.0);
+    let (_, eh) = Framing::new(w, h).fit_inside(320.0, 180.0);
     let upp = eh / f64::from(h);
     let v_of = |j: u32| 90.0 - eh / 2.0 + (f64::from(j) + 0.5) * upp;
     let rgba = classic(&gpu, &mut pass, 3550.0, w, h);
@@ -227,7 +234,7 @@ fn classic_flashes_at_1500() {
     assert_eq!((flash, held), (255, 251));
 }
 
-/// Ruling AK3: wider shapes show the panorama's real neighbouring columns.
+/// Classic in wider shapes shows the panorama's real neighbouring columns.
 /// At 420 × 180 the 50 columns left of the band are columns 270–319 at the
 /// end's pan of 320.
 #[test]
@@ -267,40 +274,7 @@ fn alku_smooth_frames_match_their_goldens() {
     }
 }
 
-#[test]
-fn smooth_is_black_before_the_cards_and_between_card_3_and_the_picture() {
-    let Some((gpu, _, mut pass)) = setup() else {
-        return;
-    };
-    for (w, h) in SHAPES {
-        for tick in [600.0, 2600.0] {
-            let rgba = smooth(&gpu, &mut pass, tick, w, h);
-            assert!(
-                rgba.chunks(4).all(|p| p[..3] == [0; 3]),
-                "{tick} {w}x{h}: not black"
-            );
-        }
-    }
-}
-
-#[test]
-fn smooth_holds_the_end() {
-    let Some((gpu, _, mut pass)) = setup() else {
-        return;
-    };
-    for (w, h) in SHAPES {
-        let end = smooth(&gpu, &mut pass, 5549.0, w, h);
-        assert!(end.chunks(4).any(|p| p[..3] != [0; 3]), "{w}x{h}: black");
-        for tick in [5551.0, 6000.0] {
-            assert!(
-                smooth(&gpu, &mut pass, tick, w, h) == end,
-                "{tick} {w}x{h} differs from 5549"
-            );
-        }
-    }
-}
-
-/// Spec §5 and ruling AK3: in 9:16 smooth continues the sky above the band
+/// Spec §5: in 9:16 smooth continues the sky above the band
 /// and the ground below it. The top and bottom fifths have no pure black
 /// pixel, and the top fifth has a star (a channel ≥ 100/255).
 #[test]
@@ -325,7 +299,7 @@ fn smooth_portrait_extends_sky_and_ground() {
     assert!(star >= 100, "no star in the top fifth (brightest {star})");
 }
 
-/// Ruling AK4: smooth pans continuously; half a pixel of pan shows.
+/// Smooth pans continuously; half a pixel of pan shows.
 #[test]
 fn smooth_pans_continuously() {
     let Some((gpu, _, mut pass)) = setup() else {
@@ -336,7 +310,7 @@ fn smooth_pans_continuously() {
     assert!(a != b, "3003.0 and 3007.5 are equal");
 }
 
-/// Ruling AK5: smooth has no flash at the fade-out's start.
+/// Smooth has no flash at the fade-out's start.
 #[test]
 fn smooth_has_no_flash() {
     let Some((gpu, _, mut pass)) = setup() else {
@@ -350,7 +324,7 @@ fn smooth_has_no_flash() {
     assert!(out <= held, "{out} at 1500 against {held} at 1499");
 }
 
-/// Ruling AK6: smooth's letters are classic's. At 320 × 180, tick 3550
+/// Smooth's letters are classic's. At 320 × 180, tick 3550
 /// (batch 0), where smooth's coverage is above ½ the classic pixel is level 2
 /// or 3, and classic's level-3 pixels are covered.
 #[test]
@@ -359,7 +333,7 @@ fn smooth_text_is_where_classic_text_is() {
         return;
     };
     let (w, h) = (320u32, 180u32);
-    let xform = landscape::band_transform(&framing(w, h));
+    let xform = landscape::band_transform(&Framing::new(w, h));
     let state = timeline::at(3550.0, Style::Smooth);
     let coverage = pass.coverage(&gpu, &state, xform, (w, h));
     assert_eq!(coverage.len(), (w * h) as usize);
@@ -392,4 +366,46 @@ fn smooth_text_is_where_classic_text_is() {
     assert!(covered > 300, "{covered} covered pixels");
     assert!(on_text >= 0.98, "{:.2}% on classic text", on_text * 100.0);
     assert!(found >= 0.85, "{:.2}% of level 3 covered", found * 100.0);
+}
+
+/// In a window narrower than 80 pixels (more than 4 units a pixel, past the atlas field's ±2
+/// units) the text still has no coverage away from its ink: at 40 × 22, card 1's held text, every
+/// output pixel whose footprint, widened by 2 units, holds no ink is 0, and some pixel is lit.
+#[test]
+fn a_tiny_window_has_no_coverage_away_from_the_text() {
+    let Some((gpu, data, mut pass)) = setup() else {
+        return;
+    };
+    let (w, h) = (40u32, 22u32);
+    let frame = Framing::new(w, h);
+    let xform = landscape::band_transform(&frame);
+    let state = timeline::at(1296.0, Style::Smooth);
+    let coverage = pass.coverage(&gpu, &state, xform, (w, h));
+    let mask = &data.masks[0];
+    let (ew, eh) = frame.fit_inside(320.0, 180.0);
+    let (upx, upy) = (ew / f64::from(w), eh / f64::from(h));
+    let (u0, v0) = (160.0 - ew / 2.0, 90.0 - eh / 2.0);
+    let ink_near = |i: u32, j: u32| {
+        let (u, v) = (u0 + f64::from(i) * upx, v0 + f64::from(j) * upy);
+        let (x0, x1) = ((u - 2.0).floor(), (u + upx + 2.0).ceil());
+        let (l0, l1) = (
+            ((v - 2.0) / 0.6 + 50.0).floor(),
+            ((v + upy + 2.0) / 0.6 + 50.0).ceil(),
+        );
+        (l0.max(0.0) as usize..(l1.min(400.0) as usize)).any(|l| {
+            (x0.max(0.0) as usize..(x1.min(320.0) as usize))
+                .any(|x| mask[l * alku::text::WIDTH + x] > 0)
+        })
+    };
+    let mut stray = Vec::new();
+    for j in 0..h {
+        for i in 0..w {
+            let a = coverage[(j * w + i) as usize];
+            if a > 0.0 && !ink_near(i, j) {
+                stray.push((i, j, a));
+            }
+        }
+    }
+    assert!(stray.is_empty(), "coverage away from the text: {stray:?}");
+    assert!(coverage.iter().any(|&a| a > 0.5), "no text at 40x22");
 }

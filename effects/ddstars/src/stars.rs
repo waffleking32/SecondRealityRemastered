@@ -198,38 +198,8 @@ pub fn project(z: u8, x: i32, y: i32, extended: bool) -> Option<(i32, i32)> {
     keep.then_some((row, col))
 }
 
-/// Spec §4.7's head: slot `i`'s member at pass `s`, extrapolated `f` of a
-/// pass along its ray (`z_c = z - 2f`), for the tile `(a, b)`. The top-half
-/// position in reference units: `x = 160 + 288 X / D`, `y = 1.2 ρ - 0.3` with
-/// `ρ = 100 + 216 Y / D` and `D = 150 + 4 z_c` (the bottom half mirrors it
-/// about 119.7). `None` when pass `s` does not walk the slot or respawns it.
-/// It ignores the gate (`limit`): smooth draws a gated member with opacity 0
-/// (spec §4.7), which the caller applies.
-pub fn smooth_position(
-    lives: &Lives,
-    i: usize,
-    s: i32,
-    f: f64,
-    tile: (i32, i32),
-) -> Option<[f64; 2]> {
-    let k = kind(s)?;
-    if i >= k.entries() {
-        return None;
-    }
-    let w = walks(i, s);
-    if respawns(i, w) {
-        return None;
-    }
-    let [x, y] = lives.at(i, life(i, w));
-    let x = f64::from(i32::from(x) + 1024 * tile.0);
-    let y = f64::from(i32::from(y) - 1024 * tile.1);
-    let d = 150.0 + 4.0 * (f64::from(depth(i, s)) - 2.0 * f);
-    let rho = 100.0 + 216.0 * y / d;
-    Some([160.0 + 288.0 * x / d, 1.2 * rho - 0.3])
-}
-
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::tables::{Lcg, muldiv, planes};
     use std::sync::OnceLock;
@@ -431,43 +401,5 @@ mod tests {
         for (i, n) in per.iter().enumerate() {
             assert_eq!(life(i, walks(i, LAST_PASS)) + 1, *n, "slot {i}");
         }
-    }
-
-    #[test]
-    fn smooth_members_meet_at_the_tick() {
-        let lives = lives();
-        let (i, s) = (0, 2899);
-        assert!(!respawns(i, walks(i, s + 1)));
-        for tile in [(0, 0), (-1, 1), (1, 0)] {
-            let a = smooth_position(lives, i, s, 1.0 - 1e-9, tile).unwrap();
-            let b = smooth_position(lives, i, s + 1, 0.0, tile).unwrap();
-            assert!(
-                (a[0] - b[0]).abs() < 1e-6 && (a[1] - b[1]).abs() < 1e-6,
-                "{a:?} {b:?}"
-            );
-        }
-        // At f = 0 it is the continuous projection at the pass's depth: a
-        // star at z 0 and (511, -1) is at D = 150.
-        let one = Lives {
-            offset: (0..=STARS as u32).map(|k| 64 * k).collect(),
-            xy: vec![[511, -1]; 64 * STARS],
-        };
-        let j = (0..STARS)
-            .find(|&j| depth(j, 2000) == 0 && !respawns(j, walks(j, 2000)))
-            .unwrap();
-        let p = smooth_position(&one, j, 2000, 0.0, (0, 0)).unwrap();
-        assert!((p[0] - (160.0 + 288.0 * 511.0 / 150.0)).abs() < 1e-9);
-        assert!((p[1] - (1.2 * (100.0 - 216.0 / 150.0) - 0.3)).abs() < 1e-9);
-        // The tile offsets: X + 1024a, Y - 1024b.
-        let q = smooth_position(&one, j, 2000, 0.0, (1, 1)).unwrap();
-        assert!((q[0] - (160.0 + 288.0 * 1535.0 / 150.0)).abs() < 1e-9);
-        assert!((q[1] - (1.2 * (100.0 - 216.0 * 1025.0 / 150.0) - 0.3)).abs() < 1e-9);
-        // No pass, no member; a respawning walk, no member.
-        assert!(smooth_position(lives, 0, 1000, 0.0, (0, 0)).is_none());
-        assert!(smooth_position(lives, 600, 500, 0.0, (0, 0)).is_none());
-        let r = (FIRST_PASS..=LAST_PASS)
-            .find(|&s| kind(s).is_some() && respawns(5, walks(5, s)))
-            .unwrap();
-        assert!(smooth_position(lives, 5, r, 0.0, (0, 0)).is_none());
     }
 }

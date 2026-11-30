@@ -3,8 +3,9 @@
 
 #![allow(dead_code, reason = "each test file uses a subset")]
 
+pub use srr_gpu::image::encode_png;
 use srr_gpu::{Gpu, read_f16};
-use srr_picture::{Enhanced, Enhancer, Input, MaskRule, Palette};
+use srr_picture::{Input, MaskRule, Palette, PictureDecoder, PictureTexture};
 
 fn quads(v: &[f32]) -> Vec<[f32; 4]> {
     v.as_chunks::<4>().0.to_vec()
@@ -65,7 +66,7 @@ pub fn grey_palette(greys: &[f32]) -> Palette {
 }
 
 /// Uploads `indices` (w x h, `R8Uint`, or `Rg8Uint` when `green` is Some(w x h flags)), decodes
-/// them (sharp-pixels spec §3.1) and returns the `Enhanced` with its level 0 read back.
+/// them (sharp-pixels spec §3.1) and returns the `PictureTexture` with its level 0 read back.
 #[allow(clippy::too_many_arguments)]
 pub fn decode(
     gpu: &Gpu,
@@ -76,7 +77,7 @@ pub fn decode(
     palette: &Palette,
     mask: MaskRule,
     cutout: bool,
-) -> (Enhanced, Vec<[f32; 4]>) {
+) -> (PictureTexture, Vec<[f32; 4]>) {
     assert_eq!(indices.len(), (w * h) as usize);
     let (format, data): (_, Vec<u8>) = match green {
         Some(g) => (
@@ -87,9 +88,9 @@ pub fn decode(
     };
     let tex = upload(gpu, w, h, format, &data);
     let view = tex.create_view(&Default::default());
-    let enhanced = Enhanced::new(gpu, (w, h));
+    let texture = PictureTexture::new(gpu, (w, h));
     let mut enc = gpu.device.create_command_encoder(&Default::default());
-    Enhancer::new(gpu).run(
+    PictureDecoder::new(gpu).run(
         gpu,
         &mut enc,
         &Input {
@@ -99,23 +100,16 @@ pub fn decode(
             cutout,
         },
         palette,
-        &enhanced,
+        &texture,
     );
     gpu.queue.submit([enc.finish()]);
-    let (ow, oh, out) = read_f16(gpu, enhanced.texture(), 0);
+    let (ow, oh, out) = read_f16(gpu, texture.texture(), 0);
     assert_eq!((ow, oh), (w, h));
-    (enhanced, quads(&out))
+    (texture, quads(&out))
 }
 
-/// An 8-bit RGBA PNG of `w` x `h`.
-pub fn encode_png(w: u32, h: u32, rgba: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    let mut enc = png::Encoder::new(&mut out, w, h);
-    enc.set_color(png::ColorType::Rgba);
-    enc.set_depth(png::BitDepth::Eight);
-    enc.write_header().unwrap().write_image_data(rgba).unwrap();
-    out
-}
+/// Every multiple replacement art may have, for tests that take any.
+pub const ALL_SCALES: &[u32] = &[2, 3, 4, 5, 6, 7, 8];
 
 /// Art for a 4x2 picture at 2x: each 2x2 block is a checker of two greys, `60c` and `255 - 60c`
 /// for block column `c`, so level 1 (their mean) differs from every level-0 texel.

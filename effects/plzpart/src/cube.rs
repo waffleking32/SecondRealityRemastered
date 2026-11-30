@@ -27,7 +27,7 @@
 use std::f64::consts::TAU;
 
 use srr_core::{Framing, Style};
-use srr_gpu::{COLOR_FORMAT, DEPTH_FORMAT, Gpu, Target, srgb};
+use srr_gpu::{COLOR_FORMAT, DEPTH_FORMAT, Gpu, Target};
 
 use crate::cube_model::{CubeState, FACES, VERTICES, bands, project_constants, rotation};
 
@@ -123,7 +123,7 @@ pub fn params(state: &CubeState, frame: &Framing, style: Style) -> Vec<f32> {
 }
 
 /// The three bands as 192 `vec4`s of display (sRGB-encoded) values, the
-/// VGA's six bits over 63. Ruling R12: they are display values. The shader
+/// VGA's six bits over 63. The shader
 /// shades them as `shadepal` scales the DAC values, `band · s/64`, and then
 /// decodes to linear, as the plasma decodes its faded palette.
 fn display_bands() -> Vec<[f32; 4]> {
@@ -148,7 +148,7 @@ impl CubePass {
         let device = &gpu.device;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("plzpart cube"),
-            source: wgpu::ShaderSource::Wgsl(srgb::with_wgsl(include_str!("cube.wgsl")).into()),
+            source: wgpu::ShaderSource::Wgsl(srr_gpu::with_wgsl(include_str!("cube.wgsl")).into()),
         });
         let buffer = |label, size, usage| {
             device.create_buffer(&wgpu::BufferDescriptor {
@@ -198,24 +198,16 @@ impl CubePass {
                 entry(2, read_only),
             ],
         });
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("plzpart cube"),
-            layout: &layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: params.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: bands.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: sini.as_entire_binding(),
-                },
+        let bind_group = srr_gpu::bind_group(
+            device,
+            "plzpart cube",
+            &layout,
+            &[
+                params.as_entire_binding(),
+                bands.as_entire_binding(),
+                sini.as_entire_binding(),
             ],
-        });
+        );
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("plzpart cube"),
             bind_group_layouts: &[Some(&layout)],
@@ -377,10 +369,7 @@ mod tests {
     /// At 4:3 the projection is the port's `x·256/z + 160` on 320 pixels.
     #[test]
     fn at_4_3_the_projection_is_the_ports() {
-        let frame = Framing {
-            width: 320,
-            height: 240,
-        };
+        let frame = Framing::new(320, 240);
         let (tan_x, tan_y) = view_tangents(&frame);
         assert!((tan_x - 0.625).abs() < 1e-12);
         assert!((tan_y - 0.46875).abs() < 1e-12);
@@ -398,10 +387,7 @@ mod tests {
     #[test]
     fn the_frame_fits_inside_every_shape() {
         for (w, h) in [(320, 180), (180, 320), (1920, 1080), (1080, 1920)] {
-            let (tan_x, tan_y) = view_tangents(&Framing {
-                width: w,
-                height: h,
-            });
+            let (tan_x, tan_y) = view_tangents(&Framing::new(w, h));
             assert!(tan_x >= 0.625 - 1e-12 && tan_y >= 0.46875 - 1e-12);
             assert!((tan_x / tan_y - w as f64 / h as f64).abs() < 1e-9);
         }
@@ -426,10 +412,7 @@ mod tests {
     #[test]
     fn params_lay_out_the_uniform_block() {
         let state = cube_at(3000.0).unwrap();
-        let frame = Framing {
-            width: 320,
-            height: 180,
-        };
+        let frame = Framing::new(320, 180);
         let p = params(&state, &frame, Style::Classic);
         assert_eq!(p.len(), PARAMS_FLOATS);
         // Face 2's first corner is vertex 0.

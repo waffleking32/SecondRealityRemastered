@@ -17,13 +17,8 @@ fn main() -> ExitCode {
         return export(&cli);
     }
     let begin = match (cli.part.as_deref(), cli.start.as_deref()) {
-        (Some(name), _) => registry::find(name).map(app::Begin::Part),
-        (None, start) => {
-            let name = start.unwrap_or(sequence::FIRST);
-            sequence::Sequence::from_start(name)
-                .and_then(|_| registry::find(name))
-                .map(app::Begin::Demo)
-        }
+        (Some(name), _) => registry::index(name).map(flow::Flow::part),
+        (None, start) => registry::index(start.unwrap_or(sequence::FIRST)).map(flow::Flow::demo),
     };
     let begin = match begin {
         Ok(begin) => begin,
@@ -35,7 +30,7 @@ fn main() -> ExitCode {
     let options = app::Options {
         begin,
         aspect: cli.aspect,
-        fullscreen: cli.wants_fullscreen(),
+        fullscreen: !cli.windowed,
         style: cli.style,
         dither: cli.dither_mode(),
         bit_depth: cli.bit_depth,
@@ -60,8 +55,7 @@ fn export(cli: &cli::Cli) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let env_limit = std::env::var("SRR_EXPORT_LIMIT").ok();
-    let job = match cli.export_job(env_limit.as_deref()) {
+    let job = match cli.export_job() {
         Ok(job) => job,
         Err(e) => {
             eprintln!("remastered: {e}");

@@ -1,14 +1,14 @@
 //! Dumps the pictures as the smooth style draws them, for a look without running the demo.
 //!
-//! `cargo run -p picture-review --release -- OUT_DIR` writes, per picture, under `OUT_DIR`:
-//! `src/` (the 1× picture in its palette, which `assets/art/README.md`'s recipe starts from),
-//! `art-src/` (the 1× sources of the art slots whose source is not one `src/` picture: MNTSCRL's
-//! `hillback-leaves`, RGBA, and `hillback-sky`, RGB; review round 4, `scripts/art/make.sh`; and the
-//! landscape band without its stars, `hoi`, and the same in PAM's grade, `hoi-pam`, both RGB),
-//! `bicubic/` (the filtered picture: the CPU Catmull-Rom, what smooth drew before sharp pixels and
-//! what replacement art still gets), `sharp/` (the picture through the real `picture_pixels`), and
-//! `pairs/` and `crops/` with the two side by side. `--mag M` is output pixels per source column
-//! (default 9, the logos at 4K 16:9); a source row is `M × aspect` output pixels tall.
+//! `cargo run -p picture-review --release -- OUT_DIR` writes, per picture, under `OUT_DIR`: `src/`
+//! (the 1× picture in its palette, which `assets/art/README.md`'s recipe starts from), `art-src/`
+//! (the 1× sources of the art slots whose source is not one `src/` picture: MNTSCRL's
+//! `hillback-leaves`, RGBA, and `hillback-sky`, RGB, which `scripts/art/make.sh` starts from; and
+//! the landscape band without its stars, `hoi`, and the same in PAM's grade, `hoi-pam`, both RGB),
+//! `bicubic/` (the filtered picture: the CPU Catmull-Rom, what replacement art gets), `sharp/` (the
+//! picture through the real `picture_pixels`), and `pairs/` and `crops/` with the two side by side.
+//! `--mag M` is output pixels per source column (default 9, the logos at 4K 16:9); a source row is
+//! `M × aspect` output pixels tall.
 
 mod image;
 mod sources;
@@ -18,8 +18,8 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use image::Rgb;
 use sources::Source;
-use srr_gpu::{COLOR_FORMAT, Gpu, Target, read_f16, srgb};
-use srr_picture::{Enhanced, Enhancer, Input, MaskRule};
+use srr_gpu::{COLOR_FORMAT, Gpu, Target, draw_fullscreen, fullscreen_pipeline, read_f16, srgb};
+use srr_picture::{Input, MaskRule, PictureDecoder, PictureTexture};
 
 /// The default `--mag`: a 320-column picture across 2880 pixels, the 4:3 fit of a 4K 16:9 frame.
 const MAG: f32 = 9.0;
@@ -151,7 +151,7 @@ fn run() -> Result<()> {
     Ok(())
 }
 
-/// Writes the 1× sources of the layered art slots (review round 4) into `dir`.
+/// Writes the 1× sources of the art slots that are not one `src/` picture into `dir`.
 fn art_sources(dir: &Path) -> Result<()> {
     let hill = mntscrl::data::Data::new()?;
     let (w, h) = (mntscrl::data::WIDTH, mntscrl::data::HEIGHT);
@@ -198,12 +198,6 @@ struct P {
 @group(0) @binding(1) var tex: texture_2d<f32>;
 @group(0) @binding(2) var samp: sampler;
 
-@vertex
-fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
-    let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
-    return vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
-}
-
 @fragment
 fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
     // An output pixel's footprint in source pixels, per axis: (1/M, 1/(M·aspect)).
@@ -214,7 +208,7 @@ fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
 
 /// The decode and the sharp view's pipeline.
 struct Review {
-    enhancer: Enhancer,
+    decoder: PictureDecoder,
     pipe: wgpu::RenderPipeline,
     sampler: wgpu::Sampler,
 }
@@ -222,33 +216,15 @@ struct Review {
 impl Review {
     fn new(gpu: &Gpu) -> Review {
         let device = &gpu.device;
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("picture-review sharp"),
-            source: wgpu::ShaderSource::Wgsl(srr_picture::with_wgsl(SHARP).into()),
-        });
-        let pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("picture-review sharp"),
-            layout: None,
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs"),
-                compilation_options: Default::default(),
-                targets: &[Some(COLOR_FORMAT.into())],
-            }),
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        let pipe = fullscreen_pipeline(
+            gpu,
+            "picture-review sharp",
+            &srr_picture::with_wgsl(SHARP),
+            "fs",
+            COLOR_FORMAT,
+        );
         Review {
-            enhancer: Enhancer::new(gpu),
+            decoder: PictureDecoder::new(gpu),
             pipe,
             sampler: device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("picture-review linear clamp"),
@@ -265,7 +241,7 @@ impl Review {
         let device = &gpu.device;
         let index = upload(gpu, s);
         let view = index.create_view(&Default::default());
-        let decoded = Enhanced::new(gpu, s.size);
+        let decoded = PictureTexture::new(gpu, s.size);
         let sizes = [ow as f32, oh as f32, s.size.0 as f32, s.size.1 as f32];
         let buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("picture-review sharp"),
@@ -281,27 +257,19 @@ impl Review {
                 .flat_map(|v| v.to_le_bytes())
                 .collect::<Vec<u8>>(),
         );
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("picture-review sharp"),
-            layout: &self.pipe.get_bind_group_layout(0),
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(decoded.view()),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Sampler(&self.sampler),
-                },
+        let group = srr_gpu::bind_group(
+            device,
+            "picture-review sharp",
+            &self.pipe.get_bind_group_layout(0),
+            &[
+                buffer.as_entire_binding(),
+                wgpu::BindingResource::TextureView(decoded.view()),
+                wgpu::BindingResource::Sampler(&self.sampler),
             ],
-        });
+        );
         let target = Target::new(gpu, ow as u32, oh as u32, 1);
         let mut enc = device.create_command_encoder(&Default::default());
-        self.enhancer.run(
+        self.decoder.run(
             gpu,
             &mut enc,
             &Input {
@@ -313,27 +281,7 @@ impl Review {
             &s.palette,
             &decoded,
         );
-        {
-            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("picture-review sharp"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &target.view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            pass.set_pipeline(&self.pipe);
-            pass.set_bind_group(0, &group, &[]);
-            pass.draw(0..3, 0..1);
-        }
+        draw_fullscreen(&mut enc, &target.view, &self.pipe, Some(&group));
         gpu.queue.submit([enc.finish()]);
         let (w, h, px) = read_f16(gpu, &target.texture, 0);
         anyhow::ensure!(

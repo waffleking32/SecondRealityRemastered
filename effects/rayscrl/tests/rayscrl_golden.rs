@@ -15,10 +15,10 @@ use rayscrl::scene::{CAM_L, Path, camera_ray, shade, strip_path};
 use rayscrl::smooth;
 use rayscrl::timeline::Timeline;
 use srr_core::{Framing, Style};
+use srr_gpu::golden::{display6, pixel};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
-const STYLES: [(Style, &str); 2] = [(Style::Smooth, "smooth"), (Style::Classic, "classic")];
 const TICKS: [i64; 5] = [20, 500, 1000, 1500, 2010];
 
 /// The golden's tick: smooth's 1500 at 1500.5, between whole ticks.
@@ -27,10 +27,6 @@ fn golden_tick(tick: i64, style: Style) -> (f64, String) {
         (1500, Style::Smooth) => (1500.5, "1500.5".into()),
         _ => (tick as f64, tick.to_string()),
     }
-}
-
-fn framing(width: u32, height: u32) -> Framing {
-    Framing { width, height }
 }
 
 struct Rig {
@@ -52,34 +48,24 @@ impl Rig {
     }
 
     fn render(&mut self, tick: f64, style: Style, w: u32, h: u32) -> Vec<u8> {
-        let frame = framing(w, h);
+        let frame = Framing::new(w, h);
         let state = self.timeline.at(tick, style);
         let (gpu, pass) = (&self.gpu, &mut self.pass);
         render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
-            pass.draw(gpu, enc, target, &state, &frame, style)
+            pass.draw(gpu, enc, target, &self.timeline, &state, &frame)
         })
     }
-}
-
-/// A 6-bit display value through decode and encode, as the tonemap writes it.
-fn byte(v: u8) -> f32 {
-    (255.0 * srgb::encode(srgb::decode(f32::from(v) / 63.0))).round()
-}
-
-fn pixel(rgba: &[u8], w: u32, x: usize, y: usize) -> [u8; 3] {
-    let at = (y * w as usize + x) * 4;
-    [rgba[at], rgba[at + 1], rgba[at + 2]]
 }
 
 #[test]
 fn rayscrl_frames_match_their_goldens() {
     let Some(mut rig) = Rig::new() else { return };
     for tick in TICKS {
-        for (style, style_name) in STYLES {
+        for style in Style::ALL {
             for (w, h) in SHAPES {
                 let (t, name) = golden_tick(tick, style);
                 let rgba = rig.render(t, style, w, h);
-                golden::check(&format!("rayscrl-{name}-{style_name}-{w}x{h}"), w, h, &rgba);
+                golden::check(&format!("rayscrl-{name}-{style}-{w}x{h}"), w, h, &rgba);
             }
         }
     }
@@ -89,12 +75,12 @@ fn rayscrl_frames_match_their_goldens() {
 fn black_frames() {
     let Some(mut rig) = Rig::new() else { return };
     for tick in [0.0, 6.0, 8.0, 2052.0, 2100.0] {
-        for (style, name) in STYLES {
+        for style in Style::ALL {
             for (w, h) in SHAPES {
                 let rgba = rig.render(tick, style, w, h);
                 assert!(
                     rgba.chunks(4).all(|p| p[..3].iter().all(|&v| v <= 1)),
-                    "{tick} {name} {w}x{h}: not black"
+                    "{tick} {style} {w}x{h}: not black"
                 );
             }
         }
@@ -117,22 +103,22 @@ fn longest_black_band(rgba: &[u8], w: u32, h: u32) -> f64 {
     f64::from(longest) / f64::from(h)
 }
 
-/// Ruling RS-M3 (no bars): in tall shapes, at the hold, no band of output
-/// rows taller than 2 % of the frame is black (every pixel below 4/255).
+/// Tall shapes show the scene, not bars: at the hold, no band of output rows
+/// taller than 2 % of the frame is black (every pixel below 4/255).
 #[test]
 fn tall_frames_have_no_black_band() {
     let Some(mut rig) = Rig::new() else { return };
     let mut worst: Vec<String> = Vec::new();
     for (w, h) in [(360, 640), (160, 640)] {
-        for (style, name) in STYLES {
+        for style in Style::ALL {
             let rgba = rig.render(500.0, style, w, h);
             let band = longest_black_band(&rgba, w, h);
             eprintln!(
-                "{name} {w}x{h} at 500: longest black band {:.2} %",
+                "{style} {w}x{h} at 500: longest black band {:.2} %",
                 100.0 * band
             );
             if band > 0.02 {
-                worst.push(format!("{name} {w}x{h}: {:.2} %", 100.0 * band));
+                worst.push(format!("{style} {w}x{h}: {:.2} %", 100.0 * band));
             }
         }
     }
@@ -155,7 +141,7 @@ fn classic_cells_equal_the_cpu() {
             for x in 0..320usize {
                 let want = pal[usize::from(index[y * 320 + x])];
                 let got = pixel(&rgba, w, 5 * x + 2, 6 * y + 3);
-                if (0..3).any(|c| (f32::from(got[c]) - byte(want[c])).abs() > 1.0) {
+                if (0..3).any(|c| (f32::from(got[c]) - display6(f32::from(want[c]))).abs() > 1.0) {
                     if bad < 10 {
                         eprintln!("tick {tick} cell ({x}, {y}): {got:?}, want 6-bit {want:?}");
                     }
@@ -205,12 +191,11 @@ fn smooth_matches_the_cpu_model() {
     assert!(mean <= 3.0, "{mean}");
 }
 
-/// Sharp pixels (review round 3: "Sword has bicubic filtering still"): at
-/// 4:3, 1600×1200, tick 1500.5, every output pixel whose four samples all see
-/// the strip directly (no reflection), inside the window and inside one inked
-/// strip texel, away from its edges, is that texel's palette colour. Review
-/// round 5 ("We should keep sharp square pixels on this on.") checks it on
-/// the pass as the player builds it: there is no replacement art.
+/// The strip is drawn as sharp square pixels, not filtered: at 4:3,
+/// 1600×1200, tick 1500.5, every output pixel whose four samples all see the
+/// strip directly (no reflection), inside the window and inside one inked
+/// strip texel, away from its edges, is that texel's palette colour, through
+/// the pass as the player builds it.
 #[test]
 fn the_strips_interior_pixels_are_its_texels() {
     let Some(mut rig) = Rig::new() else { return };
@@ -267,7 +252,7 @@ fn the_strips_interior_pixels_are_its_texels() {
             let got = pixel(&rgba, w, x, y);
             let want = data.pal[usize::from(index)];
             let d = (0..3)
-                .map(|k| (f32::from(got[k]) - byte(want[k])).abs())
+                .map(|k| (f32::from(got[k]) - display6(f32::from(want[k]))).abs())
                 .fold(0.0f32, f32::max);
             worst = worst.max(d);
             bad += usize::from(d > 2.0);
@@ -282,8 +267,8 @@ fn the_strips_interior_pixels_are_its_texels() {
 }
 
 /// The GPU frame time at 4K, both shapes and styles, around tick 1500: the
-/// mean wall time of 30 submitted and awaited frames (the plan's perf gate,
-/// < 8 ms on the RTX 3090). `SRR_RAYSCRL_TICK` moves the first tick. Run with
+/// mean wall time of 30 submitted and awaited frames (8.33 ms is 120 fps).
+/// `SRR_RAYSCRL_TICK` moves the first tick. Run with
 /// `cargo test --release -p rayscrl --test rayscrl_golden -- --ignored --nocapture frame_time`.
 #[test]
 #[ignore]
@@ -295,8 +280,8 @@ fn frame_time_at_4k() {
         .unwrap_or(1490.0);
     for (w, h) in [(3840, 2160), (2160, 3840)] {
         let target = srr_gpu::Target::new(&rig.gpu, w, h, SAMPLES);
-        let frame = framing(w, h);
-        for (style, name) in STYLES {
+        let frame = Framing::new(w, h);
+        for style in Style::ALL {
             let mut times = Vec::new();
             for k in 0..40 {
                 let tick = base + k as f64 * 0.37;
@@ -304,7 +289,7 @@ fn frame_time_at_4k() {
                 let start = std::time::Instant::now();
                 let mut enc = rig.gpu.device.create_command_encoder(&Default::default());
                 rig.pass
-                    .draw(&rig.gpu, &mut enc, &target, &state, &frame, style);
+                    .draw(&rig.gpu, &mut enc, &target, &rig.timeline, &state, &frame);
                 let index = rig.gpu.queue.submit([enc.finish()]);
                 rig.gpu
                     .device
@@ -320,39 +305,11 @@ fn frame_time_at_4k() {
             times.sort_by(f64::total_cmp);
             let mean = times.iter().sum::<f64>() / times.len() as f64;
             eprintln!(
-                "{w}x{h} {name}: mean {mean:.2} ms, median {:.2} ms, min {:.2} ms, max {:.2} ms",
+                "{w}x{h} {style}: mean {mean:.2} ms, median {:.2} ms, min {:.2} ms, max {:.2} ms",
                 times[times.len() / 2],
                 times[0],
                 times[times.len() - 1]
             );
-        }
-    }
-}
-
-/// Writes 4K frames of both styles and shapes to `$SRR_RAYSCRL_4K_DIR` for
-/// inspection by eye. Run with `--ignored --nocapture render_4k`.
-#[test]
-#[ignore]
-fn render_4k_frames() {
-    let Ok(dir) = std::env::var("SRR_RAYSCRL_4K_DIR") else {
-        eprintln!("SRR_RAYSCRL_4K_DIR unset");
-        return;
-    };
-    let dir = std::path::PathBuf::from(dir);
-    let Some(mut rig) = Rig::new() else { return };
-    for tick in [500.0, 1000.0, 1500.5] {
-        for (style, name) in STYLES {
-            for (w, h) in [(3840, 2160), (2160, 3840)] {
-                let rgba = rig.render(tick, style, w, h);
-                golden::check_in(
-                    &dir,
-                    &format!("rayscrl-{tick}-{name}-{w}x{h}"),
-                    w,
-                    h,
-                    &rgba,
-                    true,
-                );
-            }
         }
     }
 }

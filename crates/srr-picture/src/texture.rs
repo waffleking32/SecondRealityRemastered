@@ -1,6 +1,6 @@
-//! [`Enhanced`]: the `Rgba16Float` mip-chained texture a picture lives in, with the uniform
-//! buffers the decode uses. The name is historical (ruling SP9): it holds the decoded picture at
-//! its own size, a canvas, or replacement art at a whole multiple of its picture.
+//! [`PictureTexture`]: the `Rgba16Float` mip-chained texture a picture lives in, with the uniform
+//! buffers the decode uses. It holds the decoded picture at its own size, a canvas, or
+//! replacement art at a whole multiple of its picture.
 
 use srr_gpu::f16::f32_to_f16;
 use srr_gpu::{Gpu, srgb};
@@ -18,6 +18,19 @@ pub enum MaskRule {
     IndexAtLeast(u8),
     /// Covered where the index texture's r channel is not the value.
     IndexIsNot(u8),
+}
+
+impl MaskRule {
+    /// Whether a texel of index `index` and green channel `green` is covered: the decode
+    /// shader's `mask_at`, on the CPU.
+    pub fn covers(self, index: u8, green: u8) -> bool {
+        match self {
+            MaskRule::None => true,
+            MaskRule::Green => green != 0,
+            MaskRule::IndexAtLeast(n) => index >= n,
+            MaskRule::IndexIsNot(n) => index != n,
+        }
+    }
 }
 
 /// A decoded replacement-art PNG: linear premultiplied texels, row-major.
@@ -38,8 +51,9 @@ impl ArtImage {
         (self.width / self.scale, self.height / self.scale)
     }
 
-    /// Every mip level of the art as `Rgba16Float` bytes, ready for [`Enhanced::from_levels`]:
-    /// the CPU half of [`Enhanced::from_art`], which a caller may run off the render thread.
+    /// Every mip level of the art as `Rgba16Float` bytes, ready for
+    /// [`PictureTexture::from_levels`]: the CPU half of [`PictureTexture::from_art`], which a
+    /// caller may run off the render thread.
     pub fn levels(&self) -> ArtLevels {
         let levels = mips::mip_chain(&self.texels, self.width, self.height)
             .iter()
@@ -58,7 +72,7 @@ impl ArtImage {
 }
 
 /// Replacement art decoded and mipped on the CPU ([`ArtImage::levels`]), to upload with
-/// [`Enhanced::from_levels`].
+/// [`PictureTexture::from_levels`].
 pub struct ArtLevels {
     /// The source picture's size.
     pub picture: (u32, u32),
@@ -151,7 +165,7 @@ pub struct Input<'a> {
 /// A picture in linear light: `picture × scale` texels, `Rgba16Float`, premultiplied, full mip
 /// chain. `scale` is 1 for a decoded picture and for a canvas, and the art's multiple for
 /// replacement art.
-pub struct Enhanced {
+pub struct PictureTexture {
     texture: wgpu::Texture,
     view: wgpu::TextureView,
     level_views: Vec<wgpu::TextureView>,
@@ -199,8 +213,8 @@ fn uniform(gpu: &Gpu, label: &str, size: u64) -> wgpu::Buffer {
     })
 }
 
-impl Enhanced {
-    fn build(gpu: &Gpu, picture: (u32, u32), scale: u32) -> Enhanced {
+impl PictureTexture {
+    fn build(gpu: &Gpu, picture: (u32, u32), scale: u32) -> PictureTexture {
         let size = (picture.0 * scale, picture.1 * scale);
         let levels = mips::level_count(size.0, size.1);
         let texture = texture_2d(
@@ -222,7 +236,7 @@ impl Enhanced {
                 })
             })
             .collect();
-        Enhanced {
+        PictureTexture {
             texture,
             view,
             level_views,
@@ -233,35 +247,30 @@ impl Enhanced {
         }
     }
 
-    /// A picture of `picture` texels for [`crate::Enhancer::run`] to fill: the decoded picture, its
-    /// original pixels in linear light (sharp-pixels spec §3.1).
-    pub fn new(gpu: &Gpu, picture: (u32, u32)) -> Enhanced {
-        Enhanced::build(gpu, picture, 1)
+    /// A picture of `picture` texels for [`crate::PictureDecoder::run`] to fill: the decoded
+    /// picture, its original pixels in linear light (sharp-pixels spec §3.1).
+    pub fn new(gpu: &Gpu, picture: (u32, u32)) -> PictureTexture {
+        PictureTexture::build(gpu, picture, 1)
     }
 
-    /// A scale-1 canvas of `size` the consumer composes into. Its mips are made by
-    /// [`crate::Enhancer::mips`].
-    pub fn target(gpu: &Gpu, size: (u32, u32)) -> Enhanced {
-        Enhanced::build(gpu, size, 1)
-    }
-
-    /// Replacement art from a pre-made PNG (8-bit, `k × picture` for one `k` in 2..=8).
-    /// Colour is sRGB-decoded; alpha is read only when `alpha`, else 1. Premultiplied, mips on the
-    /// CPU.
+    /// Replacement art from a pre-made PNG (8-bit, `k × picture` for one `k` in `allowed`; a
+    /// slot's are [`crate::art::allowed_scales`]). Colour is sRGB-decoded; alpha is read only
+    /// when `alpha`, else 1. Premultiplied, mips on the CPU.
     pub fn from_art(
         gpu: &Gpu,
         png: &[u8],
         picture: (u32, u32),
         alpha: bool,
-    ) -> anyhow::Result<Enhanced> {
-        let art = validate_art(png, picture, alpha, &[2, 3, 4, 5, 6, 7, 8])?;
-        Ok(Enhanced::from_levels(gpu, &art.levels()))
+        allowed: &[u32],
+    ) -> anyhow::Result<PictureTexture> {
+        let art = validate_art(png, picture, alpha, allowed)?;
+        Ok(PictureTexture::from_levels(gpu, &art.levels()))
     }
 
     /// The texture of replacement art already decoded and mipped on the CPU
-    /// ([`ArtImage::levels`]): the GPU half of [`Enhanced::from_art`].
-    pub fn from_levels(gpu: &Gpu, art: &ArtLevels) -> Enhanced {
-        let out = Enhanced::build(gpu, art.picture, art.scale);
+    /// ([`ArtImage::levels`]): the GPU half of [`PictureTexture::from_art`].
+    pub fn from_levels(gpu: &Gpu, art: &ArtLevels) -> PictureTexture {
+        let out = PictureTexture::build(gpu, art.picture, art.scale);
         let (w, h) = out.size();
         assert_eq!(
             art.levels.len() as u32,

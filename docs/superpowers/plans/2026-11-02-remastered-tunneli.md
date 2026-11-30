@@ -1,6 +1,5 @@
 # Remastered TUNNELI Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add TUNNELI, the dot tunnel, to the player. It plays live and exports, at any shape and
 refresh rate, in the `smooth` and `classic` styles, over the music the demo plays under it.
@@ -23,7 +22,7 @@ and `sr-audio`/`sr-engine` at tag `v2026-10-31.0`. No new dependencies.
 `.superpowers/drafts/`. §3 holds every tick and the music anchors; §4 holds every formula. Read
 it with this plan.
 
-**Reference implementation:** the faithful port at `/home/ew/workplace/reality/SecondRealityRust`,
+**Reference implementation:** the faithful port (https://github.com/waffleking32/SecondRealityRust),
 `bins/secondreality/src/parts/tunneli.rs` (`draw`, `sync`, `dac_writes`, `second_ramp`,
 `ring_colour`). The generators are in `upstream/SecondReality/TUNNELI/BALLGEN2.PAS` and
 `SINGEN.PAS`. The port is MIT-licensed and by the same author, so CPU code and unit tests may be
@@ -36,8 +35,8 @@ its dumped frames byte for byte.
 
 ## Global Constraints
 
-- **Repo:** `/home/ew/workplace/reality/SecondRealityRemastered`, on branch `main`, remote
-  `origin` (private). Push, merge and tag only with the user's explicit go-ahead.
+- **Repo:** this repository, on branch `main`, remote
+  `origin`. Push, merge and tag only with the maintainer's explicit go-ahead.
 - **Git dependencies:** `{ git = "https://github.com/waffleking32/SecondRealityRust", tag = "v2026-10-31.0" }`
   for `sr-audio`, `sr-assets` and `sr-engine`. Use HTTPS, so CI needs no SSH key.
 - **Versions:** pin every direct dependency with `=x.y.z` in `[workspace.dependencies]`, and
@@ -373,5 +372,5 @@ What the shader does (spec §4.5):
   - Run
     `SRR_EXPORT_LIMIT=5 cargo run --release -p remastered -- --part tunneli --export out/tunneli.mp4 --size 3840x2160 --fps 120`,
     and a 2160x3840 export. Extract one frame of each with ffmpeg and read it.
-  - Note in the report that smoothness at 120 Hz is checked by the user on a native desktop.
+  - Note in the report that smoothness at 120 Hz is checked by the reviewer on a native desktop.
 - [ ] **Step 5: Commit:** "tunneli: the Tunneli effect and its registry entry".

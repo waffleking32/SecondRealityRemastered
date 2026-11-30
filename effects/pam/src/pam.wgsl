@@ -21,7 +21,7 @@ struct U {
     scales: vec4<f32>,
     // Smooth: the slots holding layers k (x) and k + 1 (y), -, -.
     slots: vec4<i32>,
-    // The frames' and the background page's LOD (ruling A8: in the pictures' own levels).
+    // The frames' and the background page's LOD, in the pictures' own levels.
     lod: f32,
 };
 
@@ -30,11 +30,11 @@ struct U {
 @group(0) @binding(1) var<uniform> pam_copy: array<vec4<u32>, 256>;
 // The 40 drawn frames, 320 × 200: r the index, g the mask F_k ≠ B (`srr-picture`'s).
 @group(0) @binding(2) var pam_frames: texture_2d_array<u32>;
-// Smooth: two frames through `srr-picture` (linear, α the mask), and the background page B.
 // Smooth's star visibility per frame (`star_visibility`), on and around each star's texels,
 // over `VISIBILITY_MAX` (pass.rs).
 @group(0) @binding(3) var pam_vis: texture_2d_array<f32>;
 const PAM_VIS_MAX: f32 = 8.0;
+// Smooth: two frames through `srr-picture` (linear, α the mask), and the background page B.
 @group(0) @binding(4) var pam_slot0: texture_2d<f32>;
 @group(0) @binding(5) var pam_slot1: texture_2d<f32>;
 @group(0) @binding(6) var pam_bg: texture_2d<f32>;
@@ -50,19 +50,6 @@ const PAM_WIDTH: i32 = 320;
 const PAM_HEIGHT: i32 = 200;
 // The explosion's centre in continuous frame coordinates (spec §4.1).
 const PAM_CENTRE: vec2<f32> = vec2<f32>(160.0, 100.0);
-
-@vertex
-fn vs_full(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
-    let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
-    return vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
-}
-
-// The reference position (u, v) of the pixel whose centre is `frag`.
-fn reference_at(frag: vec4<f32>) -> vec2<f32> {
-    let size = u.misc.xy;
-    let ndc = vec2<f32>(frag.x / size.x * 2.0 - 1.0, 1.0 - frag.y / size.y * 2.0);
-    return (ndc - u.xform.zw) / u.xform.xy;
-}
 
 // Classic (spec §4.4). The hold: U2A's classic Done call, `landscape_classic_at(u, v,
 // 320)` through the panorama's palette. From the gate: the cell (⌊x⌋, ⌊y⌋), nudged off
@@ -90,11 +77,10 @@ fn pam_classic(r: vec2<f32>) -> vec3<f32> {
 // background page, weighted by the frame's mask coverage (B where the frame is B, so D is
 // zero there), and the coverage itself (a). Frame and background page are both the filtered
 // picture (`picture_sample`, de-ringed Catmull-Rom with mips, clamp-to-edge through
-// `landscape_linear_clamp`) at the same position and level, at every tick (review round 3,
-// "Explosion effect is very pixelated": no blocks, and key frames and in-betweens alike, so
-// nothing pulses), as the base under them is (the landscape is filtered too), so inside the
-// mask `base − b` stays the small smooth difference of ruling A3, and outside it the frame
-// equals the page and D is zero.
+// `landscape_linear_clamp`) at the same position and level, at every tick (no blocks, and key
+// frames and in-betweens alike, so nothing pulses), as the base under them is (the landscape is
+// filtered too), so inside the mask `base − b` stays a small smooth difference, and outside it
+// the frame equals the page and D is zero.
 fn pam_delta(slot: i32, p: vec2<f32>) -> vec4<f32> {
     let uv = p / vec2<f32>(f32(PAM_WIDTH), f32(PAM_HEIGHT));
     var s: vec4<f32>;
@@ -107,14 +93,11 @@ fn pam_delta(slot: i32, p: vec2<f32>) -> vec4<f32> {
     return vec4<f32>(s.a * (s.rgb - b.rgb), s.a);
 }
 
-// How much the explosion covers the landscape (fix round of the learned-art round, review
-// finding "the background art leaks into the explosion"). D is the frame's difference from the
-// filtered page, added to the canvas; over the art canvas, the art's detail beyond the filtered
-// page then came through the densest cloud at full strength. The owner asked that the filter
-// stay on the explosion and the background be the art ("Keep the filter we use today. This
-// filter only applies to the explosion right? Not the background."), so under the cloud the
-// landscape is the filtered picture the frames were drawn on (`pam_plain`), and the art shows
-// where the cloud is thin. The cover is the mask's coverage `mask` (0 outside the explosion, so
+// How much the explosion covers the landscape. D is the frame's difference from the filtered
+// page, added to the canvas; over the art canvas alone, the art's detail beyond the filtered page
+// would come through the densest cloud at full strength. The explosion stays the filtered frames
+// and the background the art, so under the cloud the landscape is the filtered picture the
+// frames were drawn on (`pam_plain`), and the art shows where the cloud is thin. The cover is the mask's coverage `mask` (0 outside the explosion, so
 // there the canvas is the art exactly) times a smoothstep of how far the frame is from the page
 // over a few frame pixels round: the largest channel of their difference (linear) at frame mip
 // level `PAM_COVER_LEVEL`, blended as D is, from `PAM_COVER_FROM` to `PAM_COVER_TO`.
@@ -143,9 +126,8 @@ fn pam_cover(mask: f32, apart: vec3<f32>) -> f32 {
 
 // Smooth (spec §4.5). The hold: U2A's smooth Done call, `landscape_view(u, v, 320, lod)`
 // with HOI bound. From the gate: the same call with the grade bound, plus the
-// motion-compensated delta D(t) at frame position (x, y) (ruling PM5), clamped to
-// [0, 1]; encoded, washed d′ = w + (1 − w)·d (ruling PM6), decoded. The stars
-// (`landscape_view_stars`, review round 3) are out of the canvas, the background page and
+// motion-compensated delta D(t) at frame position (x, y), clamped to [0, 1]; encoded,
+// washed d′ = w + (1 − w)·d, decoded. The stars (`landscape_view_stars`) are out of the canvas, the background page and
 // the frames (`smooth_frame_texels`), so D carries no copy of them; where the explosion's
 // mask covers a star it is shown at the share of its light the frames leave it
 // (`star_visibility`), sharp and in its place, and the rest is taken out by the coverage.
@@ -190,10 +172,10 @@ fn pam_smooth(r: vec2<f32>) -> vec3<f32> {
 
 @fragment
 fn fs_classic(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
-    return vec4<f32>(pam_classic(reference_at(frag)), 1.0);
+    return vec4<f32>(pam_classic(landscape_reference_at(frag.xy, u.misc.xy, u.xform)), 1.0);
 }
 
 @fragment
 fn fs_smooth(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
-    return vec4<f32>(pam_smooth(reference_at(frag)), 1.0);
+    return vec4<f32>(pam_smooth(landscape_reference_at(frag.xy, u.misc.xy, u.xform)), 1.0);
 }

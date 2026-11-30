@@ -1,11 +1,11 @@
-// Smooth's strip as sharp pixels (review rounds 3 and 5; the sharp-pixels spec §2; RAYSCRL spec
-// §4.7), with no bindings of its own so that a probe can draw it (`tests/strip_filter.rs`).
-// `pass.rs` puts it ahead of `rayscrl.wgsl`, after the picture module.
+// Smooth's strip as sharp square pixels (the sharp-pixels spec §2; RAYSCRL spec §4.7), with no
+// bindings of its own so that a probe can draw it (`tests/strip_filter.rs`). `pass.rs` puts it
+// ahead of `rayscrl.wgsl`, after the picture module.
 //
 // The strip is sampled four times a pixel (the rotated grid); each sample takes its quarter of the
 // pixel's footprint on each axis. Where the pixel covers at most one texel on each axis each sample
-// is one sharp box (`picture_pixels` at level 0). Where it covers more (ruling R5-R1, "keep sharp
-// square pixels"), the footprint is usually squeezed along one direction only: there each sample
+// is one sharp box (`picture_pixels` at level 0). Where it covers more, the footprint is usually
+// squeezed along one direction only (the strip seen at a grazing angle): there each sample
 // averages STRIP_TAPS sharp boxes spread along the footprint's major direction, so the minor
 // direction stays as sharp as the geometry allows. Only where the minor direction minifies too, or
 // the major one beyond the taps' reach, does it hand over to the mips.
@@ -17,6 +17,9 @@
 // with a fixed count (no n_u × n_v grid) and a shape that changes continuously with it.
 
 const STRIP_SIZE: vec2<f32> = vec2<f32>(400.0, 34.0);
+// Smooth's samples a pixel, at `rgss(0..SAMPLES)`, and their extent in output pixels (−3/8..3/8).
+const SAMPLES: u32 = 4u;
+const SAMPLE_EXTENT: f32 = 0.75;
 // One sample's share of the pixel's footprint, per axis: the four samples sit
 // a quarter pixel apart on each axis (−3/8, −1/8, 1/8, 3/8), so four boxes a
 // quarter pixel wide add up to the one-output-pixel box of the sharp rule
@@ -66,7 +69,7 @@ fn strip_spread_jacobian(sp: StripSpread) -> vec4<f32> {
     var n = 0.0;
     var o = vec2<f32>(0.0);
     var oo = vec3<f32>(0.0);
-    for (var q = 0u; q < 4u; q++) {
+    for (var q = 0u; q < SAMPLES; q++) {
         if ((sp.mask & (1u << q)) != 0u) {
             let v = rgss(q);
             n += 1.0;
@@ -101,8 +104,7 @@ fn strip_box(t: texture_2d<f32>, s: sampler, st: vec2<f32>, fw: vec2<f32>) -> ve
 // and coverage. `fw` is the whole pixel's footprint per axis in texels (the samples' spread), `sp`
 // the samples' fit.
 //
-// - Within one texel a pixel on both axes (`fw` ≤ 1): one sharp box of a quarter of `fw`, as
-//   round 3.
+// - Within one texel a pixel on both axes (`fw` ≤ 1): one sharp box of a quarter of `fw`.
 // - From 1 to 2 texels (lod 0 to PICTURE_HANDOVER, the sharp rule's hand-over): to the far look.
 // - The far look: the fit's footprint, major direction d with extent L, minor e with extent W
 //   (its singular values, texels a pixel). STRIP_TAPS sharp boxes along d share the sample's
@@ -112,7 +114,7 @@ fn strip_box(t: texture_2d<f32>, s: sampler, st: vec2<f32>, fw: vec2<f32>) -> ve
 //   mips where there is no fit.
 //
 // Each step is a blend, so nothing pops as the footprint changes. The mips' level is the larger
-// axis's, as round 3.
+// axis's.
 fn strip_filter(t: texture_2d<f32>, s: sampler, uv: vec2<f32>, fw: vec2<f32>, sp: StripSpread) -> vec4<f32> {
     let lod = picture_pixels_lod(t, fw, 0.0, STRIP_SIZE);
     let k = clamp(lod / PICTURE_HANDOVER, 0.0, 1.0);

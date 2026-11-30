@@ -1,5 +1,4 @@
-//! The extended scene: what the original's camera never showed (spec §4.4,
-//! ruling U5).
+//! The extended scene: what the original's camera never showed (spec §4.4).
 //!
 //! The stream turns an object on only where the exporter (`READVUE.C:126-176`)
 //! saw a visible pixel of it in its own 320 × 200 frame, which is exactly the
@@ -10,11 +9,9 @@
 
 use srr_core::Framing;
 
-pub use visu::poses::Pose;
-use visu::poses::{CameraPose, PoseSource, Stream, camera_at};
-
-use crate::replay::{Mat, Replay};
-use crate::rotation::{det, from_quat, gram_schmidt, slerp, to_quat};
+use visu::poses::{CameraPose, Pose, PoseSource, Stream, camera_at};
+use visu::replay::{Mat, Replay};
+use visu::rotation::{det, from_quat, gram_schmidt, slerp, to_quat};
 
 /// Which instances a shape draws, and with which poses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,13 +23,13 @@ pub enum Set {
 }
 
 /// How much wider than the exporter's 320 units a shape may be and still
-/// draw the stream set (ruling U10): near-16:9 shapes such as 1366 × 768 or
+/// draw the stream set: near-16:9 shapes such as 1366 × 768 or
 /// 1920 × 1079 show at most a sliver beyond the on flags' frame.
 pub const STREAM_WIDTH_SLACK: f64 = 1.02;
 
 /// [`Set::Stream`] when the shape's `fit_inside(320, 180)` extent lies within
-/// the exporter's 320 × 240 units, its width within [`STREAM_WIDTH_SLACK`]
-/// (ruling U10), else [`Set::Extended`].
+/// the exporter's 320 × 240 units, its width within [`STREAM_WIDTH_SLACK`],
+/// else [`Set::Extended`].
 pub fn set_for(frame: &Framing) -> Set {
     let (width, height) = frame.fit_inside(320.0, 180.0);
     if width <= 320.0 * STREAM_WIDTH_SLACK + 1e-9 && height <= 240.0 + 1e-9 {
@@ -62,8 +59,8 @@ pub const MAX_GAP: u32 = 160;
 /// The bridged states that would enter the exporter's frame, as `(instance,
 /// first, last)`. Spec §4.4 lists the Python model's 17, whose rotation is an
 /// entrywise lerp, at whole states only. With the spec's slerp, `s01` also
-/// enters it at 1634, one state before it reappears. Ruling U11 also checks
-/// the quarter states with the interpolated camera: a hit between two whole
+/// enters it at 1634, one state before it reappears. The quarter states are
+/// checked too with the interpolated camera: a hit between two whole
 /// states excludes both where they are off the stream, which adds `s01`'s
 /// 790 and 1499 and instance 51's 1288 and 1344.
 pub const EXCLUDED: [(usize, u32, u32); 8] = [
@@ -213,13 +210,13 @@ pub struct Extended {
 }
 
 impl Extended {
-    pub fn new(replay: &Replay) -> Extended {
+    pub fn new(replay: Replay) -> Extended {
         Extended::with_exclusions(replay, &EXCLUDED)
     }
 
     /// The extended scene with `excluded` in place of [`EXCLUDED`].
-    pub(crate) fn with_exclusions(replay: &Replay, excluded: &[(usize, u32, u32)]) -> Extended {
-        let kinds = classify(replay);
+    pub(crate) fn with_exclusions(replay: Replay, excluded: &[(usize, u32, u32)]) -> Extended {
+        let kinds = classify(&replay);
         let last = replay.last_state();
         let spans: Vec<Vec<(u32, u32)>> = (0..kinds.len())
             .map(|i| {
@@ -267,13 +264,13 @@ impl Extended {
                         if gap.len() as u32 == b - a - 1 {
                             return None;
                         }
-                        Some(Bridge::new(replay, i, a, b, gap))
+                        Some(Bridge::new(&replay, i, a, b, gap))
                     })
                     .collect()
             })
             .collect();
         Extended {
-            replay: replay.clone(),
+            replay,
             kinds,
             spans,
             statics,
@@ -296,9 +293,9 @@ impl Extended {
         &self.spans[instance]
     }
 
-    /// The stream has `instance` on at state `n`.
-    pub fn stream_on(&self, instance: usize, n: u32) -> bool {
-        Stream(&self.replay).on(instance, n)
+    /// The stream's own set over the same replay.
+    pub fn stream(&self) -> Stream<'_> {
+        Stream(&self.replay)
     }
 
     fn clamp(&self, s: f64) -> (u32, f64) {
@@ -309,13 +306,6 @@ impl Extended {
 
     fn at(&self, instance: usize, n: u32) -> Pose {
         Pose::from_mat(&self.replay.r0[n as usize][instance])
-    }
-
-    /// The stream set's pose at `s` (spec §4.3): `None` unless on at ⌊s⌋;
-    /// lerped toward ⌊s⌋ + 1 only when that state has it on too
-    /// ([`Stream`]'s).
-    pub fn stream_pose(&self, instance: usize, s: f64) -> Option<Pose> {
-        Stream(&self.replay).pose(instance, s)
     }
 
     /// A bridge's curve at `s` within its gap's ends, whatever the
@@ -339,12 +329,12 @@ impl Extended {
                 } else if n >= last {
                     Some(self.at(instance, last))
                 } else {
-                    self.stream_pose(instance, s)
+                    self.stream().pose(instance, s)
                 }
             }
             Kind::Vehicle => {
-                if self.stream_on(instance, n) {
-                    return self.stream_pose(instance, s);
+                if self.stream().on(instance, n) {
+                    return self.stream().pose(instance, s);
                 }
                 self.bridges[instance]
                     .iter()
@@ -357,7 +347,7 @@ impl Extended {
     /// The integer pose at whole state `n`: the replay's `r0` where the
     /// stream has the instance on, elsewhere the rounded [`Extended::pose`].
     pub fn pose_int(&self, instance: usize, n: u32) -> Option<Mat> {
-        if self.stream_on(instance, n) {
+        if self.stream().on(instance, n) {
             Some(self.replay.r0[n as usize][instance])
         } else {
             self.pose(instance, f64::from(n)).map(|pose| pose.round())
@@ -389,7 +379,7 @@ impl PoseSource for Extended {
 /// or `ext` itself.
 pub fn with_source<R>(ext: &Extended, set: Set, f: impl FnOnce(&dyn PoseSource) -> R) -> R {
     match set {
-        Set::Stream => f(&Stream(ext.replay())),
+        Set::Stream => f(&ext.stream()),
         Set::Extended => f(ext),
     }
 }
@@ -397,9 +387,8 @@ pub fn with_source<R>(ext: &Extended, set: Set, f: impl FnOnce(&dyn PoseSource) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::replay::Replay;
-    use crate::scene::{NO_OBJECT, Scene, load};
-    use srr_core::Framing;
+    use crate::scene::load;
+    use visu::scene::{NO_OBJECT, Scene};
 
     fn build() -> (Scene, Replay) {
         let scene = load().unwrap();
@@ -425,7 +414,7 @@ mod tests {
             51
         );
 
-        let ext = Extended::new(&replay);
+        let ext = Extended::new(replay.clone());
         assert_eq!(ext.spans(28), [(14, 647), (793, 1_497), (1_635, 1_762)]);
         assert_eq!(ext.spans(2), [(602, 720)]);
         assert_eq!(ext.spans(57), [(167, 242)]);
@@ -440,7 +429,7 @@ mod tests {
     #[test]
     fn bridges_pass_through_their_ends() {
         let (_, replay) = build();
-        let ext = Extended::new(&replay);
+        let ext = Extended::new(replay.clone());
         let at = |n: usize| Pose::from_mat(&replay.r0[n][28]);
         assert_eq!(ext.pose(28, 647.0), Some(at(647)));
         assert_eq!(ext.pose(28, 793.0), Some(at(793)));
@@ -492,13 +481,13 @@ mod tests {
         assert!(near(ext.bridge_at(28, 792.0), ext.pose(28, 793.0)) < 400.0);
         // Mid-bridge, s01's rotation stays mirrored and orthonormal.
         let mid = ext.pose(28, 720.0).unwrap();
-        assert!((crate::rotation::det(&mid.m) + 1.0).abs() < 1e-9);
+        assert!((visu::rotation::det(&mid.m) + 1.0).abs() < 1e-9);
     }
 
     #[test]
     fn static_and_integer_poses() {
         let (_, replay) = build();
-        let ext = Extended::new(&replay);
+        let ext = Extended::new(replay.clone());
         // A static instance is present at every state with its first on pose.
         let first = (1..=1_801).find(|&n| replay.on[n][1]).unwrap();
         for s in [1.0, 500.5, 1_801.0] {
@@ -512,8 +501,8 @@ mod tests {
         }
         // Where the stream has the instance on, the integer pose is the replay's.
         assert_eq!(ext.pose_int(28, 100), Some(replay.r0[100][28]));
-        assert!(ext.stream_on(28, 100));
-        assert!(!ext.stream_on(28, 700));
+        assert!(ext.stream().on(28, 100));
+        assert!(!ext.stream().on(28, 700));
         let bridged = ext.pose_int(28, 700).unwrap();
         assert_eq!(Some(bridged), ext.pose(28, 700.0).map(|p| p.round()));
         assert_eq!(ext.pose_int(28, 648), None);
@@ -523,19 +512,19 @@ mod tests {
     #[test]
     fn the_stream_pose_lerps_only_between_on_states() {
         let (_, replay) = build();
-        let ext = Extended::new(&replay);
+        let ext = Extended::new(replay.clone());
         let a = Pose::from_mat(&replay.r0[100][28]);
         let b = Pose::from_mat(&replay.r0[101][28]);
-        let mid = ext.stream_pose(28, 100.5).unwrap();
+        let mid = ext.stream().pose(28, 100.5).unwrap();
         for i in 0..3 {
             assert!((mid.t[i] - 0.5 * (a.t[i] + b.t[i])).abs() < 1e-9);
         }
         // 647 is on and 648 is off: the pose of 647, never blended.
         assert_eq!(
-            ext.stream_pose(28, 647.5),
+            ext.stream().pose(28, 647.5),
             Some(Pose::from_mat(&replay.r0[647][28]))
         );
-        assert_eq!(ext.stream_pose(28, 700.0), None);
+        assert_eq!(ext.stream().pose(28, 700.0), None);
     }
 
     /// A world-to-camera transform.
@@ -544,7 +533,7 @@ mod tests {
     /// The replay's integer camera at whole state `n`.
     fn whole_view(replay: &Replay, n: u32) -> View {
         let cam = replay.cam[n as usize];
-        let c = crate::rotation::mat3(&cam);
+        let c = visu::rotation::mat3(&cam);
         let ct = [cam.x as f64, cam.y as f64, cam.z as f64];
         Box::new(move |w| {
             std::array::from_fn(|r| (0..3).map(|j| c[r * 3 + j] * w[j]).sum::<f64>() + ct[r])
@@ -553,7 +542,7 @@ mod tests {
 
     /// The interpolated camera at `s` (spec §4.3): `X = r·(w − p)`.
     fn sub_view(replay: &Replay, s: f64) -> View {
-        let pose = crate::timeline::camera_at(replay, s);
+        let pose = camera_at(replay, s);
         Box::new(move |w| {
             let d: [f64; 3] = std::array::from_fn(|j| w[j] - pose.p[j]);
             std::array::from_fn(|r| (0..3).map(|j| pose.r[r * 3 + j] * d[j]).sum())
@@ -584,7 +573,7 @@ mod tests {
             .count()
     }
 
-    /// The quarter states between whole states (ruling U11).
+    /// The quarter states between whole states, where smooth also draws.
     const QUARTERS: [f64; 3] = [0.25, 0.5, 0.75];
 
     /// The whole states where `ext` draws a vehicle off the stream inside the
@@ -594,7 +583,7 @@ mod tests {
         for &instance in &VEHICLES {
             assert_ne!(scene.instances[instance].object, NO_OBJECT);
             for n in 1..=1_801u32 {
-                if ext.stream_on(instance, n) {
+                if ext.stream().on(instance, n) {
                     continue;
                 }
                 if let Some(pose) = ext.pose(instance, n as f64)
@@ -613,7 +602,7 @@ mod tests {
         let mut found = Vec::new();
         for &instance in &VEHICLES {
             for n in 1..1_801u32 {
-                if ext.stream_on(instance, n) {
+                if ext.stream().on(instance, n) {
                     continue;
                 }
                 for q in QUARTERS {
@@ -657,9 +646,9 @@ mod tests {
     #[test]
     fn bridges_stay_out_of_the_exporters_frame() {
         let (scene, replay) = build();
-        let ext = Extended::new(&replay);
+        let ext = Extended::new(replay.clone());
         assert_eq!(hit_states(&scene, &replay, &ext), []);
-        // Ruling U11: nor at the quarter states, with the interpolated camera.
+        // Nor at the quarter states, with the interpolated camera.
         assert_eq!(drawn_sub_hits(&scene, &replay, &ext), []);
 
         // Without the exclusions, the bridges enter the frame at whole states
@@ -668,7 +657,7 @@ mod tests {
         // whole states only) found 17 (spec §4.4). With the slerp, s01 also
         // hits at 1634, and instance 52 misses 1086 and 1087, which stay
         // excluded because spec §4.4 gives instance 52 no bridge.
-        let unexcluded = Extended::with_exclusions(&replay, &[]);
+        let unexcluded = Extended::with_exclusions(replay.clone(), &[]);
         let whole = hit_states(&scene, &replay, &unexcluded);
         let mut expected: Vec<(usize, u32)> = Vec::new();
         expected.extend([648, 791, 792, 1_498, 1_634].map(|n| (28, n)));
@@ -677,7 +666,7 @@ mod tests {
         expected.extend((1_088..=1_091).chain(1_097..=1_100).map(|n| (52, n)));
         assert_eq!(whole, expected);
 
-        // The quarter-state hits (ruling U11): every quarter of the listed
+        // The quarter-state hits: every quarter of the listed
         // states, and the single ones.
         let sub = bridge_sub_hits(&scene, &replay, &unexcluded);
         let every = |instance: usize, states: &[u32]| {
@@ -727,13 +716,13 @@ mod tests {
 
     #[test]
     fn the_shape_picks_the_set() {
-        let set = |width, height| set_for(&Framing { width, height });
+        let set = |width, height| set_for(&Framing::new(width, height));
         for (w, h) in [
             (320, 180),
             (1_920, 1_080),
             (320, 240),
             (320, 200),
-            // Ruling U10: within 2% of 16:9's width.
+            // Within 2% of 16:9's width.
             (1_366, 768),
             (1_920, 1_079),
             (1_958, 1_080),

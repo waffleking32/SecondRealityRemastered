@@ -1,9 +1,9 @@
 # Rulings made in review round 3 (2026-11-19)
 
-The user watched every section of the Windows build in the smooth style at 16:9 and 9:16 and wrote
+The reviewer watched every section of the Windows build in the smooth style at 16:9 and 9:16 and wrote
 notes per section, ending: "Please use your judgment to propose and implement a fix." One section
 below per note: the note verbatim, what was found, what was changed, what was deliberately not
-changed, and what is left to the user's eye. Classic is byte-identical throughout unless a section
+changed, and what is left to the reviewer's eye. Classic is byte-identical throughout unless a section
 says otherwise. Measurements are of `--frames` exports (never dithered) on Dozen, an RTX 3090.
 
 ## TUNNELI: "Dots are too big."
@@ -72,7 +72,7 @@ says otherwise. Measurements are of `--frames` exports (never dithered) on Dozen
 - DDSTARS's comets are 0.74 to 0.94 units across; they drew no remark and are left alone.
 - Positions, timing, the fades, the portrait rotation and classic.
 
-### Left to the user's eye
+### Left to the reviewer's eye
 
 - Whether 0.3 to 0.59 units (2.7 to 5.3 px at 4K) is the right fineness: `DOT_DIAMETER_FAR` is
   the one number, and the light scales with its square.
@@ -84,7 +84,7 @@ says otherwise. Measurements are of `--frames` exports (never dithered) on Dozen
 
 - Review found the first choice overcorrected: in fresh 4K exports (frame 14 at 2 fps) the tunnel
   had a fifth of classic's light and, seen at about 960 × 540, the far wall and the outer rings
-  faded into black. The user asked for smaller dots, not a darker tunnel.
+  faded into black. The reviewer asked for smaller dots, not a darker tunnel.
 - `DOT_DIAMETER_FAR` (`effects/tunneli/src/dots.rs:85`) is now 0.6: 0.6 units at the far end, 1.18
   at the camera, 5.4 to 10.6 output pixels at 3840 × 2160 and 2160 × 3840 (the old discs were 10.8
   to 21; classic's pixel is 9 × 10.8). The gain is unchanged (it is a ratio of sizes). Each dot
@@ -98,7 +98,7 @@ says otherwise. Measurements are of `--frames` exports (never dithered) on Dozen
 - The 1.5-pixel floor now acts only below about 1280 × 720. Re-blessed: the eight
   `tunneli-*-smooth-*` goldens again. Classic: 31 frames of a 5 fps export byte-identical at
   3840 × 2160 and 2160 × 3840.
-- Left to the user's eye: the dots are now about the original pixel's width near the camera and
+- Left to the reviewer's eye: the dots are now about the original pixel's width near the camera and
   half of it far away, round and anti-aliased. If they still read too big, 0.5 gives 0.66 of
   classic's light and 0.55 gives 0.8.
 
@@ -187,7 +187,7 @@ outlines). The same on frames 10, 35 and 50 and at 2160×3840.
   still shows its 8-bit steps, one code at a time. The sky is the slowest: 6-bit (0, 0.25, 1) to
   (2, 3, 10) over half the frame.
 
-### Left to the user's eye
+### Left to the reviewer's eye
 
 - Whether any banding is still seen in the live window at 4K, where the dither covers the last
   bit; the dim night sky is the place to look.
@@ -261,7 +261,7 @@ bands.
 - The bars' five flat colours and the wipes' two.
 - The four samples a pixel, the motion, the fade, the flash, and classic.
 
-### Left to the user's eye
+### Left to the reviewer's eye
 
 - The ring's leading edge. With the ramp it is a soft rise over two bands (the table's own
   0 → 30 → 60), where the eight flat bands had two hard steps of 121 codes. A harder reading (a
@@ -343,7 +343,7 @@ bands.
   the note is about the split into sections.
 - U2E's first city frame at 282 and its fade to white: they have no geometry to turn.
 
-### Left to the user's eye
+### Left to the reviewer's eye
 
 - The sweep's direction inside a strip. A true quarter turn clears each strip from the right
   toward the left. If left to right reads better, it is one sign in `StripLayout::place` (a
@@ -376,7 +376,7 @@ from 3840×2160 and 2160×3840 `--frames` exports of the build before this chang
   `BORDER` slot of `logos.wgsl` (`jelly_sample`, `effects/logos/src/logos.wgsl:190-192`;
   `STRIP_BORDER`, palette entry 65) is the original's white byte at the strip's right edge,
   part of the picture's white frame line. What is black around the picture in the original,
-  and what the user saw handled well, is the stage: 28% of a 16:9 frame on each side, 44% of a
+  and what the reviewer saw handled well, is the stage: 28% of a 16:9 frame on each side, 44% of a
   9:16 frame above.
 - **"The JPLOGO method", precisely** (`logos.wgsl:175-269`, `effects/logos/src/backdrop.rs`,
   rulings JL5, JL-M2, A6, SP8):
@@ -475,19 +475,19 @@ from 3840×2160 and 2160×3840 `--frames` exports of the build before this chang
 
 - Classic, everywhere. It keeps the original's black border inside the 4:3 frame and its own
   earlier answers outside it: TECHNO's repeated top and bottom rows in 9:16 (TC4) and
-  LNS&ZOOM's painted edge smeared outside the frame (LZ9). The user watched smooth; classic
+  LNS&ZOOM's painted edge smeared outside the frame (LZ9). The reviewer watched smooth; classic
   stays byte-identical. In `techno.wgsl` the classic function `troll_texel` lost a branch only
   smooth could take; classic's output is the same bytes.
 - MNTSCRL's mirrored, blurred, darkened continuation (MS3). It is a scrolling landscape painted
   to every edge with no border of its own, the continuation is deliberate and documented, and
-  the user's note on it is about the scene, not its border.
+  the reviewer's note on it is about the scene, not its border.
 - The troll's fit: 9:16 still scales the painting to the frame's width.
 - PANICEND's band still spans the whole width and its line runs from the frame's edges
   (ruling PE4), although the original's band is only as wide as the painting.
 - The stage's blur, saturation and gain are JL-M2's numbers. CRED keeps its own builder (it
   weights by the artwork and raises the gain for its night pictures).
 
-### Left to the user's eye
+### Left to the reviewer's eye
 
 - The troll's stage is dark (20–31 of 255 in 16:9) and takes the painting's colours: warm
   beside the rock, bluish beside the sky. If plain black reads better there, it is the one
@@ -564,7 +564,7 @@ from 3840×2160 and 2160×3840 `--frames` exports of the build before this chang
   position at a fixed size, and it is what landscape has always done (all 132 rows, ruling
   JL-M3); no rule that keeps the flight in such a frame also centres the settled picture.
 
-### Left to the user's eye
+### Left to the reviewer's eye
 
 - The landing in portrait. The picture now stops and squashes on a floor that is not a screen
   edge, three quarters of the way down the frame. If that reads as landing on nothing, the
@@ -669,7 +669,7 @@ exact distance to it. The parts sample it once.
   tracer is simple, deterministic and fast (both CRED/ENDSCRL atlases in under 0.5 s in a debug
   build), and it removed the defect.
 
-### Left to the user's eye
+### Left to the reviewer's eye
 
 - A few interpretations of the pixel art are now visibly deliberate rather than blurred:
   - the t's ascender is a sharp wedge;
@@ -716,7 +716,7 @@ Applies to the landscape canvas (`effects/landscape`), which ALKU, U2A and PAM s
   `smooth_at_a_whole_frame_is_the_frames_pixels` (PAM) now checks the frame's pixels only inside the
   explosion: 12,440 interior pixels, 0 off by more than 2/255. Outside the explosion smooth shows
   the filtered landscape.
-- Specs: sharp-pixels §4.9 carries a reversal note; rulings SP5 and SP14 are annotated (the user
+- Specs: sharp-pixels §4.9 carries a reversal note; rulings SP5 and SP14 are annotated (the reviewer
   reversed this for the landscape on 2026-11-18).
 
 ### Deliberately not changed
@@ -726,7 +726,7 @@ Applies to the landscape canvas (`effects/landscape`), which ALKU, U2A and PAM s
   frames included.
 - The canvas's star field. Item B below replaces the stars.
 
-### Left to the user's eye
+### Left to the reviewer's eye
 
 - The rock and the horizon dither are now soft at 4K, as they were before sharp pixels. They are
   not upscaled. An upscaled `hoi` (replacement art, the 2× path) would be the next step if the
@@ -799,7 +799,7 @@ Applies to every user of the landscape canvas: ALKU, U2A and PAM (hold and explo
 - The star field's statistics and hash (`STAR_COUNTS`, `sky_index`): the stars are where they were.
 - The stars' peak brightness is the source colour. A dim star (entry 1, 10/63) stays faint.
 
-### Left to the user's eye
+### Left to the reviewer's eye
 
 - The sky carries much less light than with blocks: a star is now ~3 px, not 155 px of colour. The
   faint ones (entries 1 and 4–11) are barely visible at 4K, and nearly gone in PAM, whose grade
@@ -810,7 +810,7 @@ Applies to every user of the landscape canvas: ALKU, U2A and PAM (hold and explo
 
 The first batch over-corrected. At 1:1 the points looked right, but at viewing distance the sky
 was nearly empty: a star that had been a 12 × 14 px block kept about 5% of its light, and the dim
-grey stars vanished, in PAM's grade almost entirely. The user asked for nice sharp twinkling
+grey stars vanished, in PAM's grade almost entirely. The reviewer asked for nice sharp twinkling
 stars, not for fewer stars.
 
 **Found** (3840 × 2160 smooth, boxed down 4× in linear light to 960 × 540; "lit" = sky pixels
@@ -881,7 +881,7 @@ rate, phase and depth on the one landscape clock, the hand-overs ALKU → U2A �
 pass unchanged), hiding behind the titles, ships and the explosion, and PAM's per-frame star
 visibility (`star_visibility`, unchanged).
 
-**By eye** (`/home/ew/.cache/srr-scratch/round3/impl/stars/evidence/`): at 960 × 540 the field
+**By eye** (a scratch folder): at 960 × 540 the field
 reads as rich as the original's, the bright stars a little less dominant (the lift compresses
 the dim-to-white contrast); at 1:1 every star is a round point with a soft edge, no square
 corners, no ghost of the block, the glint stars sparkle.
@@ -889,7 +889,7 @@ corners, no ghost of the block, the glint stars sparkle.
 Re-blessed (smooth only): `tests/golden/{alku-{2730,3550,4600,5200,5420,5551},
 u2a-{500,1100,1250,1320,1400,1545},pam-{100,214,262,300,330,352}}-smooth-{320x180,180x320}.png`.
 
-**Left to the user's eye**: the lift (L^0.5) and the white stars' size (1.35 × 4.6 px at 4K) are
+**Left to the reviewer's eye**: the lift (L^0.5) and the white stars' size (1.35 × 4.6 px at 4K) are
 the two knobs between richness and fineness; the light ratio sits at 42–46% of the blocks', just
 over the 40% asked. Under PAM's explosion, a star's visibility is stored on its texels and their
 8 neighbours: its halo past that (from about 1.5 texels, under 0.5% of its peak) is taken out by
@@ -941,12 +941,12 @@ the coverage with the frames.
   stills at t ≈ 215, 247, 263, 283, 301, 323 and 339 (16:9) and 283 and 301 (9:16). A wider filter
   would only blur further, and a bloom changes the artwork's look rather than its sampling, so
   neither was built. The earlier interrupted attempt's Python mock-ups (B-spline, bloom, xBR,
-  hqx, procedural detail; `/home/ew/.cache/srr-scratch/round3/pam/proto/`) were not verified and
+  hqx, procedural detail; a scratch folder) were not verified and
   not used.
 - The cross-fade between layers and the pinned scales (ruling PM5): the in-between keeps
   cross-fading two warped frames.
 
-### Left to the user's eye
+### Left to the reviewer's eye
 
 - At 4K the fireball is now soft: 320 × 200 artwork filtered to 12 output pixels a source pixel.
   It is coherent and has no grid, but it is not detailed. An upscaled frame set (replacement art)
@@ -988,7 +988,7 @@ the coverage with the frames.
   Classic: 28 frames of a 5 fps export byte-identical at 3840 × 2160 and 2160 × 3840.
 - Deliberately not changed: the stars above the band (canvas rows above the page) and past the
   page's columns are not in the frames and keep `base − a·stars`; the explosion still covers them.
-- Left to the user's eye: in the late frames most stars are lifted (by up to 7×) because the
+- Left to the reviewer's eye: in the late frames most stars are lifted (by up to 7×) because the
   original's star pixels stand out more against the lit dust than against the night sky. They read
   as faint sharp points at 4K; whether they should be fainter still is a taste call
   (`VISIBILITY_MAX` caps it).
@@ -1045,11 +1045,11 @@ the coverage with the frames.
   loses at most a one-pixel ring of dark blue-green.
 - The letters' mask: fringe pixels stay leaves (L = 1), as before.
 
-### Left to the user's eye
+### Left to the reviewer's eye
 
 - Whether the leaves look a touch thinner before the sky: the outermost ring of the original's
   leaf edge is gone until the sky arrives. Evidence:
-  `/home/ew/.cache/srr-scratch/round3/impl/mntscrl-rayscrl/A1-mnt-fringe-t105-before-after.png`
+  `A1-mnt-fringe-t105-before-after.png`
   (τ 105) and `A2-mnt-fringe-t150-before-after.png` (τ ≈ 150, sky mid-fade), 1:1 at 4K.
 
 ## RAYSCRL: "Sword has bicubic filtering still. That at least should be removed. Sword is also a good candidate for upscaling."
@@ -1099,13 +1099,13 @@ the coverage with the frames.
 - Classic: it reads the reference grid and never the strip texture. No classic golden moved.
 - The strip stays unlit and unfogged (RS7's other half).
 
-### Left to the user's eye
+### Left to the reviewer's eye
 
 - The near sword is now big crisp blocks (up to about 55 output pixels a texel near the camera at 4K, measured in the hilt crop),
   the pixel-art look RS7 had smoothed away. Its dissolving tip shows the art's scattered single
   texels as small crisp squares where before they were soft blobs.
 - Evidence (1:1, 4K, tick ≈ 1542):
-  `/home/ew/.cache/srr-scratch/round3/impl/mntscrl-rayscrl/B1-ray-sword-far-t1542-before-after.png`,
+  `B1-ray-sword-far-t1542-before-after.png`,
   `B2-ray-sword-hilt-t1542-before-after.png`, `B3-ray-sphere-reflection-t1542-before-after.png`.
 
 ## MNTSCRL: "Kind of odd at 9:16. Not sure what would be better. Recreate the whole scene in 3D like RAYSCRL if you feel ambitious."
@@ -1134,7 +1134,7 @@ ticks 350 and 1402.
 - Net effect: a sharp 4:3 band in the middle of two large out-of-focus mirror images; the eye reads
   the frame's edges as seams, not as the edges of a world.
 
-### Proposal (for the user to choose; nothing built)
+### Proposal (for the reviewer to choose; nothing built)
 
 **P1 — Grounded: the forest stands on the bottom of the screen, the night sky above.**
 - Frame at full width, 2160 × 1620, anchored to the bottom (y 2220–3840) instead of centred.
@@ -1167,9 +1167,9 @@ with no depth data; a 3D scene would be new artwork, not a remaster of this pict
 
 ### Evidence
 
-- `/home/ew/.cache/srr-scratch/round3/impl/mntscrl-rayscrl/C1-mnt-916-layout-t350-t1402.png`:
+- `C1-mnt-916-layout-t350-t1402.png`:
   whole 9:16 frames at τ ≈ 350 and 1402, downscaled, the 4:3 frame boxed in yellow.
-- `/home/ew/.cache/srr-scratch/round3/impl/mntscrl-rayscrl/C2-mnt-916-bottom-seam-t1402-1x1.png`:
+- `C2-mnt-916-bottom-seam-t1402-1x1.png`:
   1:1 at the frame's bottom edge: crisp leaves meeting their blurred mirror image, and a letter
   crossing the seam.
 
@@ -1233,6 +1233,20 @@ parallel on their own devices, move the phase.
 - Other binaries that compare two renders exactly could meet the same fault; none was seen to.
 - The lock removes the observed trigger (parallel devices in the process). It does not stop other
   processes; under two loops of other test binaries the locked test still passed 150 of 150.
-- Probe and evidence: `/home/ew/.cache/srr-scratch/round3/impl/glenz-flake/tools/flake_probe.rs`
+- Probe and evidence: `flake_probe.rs`
   (the in-process probe, not committed), `…/glenz-flake/fails/*.txt` (the failing runs' output),
   `…/glenz-flake/tools/diff.py` (the pixel diff), `…/glenz-flake/results.txt` (the loop counts).
+
+### Later: the same class of fault in DDSTARS (2026-11-29)
+
+- DDSTARS smooth blends overlapping comets into 4 samples, as GLENZ's coverage pass blends
+  overlapping faces. On Dozen, two renders from identical commands and data differed by 1/255 at
+  a few pixels: 13 of 100 at tick 5,169.999 with `Max` blending in a fixed order, 64 of 100 with
+  additive blending in a fixed order, 0 of 100 with 1 sample, 0 of 40 on lavapipe, 0 of 30 in each
+  other part. The comets used to be drawn in atomic append order, which made it far more frequent
+  (95 of 100 there); they are now drawn in star order (ddstars spec §4.8), which made the preload
+  test's two instants exact (0 of 600 renders, also under load).
+- GLENZ's lock stays: under load from other GPU test binaries the locked binary passed 66 of 66
+  runs. The export test binary's one SIGSEGV at process exit did not recur in 50 runs under load;
+  every thread that holds GPU objects (the export writer is scoped, the preload worker and the
+  audio pump are joined on drop) ends before `main` returns.

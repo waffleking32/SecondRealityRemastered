@@ -1,5 +1,5 @@
-//! The ambient stage (ruling JL-M2; review round 3, "the JPLOGO method"): what the smooth style
-//! shows where the original shows black around a picture that is painted to its own edge.
+//! The ambient stage: what the smooth style shows where the original shows black around a
+//! picture that is painted to its own edge (JPLOGO's was the first).
 //!
 //! The picture is drawn whole, its edge a hard edge one output pixel wide, and nothing of it is
 //! extended past that edge. The frame around it is the picture's own light: its colours very
@@ -64,27 +64,7 @@ pub fn build(width: usize, height: usize, linear: impl Fn(usize, usize) -> [f64;
         .collect();
     let total: f64 = kernel.iter().sum();
     let kernel: Vec<f64> = kernel.iter().map(|k| k / total).collect();
-    let blur = |src: &[[f64; 3]], horizontal: bool| -> Vec<[f64; 3]> {
-        let mut out = vec![[0.0; 3]; w * h];
-        for j in 0..h {
-            for i in 0..w {
-                let mut sum = [0.0; 3];
-                for (n, k) in kernel.iter().enumerate() {
-                    let d = n as isize - radius;
-                    let (x, y) = if horizontal {
-                        ((i as isize + d).clamp(0, w as isize - 1) as usize, j)
-                    } else {
-                        (i, (j as isize + d).clamp(0, h as isize - 1) as usize)
-                    };
-                    let c = src[y * w + x];
-                    (0..3).for_each(|ch| sum[ch] += k * c[ch]);
-                }
-                out[j * w + i] = sum;
-            }
-        }
-        out
-    };
-    let img = blur(&blur(&img, true), false);
+    let img = blur_separable(&img, w, h, &kernel, &kernel);
     let rgba = img
         .iter()
         .flat_map(|c| {
@@ -175,6 +155,39 @@ impl Stage {
     }
 }
 
+/// A separable blur of the `w × h` image `img` (row-major, `C` channels), clamp-to-edge: the
+/// kernel `kx` across, then `ky` down, each of odd length and centred on its middle tap.
+pub fn blur_separable<const C: usize>(
+    img: &[[f64; C]],
+    w: usize,
+    h: usize,
+    kx: &[f64],
+    ky: &[f64],
+) -> Vec<[f64; C]> {
+    let pass = |src: &[[f64; C]], kernel: &[f64], horizontal: bool| -> Vec<[f64; C]> {
+        let radius = (kernel.len() / 2) as isize;
+        let mut out = vec![[0.0; C]; w * h];
+        for j in 0..h {
+            for i in 0..w {
+                let mut sum = [0.0; C];
+                for (n, k) in kernel.iter().enumerate() {
+                    let d = n as isize - radius;
+                    let (x, y) = if horizontal {
+                        ((i as isize + d).clamp(0, w as isize - 1) as usize, j)
+                    } else {
+                        (i, (j as isize + d).clamp(0, h as isize - 1) as usize)
+                    };
+                    let c = src[y * w + x];
+                    (0..C).for_each(|ch| sum[ch] += k * c[ch]);
+                }
+                out[j * w + i] = sum;
+            }
+        }
+        out
+    };
+    pass(&pass(img, kx, true), ky, false)
+}
+
 /// The stage's sampler: linear, clamp-to-edge.
 pub fn sampler(gpu: &Gpu, label: &str) -> wgpu::Sampler {
     gpu.device.create_sampler(&wgpu::SamplerDescriptor {
@@ -222,6 +235,21 @@ mod tests {
                 .chunks(4)
                 .all(|p| p[0] == p[1] && p[1] == p[2] && p[3] == 255)
         );
+    }
+
+    /// `picture_stage` in `picture.wgsl` tones with the same constants as [`Stage::display`].
+    #[test]
+    fn the_wgsl_uses_the_same_constants() {
+        for line in [
+            format!("const PICTURE_STAGE_GAIN: f32 = {GAIN:?};"),
+            format!("const PICTURE_STAGE_SATURATION: f32 = {SATURATION:?};"),
+            format!(
+                "const PICTURE_STAGE_STEP: f32 = {:?};",
+                f64::from(1u32 << LEVEL)
+            ),
+        ] {
+            assert!(crate::WGSL.contains(&line), "{line}");
+        }
     }
 
     #[test]

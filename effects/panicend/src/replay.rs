@@ -20,7 +20,7 @@ use techno::troll::{HEIGHT, Picture, WIDTH};
 pub const COLLAPSE_A: [i32; 11] = [32, 26, 21, 17, 14, 11, 9, 7, 5, 4, 3];
 /// The part's last drawing tick: the pulse's last value. Tick 121 is
 /// `sleep(1)`, and the shell holds this frame.
-pub const LAST_TICK: usize = 120;
+pub const LAST_DRAWN_TICK: usize = 120;
 
 /// One memory row: 160 plane bytes, four pixels each.
 const PLANE_ROW: usize = 160;
@@ -194,8 +194,8 @@ impl Replay {
             t
         };
 
-        let mut frames = Vec::with_capacity(LAST_TICK + 1);
-        for tick in 0..=LAST_TICK {
+        let mut frames = Vec::with_capacity(LAST_DRAWN_TICK + 1);
+        for tick in 0..=LAST_DRAWN_TICK {
             let view = match tick {
                 0 => View::Start100,
                 1 => View::Full,
@@ -248,15 +248,15 @@ impl Replay {
 
     /// The frame of `tick`, clamped to 0..=120.
     pub fn frame(&self, tick: i64) -> &Frame {
-        &self.frames[tick.clamp(0, LAST_TICK as i64) as usize]
+        &self.frames[tick.clamp(0, LAST_DRAWN_TICK as i64) as usize]
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::timeline::PAINTED;
     use sha2::{Digest, Sha256};
+    use techno::troll::PAINTED;
     use techno::troll::decode;
 
     fn hex(bytes: &[u8]) -> String {

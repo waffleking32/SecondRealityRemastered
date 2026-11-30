@@ -1,15 +1,15 @@
-//! Smooth's canvas (spec §4.2, §4.5, ruling A4): the panorama widened by
-//! [`EXTEND`] rows of star-field sky above and, below, the painted ice rows to
-//! continue the ground from (ruling AK-M2): `landscape_smooth` samples them in
-//! perspective toward the viewer.
+//! Smooth's canvas (spec §4.2, §4.5): the panorama widened by [`EXTEND`] rows
+//! of star-field sky above and, below, the painted ice rows to continue the
+//! ground from: `landscape_smooth` samples them in perspective toward the
+//! viewer, so taller windows show more sky and ground instead of bars.
 //!
 //! This canvas is the source for both parts: U2A samples it too, at its pan
 //! of 320, instead of building its own. It spans the whole panorama: its star
 //! statistics are the panorama's sky ([`STAR_COUNTS`]), and the star field is
 //! in panorama columns, so it pans with the band.
 //!
-//! The CPU keeps only what the GPU composes it from: the 1× star indices and
-//! the ground rows' gains ([`Canvas`]). `LandscapeGpu` decodes the band
+//! The CPU keeps only what the GPU composes it from: the 1× star indices, the
+//! ground rows' gains and the stars ([`Canvas`]). `LandscapeGpu` decodes the band
 //! through `srr-picture` and draws the canvas in one pass, `canvas.wgsl`'s
 //! `fs_canvas`; `srr-picture`'s mip pass builds its chain. The canvas is 1×
 //! (640 × 950: every texel an original, star-field or gained ground pixel)
@@ -72,23 +72,6 @@ pub fn ground_source_row(g: usize) -> usize {
     }
 }
 
-/// [`ground_source_row`] on a canvas `scale` times the panorama: the band
-/// row, in the scaled band's rows, that scaled ground row `g` holds. At 1 it
-/// is [`ground_source_row`]; at 2 (replacement art) rows 299 (= 2·150 − 1)
-/// down to 244 (= 2·[`GROUND_TOP`]), then back up, mirror-repeating.
-/// `fs_canvas`'s `landscape_ground_row` is the same function.
-pub fn ground_source_row_at(g: usize, scale: u32) -> usize {
-    let s = scale as usize;
-    let (last, top) = (s * BAND_ROWS - 1, s * GROUND_TOP);
-    let period = last + 1 - top;
-    let t = g % (2 * period);
-    if t < period {
-        last - t
-    } else {
-        top + (t - period)
-    }
-}
-
 /// Each band row's mean linear colour over [`GROUND_LEVEL_COLUMNS`].
 fn row_levels(p: &Panorama, lin: &[[f32; 4]; PALETTE_ENTRIES]) -> Vec<[f32; 3]> {
     let n = GROUND_LEVEL_COLUMNS.len() as f32;
@@ -113,7 +96,7 @@ fn row_levels(p: &Panorama, lin: &[[f32; 4]; PALETTE_ENTRIES]) -> Vec<[f32; 3]> 
 /// brightening again where the rows turn. `gains[0]` is 1: ground row 0 is
 /// band row 149.
 pub fn ground_gains(p: &Panorama) -> Vec<[f32; 3]> {
-    let levels = row_levels(p, &linear_palette(p));
+    let levels = row_levels(p, &srgb::linear_palette(&p.palette, |_| 1.0));
     let edge = levels[BAND_ROWS - 1];
     (0..EXTEND)
         .map(|g| {
@@ -129,9 +112,9 @@ pub fn ground_gains(p: &Panorama) -> Vec<[f32; 3]> {
         .collect()
 }
 
-/// Smooth's canvas, as the CPU keeps it (ruling A4): the 1× star indices of
-/// the sky, the ground rows' gains, and the stars found in the sky and the
-/// band (review round 3). `LandscapeGpu` composes the canvas from the sky and
+/// Smooth's canvas, as the CPU keeps it: the 1× star indices of the sky, the
+/// ground rows' gains, and the stars found in the sky and the band.
+/// `LandscapeGpu` composes the canvas from the sky and
 /// the band without their stars and draws the stars on their own.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Canvas {
@@ -144,16 +127,9 @@ pub struct Canvas {
     pub smooth: Sky,
 }
 
-/// The palette's 64 entries in linear light: v/63, sRGB-decoded; alpha 1.
-pub fn linear_palette(p: &Panorama) -> [[f32; 4]; PALETTE_ENTRIES] {
-    std::array::from_fn(|e| {
-        let [r, g, b] = p.palette[e].map(|v| srgb::decode(f32::from(v) / 63.0));
-        [r, g, b, 1.0]
-    })
-}
-
 /// [`STAR_COUNTS`] recomputed from the panorama, with the cells counted.
-pub fn sky_histogram(p: &Panorama) -> ([(u8, u32); 11], u32) {
+#[cfg(test)]
+fn sky_histogram(p: &Panorama) -> ([(u8, u32); 11], u32) {
     let is_sky = |i: u8| i == SKY || (1..=11).contains(&i);
     let mut counts: [(u8, u32); 11] = std::array::from_fn(|k| (k as u8 + 1, 0));
     let mut cells = 0;
@@ -198,20 +174,14 @@ pub fn sky_index(col: usize, row: usize) -> u8 {
 }
 
 /// The canvas's CPU half: the star-field sky above the band (1×), the
-/// ground's per-row gains, and the stars, found through `p`'s palette.
+/// ground's per-row gains, and the stars, found through `p`'s palette. A
+/// re-graded panorama (PAM's) keeps the pixels, so it takes this canvas with
+/// its own [`ground_gains`] and the same stars.
 pub fn build(p: &Panorama) -> Canvas {
-    build_graded(p, p)
-}
-
-/// [`build`] for a re-graded panorama `p` (PAM's): the gains are `p`'s, the
-/// stars are found through `detect`'s palette (HOI's), whose pixels are the
-/// same, so both landscapes have the same stars.
-pub fn build_graded(p: &Panorama, detect: &Panorama) -> Canvas {
-    assert!(p.pixels == detect.pixels, "a re-grade keeps the pixels");
     let sky: Vec<u8> = (0..EXTEND)
         .flat_map(|row| (0..WIDTH).map(move |x| sky_index(x, row)))
         .collect();
-    let smooth = stars::find(&sky, detect);
+    let smooth = stars::find(&sky, p);
     Canvas {
         sky,
         gains: ground_gains(p),
@@ -250,8 +220,9 @@ mod tests {
         assert_eq!(c.sky[5 * WIDTH + 50], sky_index(50, 5));
     }
 
+    /// Rows 149 down to 122, then back up, mirror-repeating.
     #[test]
-    fn the_scaled_ground_row_is_the_1x_row() {
+    fn the_ground_mirrors_the_ice_rows() {
         assert_eq!(
             (0..60).map(ground_source_row).collect::<Vec<_>>(),
             (122..150)
@@ -260,36 +231,5 @@ mod tests {
                 .chain((146..150).rev())
                 .collect::<Vec<_>>()
         );
-        // At scale 1 it is the 1× function.
-        for g in 0..EXTEND {
-            assert_eq!(ground_source_row_at(g, 1), ground_source_row(g), "{g}");
-        }
-        // At the art's scale each 2× row halves to the 1× row.
-        assert_eq!(ART_SCALE, 2);
-        for g in 0..EXTEND {
-            assert_eq!(
-                ground_source_row_at(2 * g, 2) / 2,
-                ground_source_row(g),
-                "{g}"
-            );
-        }
-        // Mirror-periodic: 299 down to 244 and back, period 112.
-        assert_eq!(ground_source_row_at(0, 2), 299);
-        assert_eq!(ground_source_row_at(55, 2), 244);
-        assert_eq!(ground_source_row_at(56, 2), 244);
-        assert_eq!(ground_source_row_at(111, 2), 299);
-        assert_eq!(ground_source_row_at(112, 2), 299);
-        for g2 in 0..2 * EXTEND {
-            assert_eq!(
-                ground_source_row_at(g2, 2),
-                ground_source_row_at(g2 + 112, 2)
-            );
-            if g2 < 56 {
-                assert_eq!(
-                    ground_source_row_at(55 - g2, 2),
-                    ground_source_row_at(56 + g2, 2)
-                );
-            }
-        }
     }
 }

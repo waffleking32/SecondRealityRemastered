@@ -106,20 +106,7 @@ pub fn palette(data: &Data, tick: i64) -> [[u8; 3]; 256] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sha2::{Digest, Sha256};
-    use std::sync::OnceLock;
-
-    fn data() -> &'static Data {
-        static DATA: OnceLock<Data> = OnceLock::new();
-        DATA.get_or_init(|| Data::new().unwrap())
-    }
-
-    fn hex(bytes: &[u8]) -> String {
-        Sha256::digest(bytes)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect()
-    }
+    use crate::testing::{data, hex};
 
     /// SHA-256 of the port's `--part rayscrl` `.idx` dumps (spec §4.2),
     /// re-measured from a fresh dump of frames 0..=2060 on 2026-11-02.

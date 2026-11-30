@@ -1,11 +1,14 @@
-//! PAM smooth's stars under the explosion (review round 3, after review):
-//! where the explosion's mask covers a star, the star is still drawn as a
+//! PAM smooth's stars under the explosion: where the explosion's mask covers
+//! a star, the star is still drawn as a
 //! sharp point at its place in the sky, as bright as the frame leaves it,
 //! not as the frames' star texel filtered and scaled into a soft blob.
 
 use landscape::Panorama;
 use pam::anim;
-use pam::pass::{PamPass, Params, VISIBILITY_MAX, frame_texels, star_visibility, starless_page};
+use pam::pass::{
+    PamPass, Params, VISIBILITY_MAX, frame_texels, page_index, smooth_frame_texels,
+    star_visibility, starless_page,
+};
 use srr_core::{Framing, Style};
 use srr_gpu::{SAMPLES, render_to_rgba_samples, require_adapter, srgb};
 
@@ -25,22 +28,19 @@ fn luminance(rgba: &[u8]) -> Vec<f32> {
 /// contrast, shows a sharp point: the brightest of the five samples at its
 /// centre stands above the mean of four samples 4 pixels out by more than
 /// 0.004 in linear luminance (8 of 10 stars at least; the median above
-/// 0.008). Before this, the drawn star was taken out under the mask and the
-/// frames' star texel came back as a blob over a texel wide: the same measure
-/// gave a median of 0.0003.
+/// 0.008). A star left in the frames, filtered and scaled into a blob over a
+/// texel wide, measures about 0.0003.
 #[test]
 fn stars_under_the_explosion_stay_sharp_points() {
     let Some(gpu) = require_adapter() else { return };
     let mut pass = PamPass::new(&gpu).unwrap();
     let canvas = landscape::canvas::build(&Panorama::decode().unwrap());
     let masks = frame_texels();
-    let vis = star_visibility(&canvas, &starless_page(&canvas));
+    let starless = starless_page(&canvas);
+    let vis = star_visibility(&canvas, &starless, &smooth_frame_texels(&canvas, &starless));
     let at_least = (0.9 / VISIBILITY_MAX * 255.0) as u8;
     let (w, h) = (2560u32, 1440u32);
-    let xform = landscape::band_transform(&Framing {
-        width: w,
-        height: h,
-    });
+    let xform = landscape::band_transform(&Framing::new(w, h));
     let on = landscape::stars::on_screen(&canvas.smooth.stars, xform, w, h, 320.0);
     let mut sharp = Vec::new();
     for tick in [266.5, 276.0, 287.3] {
@@ -57,15 +57,8 @@ fn stars_under_the_explosion_stay_sharp_points() {
                 continue;
             }
             let star = &canvas.smooth.stars[id as usize];
-            let page: Option<Vec<usize>> = star
-                .texels
-                .iter()
-                .map(|&(x, y)| {
-                    let (x, y) = (usize::from(x), usize::from(y));
-                    (y >= landscape::canvas::EXTEND && x >= 320)
-                        .then(|| (y - landscape::canvas::EXTEND + 25) * 320 + x - 320)
-                })
-                .collect();
+            let page: Option<Vec<usize>> =
+                star.texels.iter().map(|&(x, y)| page_index(x, y)).collect();
             let Some(page) = page else { continue };
             let shown = frames.iter().all(|&k| {
                 page.iter()

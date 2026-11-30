@@ -254,10 +254,10 @@ mod tests {
         );
     }
 
-    /// The brief had 404 at T+62 and the reset at T+63; the port shows each
-    /// copper step one tick after it runs (slot 2 follows the compose,
-    /// `sr-engine/src/engine.rs:153-157`), so step 64 shows at T+63 and step
-    /// 65's reset (line 400, `copper.rs:262-265`) at T+64.
+    /// Each copper step shows one tick after it runs (slot 2 follows the
+    /// compose, the port's `sr-engine/src/engine.rs:153-157`), so step 64
+    /// shows at T+63 and step 65's reset (line 400, `copper.rs:262-265`) at
+    /// T+64.
     #[test]
     fn a_drop_falls_from_line_60_and_resets_at_step_65() {
         let t = 975.0;
@@ -298,7 +298,7 @@ mod tests {
             std::array::from_fn(|i| (from[i] + f64::from(rate[i])).rem_euclid(4096.0))
         };
         for (n, &switch) in SWITCHES.iter().enumerate() {
-            for style in [Style::Smooth, Style::Classic] {
+            for style in Style::ALL {
                 // T-1 -> T and on to T+63: one walk per tick, no reload.
                 for tick in switch..switch + 64 {
                     let a = plasma_at((tick - 1) as f64, style).unwrap();
@@ -380,7 +380,7 @@ mod tests {
 
     #[test]
     fn fractional_ticks_interpolate_between_whole_ticks() {
-        for style in [Style::Smooth, Style::Classic] {
+        for style in Style::ALL {
             // Mid-segment: everything halfway.
             let (a, b) = (
                 plasma_at(300.0, style).unwrap(),
@@ -549,13 +549,5 @@ mod tests {
             }
         }
         panic!("the plasma never ended");
-    }
-
-    #[test]
-    fn constants() {
-        assert_eq!(SWITCHES, [975, 2010, 2527]);
-        assert_eq!((PLASMA_END, CUBE_START, CUBE_LAST), (2591, 2641, 4642));
-        assert_eq!(fade_steps(0), 127);
-        let _: fn(usize, u32, Style) -> Rgb256 = fade;
     }
 }

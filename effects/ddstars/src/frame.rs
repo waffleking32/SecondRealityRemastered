@@ -145,15 +145,9 @@ pub fn classic_screen(lives: &Lives, t: i64) -> Vec<u8> {
 mod tests {
     use super::*;
     use crate::grid::tiles;
-    use crate::stars::LAST_PASS;
+    use crate::stars::tests::lives;
     use sha2::{Digest, Sha256};
     use srr_core::Framing;
-    use std::sync::OnceLock;
-
-    fn lives() -> &'static Lives {
-        static LIVES: OnceLock<Lives> = OnceLock::new();
-        LIVES.get_or_init(|| Lives::replay(LAST_PASS))
-    }
 
     #[test]
     fn members_at_the_end() {
@@ -297,10 +291,7 @@ mod tests {
     #[test]
     fn extended_grids_keep_the_original_region() {
         for (w, h) in [(320, 180), (180, 320)] {
-            let frame = Framing {
-                width: w,
-                height: h,
-            };
+            let frame = Framing::new(w, h);
             let grid = Grid::for_framing(&frame);
             for t in [600, 2900] {
                 let cells = classic(lives(), t, &grid, tiles(&frame));
@@ -333,10 +324,7 @@ mod tests {
 
     #[test]
     fn tiling_fills_the_recomposed_area() {
-        let frame = Framing {
-            width: 180,
-            height: 320,
-        };
+        let frame = Framing::new(180, 320);
         let grid = Grid::for_framing(&frame);
         let cells = classic(lives(), 2900, &grid, tiles(&frame));
         let share = |q0: i32, q1: i32| {
@@ -355,10 +343,7 @@ mod tests {
 
     #[test]
     fn frame_zero_is_black_everywhere() {
-        let frame = Framing {
-            width: 320,
-            height: 180,
-        };
+        let frame = Framing::new(320, 180);
         let grid = Grid::for_framing(&frame);
         assert!(
             classic(lives(), 0, &grid, tiles(&frame))

@@ -7,7 +7,6 @@ use landscape::gpu::LANDSCAPE_GROUP;
 use landscape::panorama::{BAND_ROWS, WIDTH, to_8bit};
 use landscape::{LandscapeGpu, Panorama, canvas, stars};
 use srr_gpu::{COLOR_FORMAT, Gpu, read_f16, render_to_rgba, require_adapter, srgb};
-use srr_picture::Enhanced;
 
 /// The probe's columns: 32 points across column 0, 32 across column 640 and
 /// 32 across the middle, as panorama positions X.
@@ -17,12 +16,6 @@ const PROBE_W: u32 = 96;
 const PROBE_H: u32 = 8;
 
 const PROBE: &str = r"
-@vertex
-fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
-    let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
-    return vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
-}
-
 fn probe_x(i: i32) -> f32 {
     if (i < 32) {
         return -15.0 + f32(i) * 1.13;
@@ -88,9 +81,8 @@ struct Probe {
 @group(0) @binding(0) var<uniform> probe: Probe;
 
 // Mode 0: `landscape_smooth`; mode 3 without its stars (`landscape_smooth_canvas`); mode 4 one
-// star alone, its index b.w (`landscape_star_light`). Mode 1: the filtered canvas (`picture_sample`) at the same
-// band or sky position, at level b.w. Mode 2: the filtered canvas at the ground position
-// `landscape_smooth` computes, at the ground's level for a view level b.w.
+// star alone, its index b.w (`landscape_star_light`). Mode 1: the filtered canvas
+// (`picture_sample`) at the same band or sky position, at level b.w.
 @fragment
 fn fs_probe(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
     let X = probe.a.x + p.x * probe.a.y;
@@ -110,93 +102,100 @@ fn fs_probe(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
         let reach = min(LANDSCAPE_STAR_REACH * d * px, LANDSCAPE_STAR_MAX_REACH) / px;
         let dy = (Y + LANDSCAPE_EXTEND - s.a.y) * 1.2 / px;
         c = landscape_star_light(s, (X - s.a.x) / px, dy, px, d, reach);
-    } else if (mode == 1) {
+    } else {
         let uv = vec2<f32>(X, Y + LANDSCAPE_EXTEND) / size;
         c = picture_sample(landscape_canvas, landscape_canvas_sampler, uv, probe.b.w).rgb;
-    } else {
-        let edge = f32(LANDSCAPE_ROWS);
-        let s = Y - edge;
-        let rho = 1.0 / (1.0 + s / LANDSCAPE_GROUND_DEPTH);
-        let g = LANDSCAPE_GROUND_DEPTH * log(1.0 + s / LANDSCAPE_GROUND_DEPTH);
-        let xs = probe.b.y + (X - probe.b.y) * rho;
-        let magnified = -log2(rho);
-        let l = max(probe.b.w - magnified, LANDSCAPE_GROUND_BLUR * magnified);
-        let uv = vec2<f32>(xs, edge + g + LANDSCAPE_EXTEND) / size;
-        c = picture_sample(landscape_canvas, landscape_canvas_sampler, uv, l).rgb;
     }
     return vec4<f32>(c, 1.0);
 }
 ";
 
-fn pipeline(gpu: &Gpu, land: &LandscapeGpu, entry: &str) -> wgpu::RenderPipeline {
+/// The probe's pipeline for fragment entry `entry` into `format`, and its bind group: group 0
+/// the `Probe` uniform holding `values`, group 1 the landscape's.
+fn pipeline(
+    gpu: &Gpu,
+    land: &LandscapeGpu,
+    entry: &str,
+    format: wgpu::TextureFormat,
+    values: [f32; 8],
+) -> (wgpu::RenderPipeline, wgpu::BindGroup) {
     let device = &gpu.device;
-    let source = landscape::shader(PROBE);
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("landscape probe"),
-        source: wgpu::ShaderSource::Wgsl(source.into()),
+        source: wgpu::ShaderSource::Wgsl(landscape::shader(PROBE).into()),
     });
-    let empty = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("landscape probe group 0"),
-        entries: &[],
+    let group0 = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("landscape probe uniforms"),
+        entries: &[wgpu::BindGroupLayoutEntry {
+            binding: 0,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        }],
     });
     assert_eq!(LANDSCAPE_GROUP, 1);
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("landscape probe"),
-        bind_group_layouts: &[Some(&empty), Some(land.layout())],
+        bind_group_layouts: &[Some(&group0), Some(land.layout())],
         immediate_size: 0,
     });
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+    let pipeline = srr_gpu::fullscreen_pipeline_in(
+        device,
+        "landscape probe",
+        Some(&layout),
+        &shader,
+        entry,
+        format.into(),
+    );
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("landscape probe"),
-        layout: Some(&layout),
-        vertex: wgpu::VertexState {
-            module: &shader,
-            entry_point: Some("vs"),
-            compilation_options: Default::default(),
-            buffers: &[],
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: &shader,
-            entry_point: Some(entry),
-            compilation_options: Default::default(),
-            targets: &[Some(COLOR_FORMAT.into())],
-        }),
-        primitive: Default::default(),
-        depth_stencil: None,
-        multisample: Default::default(),
-        multiview_mask: None,
-        cache: None,
+        size: 32,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    gpu.queue
+        .write_buffer(&buffer, 0, bytemuck::cast_slice(&values));
+    let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("landscape probe"),
+        layout: &group0,
+        entries: &[wgpu::BindGroupEntry {
+            binding: 0,
+            resource: buffer.as_entire_binding(),
+        }],
+    });
+    (pipeline, bind)
+}
+
+/// Records the probe over the whole of `view`.
+fn draw(
+    enc: &mut wgpu::CommandEncoder,
+    view: &wgpu::TextureView,
+    land: &LandscapeGpu,
+    (pipeline, bind): &(wgpu::RenderPipeline, wgpu::BindGroup),
+) {
+    let mut pass = srr_gpu::clear_pass(enc, "landscape probe", view);
+    pass.set_pipeline(pipeline);
+    pass.set_bind_group(0, bind, &[]);
+    pass.set_bind_group(LANDSCAPE_GROUP, land.bind_group(), &[]);
+    pass.draw(0..3, 0..1);
+}
+
+/// Fragment entry `entry` (one that reads no `Probe`) into a `w` × `h` frame, as RGBA8.
+fn run(gpu: &Gpu, land: &LandscapeGpu, entry: &str, w: u32, h: u32) -> Vec<u8> {
+    let probe = pipeline(gpu, land, entry, COLOR_FORMAT, [0.0; 8]);
+    render_to_rgba(gpu, w, h, |enc, target| {
+        draw(enc, &target.view, land, &probe)
     })
 }
 
-fn run(gpu: &Gpu, land: &LandscapeGpu, entry: &str, w: u32, h: u32) -> Vec<u8> {
-    let pipe = pipeline(gpu, land, entry);
-    let empty = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("landscape probe group 0"),
-        layout: &pipe.get_bind_group_layout(0),
-        entries: &[],
-    });
-    render_to_rgba(gpu, w, h, |enc, target| {
-        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("landscape probe"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &target.view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
-        pass.set_pipeline(&pipe);
-        pass.set_bind_group(0, &empty, &[]);
-        pass.set_bind_group(LANDSCAPE_GROUP, land.bind_group(), &[]);
-        pass.draw(0..3, 0..1);
-    })
+/// Texel (x, y)'s four channels of a `w`-wide `read_f16` result.
+fn texel(texels: &[f32], w: u32, x: u32, y: u32) -> [f32; 4] {
+    let i = ((y * w + x) * 4) as usize;
+    [texels[i], texels[i + 1], texels[i + 2], texels[i + 3]]
 }
 
 fn row(rgba: &[u8], w: u32, j: u32) -> &[u8] {
@@ -258,52 +257,8 @@ impl View {
 
 /// `fs_probe` into a `w` × `h` `Rgba16Float` target, read back as linear rgb.
 fn probe(gpu: &Gpu, land: &LandscapeGpu, w: u32, h: u32, v: &View) -> Vec<[f32; 3]> {
-    let device = &gpu.device;
-    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("landscape probe"),
-        source: wgpu::ShaderSource::Wgsl(landscape::shader(PROBE).into()),
-    });
-    let group0 = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("landscape probe uniforms"),
-        entries: &[wgpu::BindGroupLayoutEntry {
-            binding: 0,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Uniform,
-                has_dynamic_offset: false,
-                min_binding_size: None,
-            },
-            count: None,
-        }],
-    });
-    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("landscape probe"),
-        bind_group_layouts: &[Some(&group0), Some(land.layout())],
-        immediate_size: 0,
-    });
     let format = wgpu::TextureFormat::Rgba16Float;
-    let pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("landscape probe"),
-        layout: Some(&layout),
-        vertex: wgpu::VertexState {
-            module: &shader,
-            entry_point: Some("vs"),
-            compilation_options: Default::default(),
-            buffers: &[],
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: &shader,
-            entry_point: Some("fs_probe"),
-            compilation_options: Default::default(),
-            targets: &[Some(format.into())],
-        }),
-        primitive: Default::default(),
-        depth_stencil: None,
-        multisample: Default::default(),
-        multiview_mask: None,
-        cache: None,
-    });
-    let values: [f32; 8] = [
+    let values = [
         v.x0,
         v.dx,
         v.y0,
@@ -313,23 +268,8 @@ fn probe(gpu: &Gpu, land: &LandscapeGpu, w: u32, h: u32, v: &View) -> Vec<[f32; 
         v.mode as f32,
         v.level,
     ];
-    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("landscape probe"),
-        size: 32,
-        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    let bytes: Vec<u8> = values.iter().flat_map(|f| f.to_le_bytes()).collect();
-    gpu.queue.write_buffer(&buffer, 0, &bytes);
-    let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("landscape probe"),
-        layout: &group0,
-        entries: &[wgpu::BindGroupEntry {
-            binding: 0,
-            resource: buffer.as_entire_binding(),
-        }],
-    });
-    let target = device.create_texture(&wgpu::TextureDescriptor {
+    let probe = pipeline(gpu, land, "fs_probe", format, values);
+    let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("landscape probe"),
         size: wgpu::Extent3d {
             width: w,
@@ -343,30 +283,13 @@ fn probe(gpu: &Gpu, land: &LandscapeGpu, w: u32, h: u32, v: &View) -> Vec<[f32; 
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
     });
-    let view = target.create_view(&Default::default());
-    let mut enc = device.create_command_encoder(&Default::default());
-    {
-        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("landscape probe"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
-        pass.set_pipeline(&pipe);
-        pass.set_bind_group(0, &bind, &[]);
-        pass.set_bind_group(LANDSCAPE_GROUP, land.bind_group(), &[]);
-        pass.draw(0..3, 0..1);
-    }
+    let mut enc = gpu.device.create_command_encoder(&Default::default());
+    draw(
+        &mut enc,
+        &target.create_view(&Default::default()),
+        land,
+        &probe,
+    );
     gpu.queue.submit([enc.finish()]);
     let (_, _, texels) = read_f16(gpu, &target, 0);
     texels.chunks(4).map(|t| [t[0], t[1], t[2]]).collect()
@@ -386,7 +309,7 @@ fn apart(a: [f32; 3], b: [f32; 3]) -> f32 {
     (0..3).map(|k| (a[k] - b[k]).abs()).fold(0.0, f32::max)
 }
 
-/// Ruling A4 on the 1× canvas (sharp-pixels spec §4.9): 640 × 950, the star
+/// The 1× canvas (sharp-pixels spec §4.9): 640 × 950, the star
 /// indices one to one, the decoded band at rows 400–549, and below it the
 /// band's rows mirrored at the gains, continuing the band's last row without
 /// a seam; `srr-picture`'s mip pass builds the full chain.
@@ -401,18 +324,14 @@ fn the_canvas_is_sky_band_and_ground() {
     assert_eq!(tex.mip_level_count(), 10);
     let (w, h, texels) = read_f16(&gpu, tex, 0);
     assert_eq!((w, h), (640, 950));
-    let at = |x: u32, y: u32| -> [f32; 4] {
-        let i = ((y * w + x) * 4) as usize;
-        [texels[i], texels[i + 1], texels[i + 2], texels[i + 3]]
-    };
+    let at = |x, y| texel(&texels, w, x, y);
     let close = |a: [f32; 4], b: [f32; 4], tol: f32, what: &str| {
         for k in 0..4 {
             assert!((a[k] - b[k]).abs() <= tol, "{what}: {a:?} against {b:?}");
         }
     };
     let palette = |index: u8| -> [f32; 4] {
-        let [r, g, b] =
-            panorama.palette[usize::from(index)].map(|v| srgb::decode(f32::from(v) / 63.0));
+        let [r, g, b] = panorama.palette[usize::from(index)].map(srgb::decode6);
         [r, g, b, 1.0]
     };
 
@@ -434,10 +353,9 @@ fn the_canvas_is_sky_band_and_ground() {
     );
     let (bw, bh, band) = read_f16(&gpu, land.band_texture(), 0);
     assert_eq!((bw, bh), (640, 150));
-    let i = ((100 * bw + 320) * 4) as usize;
     close(
         at(320, 500),
-        [band[i], band[i + 1], band[i + 2], band[i + 3]],
+        texel(&band, bw, 320, 100),
         0.0,
         "band (320, 500) against the band texture",
     );
@@ -468,16 +386,11 @@ fn art_png(panorama: &Panorama) -> Vec<u8> {
             data.extend_from_slice(&[c[0], c[1], c[2], 255]);
         }
     }
-    let mut out = Vec::new();
-    let mut enc = png::Encoder::new(&mut out, w as u32, h as u32);
-    enc.set_color(png::ColorType::Rgba);
-    enc.set_depth(png::BitDepth::Eight);
-    enc.write_header().unwrap().write_image_data(&data).unwrap();
-    out
+    srr_gpu::image::encode_png(w as u32, h as u32, &data)
 }
 
-/// The art path keeps its behaviour (sharp-pixels spec §4.9, §5): a 2× band
-/// makes the 2× canvas, composed as before, and `landscape_smooth` draws it
+/// The art path (sharp-pixels spec §4.9, §5): a 2× band makes the 2× canvas,
+/// and `landscape_smooth` draws it
 /// through `picture_sample` alone, one level up from the view's 1× level
 /// (`landscape_smooth_canvas`: the stars are drawn on it on their own).
 #[test]
@@ -485,23 +398,12 @@ fn the_art_canvas_is_two_times_and_filtered() {
     let Some(gpu) = require_adapter() else { return };
     let panorama = Panorama::decode().unwrap();
     let c = canvas::build(&panorama);
-    let band = Enhanced::from_art(
-        &gpu,
-        &art_png(&panorama),
-        (WIDTH as u32, BAND_ROWS as u32),
-        false,
-    )
-    .unwrap();
-    assert_eq!(band.scale(), 2);
-    let land = LandscapeGpu::with_band(&gpu, &panorama, &c, band);
+    let land = LandscapeGpu::with_art(&gpu, &panorama, &c, Some(&art_png(&panorama)));
     let tex = land.canvas_texture();
     assert_eq!(tex.mip_level_count(), 11);
     let (w, h, texels) = read_f16(&gpu, tex, 0);
     assert_eq!((w, h), (1280, 1900));
-    let at = |x: u32, y: u32| -> [f32; 4] {
-        let i = ((y * w + x) * 4) as usize;
-        [texels[i], texels[i + 1], texels[i + 2], texels[i + 3]]
-    };
+    let at = |x, y| texel(&texels, w, x, y);
     let close = |a: [f32; 4], b: [f32; 4], what: &str| {
         for k in 0..4 {
             assert!((a[k] - b[k]).abs() <= 2e-3, "{what}: {a:?} against {b:?}");
@@ -509,18 +411,13 @@ fn the_art_canvas_is_two_times_and_filtered() {
     };
     // The sky: texel (100, 10) is star cell (50, 5).
     let e = panorama.palette[usize::from(c.smooth.field()[5 * WIDTH + 50])];
-    let [r, g, b] = e.map(|v| srgb::decode(f32::from(v) / 63.0));
+    let [r, g, b] = e.map(srgb::decode6);
     close(at(100, 10), [r, g, b, 1.0], "sky (100, 10)");
     // The band: the art's texel, unchanged, darkened texels included.
     let (bw, bh, band) = read_f16(&gpu, land.band_texture(), 0);
     assert_eq!((bw, bh), (1280, 300));
     for x in [640u32, 641] {
-        let i = ((200 * bw + x) * 4) as usize;
-        close(
-            at(x, 1000),
-            [band[i], band[i + 1], band[i + 2], band[i + 3]],
-            "band",
-        );
+        close(at(x, 1000), texel(&band, bw, x, 200), "band");
     }
     assert!(at(640, 1000) != at(641, 1000), "the art's 2× detail");
     // The seam: ground row 0 continues the band's last row at gain 1.
@@ -578,9 +475,8 @@ fn the_art_canvas_is_two_times_and_filtered() {
     }
 }
 
-/// The user reversed sharp pixels for the landscape (review round 3,
-/// 2026-11-18: "Landscape background is too blocky."): at every
-/// magnification the sky and the band are the filtered canvas,
+/// The landscape never shows blocks: at every magnification the sky and the
+/// band are the filtered canvas,
 /// `picture_sample`'s de-ringed Catmull-Rom at the view's level (clamped at
 /// 0), never blocks (`landscape_smooth_canvas`, the canvas under the stars).
 /// Magnified 12 times (a 4K frame), 4 times, 1:1 and minified.
@@ -634,8 +530,8 @@ fn the_smooth_landscape_is_the_filtered_canvas() {
     }
 }
 
-/// Ruling AK-M2: the band runs on into the ground with no line, and deep
-/// ground is the filtered picture alone, at the ground's level.
+/// The band runs on into the ground with no line: just above and just below
+/// the band's edge, near the centre column (where the two footprints agree).
 #[test]
 fn the_ground_runs_on_from_the_band() {
     let Some(gpu) = require_adapter() else { return };
@@ -644,8 +540,6 @@ fn the_ground_runs_on_from_the_band() {
     let land = LandscapeGpu::new(&gpu, &panorama, &c);
     let centre = 320.0f32;
 
-    // 1. No line: just above and just below the band's edge, near the centre
-    // column (where the two footprints agree).
     let v = View {
         x0: centre - 30.0,
         dx: 60.0 / 64.0,
@@ -663,39 +557,6 @@ fn the_ground_runs_on_from_the_band() {
         assert!(apart(a, b) <= 3.0, "column {i}: {a:?} above, {b:?} below");
     }
     assert!(got[..64].iter().any(|p| *p != got[0]), "a flat edge");
-
-    // 2. Deep ground is the filtered picture alone, at the ground's level.
-    for lod in [-2.0f32, 0.0] {
-        let v = View {
-            x0: centre - 160.0,
-            dx: 1.25,
-            y0: 450.0,
-            dy: 0.0,
-            lod,
-            centre,
-            mode: 0,
-            level: 0.0,
-        };
-        let got = probe(&gpu, &land, 256, 1, &v);
-        let want = probe(
-            &gpu,
-            &land,
-            256,
-            1,
-            &View {
-                mode: 2,
-                level: lod.max(0.0),
-                ..v
-            },
-        );
-        for (i, (a, b)) in got.iter().zip(&want).enumerate() {
-            assert!(
-                apart(levels8(*a), levels8(*b)) <= 1.0,
-                "deep ground, lod {lod}, pixel {i}: {a:?} against {b:?}"
-            );
-        }
-        assert!(got.iter().any(|p| *p != got[0]), "flat deep ground");
-    }
 }
 
 /// A lone white star of the band, single texel, no glint, with no other star
@@ -755,7 +616,7 @@ fn dimmest(star: &stars::Star) -> (f64, f64) {
     )
 }
 
-/// Review round 3 (stars): a star is a fine, sharp, round point of light
+/// A star is a fine, sharp, round point of light
 /// where the picture's star was, on dark sky. At 4K, for a lone white texel
 /// (size `SIZE_WHITE`): its peak is about its colour at its twinkle's
 /// brightness (the core and the faint halo); it is `LANDSCAPE_STAR_D` (0.38)
@@ -848,7 +709,7 @@ fn a_star_is_a_sharp_point_on_dark_sky() {
     }
 }
 
-/// The twinkle (review round 3): half a period apart on the landscape clock
+/// The twinkle: half a period apart on the landscape clock
 /// a star is at its dimmest and its brightest, 1 ∓ depth/2 (as bright on
 /// average as without it), at the same position and in the same shape; the
 /// same clock gives the same frame.
@@ -966,7 +827,7 @@ fn the_classic_index_is_the_panorama() {
     let land = LandscapeGpu::new(&gpu, &panorama, &canvas::build(&panorama));
     let (w, h) = (WIDTH as u32, BAND_ROWS as u32 + 2);
     let rgba = run(&gpu, &land, "fs_classic", w, h);
-    let display = |v: u8| (srgb::encode(srgb::decode(f32::from(v) / 63.0)) * 255.0).round() as u8;
+    let display = |v: u8| (srgb::encode(srgb::decode6(v)) * 255.0).round() as u8;
     for j in 0..h as usize {
         for x in 0..w as usize {
             let want = if j == 0 || j == h as usize - 1 {

@@ -1,6 +1,6 @@
 # Rulings made while fixing the plasma (2026-11-13)
 
-Two faults the user saw in PLZPART: the picture cut to a new pattern the instant a drop began, and
+Two faults the reviewer saw in PLZPART: the picture cut to a new pattern the instant a drop began, and
 the grey plasma showed bands.
 
 ## The switch
@@ -29,7 +29,7 @@ the grey plasma showed bands.
 
 ## As smooth as possible (later the same day)
 
-The user: "Let's use floating point palette, a 10bit window and temporal dithering. I want the modern plasma effect to be smooth." Temporal dither was already the smooth style's default (above); the other two were done on branch `smooth-plasma`.
+The request: "Let's use floating point palette, a 10bit window and temporal dithering. I want the modern plasma effect to be smooth." Temporal dither was already the smooth style's default (above); the other two were done on branch `smooth-plasma`.
 
 ### Real-valued palettes (smooth only)
 

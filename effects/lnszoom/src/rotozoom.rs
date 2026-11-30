@@ -86,14 +86,6 @@ impl Walk {
     }
 }
 
-/// Classic's sample `(n, r)` at frame `k` (0–1999; later frames hold 1999),
-/// for any integers: inside 0–159 × 0–99 the port's `rotate`. Pixel
-/// `(X, Y)` shows sample `(X div 2, Y div 2)`.
-pub fn walk_index(k: u32, n: i64, r: i64) -> u8 {
-    let w = Walk::new(k);
-    w.at(w.row(r), n)
-}
-
 /// The camera's state at a frame, before that frame's record.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Camera {
@@ -103,6 +95,8 @@ pub struct Camera {
 }
 
 /// The record `MAIN.C:216-224` writes from a state: `(x, y, xa, ya)`.
+/// Classic walks the shipped records; this checks the simulation against them.
+#[cfg(test)]
 fn record(c: &Camera) -> [i32; 4] {
     // C's `int = double` truncates; `x -= xa/16` is C division.
     let mut x = (70.0 * c.d1.sin() - 30.0) as i32;
@@ -161,11 +155,6 @@ pub fn sim(k: u32) -> Camera {
     sim_table()[(k as usize).min(SIM_STATES - 1)]
 }
 
-/// Frame `k`'s truncated record: `pathdata2[k]` for k in 0–1999.
-pub fn sim_record(k: u32) -> [i32; 4] {
-    record(&sim(k))
-}
-
 /// Smooth's `(Xp, Yp, XA, YA)` at continuous frame `k`: the state
 /// interpolated linearly between ⌊k⌋ and ⌊k⌋ + 1 (clamped to 0–2000), then
 /// the record's expressions without the truncations.
@@ -207,7 +196,7 @@ mod tests {
     fn the_camera_simulation_is_lens_exp() {
         let path2 = &data().path2;
         for (k, want) in path2.iter().enumerate() {
-            assert_eq!(sim_record(k as u32), want.map(i32::from), "frame {k}");
+            assert_eq!(record(&sim(k as u32)), want.map(i32::from), "frame {k}");
         }
         assert!((sim(200).scale - 0.4095).abs() < 1e-4, "{}", sim(200).scale);
         assert!(

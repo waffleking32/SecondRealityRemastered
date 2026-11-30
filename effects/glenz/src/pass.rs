@@ -8,17 +8,13 @@
 //! `ColourState::face`); the plate rows follow `intro.rs` (`Bounce::tick`).
 
 use srr_core::{Framing, Style};
-use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
+use srr_gpu::{COLOR_FORMAT, Gpu, Target};
+use wgpu::util::DeviceExt;
 
 use crate::model::TRIANGLES;
 use crate::plate;
 use crate::timeline::{self, GlenzState, Phase};
-
-/// The reference frame every phase fits inside (spec §4.1).
-const REF_W: f64 = 320.0;
-const REF_H: f64 = 240.0;
-/// A 200-line row is 1.2 square units.
-const ROW: f64 = 1.2;
+use crate::{REF_H, REF_W, ROW};
 /// The coverage texture's format: small integer counts, exact in `f16`.
 const COVERAGE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// Smooth's coverage samples (the standard 4× pattern the composite assumes).
@@ -30,30 +26,6 @@ const ERASE_ALL: f32 = 1.0e9;
 /// The uniform block, in `vec4`s: to_ref, misc, wipe, plate, pal[16],
 /// backpal[16], base[24].
 const PARAMS_VEC4S: usize = 4 + 16 + 16 + 24;
-
-/// Scale and offset `[sx, sy, ox, oy]` from reference units (x, 1.2·row) to
-/// NDC (y up), through `fit_inside(320, 240)`, centred.
-pub fn view_transform(frame: &Framing) -> [f32; 4] {
-    let (ew, eh) = frame.fit_inside(REF_W, REF_H);
-    [
-        (2.0 / ew) as f32,
-        (-2.0 / eh) as f32,
-        (-REF_W / ew) as f32,
-        (REF_H / eh) as f32,
-    ]
-}
-
-/// `[kx, ky, cx, cy]`: an output pixel position (in pixels, y down) to
-/// reference units, `ref = px · k + c`. The inverse of [`view_transform`].
-fn to_reference(frame: &Framing) -> [f32; 4] {
-    let (ew, eh) = frame.fit_inside(REF_W, REF_H);
-    [
-        (ew / f64::from(frame.width)) as f32,
-        (eh / f64::from(frame.height)) as f32,
-        ((REF_W - ew) / 2.0) as f32,
-        ((REF_H - eh) / 2.0) as f32,
-    ]
-}
 
 /// The uniform block for `state`.
 fn params(state: &GlenzState, frame: &Framing, style: Style) -> Vec<[f32; 4]> {
@@ -72,7 +44,7 @@ fn params(state: &GlenzState, frame: &Framing, style: Style) -> Vec<[f32; 4]> {
     };
     let rgb = |c: &[f32; 3]| [c[0], c[1], c[2], 0.0];
     let mut out = Vec::with_capacity(PARAMS_VEC4S);
-    out.push(to_reference(frame));
+    out.push(frame.pixel_to_reference(REF_W, REF_H));
     out.push([phase, classic, 0.0, 0.0]);
     out.push([top as f32, bottom as f32, grey as f32, 0.0]);
     out.push([
@@ -92,7 +64,7 @@ fn params(state: &GlenzState, frame: &Framing, style: Style) -> Vec<[f32; 4]> {
 /// corners in NDC with `(solid, face)`, as `[x, y, solid, face]` words; a
 /// solid that is off gives degenerate triangles.
 fn vertices(state: &GlenzState, frame: &Framing) -> Vec<[u32; 4]> {
-    let t = view_transform(frame);
+    let t = frame.reference_to_ndc(REF_W, REF_H);
     let mut out = Vec::with_capacity(VERTICES);
     for (solid, points) in state.solids.iter().enumerate() {
         for (face, tri) in TRIANGLES.iter().enumerate() {
@@ -140,7 +112,7 @@ impl GlenzPass {
         let device = &gpu.device;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("glenz"),
-            source: wgpu::ShaderSource::Wgsl(srgb::with_wgsl(include_str!("glenz.wgsl")).into()),
+            source: wgpu::ShaderSource::Wgsl(srr_gpu::with_wgsl(include_str!("glenz.wgsl")).into()),
         });
         let params = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("glenz params"),
@@ -250,27 +222,14 @@ impl GlenzPass {
                 bind_group_layouts: &[Some(layout)],
                 immediate_size: 0,
             });
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("glenz composite"),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_composite"),
-                    compilation_options: Default::default(),
-                    buffers: &[],
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some(entry_point),
-                    compilation_options: Default::default(),
-                    targets: &[Some(COLOR_FORMAT.into())],
-                }),
-                primitive: Default::default(),
-                depth_stencil: None,
-                multisample: Default::default(),
-                multiview_mask: None,
-                cache: None,
-            })
+            srr_gpu::fullscreen_pipeline_in(
+                device,
+                "glenz composite",
+                Some(&pipeline_layout),
+                &shader,
+                entry_point,
+                COLOR_FORMAT.into(),
+            )
         };
         let composite_pipelines = [
             composite_pipeline(&composite_layouts[0], "fs_composite_1"),
@@ -372,8 +331,8 @@ impl GlenzPass {
             0,
             bytemuck::cast_slice(&params(state, frame, style)),
         );
-        // Smooth's fall-in (ruling R5-G1) puts the first solid into the
-        // plate's rest in a frame narrower than 4:3; it is drawn there too.
+        // Smooth's fall-in puts the first solid into the plate's rest in a
+        // frame narrower than 4:3; it is drawn there too.
         let any_solid = matches!(state.phase, Phase::Plate | Phase::Main)
             && state.solids.iter().any(Option::is_some);
         if any_solid {
@@ -408,22 +367,7 @@ impl GlenzPass {
                 pass.draw(0..VERTICES as u32, 0..1);
             }
         }
-        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("glenz composite"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &target.view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
+        let mut pass = srr_gpu::clear_pass(enc, "glenz composite", &target.view);
         pass.set_pipeline(&self.composite_pipelines[ms]);
         pass.set_bind_group(0, &coverage.composite, &[]);
         pass.draw(0..3, 0..1);
@@ -433,35 +377,24 @@ impl GlenzPass {
 /// `FC.UH`'s 320×200 indices as an `R8Uint` texture.
 fn upload_fc(gpu: &Gpu) -> wgpu::TextureView {
     let picture = plate::decode(plate::FC_UH).expect("FC.UH is a Uh1 picture");
-    let size = wgpu::Extent3d {
-        width: plate::WIDTH as u32,
-        height: plate::HEIGHT as u32,
-        depth_or_array_layers: 1,
-    };
-    let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("glenz FC.UH"),
-        size,
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::R8Uint,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-    });
-    gpu.queue.write_texture(
-        wgpu::TexelCopyTextureInfo {
-            texture: &texture,
-            mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
-            aspect: wgpu::TextureAspect::All,
+    let texture = gpu.device.create_texture_with_data(
+        &gpu.queue,
+        &wgpu::TextureDescriptor {
+            label: Some("glenz FC.UH"),
+            size: wgpu::Extent3d {
+                width: plate::WIDTH as u32,
+                height: plate::HEIGHT as u32,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::R8Uint,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
         },
+        wgpu::util::TextureDataOrder::LayerMajor,
         &picture.pixels,
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(plate::WIDTH as u32),
-            rows_per_image: Some(plate::HEIGHT as u32),
-        },
-        size,
     );
     texture.create_view(&Default::default())
 }
@@ -471,30 +404,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn to_reference_inverts_the_view_transform() {
-        for (w, h) in [(320, 240), (320, 180), (180, 320), (3840, 2160)] {
-            let frame = Framing {
-                width: w,
-                height: h,
-            };
-            let t = view_transform(&frame);
-            let k = to_reference(&frame);
-            for (px, py) in [(0.0f32, 0.0f32), (w as f32, h as f32), (17.5, 3.25)] {
-                let (rx, ry) = (px * k[0] + k[2], py * k[1] + k[3]);
-                let (nx, ny) = (rx * t[0] + t[2], ry * t[1] + t[3]);
-                assert!((nx - (px / w as f32 * 2.0 - 1.0)).abs() < 1e-5);
-                assert!((ny - (1.0 - py / h as f32 * 2.0)).abs() < 1e-5);
-            }
-        }
-    }
-
-    #[test]
     fn the_uniforms_fill_the_block() {
         let t = crate::timeline::Timeline::new();
-        let frame = Framing {
-            width: 320,
-            height: 180,
-        };
+        let frame = Framing::new(320, 180);
         let state = t.at(1960.0, Style::Classic);
         let p = params(&state, &frame, Style::Classic);
         assert_eq!(p.len(), PARAMS_VEC4S);

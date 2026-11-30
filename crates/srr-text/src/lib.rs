@@ -1,7 +1,5 @@
-//! The shared glyph distance-field builder (ALKU spec
-//! `docs/superpowers/specs/2026-11-02-remastered-alku-design.md` §4.7.1, ruling AK6, the
-//! controller's CS3 ruling: one builder for ALKU, CRED and ENDSCRL; and round 3's ruling
-//! R3-T1 in `docs/superpowers/rulings/2026-11-19-review-round3.md`).
+//! The glyph distance-field builder that ALKU, CRED and ENDSCRL share (the design is in
+//! `docs/superpowers/specs/2026-11-02-remastered-alku-design.md` §4.7.1).
 //!
 //! A part hands over its glyphs as coverage bitmaps ([`Glyph`], 0–1 per font pixel) in a
 //! [`Font`] whose `pixel` is one font pixel's size in the part's own units. [`build`] turns
@@ -21,15 +19,15 @@
 //!
 //! The field is a true distance to a smooth outline, so one bilinear sample of it gives the
 //! edge to well under a screen pixel at any size: the parts draw it with a one-pixel ramp
-//! and nothing else. (Before round 3 the outline was a Catmull–Rom upsampling of the
-//! coverage thresholded at ½: its ringing swelled every stroke end and its iso-line
-//! followed the pixel art's notches and grey levels, so the letters' edges waved.)
+//! and nothing else. A field from the coverage itself (upsampled and thresholded at ½) would
+//! ring at every stroke end and follow the pixel art's notches and grey levels, so the
+//! letters' edges would wave.
 //!
 //! [`mask_stats`] measures steps 2–3 against the coverage: the parts' tests use it.
 //!
-//! The crate is GPU-free and has no dependencies beyond `srr-gpu`'s f16 helpers.
+//! The crate is GPU-free; it uses only `srr-core`'s half-float conversion.
 
-pub mod outline;
+mod outline;
 
 /// The upsampling factor in each axis.
 pub const UPSAMPLE: usize = 8;
@@ -388,7 +386,7 @@ pub fn mask_stats(font: &Font) -> Stats {
     }
 }
 
-pub use srr_gpu::f16::{f16_to_f32, f32_to_f16};
+use srr_core::f16::{f16_to_f32, f32_to_f16};
 
 #[cfg(test)]
 mod tests {

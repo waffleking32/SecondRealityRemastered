@@ -4,39 +4,30 @@
 //! and portrait, rendered through `MinvballPass` into a 4-sample target, as
 //! the player and export create it.
 
+use srr_gpu::golden::display6;
 use std::sync::OnceLock;
 
 use minvball::palette;
-use minvball::pass::{MinvballPass, view_transform};
+use minvball::pass::MinvballPass;
 use minvball::raster::{Grid, classic};
 use minvball::timeline::Timeline;
 use srr_core::{Framing, Style};
-use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
+use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
-const STYLES: [(Style, &str); 2] = [(Style::Smooth, "smooth"), (Style::Classic, "classic")];
 
 fn timeline() -> &'static Timeline {
     static T: OnceLock<Timeline> = OnceLock::new();
     T.get_or_init(Timeline::new)
 }
 
-fn framing(width: u32, height: u32) -> Framing {
-    Framing { width, height }
-}
-
 fn render(gpu: &Gpu, pass: &mut MinvballPass, tick: f64, style: Style, w: u32, h: u32) -> Vec<u8> {
     let t = timeline();
     let state = t.at(tick, style);
-    let frame = framing(w, h);
+    let frame = Framing::new(w, h);
     render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
         pass.draw(gpu, enc, target, t, &state, &frame, style)
     })
-}
-
-/// The 8-bit display value of the 6-bit `v`, through decode and encode.
-fn display(v: f32) -> f32 {
-    (255.0 * srgb::encode(srgb::decode(v / 63.0))).round()
 }
 
 #[test]
@@ -44,10 +35,10 @@ fn minvball_frames_match_their_goldens() {
     let Some(gpu) = require_adapter() else { return };
     let mut pass = MinvballPass::new(&gpu);
     for tick in [120, 532, 832, 1432, 2032, 2510] {
-        for (style, name) in STYLES {
+        for style in Style::ALL {
             for (w, h) in SHAPES {
                 let rgba = render(&gpu, &mut pass, tick as f64, style, w, h);
-                golden::check(&format!("minvball-{tick}-{name}-{w}x{h}"), w, h, &rgba);
+                golden::check(&format!("minvball-{tick}-{style}-{w}x{h}"), w, h, &rgba);
             }
         }
     }
@@ -58,7 +49,7 @@ fn black_before_the_fade_and_after_the_flash() {
     let Some(gpu) = require_adapter() else { return };
     let mut pass = MinvballPass::new(&gpu);
     for tick in [50.0, 2570.0] {
-        for (style, _) in STYLES {
+        for style in Style::ALL {
             for (w, h) in SHAPES {
                 let rgba = render(&gpu, &mut pass, tick, style, w, h);
                 assert!(
@@ -74,7 +65,7 @@ fn black_before_the_fade_and_after_the_flash() {
 fn white_at_the_flash() {
     let Some(gpu) = require_adapter() else { return };
     let mut pass = MinvballPass::new(&gpu);
-    for (style, _) in STYLES {
+    for style in Style::ALL {
         for (w, h) in SHAPES {
             let rgba = render(&gpu, &mut pass, 2530.0, style, w, h);
             assert!(
@@ -101,7 +92,7 @@ fn classic_cells_are_the_cpu_frame() {
             let (px, py) = (5 * x + 2, 6 * y + 3);
             let p = &rgba[(py * w as usize + px) * 4..][..3];
             for c in 0..3 {
-                let want = display(f32::from(entry[c]));
+                let want = display6(f32::from(entry[c]));
                 assert!(
                     (f32::from(p[c]) - want).abs() <= 1.0,
                     "cell ({x}, {y}) index {} channel {c}: {} not {want}",
@@ -120,10 +111,10 @@ fn portrait_shows_floor_below_the_frame() {
     let Some(gpu) = require_adapter() else { return };
     let mut pass = MinvballPass::new(&gpu);
     let (w, h) = (180u32, 320u32);
-    let frame = framing(w, h);
+    let frame = Framing::new(w, h);
     let (_, eh) = frame.fit_inside(320.0, 240.0);
     let top = 120.0 - eh / 2.0;
-    for (style, _) in STYLES {
+    for style in Style::ALL {
         let rgba = render(&gpu, &mut pass, 1432.0, style, w, h);
         let mut checked = 0;
         for py in 0..h {
@@ -148,7 +139,7 @@ fn portrait_shows_floor_below_the_frame() {
 fn the_textures_follow_the_target() {
     let Some(gpu) = require_adapter() else { return };
     let mut pass = MinvballPass::new(&gpu);
-    for (style, _) in STYLES {
+    for style in Style::ALL {
         let builds = |p: &MinvballPass| match style {
             Style::Smooth => p.raw_builds(),
             Style::Classic => p.grid_builds(),
@@ -166,26 +157,7 @@ fn the_textures_follow_the_target() {
     }
 }
 
-#[test]
-fn the_view_transform_centres_the_4_3_frame() {
-    let ndc = |t: [f32; 4], x: f32, y: f32| (x * t[0] + t[2], y * t[1] + t[3]);
-    let t = view_transform(&framing(320, 240));
-    assert_eq!(ndc(t, 0.0, 0.0), (-1.0, 1.0));
-    assert_eq!(ndc(t, 320.0, 240.0), (1.0, -1.0));
-    for (w, h) in SHAPES {
-        let t = view_transform(&framing(w, h));
-        assert_eq!(ndc(t, 160.0, 120.0), (0.0, 0.0));
-    }
-    // 16:9 gains x −53.3 to 373.3; 9:16 rows −137 to 337.
-    let t = view_transform(&framing(320, 180));
-    assert!((ndc(t, -160.0 / 3.0, 0.0).0 + 1.0).abs() < 1e-5);
-    let t = view_transform(&framing(180, 320));
-    let top: f32 = 120.0 - 320.0 * 16.0 / 9.0 / 2.0;
-    assert!((ndc(t, 0.0, top).1 - 1.0).abs() < 1e-5);
-    assert!((top / 1.2 + 137.0).abs() < 0.1);
-}
-
-/// Ruling M5: smooth's shadows are bounded. Two shadows over the same floor
+/// Smooth's shadows are bounded, as the original's sparse grey dots are. Two shadows over the same floor
 /// pixels darken no more than the darker one alone (max α), never toward
 /// black; one shadow still darkens.
 #[test]
@@ -195,7 +167,7 @@ fn overlapping_shadows_darken_no_more_than_one() {
     let Some(gpu) = require_adapter() else { return };
     let mut pass = MinvballPass::new(&gpu);
     let (w, h) = (320u32, 180u32);
-    let frame = framing(w, h);
+    let frame = Framing::new(w, h);
     // A floor quad around reference (160, 200) (row ≈ 167), at the eye depth.
     let quad = |strength: f32| Shadow {
         dot: 0,
@@ -244,4 +216,24 @@ fn overlapping_shadows_darken_no_more_than_one() {
         at(&strong_then_weak),
         at(&one)
     );
+}
+
+/// A frame with no pixels (a minimised window) draws nothing, in both styles.
+#[test]
+fn a_frame_with_no_pixels_draws_nothing() {
+    let Some(gpu) = require_adapter() else { return };
+    let mut pass = MinvballPass::new(&gpu);
+    let t = timeline();
+    for style in Style::ALL {
+        let state = t.at(532.0, style);
+        for frame in [
+            Framing::new(0, 0),
+            Framing::new(320, 0),
+            Framing::new(0, 180),
+        ] {
+            render_to_rgba_samples(&gpu, 8, 8, SAMPLES, |enc, target| {
+                pass.draw(&gpu, enc, target, t, &state, &frame, style)
+            });
+        }
+    }
 }

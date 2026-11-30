@@ -1,7 +1,8 @@
-//! Output framing: aspect handling for the reference-unit effects.
+//! The output frame's size, and how effects fit their picture to its aspect.
 
 use crate::Style;
 
+/// The size, in pixels, of the frame an effect renders.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Framing {
     pub width: u32,
@@ -9,23 +10,16 @@ pub struct Framing {
 }
 
 impl Framing {
+    pub const fn new(width: u32, height: u32) -> Framing {
+        Framing { width, height }
+    }
+
     pub fn aspect(&self) -> f64 {
         self.width as f64 / self.height as f64
     }
 
     pub fn is_portrait(&self) -> bool {
         self.height > self.width
-    }
-
-    /// Visible extent in reference units: landscape/square keeps the height,
-    /// portrait keeps the width.
-    pub fn match_reference(&self, ref_w: f64, ref_h: f64) -> (f64, f64) {
-        let a = self.aspect();
-        if self.is_portrait() {
-            (ref_w, ref_w / a)
-        } else {
-            (ref_h * a, ref_h)
-        }
     }
 
     /// Smallest extent containing `ref_w x ref_h` at the output aspect.
@@ -37,10 +31,46 @@ impl Framing {
             (ref_w, ref_w / a)
         }
     }
+
+    /// `[sx, sy, ox, oy]`: reference units (x right, y down) to NDC (y up), `ndc = ref·s + o`,
+    /// through `fit_inside(ref_w, ref_h)` centred on `(ref_w / 2, ref_h / 2)`.
+    pub fn reference_to_ndc(&self, ref_w: f64, ref_h: f64) -> [f32; 4] {
+        let (ew, eh) = self.fit_inside(ref_w, ref_h);
+        [
+            (2.0 / ew) as f32,
+            (-2.0 / eh) as f32,
+            (-ref_w / ew) as f32,
+            (ref_h / eh) as f32,
+        ]
+    }
+
+    /// `[kx, ky, cx, cy]`: an output pixel position (pixels, y down) to units, `units = p·k + c`,
+    /// for an extent `(ew, eh)` whose top-left is `(left, top)`.
+    pub fn pixel_to_units(&self, (ew, eh): (f64, f64), left: f64, top: f64) -> [f32; 4] {
+        [
+            (ew / f64::from(self.width)) as f32,
+            (eh / f64::from(self.height)) as f32,
+            left as f32,
+            top as f32,
+        ]
+    }
+
+    /// The inverse of [`Framing::reference_to_ndc`]: an output pixel position to reference units.
+    pub fn pixel_to_reference(&self, ref_w: f64, ref_h: f64) -> [f32; 4] {
+        let (ew, eh) = self.fit_inside(ref_w, ref_h);
+        self.pixel_to_units((ew, eh), (ref_w - ew) / 2.0, (ref_h - eh) / 2.0)
+    }
+}
+
+/// The centre of an `ew`-unit-wide view that sits at `centre` while that still shows the painted
+/// columns `painted.0..painted.1`, and otherwise slides toward their middle, so a narrow output
+/// crops neither edge more than it must.
+pub fn slide_centre(centre: f64, painted: (f64, f64), ew: f64) -> f64 {
+    centre.max(painted.1 - ew / 2.0).min(painted.0 + ew / 2.0)
 }
 
 /// How a full-screen transition made of strips is laid out in a frame:
-/// TECHNO's four wipes and U2E's column (review round 3).
+/// TECHNO's four wipes and U2E's column.
 ///
 /// A landscape or square frame (width ≥ height) is its own layout, and so is
 /// every frame in classic. A portrait frame in smooth takes the layout of the
@@ -66,10 +96,7 @@ impl StripLayout {
     pub fn of(frame: &Framing, style: Style) -> StripLayout {
         let turned = style == Style::Smooth && frame.is_portrait();
         let frame = if turned {
-            Framing {
-                width: frame.height,
-                height: frame.width,
-            }
+            Framing::new(frame.height, frame.width)
         } else {
             *frame
         };
@@ -93,7 +120,7 @@ mod tests {
 
     #[test]
     fn a_portrait_smooth_frame_lays_strips_out_on_its_side() {
-        let frame = |width, height| Framing { width, height };
+        let frame = Framing::new;
         // Landscape, 4:3 and square frames are their own layout, and so is
         // every classic frame.
         for (f, style) in [
@@ -132,29 +159,35 @@ mod tests {
     }
 
     #[test]
-    fn landscape_keeps_the_reference_height_and_portrait_the_width() {
-        let w = Framing {
-            width: 3840,
-            height: 2160,
+    fn pixel_to_reference_inverts_reference_to_ndc() {
+        for (w, h) in [(320, 240), (320, 180), (180, 320), (3840, 2160)] {
+            let frame = Framing::new(w, h);
+            let t = frame.reference_to_ndc(320.0, 240.0);
+            let k = frame.pixel_to_reference(320.0, 240.0);
+            let ndc = |x: f32, y: f32| (x * t[0] + t[2], y * t[1] + t[3]);
+            // The reference frame is centred.
+            let (cx, cy) = ndc(160.0, 120.0);
+            assert!(cx.abs() < 1e-6 && cy.abs() < 1e-6, "{w}x{h}");
+            for (px, py) in [
+                (0.5f32, 0.5f32),
+                (w as f32 - 0.5, h as f32 - 0.5),
+                (17.5, 3.5),
+            ] {
+                let (nx, ny) = ndc(px * k[0] + k[2], py * k[1] + k[3]);
+                assert!((nx - (px / w as f32 * 2.0 - 1.0)).abs() < 1e-5, "{w}x{h}");
+                assert!((ny - (1.0 - py / h as f32 * 2.0)).abs() < 1e-5, "{w}x{h}");
+            }
         }
-        .match_reference(320.0, 280.0);
-        assert!((w.1 - 280.0).abs() < 1e-9 && (w.0 - 280.0 * 16.0 / 9.0).abs() < 1e-9);
-        let p = Framing {
-            width: 2160,
-            height: 3840,
-        }
-        .match_reference(320.0, 280.0);
-        assert!((p.0 - 320.0).abs() < 1e-9 && (p.1 - 320.0 * 16.0 / 9.0).abs() < 1e-9);
+        // At 4:3 the reference frame is the whole output.
+        let t = Framing::new(320, 240).reference_to_ndc(320.0, 240.0);
+        assert_eq!((t[2], t[3]), (-1.0, 1.0));
+        assert_eq!((320.0 * t[0] + t[2], 240.0 * t[1] + t[3]), (1.0, -1.0));
     }
 
     #[test]
     fn fit_inside_contains_the_4_3_frame_at_any_aspect() {
         for (w, h) in [(3840, 2160), (2160, 3840), (1024, 768), (1081, 1921)] {
-            let (ew, eh) = Framing {
-                width: w,
-                height: h,
-            }
-            .fit_inside(4.0, 3.0);
+            let (ew, eh) = Framing::new(w, h).fit_inside(4.0, 3.0);
             assert!(ew >= 4.0 - 1e-9 && eh >= 3.0 - 1e-9);
             assert!((ew / eh - w as f64 / h as f64).abs() < 1e-9);
             assert!((ew - 4.0).abs() < 1e-9 || (eh - 3.0).abs() < 1e-9);

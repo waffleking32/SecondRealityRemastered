@@ -19,10 +19,6 @@ impl Ddstars {
         Ddstars { style, state: None }
     }
 
-    pub fn style(&self) -> Style {
-        self.style
-    }
-
     /// Builds the timeline (the lives replay, run once) and the pass, once.
     fn ensure(&mut self, gpu: &Gpu) -> &mut (Timeline, DdstarsPass) {
         self.state.get_or_insert_with(|| {

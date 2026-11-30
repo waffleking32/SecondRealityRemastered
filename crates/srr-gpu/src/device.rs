@@ -63,6 +63,22 @@ impl Gpu {
         )
     }
 
+    /// The largest width or height a texture, and so a [`crate::Target`], may have here.
+    pub fn max_texture_side(&self) -> u32 {
+        self.device.limits().max_texture_dimension_2d
+    }
+
+    /// Fails when a `width x height` picture does not fit this device's textures, so a caller
+    /// can refuse a size before it writes anything (wgpu would panic later).
+    pub fn check_size(&self, (width, height): (u32, u32)) -> anyhow::Result<()> {
+        let max = self.max_texture_side();
+        anyhow::ensure!(
+            width.max(height) <= max,
+            "{width}x{height} is larger than this GPU's largest texture side, {max}"
+        );
+        Ok(())
+    }
+
     fn from_options(
         instance: &wgpu::Instance,
         options: &wgpu::RequestAdapterOptions<'_, '_>,

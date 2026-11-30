@@ -1,8 +1,10 @@
 [package]
 name = "remastered"
-version = "0.1.0"
+version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
 
 [dependencies]
 alku.workspace = true
@@ -19,8 +21,6 @@ mntscrl.workspace = true
 pam.workspace = true
 panicend.workspace = true
 plzpart.workspace = true
-png.workspace = true
-pollster.workspace = true
 rayscrl.workspace = true
 sinfld.workspace = true
 srr-core.workspace = true

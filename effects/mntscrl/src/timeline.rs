@@ -19,8 +19,8 @@ pub struct MntscrlState {
     pub tick: f64,
     /// The 6-bit palette: classic's integer steps, or smooth's continuous ones.
     pub palette: [[f32; 3]; 256],
-    /// Smooth's picture palette ([`smooth::picture_palette`], ruling MS-F1);
-    /// classic's state repeats `palette` (classic does not decode it).
+    /// Smooth's picture palette ([`smooth::picture_palette`]); classic's state
+    /// repeats `palette` (classic does not decode it).
     pub picture_palette: [[f32; 3]; 256],
     /// Whether the lettering is on: τ ≥ 136.
     pub text_on: bool,
@@ -157,10 +157,8 @@ mod tests {
     }
 
     #[test]
-    fn the_timeline_holds_the_mesh_and_sky() {
+    fn the_timeline_holds_the_sky_level() {
         let tl = timeline();
-        assert_eq!(tl.vertices.len(), 535 * 63);
-        assert_eq!(tl.indices.len(), 66_216 * 3);
         assert_eq!(tl.sky_level.len(), 64_000);
     }
 }

@@ -1,14 +1,14 @@
-// The landscape's sampling module (spec §4.2, §4.9), shared by ALKU and U2A:
+// The landscape's sampling module (spec §4.2, §4.9), shared by ALKU, U2A and PAM:
 // `landscape::WGSL`. `landscape::shader` prepends it to a part's shader, after
-// `srr_gpu::srgb`'s transfer functions and `srr_picture::WGSL`; bind
-// `LandscapeGpu::bind_group()` at group 1.
+// `srr_gpu::with_wgsl`'s shared WGSL, `srr_picture::WGSL` (`picture_sample`) and the
+// `LANDSCAPE_*` constants of `landscape::constants`; bind `LandscapeGpu::bind_group()` at
+// group 1.
 //
 // Coordinates: X is a panorama column position and Y a band row position, so column c
 // spans [c, c + 1) with its centre at c + 0.5, and band row r spans [r, r + 1). The band
 // is rows 0-149; the canvas holds it at rows EXTEND..EXTEND + 150 (in 1× rows: the
 // texture is the 1× canvas, or the 2× one with replacement art, sampled in normalised
-// coordinates). Needs `srr_picture::WGSL` prepended (`picture_sample`): build a part's
-// shader with `landscape::shader`.
+// coordinates).
 
 @group(1) @binding(0) var landscape_panorama: texture_2d<u32>;
 @group(1) @binding(1) var<uniform> landscape_pal: array<vec4<u32>, 64>;
@@ -30,17 +30,7 @@ struct LandscapeStar {
 @group(1) @binding(6) var<storage, read> landscape_stars: array<LandscapeStar>;
 @group(1) @binding(7) var<uniform> landscape_clock: vec4<f32>;
 @group(1) @binding(8) var<storage, read> landscape_star_near: array<u32>;
-// `stars::NEAR_COUNT_BITS`, `NEAR_LEFT` (the image at -x), `NEAR_RIGHT` (at 1280 - x).
-const LANDSCAPE_NEAR_COUNT_BITS: u32 = 6u;
-const LANDSCAPE_NEAR_LEFT: u32 = 0x80000000u;
-const LANDSCAPE_NEAR_RIGHT: u32 = 0x40000000u;
-const LANDSCAPE_NEAR_INDEX: u32 = 0x3fffffffu;
 
-const LANDSCAPE_WIDTH: i32 = 640;
-const LANDSCAPE_ROWS: i32 = 150;
-const LANDSCAPE_EXTEND: f32 = 400.0;
-// The canvas's rows at 1×: sky, band, ground (`canvas::HEIGHT`).
-const LANDSCAPE_CANVAS_ROWS: f32 = 950.0;
 // The index classic shows off the band: entry 0, which is black.
 const LANDSCAPE_BLACK: u32 = 0u;
 
@@ -88,16 +78,15 @@ fn landscape_canvas_bias_of(canvas: texture_2d<f32>) -> f32 {
 
 // The canvas at canvas position `pos` (1× pixels: the band is rows 400-549) at `lod` (the
 // canvas's own levels): `picture_sample`'s de-ringed Catmull-Rom of the two nearest levels, at
-// every magnification, for the 1× canvas and the 2× one of replacement art alike. The user
-// reversed sharp pixels for the landscape (review round 3, 2026-11-18: "Landscape background is
-// too blocky."). The sampler mirrors past the panorama's ends and clamps above the sky and below
-// the ground.
+// every magnification, for the 1× canvas and the 2× one of replacement art alike, so the
+// landscape never shows blocks. The sampler mirrors past the panorama's ends and clamps above
+// the sky and below the ground.
 fn landscape_canvas_at(canvas: texture_2d<f32>, pos: vec2<f32>, lod: f32) -> vec3<f32> {
     let size = vec2<f32>(f32(LANDSCAPE_WIDTH), LANDSCAPE_CANVAS_ROWS);
     return picture_sample(canvas, landscape_canvas_sampler, pos / size, lod).rgb;
 }
 
-// The ground below the band (ruling AK-M2). The canvas holds the painted ice rows below
+// The ground below the band. The canvas holds the painted ice rows below
 // the band, mirror-repeating, at the band's last row's brightness. Below the band's
 // edge the ground comes toward the viewer: s band rows below the edge, the texture is
 // magnified by 1/rho, rho = 1/(1 + s/D), the same across and down, about the view's
@@ -109,9 +98,9 @@ const LANDSCAPE_GROUND_DEPTH: f32 = 60.0;
 // floor counts the canvas's own levels.
 const LANDSCAPE_GROUND_BLUR: f32 = 1.0;
 
-// Smooth's stars (review round 3, `landscape::stars`): the picture's stars are out of the
-// canvas and drawn here, each a small round point at its source position, in its source
-// colour lifted toward white (`GpuStar::new`), twinkling on the landscape clock.
+// Smooth's stars (`landscape::stars`): the picture's stars are out of the canvas and drawn
+// here, each a small round point at its source position, in its source colour lifted toward
+// white (`GpuStar::new`), twinkling on the landscape clock.
 //
 // A star is a core Gaussian and a faint, tight halo (a second Gaussian, `LANDSCAPE_HALO` of the
 // core's peak, `LANDSCAPE_HALO_WIDTH` times as wide as the core's unclamped size), each
@@ -119,9 +108,9 @@ const LANDSCAPE_GROUND_BLUR: f32 = 1.0;
 // and a pan does not make it shimmer). The core's full width at half maximum is
 // `landscape_star_diameter` output pixels times the star's size (`Star::size`, 0.85-1.45):
 // `LANDSCAPE_STAR_D` of a source pixel (a reference unit), within 1.8-6 px: 4.6 px at
-// 3840 x 2160, 2.6 at 2160 x 3840 and 2.3 at 1920 x 1080. The first batch drew them 2.8 px
-// across in their source colour, and at viewing distance the sky was nearly empty (a 12 x 14 px
-// block star kept about 5% of its light; review round 3, "After review: a rich star field").
+// 3840 x 2160, 2.6 at 2160 x 3840 and 2.3 at 1920 x 1080. Points much smaller than that, in the
+// source colour, carry too little light: at viewing distance a 12 x 14 px block star of the
+// picture has about 20 times as much, and the sky would look empty.
 const LANDSCAPE_STAR_D: f32 = 0.38;
 const LANDSCAPE_STAR_MIN_D: f32 = 1.8;
 const LANDSCAPE_STAR_MAX_D: f32 = 6.0;
@@ -131,17 +120,14 @@ const LANDSCAPE_STAR_FLOOR_D: f32 = 1.6;
 const LANDSCAPE_HALO: f32 = 0.10;
 const LANDSCAPE_HALO_WIDTH: f32 = 2.2;
 // How far a star's light reaches, in core diameters of a size-1 star (past 3 halo deviations of
-// the largest star, size 1.45), and at most this many reference units (`stars::NEAR_ACROSS`).
+// the largest star, size 1.45), and at most LANDSCAPE_STAR_MAX_REACH reference units
+// (`stars::NEAR_ACROSS`, the reach of the near lists).
 const LANDSCAPE_STAR_REACH: f32 = 4.2;
-const LANDSCAPE_STAR_MAX_REACH: f32 = 3.0;
 // The glint (the brightest few): two arms across the star, 0.45 px thin, falling off over 0.8
 // diameters, at 25% of the peak, ending with the halo.
 const LANDSCAPE_GLINT: f32 = 0.25;
 const LANDSCAPE_GLINT_THIN: f32 = 0.45;
 const LANDSCAPE_GLINT_LENGTH: f32 = 0.8;
-// The sky grid's rows and the canvas's mirror period (columns).
-const LANDSCAPE_STAR_ROWS: i32 = 550;
-const LANDSCAPE_MIRROR: i32 = 1280;
 
 // erf (Abramowitz and Stegun 7.1.26, |error| < 1.5e-7).
 fn landscape_erf(x: f32) -> f32 {
@@ -241,9 +227,8 @@ fn landscape_stars_at(X: f32, R: f32, px: f32) -> vec3<f32> {
 // 150 and more below). `lod` is `landscape::canvas_lod`'s: log2 of the reference units
 // (1× canvas columns) an output pixel covers, not clamped. The sky and the band are the
 // filtered canvas at the view's level (clamped at 0), with the stars on it
-// (`landscape_stars_at`); the ground goes through the same
-// call at its own, rising level, so it runs on from the band and hands over to its blur
-// (ruling AK-M2). Linear RGB, 0-1. `centre` is the panorama column at the view's centre
+// (`landscape_stars_at`); the ground goes through the same call at its own, rising level, so it
+// runs on from the band and hands over to its blur. Linear RGB, 0-1. `centre` is the panorama column at the view's centre
 // (u = 160, so 160 + the pan): below the band the ground is magnified about it.
 fn landscape_smooth(X: f32, Y: f32, lod: f32, centre: f32) -> vec3<f32> {
     var c = landscape_smooth_canvas(X, Y, lod, centre);
@@ -301,4 +286,11 @@ fn landscape_view_stars(u: f32, v: f32, o: f32, lod: f32) -> vec3<f32> {
         return vec3<f32>(0.0);
     }
     return landscape_stars_at(u + o, v / 1.2 + LANDSCAPE_EXTEND, exp2(lod));
+}
+
+// The band's reference position (u, v) of the pixel whose centre is `frag`, in a `size`-pixel
+// target viewed through `xform` (`landscape::band_transform`).
+fn landscape_reference_at(frag: vec2<f32>, size: vec2<f32>, xform: vec4<f32>) -> vec2<f32> {
+    let ndc = vec2<f32>(frag.x / size.x * 2.0 - 1.0, 1.0 - frag.y / size.y * 2.0);
+    return (ndc - xform.zw) / xform.xy;
 }

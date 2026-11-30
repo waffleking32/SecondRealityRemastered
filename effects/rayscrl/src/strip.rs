@@ -134,19 +134,9 @@ fn solve(mut m: [[f64; 11]; 9]) -> [[f64; 2]; 9] {
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use super::*;
-    use std::sync::OnceLock;
-
-    pub(crate) fn data() -> &'static Data {
-        static DATA: OnceLock<Data> = OnceLock::new();
-        DATA.get_or_init(|| Data::new().unwrap())
-    }
-
-    pub(crate) fn traced_lists() -> &'static [Traced] {
-        static T: OnceLock<Vec<Traced>> = OnceLock::new();
-        T.get_or_init(|| traced(data()))
-    }
+    use crate::testing::{data, traced_lists};
 
     #[test]
     fn the_model_traces_the_lists() {

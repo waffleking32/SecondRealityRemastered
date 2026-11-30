@@ -5,7 +5,8 @@
 //! (`frame`): the wipe in closed form, the lens as one clean `draw_lens`
 //! over `back` (spec §4.3: equal to the port's frame at all 715 lens
 //! frames) and the rotozoomer's integer walk ([`crate::rotozoom::Walk`]). [`classic_grid`]
-//! extends the frame over a recomposed output (§4.7, rulings LZ8, LZ9).
+//! extends the frame over a recomposed output (§4.7): no bars, and inside the
+//! 320×200 frame exactly the original.
 
 use srr_core::Framing;
 
@@ -31,6 +32,21 @@ pub struct Grid {
     pub y0: i32,
     pub w: u32,
     pub h: u32,
+}
+
+impl Grid {
+    /// The middle `max_side × max_side` cells at most: a grid texture may be
+    /// no larger, and the shader shows black outside the grid. Only frames
+    /// wider or taller than about 50:1 lose cells.
+    pub fn within(self, max_side: u32) -> Grid {
+        let cut = |start: i32, len: u32| {
+            let kept = len.min(max_side);
+            (start + ((len - kept) / 2) as i32, kept)
+        };
+        let (x0, w) = cut(self.x0, self.w);
+        let (y0, h) = cut(self.y0, self.h);
+        Grid { x0, y0, w, h }
+    }
 }
 
 /// The whole original pixels covering `fit_inside(320, 240)` centred on
@@ -60,7 +76,7 @@ pub fn grid_for(frame: &Framing) -> Grid {
 /// it the painted edge: the cell clamped to the painted bounds (x 47–282,
 /// y 6–189), read from the wipe's frame (so the extension is revealed with
 /// its edge) or, in the lens phase, from the picture without the ball;
-/// black is 0 everywhere (spec §4.7, rulings LZ8, LZ9).
+/// black is 0 everywhere (spec §4.7).
 pub fn classic_grid(tick: i64, grid: &Grid) -> Vec<u8> {
     let (w, h) = (grid.w as usize, grid.h as usize);
     let mut cells = vec![0u8; w * h];
@@ -205,7 +221,7 @@ mod tests {
             "304b3dd0047b21003b65a994b9697ecefd951e87699e4315c9f6876bf92895e0",
         ),
     ];
-    /// Spec §5.1's rotozoomer rows: Task 3's.
+    /// Spec §5.1's rotozoomer rows.
     const ROT_IDX: [(i64, &str); 9] = [
         (
             1196,
@@ -287,14 +303,27 @@ mod tests {
         }
     }
 
-    fn framing(width: u32, height: u32) -> Framing {
-        Framing { width, height }
+    #[test]
+    fn within_keeps_the_middle_cells() {
+        let wide = grid_for(&Framing::new(320, 180));
+        assert_eq!(wide.within(428), wide);
+        assert_eq!(
+            wide.within(400),
+            Grid {
+                x0: -40,
+                y0: 0,
+                w: 400,
+                h: 200
+            }
+        );
+        assert_eq!(wide.within(100).h, 100);
+        assert_eq!(wide.within(100).y0, 50);
     }
 
     #[test]
     fn the_grid_extends_the_frame() {
-        let wide = grid_for(&framing(320, 180));
-        let tall = grid_for(&framing(180, 320));
+        let wide = grid_for(&Framing::new(320, 180));
+        let tall = grid_for(&Framing::new(180, 320));
         assert_eq!(
             wide,
             Grid {
@@ -314,7 +343,7 @@ mod tests {
             }
         );
         assert_eq!(
-            grid_for(&framing(1600, 1200)),
+            grid_for(&Framing::new(1600, 1200)),
             Grid {
                 x0: 0,
                 y0: 0,
@@ -352,7 +381,7 @@ mod tests {
                 assert!(border, "tick {tick} has lens pixels on the border");
             }
             // Outside the frame: the painted edge, the picture clamped to
-            // x 47–282, y 6–189 (ruling LZ9), not black.
+            // x 47–282, y 6–189, not black.
             let painted = |x: i32, y: i32| (y.clamp(6, 189) * 320 + x.clamp(47, 282)) as usize;
             for tick in [300, 500, 1000, 1139] {
                 let cells = classic_grid(tick, &grid);

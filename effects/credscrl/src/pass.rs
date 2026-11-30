@@ -4,8 +4,8 @@
 //!
 //! - [`CredPass`]: the 21 pictures (`Rg8Uint`: the index and 1 where it is artwork, 0 on
 //!   its [`backdrop::background`]) and classic caption planes (`R8Uint`), the 21 repaired
-//!   palettes (a storage buffer), the 21 ambient backdrops and their gains (ruling CR-M1,
-//!   [`crate::backdrop`]), CRED's atlas and one glyph instance range per screen. Smooth's
+//!   palettes (a storage buffer), the 21 ambient backdrops and their gains
+//!   ([`crate::backdrop`]), CRED's atlas and one glyph instance range per screen. Smooth's
 //!   decoded pictures (the bundled `cred-NN` art) are loaded two screens at a time.
 //! - [`EndscrlPass`]: the 11,507 rendered rows, 2-bit packed (40 `u32` a row), ENDSCRL's atlas
 //!   and its instances, of which the CPU picks the lines whose ink can be on screen by binary
@@ -18,12 +18,13 @@ use std::borrow::Cow;
 use std::ops::Range;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver};
-use std::time::Instant;
 
 use bytemuck::{Pod, Zeroable};
 use srr_core::{Framing, Style};
-use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
-use srr_picture::{ArtLevels, Enhanced, Enhancer, Input, MaskRule, Palette, art};
+use srr_gpu::{COLOR_FORMAT, Gpu, Target};
+use srr_picture::{
+    ArtLevels, Input, MaskRule, Palette, PictureDecoder, PictureTexture, art, stage,
+};
 
 use crate::backdrop;
 use crate::cred::{
@@ -35,10 +36,11 @@ use crate::glyphs;
 use crate::image::SCREEN_COUNT;
 use crate::strip::ADVANCE_GAP;
 
-/// CRED's fit (ruling CR1): 256 × 240 units about (160, 120).
+/// CRED's fit: 256 × 240 units about (160, 120), which covers the captions' ink (columns
+/// 38–279) with a margin; nothing of the original lies outside it at the hold.
 pub const CRED_FIT: (f64, f64) = (256.0, 240.0);
 const CRED_CENTRE: (f64, f64) = (160.0, 120.0);
-/// ENDSCRL's fit (ruling ES2): 600 × 480 units about x = 320, the bottom edge at 480.
+/// ENDSCRL's fit: 600 × 480 units about x = 320 (the text's ink spans columns 23–612), the bottom edge at 480.
 pub const ENDSCRL_FIT: (f64, f64) = (600.0, 480.0);
 const ENDSCRL_CENTRE_X: f64 = 320.0;
 const ENDSCRL_BOTTOM: f64 = 480.0;
@@ -58,38 +60,17 @@ const COVERAGE_GROUP: u32 = 1;
 /// The decoded picture's texture binding in group 0 (its sampler follows).
 const PICTURE_BINDING: u32 = 9;
 
-/// `[kx, ky, cx, cy]` from an output pixel position (pixels, y down) to units,
-/// `units = p·k + c`, for an extent `(ew, eh)` whose top-left is `(left, top)`.
-fn transform(frame: &Framing, (ew, eh): (f64, f64), left: f64, top: f64) -> [f32; 4] {
-    [
-        (ew / f64::from(frame.width)) as f32,
-        (eh / f64::from(frame.height)) as f32,
-        left as f32,
-        top as f32,
-    ]
-}
-
 /// CRED's view: `fit_inside(256, 240)` about (160, 120).
 pub fn cred_transform(frame: &Framing) -> [f32; 4] {
     let (ew, eh) = frame.fit_inside(CRED_FIT.0, CRED_FIT.1);
-    transform(
-        frame,
-        (ew, eh),
-        CRED_CENTRE.0 - ew / 2.0,
-        CRED_CENTRE.1 - eh / 2.0,
-    )
+    frame.pixel_to_units((ew, eh), CRED_CENTRE.0 - ew / 2.0, CRED_CENTRE.1 - eh / 2.0)
 }
 
 /// ENDSCRL's view: `fit_inside(600, 480)` about x = 320, with the bottom edge at units 480
 /// (the original's row 400) in every shape.
 pub fn endscrl_transform(frame: &Framing) -> [f32; 4] {
     let (ew, eh) = frame.fit_inside(ENDSCRL_FIT.0, ENDSCRL_FIT.1);
-    transform(
-        frame,
-        (ew, eh),
-        ENDSCRL_CENTRE_X - ew / 2.0,
-        ENDSCRL_BOTTOM - eh,
-    )
+    frame.pixel_to_units((ew, eh), ENDSCRL_CENTRE_X - ew / 2.0, ENDSCRL_BOTTOM - eh)
 }
 
 /// ENDSCRL's output height in rows, H: the fitted height in units / 1.2.
@@ -229,18 +210,6 @@ fn storage_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
     }
 }
 
-fn linear_clamp(gpu: &Gpu, label: &str) -> wgpu::Sampler {
-    gpu.device.create_sampler(&wgpu::SamplerDescriptor {
-        label: Some(label),
-        address_mode_u: wgpu::AddressMode::ClampToEdge,
-        address_mode_v: wgpu::AddressMode::ClampToEdge,
-        address_mode_w: wgpu::AddressMode::ClampToEdge,
-        mag_filter: wgpu::FilterMode::Linear,
-        min_filter: wgpu::FilterMode::Linear,
-        ..Default::default()
-    })
-}
-
 /// A `width` × `height` × `layers` 2D array texture of `format` holding `bytes`.
 fn array_texture(
     gpu: &Gpu,
@@ -368,7 +337,7 @@ impl Core {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some(label),
             source: wgpu::ShaderSource::Wgsl(
-                srgb::with_wgsl(&srr_picture::with_wgsl(include_str!("credscrl.wgsl"))).into(),
+                srr_gpu::with_wgsl(&srr_picture::with_wgsl(include_str!("credscrl.wgsl"))).into(),
             ),
         });
         let params = device.create_buffer(&wgpu::BufferDescriptor {
@@ -396,16 +365,7 @@ impl Core {
             label: Some(label),
             entries: &entries,
         });
-        let picture_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some(label),
-            address_mode_u: wgpu::AddressMode::ClampToEdge,
-            address_mode_v: wgpu::AddressMode::ClampToEdge,
-            address_mode_w: wgpu::AddressMode::ClampToEdge,
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::MipmapFilterMode::Linear,
-            ..Default::default()
-        });
+        let picture_sampler = srr_picture::picture_sampler(gpu, label);
         let mut owned = vec![(0, Resource::Buffer(params.clone()))];
         owned.extend(resources);
         let coverage_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -421,27 +381,14 @@ impl Core {
             bind_group_layouts: &[Some(&layout), Some(&coverage_layout)],
             immediate_size: 0,
         });
-        let composite = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some(label),
-            layout: Some(&composite_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_full"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some(entry),
-                compilation_options: Default::default(),
-                targets: &[Some(COLOR_FORMAT.into())],
-            }),
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        let composite = srr_gpu::fullscreen_pipeline_in(
+            device,
+            label,
+            Some(&composite_layout),
+            &shader,
+            entry,
+            COLOR_FORMAT.into(),
+        );
         let no_coverage = Self::coverage_bind(
             gpu,
             &coverage_layout,
@@ -493,7 +440,7 @@ impl Core {
                 },
             ],
         });
-        let sampler = linear_clamp(gpu, "credscrl atlas");
+        let sampler = stage::sampler(gpu, "credscrl atlas");
         let glyph_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("credscrl glyphs"),
             layout: &glyph_layout,
@@ -584,7 +531,7 @@ impl Core {
         }
     }
 
-    /// The composite's group 0 with `picture` (an [`Enhanced`]'s view, or a stand-in) bound.
+    /// The composite's group 0 with `picture` (an [`PictureTexture`]'s view, or a stand-in) bound.
     fn picture_bind(&self, gpu: &Gpu, picture: &wgpu::TextureView) -> wgpu::BindGroup {
         let mut entries: Vec<wgpu::BindGroupEntry> = self
             .resources
@@ -674,22 +621,7 @@ impl Core {
             (true, Some(c)) => &c.bind,
             _ => &self.no_coverage,
         };
-        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("credscrl composite"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &target.view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
+        let mut pass = srr_gpu::clear_pass(enc, "credscrl composite", &target.view);
         pass.set_pipeline(&self.composite);
         pass.set_bind_group(0, picture, &[]);
         pass.set_bind_group(COVERAGE_GROUP, coverage_bind, &[]);
@@ -745,7 +677,7 @@ struct Shared {
 
 /// One screen's picture worked out on the CPU (off the render thread when prefetched): its art
 /// decoded and mipped (none: the index picture, decoded on the GPU at upload), and its backdrop
-/// and gain, built from the art when there is some (review round 4) and else from the picture.
+/// and gain, built from the art when there is some and else from the picture.
 struct Prepared {
     screen: usize,
     art: Option<ArtLevels>,
@@ -753,7 +685,8 @@ struct Prepared {
     gain: f32,
 }
 
-/// Prepares screen `s` of `shared`. Bundled art that does not decode is a build defect.
+/// Prepares screen `s` of `shared`. Art that does not decode is a defect of whoever supplied
+/// it (the build, for the bundled art).
 fn prepare(shared: &Shared, s: usize) -> Prepared {
     let (art, backdrop) = match &shared.art[s] {
         Some(png) => {
@@ -761,7 +694,7 @@ fn prepare(shared: &Shared, s: usize) -> Prepared {
             let size = (PICTURE_WIDTH as u32, PICTURE_HEIGHT as u32);
             let image = srr_picture::validate_art(png, size, true, art::allowed_scales(&name))
                 .unwrap_or_else(|e| {
-                    panic!("assets/art/{name}.png (replacement art) is unusable: {e:#}")
+                    panic!("screen {s}'s replacement art ({name}) is unusable: {e:#}")
                 });
             (Some(image.levels()), backdrop::build_from_art(&image))
         }
@@ -778,13 +711,14 @@ fn prepare(shared: &Shared, s: usize) -> Prepared {
 /// A screen's picture on the GPU and the composite's bind group that shows it.
 struct Resident {
     screen: usize,
-    picture: Enhanced,
+    picture: PictureTexture,
     bind: wgpu::BindGroup,
 }
 
 /// CRED's pass.
 ///
-/// Smooth holds at most two screens' pictures on the GPU (review round 4): the one on screen and
+/// Smooth holds at most two screens' pictures on the GPU (art at 8 times the picture's size
+/// takes 8 MB a screen with its mips): the one on screen and
 /// the next, which a thread decodes during the current screen and which is uploaded as soon as
 /// it is ready, so a screen change finds it there. A draw of any other screen (a seek) decodes
 /// it on the spot. Classic reads only the index pictures and never loads a picture.
@@ -799,29 +733,19 @@ pub struct CredPass {
     backdrops: wgpu::Texture,
     /// Each screen's backdrop gain, set when its screen is loaded.
     gains: Vec<f32>,
-    enhancer: Option<Enhancer>,
+    enhancer: Option<PictureDecoder>,
     resident: Vec<Resident>,
     /// The screen the prefetch thread is preparing, and where its result arrives.
     pending: Option<(usize, Receiver<Prepared>)>,
     /// Group 0 with a 1 × 1 stand-in picture, for classic and for black frames.
     stand_in: wgpu::BindGroup,
-    loads: Loads,
-}
-
-/// What [`CredPass`] has loaded, for tests and measurements.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Loads {
-    /// Pictures uploaded (each screen's load counts once).
-    pub uploads: u32,
-    /// Of those, the ones prepared on the render thread (a seek, or a prefetch not ready).
-    pub on_the_spot: u32,
-    /// The longest upload (the GPU half only), in seconds.
-    pub longest_upload: f64,
+    /// Pictures uploaded so far (each screen's load counts once).
+    uploads: u32,
 }
 
 /// Classic's recomposed offset: `x` in whole original pixels or rows, rounded away from the
 /// hold (`sign(x)·⌈|x|⌉`), so a quantised slide or rise never shows more than the real one
-/// (ruling candidate CR-M2: with `⌊rise·k_y⌋` the 9:16 caption's first row shows at τ 3).
+/// (with `⌊rise·k_y⌋` the 9:16 caption's first row would show at τ 3).
 /// At 4:3 (k_x = k_y = 1) the offsets are whole and this is the identity; at 16:9 the rise
 /// is whole and the slide `dx·k_x` lands at most one pixel further out than a floor.
 pub fn classic_offset(x: f64) -> i32 {
@@ -899,7 +823,7 @@ impl CredPass {
             4,
             &vec![0; PICTURE_WIDTH * PICTURE_HEIGHT * 4 * SCREEN_COUNT],
         );
-        let sampler = linear_clamp(gpu, "cred backdrops");
+        let sampler = stage::sampler(gpu, "cred backdrops");
 
         let atlas = glyphs::cred_atlas(credits);
         let (instances, ranges) = cred_instances(credits, &atlas);
@@ -950,7 +874,7 @@ impl CredPass {
             resident: Vec::new(),
             pending: None,
             stand_in,
-            loads: Loads::default(),
+            uploads: 0,
         }
     }
 
@@ -964,9 +888,9 @@ impl CredPass {
         self.resident.iter().map(|r| r.picture.bytes()).sum()
     }
 
-    /// What has been loaded so far.
-    pub fn loads(&self) -> Loads {
-        self.loads
+    /// How many pictures have been uploaded so far (each screen's load counts once).
+    pub fn uploads(&self) -> u32 {
+        self.uploads
     }
 
     /// Loads screen `s`'s picture now (and starts the next one's prefetch), as smooth's first
@@ -994,7 +918,6 @@ impl CredPass {
                 }
             }
             .unwrap_or_else(|| prepare(&self.shared, s));
-            self.loads.on_the_spot += 1;
             self.upload(gpu, prepared);
         }
         let next = s + 1;
@@ -1011,6 +934,7 @@ impl CredPass {
             _ => {
                 let (tx, rx) = mpsc::channel();
                 let shared = Arc::clone(&self.shared);
+                // Detached: after a seek its result is simply not received.
                 let spawned = std::thread::Builder::new()
                     .name("cred prefetch".into())
                     .spawn(move || {
@@ -1026,7 +950,6 @@ impl CredPass {
     /// Puts `p` on the GPU: its backdrop layer and gain, and its picture (the art, or the
     /// index picture decoded through its palette).
     fn upload(&mut self, gpu: &Gpu, p: Prepared) {
-        let started = Instant::now();
         let s = p.screen;
         gpu.queue.write_texture(
             wgpu::TexelCopyTextureInfo {
@@ -1053,7 +976,7 @@ impl CredPass {
         );
         self.gains[s] = p.gain;
         let picture = match &p.art {
-            Some(levels) => Enhanced::from_levels(gpu, levels),
+            Some(levels) => PictureTexture::from_levels(gpu, levels),
             None => self.decode_index(gpu, s),
         };
         let bind = self.core.picture_bind(gpu, picture.view());
@@ -1062,25 +985,23 @@ impl CredPass {
             picture,
             bind,
         });
-        self.loads.uploads += 1;
-        self.loads.longest_upload = self
-            .loads
-            .longest_upload
-            .max(started.elapsed().as_secs_f64());
+        self.uploads += 1;
     }
 
     /// Screen `s`'s picture decoded at its own size (sharp-pixels spec §4.5). The enhancer's
     /// index `i` reads the screen's palette entry `i + 16`, the drawn colour's offset.
-    fn decode_index(&mut self, gpu: &Gpu, s: usize) -> Enhanced {
+    fn decode_index(&mut self, gpu: &Gpu, s: usize) -> PictureTexture {
         let size = (PICTURE_WIDTH as u32, PICTURE_HEIGHT as u32);
-        let enhancer = self.enhancer.get_or_insert_with(|| Enhancer::new(gpu));
+        let enhancer = self
+            .enhancer
+            .get_or_insert_with(|| PictureDecoder::new(gpu));
         let layer = self.index.create_view(&wgpu::TextureViewDescriptor {
             dimension: Some(wgpu::TextureViewDimension::D2),
             base_array_layer: s as u32,
             array_layer_count: Some(1),
             ..Default::default()
         });
-        let out = Enhanced::new(gpu, size);
+        let out = PictureTexture::new(gpu, size);
         let mut enc = gpu
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -1325,7 +1246,7 @@ impl EndscrlPass {
         let view = endscrl_transform(frame);
         let mut p = Params::new(view, size, style);
         let h = endscrl_height_rows(frame);
-        let v = endscrl::rate_for(h, self.last_ink_row);
+        let v = endscrl::rate(h, self.last_ink_row);
         p.motion[0] = (f64::from(view[1]) / ROW_UNITS) as f32;
         if style == Style::Classic {
             let n = s.floor();
@@ -1371,23 +1292,22 @@ mod tests {
         assert!(top >= 120.0 + h / 2.0, "{top}");
     }
 
-    fn frame(width: u32, height: u32) -> Framing {
-        Framing { width, height }
-    }
-
     #[test]
     fn the_transforms_fit_and_anchor() {
         // 4:3: one original pixel per 5 × 6 output pixels at 1600 × 1200.
-        assert_eq!(cred_transform(&frame(1600, 1200)), [0.2, 0.2, 0.0, 0.0]);
         assert_eq!(
-            endscrl_transform(&frame(1920, 1440)),
+            cred_transform(&Framing::new(1600, 1200)),
+            [0.2, 0.2, 0.0, 0.0]
+        );
+        assert_eq!(
+            endscrl_transform(&Framing::new(1920, 1440)),
             [1.0 / 3.0, 1.0 / 3.0, 0.0, 0.0]
         );
         // 16:9 CRED is height-limited, 9:16 width-limited at 256.
-        let [k, _, cx, cy] = cred_transform(&frame(320, 180));
+        let [k, _, cx, cy] = cred_transform(&Framing::new(320, 180));
         assert!((k - 240.0 / 180.0).abs() < 1e-6 && cy == 0.0);
         assert!((cx - (160.0 - 213.333_33)).abs() < 1e-3);
-        let [k, _, cx, cy] = cred_transform(&frame(180, 320));
+        let [k, _, cx, cy] = cred_transform(&Framing::new(180, 320));
         assert!((k - 256.0 / 180.0).abs() < 1e-6 && cx == 32.0);
         assert!((f64::from(cy) - (120.0 - 0.5 * 256.0 * 16.0 / 9.0)).abs() < 1e-3);
         // ENDSCRL's bottom edge is units 480 in every shape.
@@ -1398,17 +1318,17 @@ mod tests {
             (2160, 3840),
             (640, 480),
         ] {
-            let [_, ky, _, cy] = endscrl_transform(&frame(w, h));
+            let [_, ky, _, cy] = endscrl_transform(&Framing::new(w, h));
             assert!((f64::from(cy) + f64::from(ky) * f64::from(h) - 480.0).abs() < 1e-3);
         }
-        assert_eq!(endscrl_height_rows(&frame(640, 480)), 400.0);
-        assert!((endscrl_height_rows(&frame(180, 320)) - 8000.0 / 9.0).abs() < 1e-9);
+        assert_eq!(endscrl_height_rows(&Framing::new(640, 480)), 400.0);
+        assert!((endscrl_height_rows(&Framing::new(180, 320)) - 8000.0 / 9.0).abs() < 1e-9);
     }
 
     #[test]
     fn the_ndc_inverts_the_view() {
         for (w, h) in [(320, 180), (180, 320)] {
-            let view = cred_transform(&frame(w, h));
+            let view = cred_transform(&Framing::new(w, h));
             let n = ndc(view, w, h);
             for (px, py) in [(0.0f32, 0.0f32), (w as f32, h as f32), (17.5, 33.25)] {
                 let u = [px * view[0] + view[2], py * view[1] + view[3]];
@@ -1461,7 +1381,7 @@ mod tests {
         let atlas = glyphs::endscrl_atlas(&scroller);
         let (_, lines) = endscrl_instances(&scroller, &atlas);
         for h in [400.0, 8000.0 / 9.0] {
-            let v = endscrl::rate(h);
+            let v = endscrl::rate(h, scroller.last_ink_row);
             // Nothing before the first step, nothing once the last ink row has left.
             assert_eq!(visible(&lines, 0.0, v, h), 0..0);
             assert_eq!(visible(&lines, 11_175.0, v, h), 0..0, "H {h}");

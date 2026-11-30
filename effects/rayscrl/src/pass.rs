@@ -10,32 +10,28 @@
 //!   as a textured plane on every segment (§4.7).
 //!
 //! Static resources: the strip `font` (`R8Uint` 400×34), the strip palette
-//! (linear, alpha 1 for a non-zero index), smooth's decoded strip (an
-//! `Enhanced` 400×34 with mips: linear colour premultiplied by the mask
-//! `index ≠ 0`, alpha the mask; read as sharp pixels by `picture_pixels`,
-//! review round 3) with a linear clamping sampler, and the scene's constants
-//! in a uniform block, all from [`crate::scene`] and [`crate::strip`].
+//! (linear, alpha 1 for a non-zero index), smooth's decoded strip (a
+//! `PictureTexture` 400×34 with mips: linear colour premultiplied by the mask
+//! `index ≠ 0`, alpha the mask; read as sharp pixels by `strip_filter.wgsl`)
+//! with a linear clamping sampler, and the scene's constants in a uniform
+//! block, all from [`crate::scene`] and [`crate::strip`].
 //!
 //! Not adapted from the port: the port draws the original's blitter. The
 //! reference-to-output transform is TECHNO's (`effects/techno/src/pass.rs`).
 
 use srr_core::{Framing, Style};
 use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
-use srr_picture::{Enhanced, Enhancer, Input, MaskRule, Palette};
+use srr_picture::{Input, MaskRule, Palette, PictureDecoder, PictureTexture};
 
-use crate::data::{Data, FONT_LEN, STRIP_ROWS, STRIP_WIDTH};
+use crate::data::{FONT_LEN, STRIP_ROWS, STRIP_WIDTH};
 use crate::grid::{self, Grid, GridExtent};
 use crate::scene::{self, Material, V3};
-use crate::smooth::{STRIP_SHIFT, WATER_REFLECTS_STRIP};
+use crate::smooth::STRIP_SHIFT;
 use crate::strip::{COL, ROW};
 use crate::timeline::{RayscrlState, Timeline};
 
-/// Smooth's samples a pixel: 4 rotated-grid samples (spec §4.7), the
-/// shader's `SAMPLES`.
-pub const SMOOTH_SAMPLES: u32 = 4;
-
-/// Smooth's strip filter (`strip_filter.wgsl`, ruling R5-R1): WGSL with no bindings, after the
-/// picture module and ahead of `rayscrl.wgsl`.
+/// Smooth's strip filter and sample pattern (`strip_filter.wgsl`): WGSL with no bindings, after
+/// the picture module and ahead of `rayscrl.wgsl`.
 pub const STRIP_FILTER_WGSL: &str = include_str!("strip_filter.wgsl");
 
 /// `rayscrl.wgsl`'s `Frame`, as `vec4` slots.
@@ -43,7 +39,6 @@ pub const STRIP_FILTER_WGSL: &str = include_str!("strip_filter.wgsl");
 #[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct FrameUniforms {
     pub view: [f32; 4],
-    pub size: [f32; 4],
     pub time: [f32; 4],
     pub fade_limit: [f32; 4],
     pub fade_sub: [f32; 4],
@@ -52,22 +47,17 @@ pub struct FrameUniforms {
 }
 
 /// `rayscrl.wgsl`'s `Scene`, as `vec4` slots.
-type SceneUniforms = [[f32; 4]; 27];
+type SceneUniforms = [[f32; 4]; 26];
 
 /// `[kx, ky, cx, cy]`: an output pixel position (pixels, y down) to
 /// reference units `(x, 1.2·row)`, `ref = p · k + c`, onto
 /// [`grid::view_rect`]: `fit_inside(320, 240)` centred on column 160, and
-/// on row 100 unless a tall shape's top would pass the top visible row
-/// (ruling RS-M3). Both styles use it.
+/// on row 100 unless a tall shape's top would pass the top visible row.
+/// Both styles use it.
 pub fn view_transform(frame: &Framing) -> [f32; 4] {
     let (l, t, r, b) = grid::view_rect(frame);
     let row = grid::ROW_UNITS;
-    [
-        ((r - l) / f64::from(frame.width)) as f32,
-        ((b - t) * row / f64::from(frame.height)) as f32,
-        l as f32,
-        (t * row) as f32,
-    ]
+    frame.pixel_to_units((r - l, (b - t) * row), l, t * row)
 }
 
 /// The per-frame uniforms for `state`.
@@ -85,7 +75,6 @@ pub fn frame_uniforms(
     });
     FrameUniforms {
         view: view_transform(frame),
-        size: [frame.width as f32, frame.height as f32, 0.0, 0.0],
         time: [
             state.tick as f32,
             state.n_s.unwrap_or(0.0) as f32,
@@ -174,16 +163,7 @@ pub fn scene_uniforms() -> SceneUniforms {
         scene::BOX_A_MAX as f32,
         scene::BOX_B_MAX as f32,
     ]);
-    u.push([f32::from(u8::from(WATER_REFLECTS_STRIP)), 0.0, 0.0, 0.0]);
     u.try_into().expect("the Scene block's slot count")
-}
-
-/// A 6-bit palette, linear (`srr_gpu::srgb`), alpha `alpha(e)`.
-fn linear_palette(pal: &[[u8; 3]; 256], alpha: impl Fn(usize) -> f32) -> [[f32; 4]; 256] {
-    std::array::from_fn(|e| {
-        let c = pal[e].map(|v| srgb::decode(f32::from(v) / 63.0));
-        [c[0], c[1], c[2], alpha(e)]
-    })
 }
 
 /// The classic grid's textures and the bind group that reads them.
@@ -200,20 +180,18 @@ struct Shared {
     palettes: wgpu::Buffer,
     font: wgpu::TextureView,
     /// Smooth's decoded strip, and its sampler.
-    strip: Enhanced,
+    strip: PictureTexture,
     strip_sampler: wgpu::Sampler,
 }
 
 /// The pass: its pipelines, uniform buffers, textures and classic's grid.
 pub struct RayscrlPass {
-    data: Data,
     shared: Shared,
     classic: wgpu::RenderPipeline,
     smooth: wgpu::RenderPipeline,
     /// Smooth binds a 1×1 placeholder grid.
     smooth_group: wgpu::BindGroup,
     grid: Option<GridResources>,
-    grid_builds: usize,
 }
 
 const PALETTE_BYTES: u64 = 256 * 16;
@@ -225,44 +203,21 @@ impl Shared {
         texel: &wgpu::TextureView,
         bg: &wgpu::TextureView,
     ) -> wgpu::BindGroup {
-        device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("rayscrl"),
-            layout: &self.layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: self.frame_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: self.scene_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: self.palettes.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: wgpu::BindingResource::TextureView(&self.font),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: wgpu::BindingResource::TextureView(texel),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 5,
-                    resource: wgpu::BindingResource::TextureView(bg),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 6,
-                    resource: wgpu::BindingResource::TextureView(self.strip.view()),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 7,
-                    resource: wgpu::BindingResource::Sampler(&self.strip_sampler),
-                },
+        srr_gpu::bind_group(
+            device,
+            "rayscrl",
+            &self.layout,
+            &[
+                self.frame_buf.as_entire_binding(),
+                self.scene_buf.as_entire_binding(),
+                self.palettes.as_entire_binding(),
+                wgpu::BindingResource::TextureView(&self.font),
+                wgpu::BindingResource::TextureView(texel),
+                wgpu::BindingResource::TextureView(bg),
+                wgpu::BindingResource::TextureView(self.strip.view()),
+                wgpu::BindingResource::Sampler(&self.strip_sampler),
             ],
-        })
+        )
     }
 }
 
@@ -271,11 +226,11 @@ impl RayscrlPass {
     /// scene's constants.
     pub fn new(gpu: &Gpu, timeline: &Timeline) -> RayscrlPass {
         let device = &gpu.device;
-        let data = timeline.data.clone();
+        let data = &timeline.data;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("rayscrl"),
             source: wgpu::ShaderSource::Wgsl(
-                srgb::with_wgsl(&srr_picture::with_wgsl(&format!(
+                srr_gpu::with_wgsl(&srr_picture::with_wgsl(&format!(
                     "{STRIP_FILTER_WGSL}\n{}",
                     include_str!("rayscrl.wgsl")
                 )))
@@ -303,7 +258,8 @@ impl RayscrlPass {
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let strip = linear_palette(&data.pal, |e| if e == 0 { 0.0 } else { 1.0 });
+        let strip: [[f32; 4]; 256] =
+            srgb::linear_palette(&data.pal, |e| if e == 0 { 0.0 } else { 1.0 });
         gpu.queue
             .write_buffer(&palettes, PALETTE_BYTES, bytemuck::cast_slice(&strip));
         assert_eq!(data.font.len(), FONT_LEN);
@@ -317,11 +273,11 @@ impl RayscrlPass {
         );
         // Smooth's strip, decoded once: the palette never changes (the fade
         // is applied to the final colour).
-        let strip_enhanced = Enhanced::new(gpu, (STRIP_WIDTH as u32, STRIP_ROWS as u32));
+        let strip_enhanced = PictureTexture::new(gpu, (STRIP_WIDTH as u32, STRIP_ROWS as u32));
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("rayscrl strip decode"),
         });
-        Enhancer::new(gpu).run(
+        PictureDecoder::new(gpu).run(
             gpu,
             &mut enc,
             &Input {
@@ -335,15 +291,7 @@ impl RayscrlPass {
         );
         gpu.queue.submit([enc.finish()]);
         // Clamping: past the strip's edges the shader's own coverage is 0.
-        let strip_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("rayscrl strip"),
-            address_mode_u: wgpu::AddressMode::ClampToEdge,
-            address_mode_v: wgpu::AddressMode::ClampToEdge,
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::MipmapFilterMode::Linear,
-            ..Default::default()
-        });
+        let strip_sampler = srr_picture::picture_sampler(gpu, "rayscrl strip");
 
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
             binding,
@@ -393,27 +341,14 @@ impl RayscrlPass {
             immediate_size: 0,
         });
         let pipeline = |entry_point: &str| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(entry_point),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs"),
-                    compilation_options: Default::default(),
-                    buffers: &[],
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some(entry_point),
-                    compilation_options: Default::default(),
-                    targets: &[Some(COLOR_FORMAT.into())],
-                }),
-                primitive: Default::default(),
-                depth_stencil: None,
-                multisample: Default::default(),
-                multiview_mask: None,
-                cache: None,
-            })
+            srr_gpu::fullscreen_pipeline_in(
+                device,
+                entry_point,
+                Some(&pipeline_layout),
+                &shader,
+                entry_point,
+                COLOR_FORMAT.into(),
+            )
         };
         let classic = pipeline("fs_classic");
         let smooth = pipeline("fs_smooth");
@@ -444,31 +379,29 @@ impl RayscrlPass {
         );
         let smooth_group = shared.bind_group(device, &one_texel, &one_bg);
         RayscrlPass {
-            data,
             shared,
             classic,
             smooth,
             smooth_group,
             grid: None,
-            grid_builds: 0,
         }
     }
 
     /// Builds classic's grid for `frame` ahead of the first classic draw
     /// (from `Effect::prepare`), so that frame does not wait for it.
-    pub fn prepare_classic(&mut self, gpu: &Gpu, frame: &Framing) {
-        self.ensure_grid(gpu, frame);
+    pub fn prepare_classic(&mut self, gpu: &Gpu, timeline: &Timeline, frame: &Framing) {
+        self.ensure_grid(gpu, timeline, frame);
     }
 
     /// Classic's grid for `frame`, built and uploaded when its extent is new.
     /// A resize that changes the extent rebuilds it synchronously in `draw`
-    /// (≤ 0.03 s in release at the clamp limits), so export stays
+    /// (measured at ≤ 0.03 s in release at the clamp limits), so export stays
     /// deterministic; a live window drag rebuilds only when it crosses a
     /// 16-cell step.
-    fn ensure_grid(&mut self, gpu: &Gpu, frame: &Framing) -> GridExtent {
+    fn ensure_grid(&mut self, gpu: &Gpu, timeline: &Timeline, frame: &Framing) -> GridExtent {
         let extent = GridExtent::from(frame);
         if self.grid.as_ref().is_none_or(|g| g.extent != extent) {
-            let Grid { texel, bg, .. } = grid::build(&self.data, extent);
+            let Grid { texel, bg, .. } = grid::build(&timeline.data, extent);
             let texel = upload(
                 gpu,
                 "rayscrl grid texel",
@@ -487,17 +420,12 @@ impl RayscrlPass {
             );
             let bind_group = self.shared.bind_group(&gpu.device, &texel, &bg);
             self.grid = Some(GridResources { extent, bind_group });
-            self.grid_builds += 1;
         }
         extent
     }
 
-    /// How many classic grids were built so far.
-    pub fn grid_builds(&self) -> usize {
-        self.grid_builds
-    }
-
-    /// Draws `state` over the whole of `target.view` (single-sample).
+    /// Draws `state` (in its own style) over the whole of `target.view`
+    /// (single-sample).
     ///
     /// The uniforms are written with `queue.write_buffer`, so draw at most
     /// once per submitted encoder.
@@ -506,14 +434,14 @@ impl RayscrlPass {
         gpu: &Gpu,
         enc: &mut wgpu::CommandEncoder,
         target: &Target,
+        timeline: &Timeline,
         state: &RayscrlState,
         frame: &Framing,
-        style: Style,
     ) {
-        let extent = match style {
+        let extent = match state.style {
             Style::Classic => {
-                let extent = self.ensure_grid(gpu, frame);
-                let pal = linear_palette(&state.palette, |_| 1.0);
+                let extent = self.ensure_grid(gpu, timeline, frame);
+                let pal: [[f32; 4]; 256] = srgb::linear_palette(&state.palette, |_| 1.0);
                 gpu.queue
                     .write_buffer(&self.shared.palettes, 0, bytemuck::cast_slice(&pal));
                 Some(extent)
@@ -523,29 +451,14 @@ impl RayscrlPass {
         let u = frame_uniforms(state, frame, extent);
         gpu.queue
             .write_buffer(&self.shared.frame_buf, 0, bytemuck::bytes_of(&u));
-        let (pipeline, group) = match style {
+        let (pipeline, group) = match state.style {
             Style::Classic => (
                 &self.classic,
                 &self.grid.as_ref().expect("built above").bind_group,
             ),
             Style::Smooth => (&self.smooth, &self.smooth_group),
         };
-        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("rayscrl"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &target.view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
+        let mut pass = srr_gpu::clear_pass(enc, "rayscrl", &target.view);
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, group, &[]);
         pass.draw(0..3, 0..1);
@@ -602,25 +515,21 @@ fn upload(
 mod tests {
     use super::*;
 
-    fn frame(width: u32, height: u32) -> Framing {
-        Framing { width, height }
-    }
-
     fn apply(k: [f32; 4], px: f32, py: f32) -> (f32, f32) {
         (px * k[0] + k[2], (py * k[1] + k[3]) / 1.2)
     }
 
     #[test]
     fn the_view_is_the_reference_frame_centred() {
-        let k = view_transform(&frame(1600, 1200));
+        let k = view_transform(&Framing::new(1600, 1200));
         assert_eq!(apply(k, 0.0, 0.0), (0.0, 0.0));
         let (x, y) = apply(k, 1600.0, 1200.0);
         assert!((x - 320.0).abs() < 1e-4 && (y - 200.0).abs() < 1e-4);
-        let (l, _) = apply(view_transform(&frame(320, 180)), 0.0, 0.0);
+        let (l, _) = apply(view_transform(&Framing::new(320, 180)), 0.0, 0.0);
         assert!((l + 53.333).abs() < 1e-3, "{l}");
-        // 9:16 is anchored at the top visible row (RS-M3), and still holds
-        // the whole original.
-        let k = view_transform(&frame(180, 320));
+        // 9:16 is anchored at the top visible row, and still holds the
+        // whole original.
+        let k = view_transform(&Framing::new(180, 320));
         let (l, top) = apply(k, 0.0, 0.0);
         assert!(l.abs() < 1e-4 && (top + 66.0).abs() < 1e-4, "{l} {top}");
         let (r, bottom) = apply(k, 180.0, 320.0);
@@ -643,6 +552,5 @@ mod tests {
         assert_eq!(u[8][0], COL[0] as f32);
         assert_eq!(u[11][0], ROW[0] as f32);
         assert_eq!(u[14], [33.0, 10.0, -33.0, 20.0]);
-        assert_eq!(u[26][0], 1.0);
     }
 }

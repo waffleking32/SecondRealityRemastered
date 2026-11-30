@@ -1,5 +1,5 @@
 // TUNNELI's dot pass (spec §4.5). `srgb_decode` comes from srr-gpu's `srgb.wgsl`, prepended by
-// `srr_gpu::srgb::with_wgsl`.
+// `srr_gpu::with_wgsl`.
 //
 // One instance a dot, six vertices a quad, drawn far to near and blended "over" (`One`,
 // `OneMinusSrcAlpha`) in linear light.
@@ -21,7 +21,7 @@ struct View {
 
 @group(0) @binding(0) var<uniform> view: View;
 
-// Smooth's smallest drawn diameter, in output pixels (review round 3). A narrower dot is drawn
+// Smooth's smallest drawn diameter, in output pixels. A narrower dot is drawn
 // this wide with its alpha scaled by the area ratio, so the tunnel's light does not depend on
 // the output size. 1.5 is the smallest diameter at which the one-pixel coverage ramp keeps a
 // moving point steady: wherever the dot sits on the pixel grid its summed coverage stays

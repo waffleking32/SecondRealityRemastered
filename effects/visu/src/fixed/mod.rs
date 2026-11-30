@@ -9,7 +9,7 @@
 //!
 //! Adapted from the port's `bins/secondreality/src/parts/visu/mod.rs`
 //! (`Driver::draw_instance`, `F_DEFAULT`); the maths is [`math`], the face
-//! decisions [`light`] and the order [`order`].
+//! decisions [`mod@light`] and the order [`order`].
 
 pub mod light;
 pub mod math;
@@ -18,11 +18,11 @@ pub mod order;
 pub use order::OrderHacks;
 
 use crate::poses::PoseSource;
-use crate::replay::Replay;
+use crate::replay::{Mat, Replay};
 use crate::scene::Scene;
 use light::{F_GOURAUD, MAX_FACE_SIDES, cull, face_sides, light, poly_flags};
 use math::{
-    Matrix, PVert, Projection, Rotated, RotatedNormal, project_all, rotate_normals, rotate_vertices,
+    PVert, Projection, Rotated, RotatedNormal, project_all, rotate_normals, rotate_vertices,
 };
 use order::{Candidate, order_instances, pick_list};
 
@@ -85,7 +85,7 @@ pub struct DrawFace {
 #[derive(Clone, Debug)]
 pub struct DrawnInstance {
     pub instance: usize,
-    pub r: Matrix,
+    pub r: Mat,
     pub rotated: Vec<Rotated>,
     pub normals: Vec<RotatedNormal>,
     pub pverts: Vec<PVert>,

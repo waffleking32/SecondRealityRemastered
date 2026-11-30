@@ -1,6 +1,5 @@
 # Remastered PAM Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add PAM, the explosion over the landscape between U2A and BEGLOGO, to the player, live
 and exported, at any shape and refresh rate, in `smooth` and `classic` styles, on block 1's music.
@@ -36,7 +35,7 @@ executed. If `effects/landscape` does not exist, stop and report. If `effects/u2
 Task 5's seam test compares against `landscape` alone (as stated there). If the LOGOS plan has run
 (`BEGLOGO_START` exists), Task 2 also asserts the BEGLOGO sum.
 
-**Reference implementation:** the faithful port at `/home/ew/workplace/reality/SecondRealityRust`:
+**Reference implementation:** the faithful port (https://github.com/waffleking32/SecondRealityRust):
 - `bins/secondreality/src/parts/pam.rs` (`Pam::washes`, `WFADE`, `step`, `CopperState`);
 - `crates/sr-assets/src/anim.rs` (`decode_ani`).
 
@@ -48,17 +47,17 @@ test, and say so in the commit message. Every value below was measured on 2026-1
 
 - from the port's release binary: `--block 1 --headless --no-audio --dump-frames 7500..=7935
   --positions …`, with t = boot − 7508; and `--part pam` for the 4-tick-later anchored run;
-- from Python models in `/home/ew/.cache/srr-scratch/pam/scripts/` (`classic_model.py`,
+- from Python models in a scratch folder (`classic_model.py`,
   `interp.py`, `fit.py`, `mid.py`, `leaveout.py`), checked against those dumps. Task 3 commits
   cleaned copies under `effects/pam/tools/`.
 
 To re-measure: dump into a directory on disk (not `/tmp`, which is small RAM), e.g.
-`/home/ew/.cache/srr-scratch/pam/b1`.
+a scratch folder.
 
 ## Global Constraints
 
-- **Repo:** `/home/ew/workplace/reality/SecondRealityRemastered`, on branch `main`, remote
-  `origin` (private). Push, merge and tag only with the user's explicit go-ahead.
+- **Repo:** this repository, on branch `main`, remote
+  `origin`. Push, merge and tag only with the maintainer's explicit go-ahead.
 - **Git dependencies:** `{ git = "https://github.com/waffleking32/SecondRealityRust", tag = "v2026-10-31.0" }`
   for `sr-audio`, `sr-assets` and `sr-engine`. HTTPS.
 - **Versions:** pin every direct dependency with `=x.y.z`; commit `Cargo.lock`.

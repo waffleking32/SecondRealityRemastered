@@ -126,28 +126,6 @@ pub fn jplogo() -> anyhow::Result<Picture> {
     Ok(picture)
 }
 
-/// The first and last column and row holding a non-background index:
-/// `(x0, x1, y0, y1)`, inclusive. A picture of background alone gives
-/// `(0, 0, 0, 0)`.
-pub fn painted_box(p: &Picture) -> (usize, usize, usize, usize) {
-    let (mut x0, mut x1, mut y0, mut y1) = (usize::MAX, 0, usize::MAX, 0);
-    for (y, row) in p.pixels.chunks_exact(p.width).enumerate() {
-        for (x, &i) in row.iter().enumerate() {
-            if i != p.background {
-                x0 = x0.min(x);
-                x1 = x1.max(x);
-                y0 = y0.min(y);
-                y1 = y1.max(y);
-            }
-        }
-    }
-    if x0 == usize::MAX {
-        (0, 0, 0, 0)
-    } else {
-        (x0, x1, y0, y1)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -158,6 +136,28 @@ mod tests {
             .iter()
             .map(|b| format!("{b:02x}"))
             .collect()
+    }
+
+    /// The first and last column and row holding a non-background index:
+    /// `(x0, x1, y0, y1)`, inclusive. A picture of background alone gives
+    /// `(0, 0, 0, 0)`.
+    pub fn painted_box(p: &Picture) -> (usize, usize, usize, usize) {
+        let (mut x0, mut x1, mut y0, mut y1) = (usize::MAX, 0, usize::MAX, 0);
+        for (y, row) in p.pixels.chunks_exact(p.width).enumerate() {
+            for (x, &i) in row.iter().enumerate() {
+                if i != p.background {
+                    x0 = x0.min(x);
+                    x1 = x1.max(x);
+                    y0 = y0.min(y);
+                    y1 = y1.max(y);
+                }
+            }
+        }
+        if x0 == usize::MAX {
+            (0, 0, 0, 0)
+        } else {
+            (x0, x1, y0, y1)
+        }
     }
 
     fn at(p: &Picture, x: usize, y: usize) -> u8 {
@@ -174,8 +174,8 @@ mod tests {
 
     #[test]
     fn the_pictures_are_the_ports() {
-        // The port's held `.idx`: `--part beglogo` boot 654, `--block 4`
-        // boot 4617 (`~/.cache/srr-scratch/logos/{beg,b4k}`).
+        // The port's held `.idx` frame dumps: `--part beglogo` boot 654,
+        // `--block 4` boot 4617.
         let beg = beglogo().unwrap();
         assert_eq!((beg.width, beg.height), (WIDTH, HEIGHT));
         assert_eq!(
@@ -231,8 +231,8 @@ mod tests {
         assert!(strip.palette[171..].iter().all(|&e| e == [0, 0, 0]));
         assert_eq!(strip.palette[170][2], 0);
 
-        // The port's settled picture, `--part jplogo` tick 84
-        // (`~/.cache/srr-scratch/logos/jp/jplogo_000084.idx`): the strip at
+        // The port's settled picture, its `--part jplogo` frame dump at tick
+        // 84: the strip at
         // x 68–252 of the 320×400 screen, index 0 elsewhere.
         let mut screen = vec![0u8; WIDTH * HEIGHT];
         for (y, row) in strip.pixels.as_chunks::<STRIP_WIDTH>().0.iter().enumerate() {

@@ -1,14 +1,14 @@
-//! Makes the next part of a run ready off the render thread (spec
-//! `2026-11-29-demo-sequence-design.md` §6.3): a worker makes it, prepares it at the picture's
-//! size, gives it a `Target` of that size and renders it once at the time it will first show,
-//! so its first-frame work is done too. The render thread swaps it in at its boundary and hands
+//! Makes the next part of a run ready off the render thread
+//! (`docs/superpowers/specs/2026-11-29-demo-sequence-design.md` §6.3): a worker makes it,
+//! prepares it at the picture's size, gives it a `Target` of that size and renders it once at
+//! the time it will first show, so its first-frame work is done too. The render thread swaps it in at its boundary and hands
 //! the finished part back to the worker to drop.
 //!
 //! The worker never blocks the render thread: results come back over a channel the render
 //! thread only ever `try_recv`s. One worker serves the player's whole life (a request names its
 //! run, so a run left for the menu has its late results thrown away). Dropping the
-//! [`Preloader`] lets the worker finish what it is doing and joins it, so the device is never
-//! torn down under it at exit.
+//! [`Preloader`] lets the worker finish the jobs already queued and joins it, so the device is
+//! never torn down under it at exit.
 
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -61,10 +61,7 @@ enum Job {
 /// changes nothing after).
 pub fn make_ready(gpu: &Gpu, request: Request) -> (BoxedEffect, Target) {
     let (w, h) = request.size;
-    let framing = Framing {
-        width: w,
-        height: h,
-    };
+    let framing = Framing::new(w, h);
     let mut effect = (request.entry.make)(request.style);
     effect.prepare(gpu, &framing);
     let target = match request.spare {
@@ -140,9 +137,10 @@ impl Preloader {
         self.ready.try_recv().ok()
     }
 
-    /// Waits for the next finished part (tests and measurements only).
-    pub fn wait(&self) -> Option<Ready> {
-        self.ready.recv().ok()
+    /// Waits up to `timeout` for the next finished part (tests only), so a stuck worker fails a
+    /// test instead of hanging it.
+    pub fn wait(&self, timeout: Duration) -> Option<Ready> {
+        self.ready.recv_timeout(timeout).ok()
     }
 
     /// Drops `thing` on the worker, after what it was asked before.
@@ -153,8 +151,8 @@ impl Preloader {
 
 impl Drop for Preloader {
     fn drop(&mut self) {
-        // Closing the job channel ends the worker's loop after its current job; results it
-        // still sends are dropped with the receiver.
+        // Closing the job channel ends the worker's loop once it has done the jobs already
+        // queued; results it still sends are dropped with the receiver.
         self.jobs = None;
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();

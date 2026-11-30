@@ -1,6 +1,6 @@
 # The demo as one sequence (design, 2026-11-29)
 
-The owner's request (2026-11-28): play the whole demo by default, the menu picks a starting
+The reviewer's request (2026-11-28): play the whole demo by default, the menu picks a starting
 position, the menu in the demo's order, and 16:9 and 9:16 videos of the whole demo. This spec
 covers the headless half: the running order and timing, the registry order, a pure sequencer the
 player and the exporter share, and the whole-demo export. Decisions are in
@@ -145,7 +145,7 @@ before this change), `libx264` 8.4 GB for techno; it levels off rather than grow
 
 `--part` exports are unchanged: the PNG frames and `audio.wav` of `--part P --style S --frames D
 --size 320x180 --fps 30 --limit 2` are byte-identical between the player before this round
-(`round11/bin/remastered`) and after, for alku, glenz, plzpart, u2e and ddstars in both styles
+and after, for alku, glenz, plzpart, u2e and ddstars in both styles
 (10 runs, 61 files each), and the test `a_part_exports_audio_is_unchanged` pins two parts' WAVs.
 
 ## 6. The live player
@@ -239,7 +239,7 @@ it was), and at the run's end its frames, mean rate and longest frame interval; 
 
 ## 7. Exporting the demo as video
 
-Goal: the owner uploads the whole demo as 3840x2160 and 2160x3840 videos at 60 fps (YouTube's
+Goal: the reviewer uploads the whole demo as 3840x2160 and 2160x3840 videos at 60 fps (YouTube's
 highest rate). Measured on this machine (release; RTX 3090 through Dozen; 16 threads; ffmpeg
 8.0.1), 2026-11-29.
 

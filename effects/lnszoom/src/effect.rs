@@ -2,8 +2,7 @@
 //! [`LnszoomPass`], as a pure function of time. Classic shows the whole tick
 //! (the original's frame index); smooth runs at continuous ticks. From tick
 //! 3,196 on, the last frame (tick 3,195, all white) holds. Smooth's rotozoomer is the tilted
-//! floor ([`crate::tilt`]; review round 4's `lnszoom-tilt` experiment, the default since review
-//! round 5); classic's is the original's flat rotozoom.
+//! floor ([`crate::tilt`]); classic's is the original's flat rotozoom.
 
 use srr_core::{Effect, Framing, Style, Time};
 use srr_gpu::{Gpu, Target};
@@ -25,10 +24,6 @@ pub struct Lnszoom {
 impl Lnszoom {
     pub fn new(style: Style) -> Lnszoom {
         Lnszoom { style, pass: None }
-    }
-
-    pub fn style(&self) -> Style {
-        self.style
     }
 
     /// Builds the pass (its pipeline and smooth's textures), once.
@@ -56,7 +51,7 @@ impl Effect<Gpu> for Lnszoom {
         match style {
             Style::Classic => {
                 let tick = t.ticks().floor().min(LAST_TICK) as i64;
-                let grid = grid_for(frame);
+                let grid = grid_for(frame).within(gpu.max_texture_side());
                 let cells = classic_grid(tick, &grid);
                 let palette = classic_palette(tick);
                 let draw = Draw::Classic {

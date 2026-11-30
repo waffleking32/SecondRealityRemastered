@@ -29,6 +29,9 @@ struct Shared {
     /// Samples to keep queued: max(50 ms, 2 x the callback's buffer).
     target: AtomicUsize,
     observed: Mutex<Observation>,
+    /// The audio thread's fill rounds, for the test that it sleeps once the playlist ends.
+    #[cfg(test)]
+    rounds: AtomicUsize,
 }
 
 impl Shared {
@@ -39,6 +42,8 @@ impl Shared {
             stop: AtomicBool::new(false),
             target: AtomicUsize::new(MIN_TARGET_SAMPLES),
             observed: Mutex::new(Observation::default()),
+            #[cfg(test)]
+            rounds: AtomicUsize::new(0),
         })
     }
 }
@@ -218,8 +223,8 @@ impl Audio {
 }
 
 /// Songs played back to back: each for its number of stereo frames (the last may have none: it
-/// plays on), from its own sample 0, exactly as [`crate::wav::render_runs`] writes them. With one
-/// song and no limit it is that song's [`Music::opening`] and then a poll at a time.
+/// plays on), from its own sample 0, exactly as [`crate::wav::render_runs`] writes them: what
+/// `Music::new` left pending first, then a poll at a time.
 pub struct Playlist {
     runs: VecDeque<PlaylistRun>,
     buf: Vec<i16>,
@@ -250,12 +255,13 @@ impl Playlist {
         }
     }
 
-    /// Appends samples to `out` until it holds `target`; stops early on `stop`, when the last
-    /// song ends, or on a silent poll.
-    pub fn fill(&mut self, out: &mut VecDeque<i16>, target: usize, stop: &AtomicBool) {
+    /// Appends samples to `out` until it holds `target` or `stop` is set. Returns whether more
+    /// can come: false once the last song has ended (its frames played, or a silent poll).
+    /// The audio thread runs this without holding the callback's lock.
+    pub fn fill(&mut self, out: &mut VecDeque<i16>, target: usize, stop: &AtomicBool) -> bool {
         while out.len() < target && !stop.load(Ordering::SeqCst) {
             let Some(run) = self.runs.front_mut() else {
-                return;
+                return false;
             };
             if run.left == Some(0) {
                 self.runs.pop_front();
@@ -266,10 +272,11 @@ impl Playlist {
                 run.music.poll();
                 run.music.drain(&mut self.buf);
                 if self.buf.is_empty() {
-                    return;
+                    self.runs.clear();
+                    return false;
                 }
             } else {
-                // `Music::opening`'s order: what `new` left pending first.
+                // What `new` left pending comes first.
                 run.opened = true;
                 run.music.drain(&mut self.buf);
             }
@@ -279,43 +286,42 @@ impl Playlist {
                 *l -= take;
             }
         }
+        true
     }
 }
 
 /// The ring's first contents, the samples the first callback plays: the export's opening
-/// (drain-then-poll, [`Music::opening`]), so live and `render_wav` start on the same sample.
+/// (drain, then poll), so live and `render_wav` start on the same sample.
 fn primed_ring(music: &mut Playlist) -> VecDeque<i16> {
     let mut primed = VecDeque::new();
     music.fill(&mut primed, MIN_TARGET_SAMPLES, &AtomicBool::new(false));
     primed
 }
 
-/// Poll until `ring` holds `target` samples; stops early on `stop` or a silent poll.
-/// Callers must not hold the callback's lock while this runs.
-fn fill(music: &mut Playlist, ring: &mut VecDeque<i16>, target: usize, stop: &AtomicBool) {
-    music.fill(ring, target, stop);
-}
-
 fn audio_thread(mut music: Playlist, shared: &Shared) {
     let mut local = VecDeque::new();
     let mut ring = shared.ring.lock().unwrap();
+    let mut more = true;
     loop {
-        // Sleep until the callback has drained the ring below target (or we are stopped).
+        // Sleep until the callback has drained the ring below target, or, once the playlist has
+        // ended, until we are stopped.
         ring = shared
             .wake
             .wait_while(ring, |r| {
-                r.len() >= shared.target.load(Ordering::Relaxed)
+                (!more || r.len() >= shared.target.load(Ordering::Relaxed))
                     && !shared.stop.load(Ordering::SeqCst)
             })
             .unwrap();
         if shared.stop.load(Ordering::SeqCst) {
             return;
         }
+        #[cfg(test)]
+        shared.rounds.fetch_add(1, Ordering::SeqCst);
         let need = shared.target.load(Ordering::Relaxed) - ring.len();
         drop(ring);
         // Render outside the lock the realtime callback takes.
         local.clear();
-        fill(&mut music, &mut local, need, &shared.stop);
+        more = music.fill(&mut local, need, &shared.stop);
         ring = shared.ring.lock().unwrap();
         ring.extend(local.drain(..));
     }
@@ -393,6 +399,16 @@ mod tests {
         assert!(live.time() > a);
     }
 
+    fn wav_samples(path: &std::path::Path) -> Vec<i16> {
+        let bytes = std::fs::read(path).unwrap();
+        bytes[44..]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&b| i16::from_le_bytes(b))
+            .collect()
+    }
+
     // Live's first samples are the export's: the pre-rolled samples are drained before the first
     // poll (drain-then-poll), so a pre-roll that overflows the ring (TECHNO) loses nothing more.
     #[test]
@@ -406,13 +422,7 @@ mod tests {
             let path = dir.join(format!("{name}.wav"));
             let seconds = primed.len() as f64 / 2.0 / f64::from(SAMPLE_RATE) + 0.01;
             render_wav(MUSIC1, &start, seconds, &path).unwrap();
-            let bytes = std::fs::read(&path).unwrap();
-            let wav: Vec<i16> = bytes[44..]
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|&b| i16::from_le_bytes(b))
-                .collect();
+            let wav = wav_samples(&path);
             assert!(wav.len() >= primed.len());
             assert!(
                 primed == wav[..primed.len()],
@@ -422,19 +432,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    fn wav_samples(path: &std::path::Path) -> Vec<i16> {
-        let bytes = std::fs::read(path).unwrap();
-        bytes[44..]
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|&b| i16::from_le_bytes(b))
-            .collect()
-    }
-
     /// The live stream of a playlist is `render_runs`'s WAV, sample for sample, filled in the
     /// ring-sized pieces the audio thread asks for; a one-song playlist with no limit is the
-    /// song's own `render_wav` (what `Live::start` played before playlists).
+    /// song's own `render_wav`, which `Live::start` plays.
     #[test]
     fn a_playlist_plays_the_runs_as_render_runs_writes_them() {
         use crate::wav::{Run, render_runs};
@@ -518,6 +518,25 @@ mod tests {
         });
         rx.recv_timeout(Duration::from_secs(20))
             .expect("Pump::drop hung");
+    }
+
+    /// Once a limited last run has played out, the audio thread sleeps until it is stopped:
+    /// a callback that keeps draining the ring must not wake it into an endless round of fills.
+    #[test]
+    fn a_finished_playlist_does_not_spin() {
+        let music = Music::new(MUSIC1, &PLZPART_START).unwrap();
+        let shared = Shared::new();
+        let pump = Pump::spawn(Playlist::new(vec![(music, Some(1_000))]), &shared).unwrap();
+        let until = Instant::now() + Duration::from_millis(300);
+        while Instant::now() < until {
+            // What the callback does: take the samples and wake the audio thread.
+            shared.ring.lock().unwrap().clear();
+            shared.wake.notify_one();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let rounds = shared.rounds.load(Ordering::SeqCst);
+        drop(pump);
+        assert!(rounds < 10, "{rounds} fill rounds after the playlist ended");
     }
 
     #[test]

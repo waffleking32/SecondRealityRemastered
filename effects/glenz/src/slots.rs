@@ -4,8 +4,8 @@
 //! Adapted from the port's `bins/secondreality/src/parts/glenz/poly.rs`
 //! (`build`, lines 343-372, over `ColourState::face`, `hidden_face` and
 //! `visible_face`'s allocation, `VEC.ASM:413-462`). The port keys slots by
-//! the colour word's low byte (A37); the first solid's words are distinct,
-//! so the key is the face.
+//! the colour word's low byte; the first solid's words are distinct, so the
+//! key is the face.
 
 use crate::fixed::first_crosses;
 use crate::physics::MainFrame;

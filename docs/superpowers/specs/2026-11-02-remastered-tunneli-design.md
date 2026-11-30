@@ -308,7 +308,7 @@ the port's painter's order: a near ring's dot covers a far ring's dot.
     perspective cue: half the original pixel's width far away, about its width at the camera
     (the original pixel is 1 × 1.2 units). At 3840×2160 and 2160×3840 that is 5.4 to 10.6 output
     pixels, at 1920×1080 2.7 to 5.3. (Until review round 3 the factor was 1.2: discs of 10.8 to
-    20.8 pixels at 4K, larger than the original's pixel. The user: "Dots are too big." Round 3
+    20.8 pixels at 4K, larger than the original's pixel. The request: "Dots are too big." Round 3
     first set 0.3, which left the tunnel a quarter of classic's light, its far wall lost in black
     at viewing size; the review raised it to 0.6. Light goes with the factor's square.)
   - **Gain.** A point this fine is seen by its light, colour × area, and the dot shrinks with

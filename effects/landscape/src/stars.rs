@@ -1,5 +1,5 @@
-//! Smooth's stars (review round 3, 2026-11-19: "Stars are too blocky. Maybe
-//! we can generate nice sharp twinkling stars?").
+//! Smooth's stars: sharp twinkling points instead of the picture's magnified
+//! block pixels.
 //!
 //! The picture's stars are found in the source data once, at load
 //! ([`find`]), taken out of the canvas smooth samples (each star texel gets
@@ -100,8 +100,8 @@ pub struct Star {
 
 impl Star {
     /// Its size relative to the frame's star size: brighter and larger
-    /// clusters are a little larger, from about 0.8 (the dimmest) to 1.2 (a
-    /// white texel) and about 1.25 (the brightest clusters).
+    /// clusters are a little larger, from [`SIZE_DIM`] (the dimmest) through
+    /// [`SIZE_WHITE`] (a white texel) to at most [`SIZE_MAX`].
     pub fn size(&self) -> f32 {
         let spread = (self.energy / self.peak_luminance.max(1e-6)).max(1.0);
         ((SIZE_DIM + (SIZE_WHITE - SIZE_DIM) * self.peak_luminance.sqrt()) * spread.powf(0.25))
@@ -129,11 +129,6 @@ impl Star {
             u(1) as f32,
             (0.2 + 0.2 * u(2)) as f32,
         )
-    }
-
-    /// The canvas texel under its centre (no two stars share one).
-    pub fn cell(&self) -> (usize, usize) {
-        (self.x.floor() as usize, self.y.floor() as usize)
     }
 }
 
@@ -183,11 +178,6 @@ pub fn is_star_colour(c: [u8; 3]) -> bool {
     hi - lo <= GREY_SPREAD && *hi >= STAR_MIN
 }
 
-fn luminance(c: [u8; 3]) -> f32 {
-    let [r, g, b] = c.map(|v| srgb::decode(f32::from(v) / 63.0));
-    0.2126 * r + 0.7152 * g + 0.0722 * b
-}
-
 /// The stars of the sky grid made of `field` ([`EXTEND`] rows of star
 /// indices, `canvas::sky_index`) above `panorama`'s band, by the module's
 /// rule, through `panorama`'s palette.
@@ -200,7 +190,7 @@ pub fn find(field: &[u8], panorama: &Panorama) -> Sky {
     let star_entry: [bool; PALETTE_ENTRIES] = std::array::from_fn(|e| is_star_colour(palette[e]));
     let candidate = |i: u8| star_entry[usize::from(i) % PALETTE_ENTRIES];
     let is_sky = |i: u8| i == SKY || i == 0 || GLOW.contains(&i);
-    let white = luminance([63, 63, 63]);
+    let white = srgb::luminance6([63, 63, 63]);
 
     let mut seen = vec![false; grid.len()];
     let mut stars = Vec::new();
@@ -265,7 +255,7 @@ pub fn find(field: &[u8], panorama: &Panorama) -> Sky {
                 .map(|&i| (i / WIDTH) as f32 + 0.5)
                 .sum::<f32>()
                 / n;
-            let lum = |i: usize| luminance(palette[usize::from(grid[i]) % PALETTE_ENTRIES]);
+            let lum = |i: usize| srgb::luminance6(palette[usize::from(grid[i]) % PALETTE_ENTRIES]);
             let peak_at =
                 cluster.iter().copied().fold(
                     cluster[0],
@@ -297,22 +287,26 @@ pub fn find(field: &[u8], panorama: &Panorama) -> Sky {
     for s in &stars {
         for &(x, y) in &s.texels {
             let (x, row) = (usize::from(x), usize::from(y) * WIDTH);
-            let fill = (1..WIDTH)
-                .find_map(|d| {
-                    let left = x.checked_sub(d).filter(|&l| !is_star[row + l]);
-                    let right = Some(x + d).filter(|&r| r < WIDTH && !is_star[row + r]);
-                    left.or(right)
-                })
-                .expect("a row with sky");
+            let fill = nearest_unmarked(&is_star[row..row + WIDTH], x).expect("a row with sky");
             indices[row + x] = grid[row + fill];
         }
     }
     Sky { stars, indices }
 }
 
+/// The nearest index of `marked_row` to `x` that is not marked, the left one
+/// on a tie: where a star texel takes its fill from.
+pub fn nearest_unmarked(marked_row: &[bool], x: usize) -> Option<usize> {
+    (1..marked_row.len()).find_map(|d| {
+        let left = x.checked_sub(d).filter(|&l| !marked_row[l]);
+        let right = Some(x + d).filter(|&r| r < marked_row.len() && !marked_row[r]);
+        left.or(right)
+    })
+}
+
 /// How far the near lists ([`near`]) reach from a texel: in reference units
-/// across and canvas rows down. `landscape.wgsl`'s largest reach,
-/// `LANDSCAPE_STAR_MAX_REACH` (3 units, so 2.5 rows down).
+/// across and canvas rows down (1.2 units a row). `landscape.wgsl`'s largest
+/// reach, `LANDSCAPE_STAR_MAX_REACH`, is [`NEAR_ACROSS`].
 pub const NEAR_ACROSS: f32 = 3.0;
 pub const NEAR_DOWN: f32 = 2.5;
 /// A near entry's flags: the star's image mirrored about the panorama's left
@@ -509,7 +503,11 @@ mod tests {
             .collect();
         assert_eq!(star_entries, (1..=11).chain(48..=52).collect::<Vec<u8>>());
         // One star a texel.
-        let cells: std::collections::HashSet<_> = sky.stars.iter().map(Star::cell).collect();
+        let cells: std::collections::HashSet<_> = sky
+            .stars
+            .iter()
+            .map(|s| (s.x.floor() as usize, s.y.floor() as usize))
+            .collect();
         assert_eq!(cells.len(), sky.stars.len());
     }
 

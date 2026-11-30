@@ -1,5 +1,5 @@
 //! Smooth's continuous palette, strip coordinate and sky level (spec §4.5,
-//! §4.6, §4.7; ruling MS5).
+//! §4.6, §4.7).
 //!
 //! The palette is classic's (adapted from the port's `ramp`, `black_bands`
 //! and fades in `bins/secondreality/src/parts/mntscrl.rs`, via
@@ -11,29 +11,35 @@ use crate::data::{Data, HEIGHT, WIDTH};
 /// The index from which the picture is leaves (below it, sky).
 pub const LEAF_INDEX: u8 = 32;
 
+/// The two fade-in levels at τ (clamped to [0, 2043]), 6-bit: the leaves'
+/// from tick 1, and the sky's and the band's from tick 137 at half speed.
+fn fade_in_levels(tau: f64) -> [f64; 2] {
+    [
+        (tau - 1.0).clamp(0.0, 63.0),
+        ((tau - RAMP_TICK as f64) / 2.0).clamp(0.0, 63.0),
+    ]
+}
+
 /// The 6-bit palette at continuous tick τ (spec §4.7). τ is clamped to
 /// [0, 2043] as classic's tick.
 pub fn palette(data: &Data, tau: f64) -> [[f32; 3]; 256] {
     let tau = tau.clamp(0.0, crate::classic::LAST_TICK as f64);
     let fade_out = FADE_OUT_TICK as f64;
+    let [leaves, band] = fade_in_levels(tau);
     std::array::from_fn(|e| {
         let target = data.pal[e].map(f64::from);
         let out = if tau >= fade_out {
             target.map(|c| (c - (tau - fade_out)).max(0.0))
         } else {
-            let level = if in_band(e) {
-                ((tau - RAMP_TICK as f64) / 2.0).clamp(0.0, 63.0)
-            } else {
-                (tau - 1.0).clamp(0.0, 63.0)
-            };
+            let level = if in_band(e) { band } else { leaves };
             target.map(|c| c.min(level))
         };
         out.map(|c| c as f32)
     })
 }
 
-/// The fade of [`palette`] as three numbers, for replacement art (review
-/// round 4): `[leaves, sky, sub]`, 6-bit units. A colour c of the leaves
+/// The fade of [`palette`] as three numbers, for replacement art:
+/// `[leaves, sky, sub]`, 6-bit units. A colour c of the leaves
 /// (index ≥ 32) shows as `max(min(c, leaves) − sub, 0)` and one of the sky
 /// (index < 32) as `max(min(c, sky) − sub, 0)`, per channel: the leaves from
 /// tick 1, the sky from tick 137 at half speed, and from 1979 the common
@@ -44,25 +50,22 @@ pub fn group_fade(tau: f64) -> [f32; 3] {
     if tau >= fade_out {
         return [63.0, 63.0, (tau - fade_out) as f32];
     }
-    [
-        (tau - 1.0).clamp(0.0, 63.0) as f32,
-        ((tau - RAMP_TICK as f64) / 2.0).clamp(0.0, 63.0) as f32,
-        0.0,
-    ]
+    let [leaves, sky] = fade_in_levels(tau);
+    [leaves as f32, sky as f32, 0.0]
 }
 
 /// The picture index of a fringe pixel is its own index plus this: 160..=235,
-/// past HILLBACK's highest index (126) and the band 128..=159 (ruling MS-F1).
+/// past HILLBACK's highest index (126) and the band 128..=159.
 pub const FRINGE_OFFSET: u8 = 128;
 
 /// Whether HILLBACK's palette entry `e` is a blue leaf entry: a leaf index
-/// whose blue is above its red and green (ruling MS-F1).
+/// whose blue is above its red and green.
 pub fn is_blue_leaf(data: &Data, e: u8) -> bool {
     let [r, g, b] = data.pal[usize::from(e)];
     e >= LEAF_INDEX && b > r.max(g)
 }
 
-/// The leaves' fringe (ruling MS-F1): per picture pixel, whether it is a blue
+/// The leaves' fringe: per picture pixel, whether it is a blue
 /// leaf pixel joined to the sky through blue leaf pixels (8-neighbours). These
 /// are the artist's hand blends of a leaf's edge into the blue sky; the few
 /// blue leaf pixels inside a leaf are not fringe.
@@ -98,7 +101,7 @@ pub fn fringe(data: &Data) -> Vec<bool> {
     out
 }
 
-/// Smooth's picture indices (ruling MS-F1): HILLBACK's, each fringe pixel
+/// Smooth's picture indices: HILLBACK's, each fringe pixel
 /// moved up by [`FRINGE_OFFSET`], so [`picture_palette`] fades it with the
 /// sky. Every moved index is still a leaf index for the mask.
 pub fn picture_index(data: &Data) -> Vec<u8> {
@@ -109,7 +112,8 @@ pub fn picture_index(data: &Data) -> Vec<u8> {
         .collect()
 }
 
-/// The palette smooth decodes [`picture_index`] through at τ (ruling MS-F1):
+/// The palette smooth decodes [`picture_index`] through at τ, so no blue
+/// fringe shows before the sky fades in:
 /// [`palette`] for entries 0..=127; entry `e + 128` is entry e (a fringe
 /// pixel's colour) faded as the sky is, so a fringe pixel never shows more
 /// than the sky behind it shows: black until 137, then rising with the sky,
@@ -117,11 +121,7 @@ pub fn picture_index(data: &Data) -> Vec<u8> {
 pub fn picture_palette(data: &Data, tau: f64) -> [[f32; 3]; 256] {
     let tau = tau.clamp(0.0, crate::classic::LAST_TICK as f64);
     let shown = palette(data, tau);
-    let sky = if tau >= FADE_OUT_TICK as f64 {
-        63.0
-    } else {
-        (((tau - RAMP_TICK as f64) / 2.0).clamp(0.0, 63.0)) as f32
-    };
+    let sky = group_fade(tau)[1];
     std::array::from_fn(|e| {
         if e < usize::from(FRINGE_OFFSET) {
             shown[e]
@@ -139,12 +139,12 @@ pub fn strip_coord(u: f64, tau: f64) -> f64 {
 }
 
 /// The sky level's diffusion stops when no leaf level moves by this much in
-/// a step (ruling MS-M1).
+/// a step; converged, a leaf edge is never darker than the sky around it.
 pub const SKY_TOLERANCE: f32 = 1e-3;
 /// A cap on the diffusion's steps, far above what convergence needs.
 pub const SKY_MAX_ITERATIONS: usize = 20_000;
 
-/// The sky level b̃ per picture pixel (spec §4.6, ruling MS-M1): the index on
+/// The sky level b̃ per picture pixel (spec §4.6): the index on
 /// sky pixels (index < 32); on leaf pixels the average of the surrounding
 /// sky levels. Each leaf pixel starts from its nearest sky pixel's level (a
 /// breadth-first fill over 4-neighbours), then Jacobi diffusion of the
@@ -157,7 +157,7 @@ pub fn sky_level(data: &Data) -> Vec<f32> {
 /// A value per picture pixel that is `sky(p)` on the sky pixels (index < 32)
 /// and, over the leaves, the converged average of the surrounding sky values:
 /// [`sky_level`]'s construction for any value of the sky. The art recipe
-/// (review round 4) fills each colour channel of the sky layer under the
+/// ([`crate::art::sky`]) fills each colour channel of the sky layer under the
 /// leaves with it.
 pub fn fill_over_leaves(data: &Data, sky_value: impl Fn(usize) -> f32) -> Vec<f32> {
     let sky = |p: usize| data.bg[p] < LEAF_INDEX;
@@ -229,12 +229,7 @@ pub fn fill_over_leaves(data: &Data, sky_value: impl Fn(usize) -> f32) -> Vec<f3
 mod tests {
     use super::*;
     use crate::classic;
-    use std::sync::OnceLock;
-
-    fn data() -> &'static Data {
-        static DATA: OnceLock<Data> = OnceLock::new();
-        DATA.get_or_init(|| Data::new().unwrap())
-    }
+    use crate::data::testing::data;
 
     #[test]
     fn smooth_scroll_agrees_with_classic() {
@@ -282,7 +277,7 @@ mod tests {
         assert_eq!(palette(data, 1978.0)[151], [57.0, 54.0, 63.0]);
     }
 
-    /// The art's fade (review round 4) is the palette's, entry by entry,
+    /// The art's fade is the palette's, entry by entry,
     /// for every picture index, through both fades and the fade-out.
     #[test]
     fn the_group_fade_is_the_palette() {
@@ -363,8 +358,7 @@ mod tests {
                 hi = hi.max(level[p]);
             }
         }
-        eprintln!("sky level over the leaves: {lo} ..= {hi}");
-        // Converged (ruling MS-M1): every leaf level is an average of sky
+        // Converged: every leaf level is an average of sky
         // levels 1..=18.
         assert!(lo >= 1.0 && hi <= 18.0, "leaf levels {lo} ..= {hi}");
     }

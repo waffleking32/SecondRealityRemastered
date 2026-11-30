@@ -1,6 +1,6 @@
 # Rulings of the demo-sequence round (2026-11-29)
 
-The owner's request (2026-11-28, verbatim):
+The reviewer's request (2026-11-28, verbatim):
 
 > "Few small changes:
 >  * Make full screen the default.
@@ -103,7 +103,7 @@ instead of making one per part (a new 4K target stalls the render thread on Doze
 ## DS8: the flow
 
 - ESC while anything plays (the demo, a `--start` run, a `--part` part) shows the menu with the
-  part on screen selected; ESC in the menu quits. Before, ESC quit a `--part` run; the owner's
+  part on screen selected; ESC in the menu quits. Before, ESC quit a `--part` run; the reviewer's
   "ESC shows menu. 2xESC quits" is taken for every run.
 - Enter plays the demo from the selected item on (DDSTARS alone).
 - The end of a demo run shows the menu with the item the run started from selected, so Enter
@@ -126,7 +126,7 @@ frame interval, overall and at part changes.
 
 ## DS11: `--dither` applies to exports when given
 
-The owner found the plasma's bands objectionable live, and the live window dithers; exports did
+The reviewer found the plasma's bands objectionable live, and the live window dithers; exports did
 not. `--dither static|temporal` now applies to `--export` and `--frames` too. The default stays
 off for exports (not the window's style default), so every existing export, golden comparison and
 tool is unchanged. Temporal's phase is the export's frame index (from 0 at the export's first

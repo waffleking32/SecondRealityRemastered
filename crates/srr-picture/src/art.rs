@@ -1,11 +1,8 @@
-//! Replacement art embedded from `assets/art/` at build time (picture-enhancer spec §5, unchanged
-//! by sharp-pixels spec §5). Art, when present, is drawn filtered. Review round 4 added MNTSCRL's
-//! two layers, the first art shipped; MNTSCRL filters them at the view's level in the art's own
-//! texels (`picture_art_scale`). Review round 5 took the RAYSCRL sword's slot out again: the
-//! sword is the strip's own pixels, drawn sharp. Ruling R7-E1 took ENDLOGO's slot out: smooth
-//! ENDLOGO draws its nuts as geometry, and classic draws the picture's own pixels. The learned-art
-//! round added `hoi-pam`: the landscape band in PAM's grade, which PAM's graded landscape reads
-//! (the grade recolours by palette index, so one RGB band cannot serve both).
+//! Replacement art for the smooth style, embedded from `assets/art/` at build time. Each slot's
+//! name, picture size, allowed multiples and alpha rule are below; art is always drawn
+//! filtered. MNTSCRL filters its two layers at the view's level in the art's own texels
+//! (`picture_art_scale`). `hoi-pam` is the landscape band in PAM's grade, which PAM's graded
+//! landscape reads: the grade recolours by palette index, so one RGB band cannot serve both.
 
 include!(concat!(env!("OUT_DIR"), "/art_table.rs"));
 

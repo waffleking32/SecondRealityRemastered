@@ -152,18 +152,44 @@ mod tests {
             .filter(|&f| (s[f + 1][0] - s[f][0]).signum() != (s[f + 2][0] - s[f + 1][0]).signum())
             .collect();
         assert_eq!(walls, [191, 389, 587]);
-        // The smooth centre is the state, plus 1.5, interpolated.
-        for f in [0u32, 85, 300, 714] {
-            let c = smooth_centre(f64::from(f));
-            let [x, y] = sim_state(f);
-            assert_eq!(c, [f64::from(x) / 64.0 + 1.5, f64::from(y) / 64.0 + 1.5]);
-            let p = path1[f as usize];
-            assert!((c[0] - 1.5 - f64::from(p[0])).abs() < 1.0);
-            assert!((c[1] - 1.5 - f64::from(p[1])).abs() < 1.0);
-        }
+        // The smooth centre is interpolated between frames.
         let mid = smooth_centre(100.5);
         let (a, b) = (smooth_centre(100.0), smooth_centre(101.0));
         assert!((mid[0] - (a[0] + b[0]) / 2.0).abs() < 1e-12);
         assert!((mid[1] - (a[1] + b[1]) / 2.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn smooth_lens_centre_tracks_the_path() {
+        for (f, p) in data().path1.iter().enumerate() {
+            let c = smooth_centre(f as f64);
+            let want = [f64::from(p[0]) + 1.5, f64::from(p[1]) + 1.5];
+            assert!((c[0] - want[0]).abs() <= 1.0, "frame {f}: {c:?} {want:?}");
+            assert!((c[1] - want[1]).abs() <= 1.0, "frame {f}: {c:?} {want:?}");
+        }
+    }
+
+    #[test]
+    fn smooth_lens_is_continuous() {
+        // The centre in reference units (a row is 1.2 units tall).
+        let centre = |f: f64| {
+            let [x, y] = smooth_centre(f);
+            [x, 1.2 * y]
+        };
+        // The floor bounces and the wall turns (above).
+        let bounces = [85.0, 242.0, 384.0, 511.0, 191.0, 389.0, 587.0];
+        let (mut f, mut worst, mut at_bounce) = (0.0f64, 0.0f64, 0.0f64);
+        while f <= 714.0 {
+            let (p, q) = (centre(f), centre(f + 0.01));
+            let moved = (q[0] - p[0]).hypot(q[1] - p[1]);
+            if bounces.iter().any(|&b| (f - b).abs() < 1.05) {
+                at_bounce = at_bounce.max(moved);
+            } else {
+                worst = worst.max(moved);
+            }
+            f += 0.037;
+        }
+        assert!(worst < 0.5, "moved {worst}");
+        assert!(at_bounce < 1.0, "moved {at_bounce} at a bounce");
     }
 }

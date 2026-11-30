@@ -18,25 +18,12 @@ struct U {
 // U2A's page starts at panorama column 320 (`U2ABG.UH` is `HOI.U` cut there).
 const COLUMN: i32 = 320;
 
-@vertex
-fn vs_full(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
-    let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
-    return vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
-}
-
-// The reference position (u, v) of the pixel whose centre is `frag`.
-fn reference_at(frag: vec4<f32>) -> vec2<f32> {
-    let size = u.misc.xy;
-    let ndc = vec2<f32>(frag.x / size.x * 2.0 - 1.0, 1.0 - frag.y / size.y * 2.0);
-    return (ndc - u.xform.zw) / u.xform.xy;
-}
-
 // Classic: the panorama's index at (⌊u⌋ + 320, ⌊v/1.2⌋), nudged off ties, black off
 // the band (ALKU's classic rules, so the hand-over matches), through the panorama's
 // palette, /63, decoded.
 @fragment
 fn fs_landscape_classic(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
-    let r = reference_at(frag);
+    let r = landscape_reference_at(frag.xy, u.misc.xy, u.xform);
     let index = landscape_classic_at(r.x, r.y, COLUMN);
     let c = vec3<f32>(landscape_palette(index)) / 63.0;
     return vec4<f32>(srgb_decode(c), 1.0);
@@ -52,6 +39,6 @@ fn fs_landscape_classic(@builtin(position) frag: vec4<f32>) -> @location(0) vec4
 // overlay, blended with a constant factor.
 @fragment
 fn fs_landscape_smooth(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
-    let r = reference_at(frag);
+    let r = landscape_reference_at(frag.xy, u.misc.xy, u.xform);
     return vec4<f32>(landscape_view(r.x, r.y, f32(COLUMN), u.misc.z), 1.0);
 }

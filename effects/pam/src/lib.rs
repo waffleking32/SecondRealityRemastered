@@ -6,9 +6,10 @@
 //! the palette washes ([`wash`], §3, §4.3), the tick-to-frame [`timeline`]
 //! (§3, §4.4) and the classic CPU picture the port's dumps pin
 //! ([`reference`]). Smooth's: the [`grade`] and background page, the frames
-//! and the page through `srr-picture` (their difference the delta, ruling
-//! PM4) and the pinned motion-compensated in-betweens ([`warp`], ruling PM5). Both styles in one
-//! full-screen [`pass`], and the whole part as an `Effect` ([`Pam`]).
+//! and the page through `srr-picture` (their difference the delta added to the
+//! landscape) and the pinned motion-compensated in-betweens ([`warp`]). Both
+//! styles in one full-screen [`pass`], and the whole part as an `Effect`
+//! ([`Pam`]).
 
 pub mod anim;
 pub mod effect;

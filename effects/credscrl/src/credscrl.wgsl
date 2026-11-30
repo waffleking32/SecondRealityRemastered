@@ -2,14 +2,14 @@
 // once per draw and binds, per pipeline, only what its entry points read:
 //
 // - the glyph pass (`vs_glyph`, `fs_glyph`): `u`, `atlas`, `atlas_sampler`;
-// - CRED's composite (`vs_full`, `fs_cred`): `u`, the pictures, captions, palettes and
+// - CRED's composite (`vs_fullscreen`, `fs_cred`): `u`, the pictures, captions, palettes and
 //   backdrops, and group 1's coverage;
-// - ENDSCRL's composite (`vs_full`, `fs_endscrl`): `u`, the rows, and group 1's coverage.
+// - ENDSCRL's composite (`vs_fullscreen`, `fs_endscrl`): `u`, the rows, and group 1's coverage.
 //
 // Coordinates: `u.view` maps an output pixel position (y down) to units, `p·k + c`: CRED's
 // 320 × 240-unit screen or ENDSCRL's 640 × 480, a display row 1.2 units in both. Colours
 // are 6-bit display values, formed and blended in display units, then decoded
-// (`srgb_decode(v/63)`, prepended by `srr_gpu::srgb::with_wgsl`).
+// (`srgb_decode(v/63)`, prepended by `srr_gpu::with_wgsl`).
 
 const ROW_UNITS: f32 = 1.2;
 // TECHNO's tie nudge for classic's cell floors: a pixel centre exactly on a cell edge goes
@@ -26,8 +26,6 @@ const CAPTION_ROWS: i32 = 100;
 const HOLD_SPLIT: i32 = 100;
 const PICTURE_UNITS_H: f32 = 120.0;
 const CAPTION_WHITE: f32 = 63.0;
-// The backdrop (ruling CR-M1, `backdrop.rs`): JL-M2's desaturation and gain.
-const BACKDROP_SATURATION: f32 = 0.7;
 const SCREEN_CENTRE: vec2<f32> = vec2<f32>(160.0, 120.0);
 
 // ENDSCRL.
@@ -96,14 +94,14 @@ fn vs_glyph(
 }
 
 // The field at `uv`: one bilinear sample. The atlas is the exact distance to the traced
-// outline (`srr_text`, round-3 ruling R3-T1), so it needs no smoothing: within a texel of
+// outline (`srr_text`), so it needs no smoothing: within a texel of
 // a straight edge it is linear, and bilinear is exact there.
 fn field(uv: vec2<f32>) -> f32 {
     return textureSample(atlas, atlas_sampler, uv).r;
 }
 
-// α = clamp(0.5 − d/s, 0, 1), s the units per output pixel from the view (ruling AK-S1:
-// exact, and the same on every GPU, where fwidth(d) is not). Both parts' views are
+// α = clamp(0.5 − d/s, 0, 1), s the units per output pixel from the view (exact, and the
+// same on every GPU, where fwidth(d) is not). Both parts' views are
 // isotropic (`fit_inside`), so s is exact for a distance field.
 @fragment
 fn fs_glyph(in: G) -> @location(0) vec4<f32> {
@@ -113,12 +111,6 @@ fn fs_glyph(in: G) -> @location(0) vec4<f32> {
 }
 
 // ---- The composites ----
-
-@vertex
-fn vs_full(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
-    let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
-    return vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
-}
 
 fn units(p: vec2<f32>) -> vec2<f32> {
     return p * u.view.xy + u.view.zw;
@@ -170,15 +162,9 @@ fn picture_at(s: vec2<f32>) -> vec4<f32> {
     return picture_pixels(picture_tex, picture_sampler, s / size, fw, u.glyph.z, size);
 }
 
-// The share of the output pixel's footprint (k units across, centred on r) inside
-// [lo, hi), per axis.
-fn overlap(r: f32, k: f32, lo: f32, hi: f32) -> f32 {
-    return clamp((min(r + 0.5 * k, hi) - max(r - 0.5 * k, lo)) / k, 0.0, 1.0);
-}
-
-// The ambient backdrop (ruling CR-M1) in display units: the blurred picture stretched about
-// the screen's centre to cover the output, desaturated toward its luma and scaled by the
-// gain (the screen's, × the share of the picture on screen).
+// The ambient backdrop (`backdrop.rs`) in display units: the blurred picture stretched about
+// the screen's centre to cover the output, desaturated toward its luma as the shared stage's
+// is and scaled by the gain (the screen's, × the share of the picture on screen).
 fn backdrop(r: vec2<f32>, screen: u32) -> vec3<f32> {
     let texel = vec2<f32>(
         (r.x - SCREEN_CENTRE.x) / u.motion.z + f32(PICTURE_W) * 0.5,
@@ -187,7 +173,7 @@ fn backdrop(r: vec2<f32>, screen: u32) -> vec3<f32> {
     let uv = texel / vec2<f32>(f32(PICTURE_W), f32(PICTURE_H));
     let s = textureSampleLevel(backdrops, backdrop_sampler, uv, screen, 0.0).rgb;
     let luma = dot(s, vec3<f32>(0.2126, 0.7152, 0.0722));
-    return mix(vec3<f32>(luma), s, BACKDROP_SATURATION) * u.motion.y;
+    return mix(vec3<f32>(luma), s, PICTURE_STAGE_SATURATION) * u.motion.y;
 }
 
 // CRED smooth: the backdrop; over it the picture's own pixels (`picture_at`), its premultiplied
@@ -201,8 +187,8 @@ fn cred_smooth(p: vec2<f32>, r: vec2<f32>) -> vec3<f32> {
         lin = srgb_decode(backdrop(r, screen));
     }
     let left = u.motion.x;
-    let cov = overlap(r.x, u.view.x, left, left + f32(PICTURE_W))
-        * overlap(r.y, u.view.y, 0.0, PICTURE_UNITS_H);
+    let cov = picture_cover(r.x, u.view.x, left, left + f32(PICTURE_W))
+        * picture_cover(r.y, u.view.y, 0.0, PICTURE_UNITS_H);
     if (cov > 0.0) {
         let s = vec2<f32>(r.x - left, r.y / ROW_UNITS);
         let c = picture_at(s);

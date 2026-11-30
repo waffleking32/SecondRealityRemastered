@@ -1103,7 +1103,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "bytemuck",
- "png",
  "sha2",
  "sr-assets",
  "srr-core",
@@ -1281,7 +1280,6 @@ dependencies = [
  "srr-core",
  "srr-gpu",
  "srr-picture",
- "srr-text",
  "wgpu",
 ]
 
@@ -1781,7 +1779,6 @@ dependencies = [
  "landscape",
  "sha2",
  "sr-assets",
- "sr-engine",
  "srr-core",
  "srr-gpu",
  "srr-picture",
@@ -2108,7 +2105,6 @@ dependencies = [
  "panicend",
  "plzpart",
  "png",
- "pollster",
  "rayscrl",
  "sha2",
  "sinfld",
@@ -2381,6 +2377,9 @@ source = "git+https://github.com/waffleking32/SecondRealityRust?tag=v2026-10-31.
 [[package]]
 name = "srr-core"
 version = "0.1.0"
+dependencies = [
+ "sha2",
+]
 
 [[package]]
 name = "srr-gpu"
@@ -2419,7 +2418,7 @@ dependencies = [
 name = "srr-text"
 version = "0.1.0"
 dependencies = [
- "srr-gpu",
+ "srr-core",
 ]
 
 [[package]]

@@ -22,10 +22,6 @@ impl U2e {
         U2e { style, built: None }
     }
 
-    pub fn style(&self) -> Style {
-        self.style
-    }
-
     /// Builds the timeline (the scene, its replay and extended set) and the
     /// pass, once.
     fn ensure(&mut self, gpu: &Gpu) -> &mut (Timeline, U2ePass) {

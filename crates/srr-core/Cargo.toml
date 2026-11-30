@@ -1,7 +1,12 @@
 [package]
 name = "srr-core"
-version = "0.1.0"
+version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
 
 [dependencies]
+
+[dev-dependencies]
+sha2.workspace = true

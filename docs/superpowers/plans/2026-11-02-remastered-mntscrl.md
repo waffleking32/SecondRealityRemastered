@@ -1,6 +1,5 @@
 # Remastered MNTSCRL Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add MNTSCRL to the player, live and exported, at any shape and refresh rate, in
 `smooth` and `classic` styles, on the original's music cues. MNTSCRL is the view up through a
@@ -30,7 +29,7 @@ dev-dependency (TECHNO ruling TC3). No new dependencies.
 **Spec:** `docs/superpowers/specs/2026-11-02-remastered-mntscrl-design.md` (drafted in
 `.superpowers/drafts/`). §3 holds every tick and §4 every formula. Read it with this plan.
 
-**Reference implementation:** the faithful port at `/home/ew/workplace/reality/SecondRealityRust`:
+**Reference implementation:** the faithful port (https://github.com/waffleking32/SecondRealityRust):
 - `bins/secondreality/src/parts/mntscrl.rs` (`scr`, `ramp`, `black_bands`, `apply_bias`,
   `pos_list`, the phase machine and its constants);
 - `wiki/MNTSCRL.md`, `docs/fidelity/mntscrl.md`;
@@ -45,13 +44,13 @@ wins. Fix the test, and say so in the commit message. Every value below was meas
 --positions …`, plus `--block 2` and `--block 3` runs), or from Python models: the closed form
 of spec §4.3 reproduces all 27 dumped frames with 0 differing indices and RGB pixels, and the
 surface fit's figures (spec §4.4) come from a pure-Python least-squares fit of the same
-definition. The scripts are at `/home/ew/.cache/srr-scratch/mntscrl/py/` (`load.py`,
+definition. The scripts are in a scratch folder (`load.py`,
 `model.py`, `fit.py`, `ext.py`); they are scratch, not part of the repo.
 
 ## Global Constraints
 
-- **Repo:** `/home/ew/workplace/reality/SecondRealityRemastered`, on branch `main`, remote
-  `origin` (private). Push, merge and tag only with the user's explicit go-ahead.
+- **Repo:** this repository, on branch `main`, remote
+  `origin`. Push, merge and tag only with the maintainer's explicit go-ahead.
 - **Git dependencies:** `{ git = "https://github.com/waffleking32/SecondRealityRust", tag = "v2026-10-31.0" }`
   for `sr-audio`, `sr-assets` and `sr-engine`. Use HTTPS, so CI needs no SSH key.
 - **Versions:** pin every direct dependency with `=x.y.z` in `[workspace.dependencies]`, and
@@ -321,7 +320,7 @@ Spec points to implement exactly:
 - [ ] **Step 2:** Run `cargo test -p mntscrl --test mntscrl_golden`. Expected: FAIL.
 - [ ] **Step 3: Implement.** Bless with `SRR_BLESS=1`, then look at every PNG and compare it by
   eye with the port's frame at the same tick (`--part mntscrl --headless --no-audio
-  --dump-dir /home/ew/.cache/srr-scratch/mntscrl/… --dump-frames …`; convert the `.rgb` to PNG
+  --dump-dir DIR --dump-frames …`; convert the `.rgb` to PNG
   for viewing). Smooth at 9:16 should show the band continuing below the picture at the lower
   left, and the mirrored, blurred picture above and below. If the extension constants (8;
   0.4 over 96) need changing, change them in the spec in the same commit and say why.
@@ -375,5 +374,5 @@ Spec points to implement exactly:
   - These should be seen landing: the leaves from 0.03 s (tick 2), full at 0.36 s (25); the
     scroll and the sky's fade-in from 1.94 s (136, first visible 139); the fade-out at 28.24 s
     (1979), black at 29.15 s (2043); the end at 29.16 s.
-  - Note in the report that smoothness at 120 Hz is checked by the user on a native desktop.
+  - Note in the report that smoothness at 120 Hz is checked by the reviewer on a native desktop.
 - [ ] **Step 5: Commit:** "mntscrl: the Mntscrl effect, its registry entry and the README".

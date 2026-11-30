@@ -1,11 +1,14 @@
 //! Golden-image comparison against PNGs in the workspace's `tests/golden/`.
 //!
 //! `SRR_BLESS=1` (re)writes the golden. Otherwise a frame passes when at most 0.5% of its pixels
-//! differ by more than 3/255 in any channel.
+//! differ by more than 3/255 in any channel. Also the small helpers the effects' tests share.
 
 use std::fs::File;
-use std::io::BufWriter;
 use std::path::{Path, PathBuf};
+
+use srr_core::{Effect, Framing, Time};
+
+use crate::{Gpu, SAMPLES, render_to_rgba_samples, srgb};
 
 /// Channel difference above which a pixel counts as different.
 pub const CHANNEL_TOLERANCE: u8 = 3;
@@ -36,7 +39,7 @@ pub fn check_in(dir: &Path, name: &str, w: u32, h: u32, rgba: &[u8], bless: bool
     let path = dir.join(format!("{name}.png"));
     if bless {
         std::fs::create_dir_all(dir).expect("create golden dir");
-        write_png(&path, w, h, rgba);
+        crate::image::write_png(&path, w, h, rgba).expect("write png");
         eprintln!("blessed {}", path.display());
         return;
     }
@@ -55,7 +58,7 @@ pub fn check_in(dir: &Path, name: &str, w: u32, h: u32, rgba: &[u8], bless: bool
     let total = (w * h) as usize;
     if differing * 1000 > total * PIXEL_SHARE_PER_MILLE {
         let actual = std::env::temp_dir().join(format!("srr-{name}.actual.png"));
-        write_png(&actual, w, h, rgba);
+        crate::image::write_png(&actual, w, h, rgba).expect("write png");
         panic!(
             "{name}: {:.3}% of pixels differ by more than {CHANNEL_TOLERANCE}/255 \
              ({differing} of {total}; limit 0.5%); actual written to {}",
@@ -80,14 +83,69 @@ pub fn differing_pixels(a: &[u8], b: &[u8]) -> usize {
         .count()
 }
 
-fn write_png(path: &Path, w: u32, h: u32, rgba: &[u8]) {
-    let file = File::create(path).unwrap_or_else(|e| panic!("create {}: {e}", path.display()));
-    let mut enc = png::Encoder::new(BufWriter::new(file), w, h);
-    enc.set_color(png::ColorType::Rgba);
-    enc.set_depth(png::BitDepth::Eight);
-    enc.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
-    let mut writer = enc.write_header().expect("png header");
-    writer.write_image_data(rgba).expect("png data");
+/// `effect` at `ticks`, prepared for and rendered into a `w`×`h` target with the player's sample
+/// count, read back as RGBA8.
+pub fn render_effect(
+    gpu: &Gpu,
+    effect: &mut dyn Effect<Gpu>,
+    ticks: f64,
+    w: u32,
+    h: u32,
+) -> Vec<u8> {
+    let frame = Framing::new(w, h);
+    effect.prepare(gpu, &frame);
+    render_to_rgba_samples(gpu, w, h, SAMPLES, |_, target| {
+        effect.render(gpu, target, &Time::from_ticks(ticks), &frame)
+    })
+}
+
+/// Whether an RGBA pixel's colour is black (alpha is not looked at).
+pub fn is_black(p: &[u8]) -> bool {
+    p[..3] == [0, 0, 0]
+}
+
+/// The colour of pixel `(x, y)` of a `w`-wide RGBA frame.
+pub fn pixel(rgba: &[u8], w: u32, x: usize, y: usize) -> [u8; 3] {
+    let at = (y * w as usize + x) * 4;
+    [rgba[at], rgba[at + 1], rgba[at + 2]]
+}
+
+/// `rgba` (`w`×`h`) averaged over `kx`×`ky` blocks.
+pub fn reduce(rgba: &[u8], w: u32, h: u32, kx: u32, ky: u32) -> Vec<u8> {
+    let (rw, rh) = (w / kx, h / ky);
+    let mut out = Vec::with_capacity((rw * rh * 4) as usize);
+    for y in 0..rh {
+        for x in 0..rw {
+            let mut sum = [0u32; 4];
+            for dy in 0..ky {
+                for dx in 0..kx {
+                    let at = (((y * ky + dy) * w + x * kx + dx) * 4) as usize;
+                    for (c, v) in sum.iter_mut().enumerate() {
+                        *v += u32::from(rgba[at + c]);
+                    }
+                }
+            }
+            out.extend(sum.map(|v| (v as f32 / (kx * ky) as f32).round() as u8));
+        }
+    }
+    out
+}
+
+/// The display byte (0–255, as a float) a 6-bit DAC value shows as after the linear target and
+/// the tonemap's sRGB encode.
+pub fn display6(v: f32) -> f32 {
+    (255.0 * srgb::encode(srgb::decode(v / 63.0))).round()
+}
+
+/// Asserts that each channel of `got` is within 1 of the display byte of the 6-bit `want`.
+pub fn assert_colour(got: [u8; 3], want: [u8; 3], what: &str) {
+    for c in 0..3 {
+        let w = display6(f32::from(want[c]));
+        assert!(
+            (f32::from(got[c]) - w).abs() <= 1.0,
+            "{what}: {got:?}, want 6-bit {want:?} ({w} in channel {c})"
+        );
+    }
 }
 
 fn read_png(path: &Path) -> Option<(u32, u32, Vec<u8>)> {

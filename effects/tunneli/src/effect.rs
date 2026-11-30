@@ -9,9 +9,6 @@ use crate::dots::dots;
 use crate::pass::TunneliPass;
 use crate::rings::{DURATION_TICKS, rings_at};
 
-/// The last whole tick, `veke`, held after the end.
-const LAST_TICK: f64 = DURATION_TICKS - 1.0;
-
 /// TUNNELI remastered, in one style.
 pub struct Tunneli {
     style: Style,
@@ -21,10 +18,6 @@ pub struct Tunneli {
 impl Tunneli {
     pub fn new(style: Style) -> Tunneli {
         Tunneli { style, pass: None }
-    }
-
-    pub fn style(&self) -> Style {
-        self.style
     }
 
     /// Builds the pass, once.
@@ -43,8 +36,8 @@ impl Effect<Gpu> for Tunneli {
 
     fn render(&mut self, gpu: &Gpu, target: &Target, t: &Time, frame: &Framing) {
         self.ensure(gpu);
-        let s = t.ticks().min(LAST_TICK);
-        let dots = dots(&rings_at(s, self.style), s, self.style);
+        // `rings_at` holds the last tick, `veke`, after the end.
+        let dots = dots(&rings_at(t.ticks(), self.style), self.style);
         let mut enc = gpu
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {

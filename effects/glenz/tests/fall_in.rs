@@ -1,6 +1,6 @@
-//! Smooth's fall-in from above the top edge in every frame shape (review
-//! round 5, ruling R5-G1): in a frame narrower than 4:3 the first solid is
-//! first drawn wholly above the frame's top edge, falls continuously and
+//! Smooth's fall-in from above the top edge in every frame shape: in a frame
+//! narrower than 4:3 the first solid is first drawn wholly above the frame's
+//! top edge, falls continuously and
 //! monotonically to the source's lowest point (frame 149) and lands at the
 //! source's frame 150; in 4:3 and wider frames, and in classic, nothing
 //! changes.
@@ -9,16 +9,6 @@ use glenz::timeline::{GlenzState, MAIN_ORIGIN, Timeline};
 use srr_core::{Framing, Style};
 
 const STEP: f64 = 0.125;
-
-fn framing(width: u32, height: u32) -> Framing {
-    Framing { width, height }
-}
-
-/// The 200-line reference row of the frame's top edge.
-fn top_row(frame: &Framing) -> f64 {
-    let (_, eh) = frame.fit_inside(320.0, 240.0);
-    (240.0 - eh) / 2.0 / 1.2
-}
 
 /// `(lowest row, centre row)` of the first solid.
 fn rows(state: &GlenzState) -> Option<(f64, f64)> {
@@ -44,8 +34,8 @@ fn ticks() -> impl Iterator<Item = f64> {
 fn in_a_tall_frame_the_solid_falls_in_from_above_the_top_edge() {
     let timeline = Timeline::new();
     for (w, h) in [(2160, 3840), (1080, 1080), (900, 1200), (1000, 1600)] {
-        let frame = framing(w, h);
-        let top = top_row(&frame);
+        let frame = Framing::new(w, h);
+        let top = glenz::entry::top_row(frame.fit_inside(320.0, 240.0).1);
         let first = ticks()
             .find(|&t| timeline.at_in(t, Style::Smooth, &frame).solids[0].is_some())
             .expect("the solid is drawn");
@@ -84,7 +74,7 @@ fn in_a_tall_frame_the_solid_falls_in_from_above_the_top_edge() {
 #[test]
 fn the_first_landing_is_the_sources() {
     let timeline = Timeline::new();
-    let frame = framing(2160, 3840);
+    let frame = Framing::new(2160, 3840);
     let centre_at = |t: f64| rows(&timeline.at_in(t, Style::Smooth, &frame)).unwrap().1;
     let origin = MAIN_ORIGIN as f64;
     // Down into frame 149, up again after 150 (the source's bounce at 150).
@@ -102,7 +92,7 @@ fn wide_frames_and_classic_are_unchanged() {
         (2160, 3840),
         (1080, 1080),
     ] {
-        let frame = framing(w, h);
+        let frame = Framing::new(w, h);
         for t in ticks().step_by(3) {
             let classic = timeline.at_in(t, Style::Classic, &frame);
             assert_eq!(

@@ -1,12 +1,12 @@
 // MINVBALL's passes (spec §4.3–4.6). `srgb_decode` comes from srr-gpu's `srgb.wgsl`, prepended by
-// `srr_gpu::srgb::with_wgsl`. Reference units are (x, 1.2·row) of the 320×200 screen; colours are
+// `srr_gpu::with_wgsl`. Reference units are (x, 1.2·row) of the 320×200 screen; colours are
 // 6-bit display values.
 //
 // - classic: `fs_classic`, one full-screen pass into the target: the grid's index under the pixel
 //   centre, its palette entry (the fades already applied), /63, decoded.
 // - smooth, into an effect-owned 4-sample `Rgba16Float` texture holding raw 6-bit values / 63:
 //   `fs_floor` (the continuous ramp, black sky, α 0), the shadow quads (max α into the alpha,
-//   ruling M5), `fs_darken` (`dst·(1 − dst α)`, α back to 0), the sphere
+//   so overlaps never darken toward black), `fs_darken` (`dst·(1 − dst α)`, α back to 0), the sphere
 //   quads (premultiplied "over", sorted far to near); then `fs_composite` applies the palette
 //   effect per pixel, /63, decodes, into the target.
 
@@ -37,13 +37,6 @@ fn to_reference(frag: vec2<f32>) -> vec2<f32> {
 
 fn to_ndc(r: vec2<f32>) -> vec2<f32> {
     return r * u.view.xy + u.view.zw;
-}
-
-@vertex
-fn vs_full(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
-    // One triangle covering the viewport.
-    let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
-    return vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
 }
 
 // ---- classic ----
@@ -122,7 +115,7 @@ fn vs_shadow(
     return out;
 }
 
-// Blended into the alpha only, by max (ruling M5: overlaps never multiply toward black): α is the
+// Blended into the alpha only, by max (overlaps never multiply toward black): α is the
 // strength with a smoothstep falloff over the outer half.
 @fragment
 fn fs_shadow(in: ShadowOut) -> @location(0) vec4<f32> {

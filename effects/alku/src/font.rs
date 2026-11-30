@@ -3,7 +3,7 @@
 //! Adapted from the port's `Strip` (`SecondRealityRust`,
 //! `bins/secondreality/src/parts/alku.rs`: `FONT_ORDER`, `Strip::scan`, `Strip::ink`,
 //! `cell_char`), which follows `ALKU/MAIN.C:173-181` and `:214-235` and the release's image
-//! (A9: the conversion stops at row 29).
+//! (whose conversion stops at row 29).
 
 use anyhow::{Context, ensure};
 use sr_assets::font::Font;
@@ -32,7 +32,6 @@ const NO_RUN: u8 = u8::MAX;
 /// The strip as the part indexes it: per character its run and width.
 pub struct Strip {
     font: Font,
-    runs: usize,
     /// `fonap[ch]`'s run index, or [`NO_RUN`].
     run_of: [u8; 256],
     /// `fonaw[ch]`.
@@ -42,7 +41,7 @@ pub struct Strip {
 impl std::fmt::Debug for Strip {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Strip")
-            .field("runs", &self.runs)
+            .field("runs", &self.runs())
             .finish_non_exhaustive()
     }
 }
@@ -82,15 +81,15 @@ impl Strip {
         width[usize::from(b' ')] = BLANK_WIDTH as u8;
         Ok(Strip {
             font,
-            runs,
             run_of,
             width,
         })
     }
 
-    /// The strip's ink runs: 76.
+    /// The strip's ink runs: 76, one per [`FONT_ORDER`] entry ([`Strip::load`]
+    /// checks).
     pub fn runs(&self) -> usize {
-        self.runs
+        FONT_ORDER.len()
     }
 
     /// Run `index`: [`ROWS`] rows of its own width, the strip's raw 2-bit values.
@@ -147,7 +146,15 @@ impl Strip {
 }
 
 /// The text palette's brightness per level, T_k/63 (spec §4.7 step 1).
-pub const COVERAGE: [f32; 4] = [0.0, 10.0 / 63.0, 30.0 / 63.0, 1.0];
+pub const COVERAGE: [f32; 4] = {
+    let t = crate::reference::TEXT_LEVELS;
+    [
+        0.0,
+        t[0] as f32 / 63.0,
+        t[1] as f32 / 63.0,
+        t[2] as f32 / 63.0,
+    ]
+};
 /// One font pixel in reference units: 1 wide, a 400-line screen line (0.6) tall.
 pub const PIXEL: [f32; 2] = [1.0, 0.6];
 

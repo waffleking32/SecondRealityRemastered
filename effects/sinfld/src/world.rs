@@ -29,35 +29,39 @@ pub const J_FADE: f64 = 168.0;
 pub const J_MAX: f64 = 192.0;
 /// The march's ground is `W1 + W2 + zwave − 240`.
 pub const GROUND_OFFSET: f64 = 240.0;
-/// Smooth's heights: each table averaged over this many words (ruling SF4).
+/// Smooth's heights: each table averaged over this many words, which smooths
+/// the raw tables' word-to-word roughness away.
 pub const AVERAGE_WORDS: usize = 256;
 /// The mesh's square, in bytes.
 pub const CELL_BYTES: f64 = 48.0;
 /// A patch is this many squares a side (1,536 bytes).
 pub const PATCH_QUADS: u32 = 32;
-/// The most patches [`patches`] lists.
+/// The most patches [`patches_into`] lists.
 pub const MAX_PATCHES: usize = 2048;
 
 /// A patch's side in bytes.
 const PATCH_BYTES: f64 = PATCH_QUADS as f64 * CELL_BYTES;
 /// A table's words; its byte period is twice this.
 const WORDS: usize = 32_768;
-/// The reference frame: 320 × 240 units, a row 1.2 units tall, centred on
-/// (160, row 100).
-const REF_W: f64 = 320.0;
-const REF_H: f64 = 240.0;
-const ROW_UNITS: f64 = 1.2;
-const CENTRE_X: f64 = 160.0;
-const CENTRE_ROW: f64 = 100.0;
+/// The reference frame both styles fit inside the output: 320 × 240 units, a
+/// row of the 200-line screen 1.2 units tall, centred on (160, row 100).
+pub(crate) const REF_W: f64 = 320.0;
+pub(crate) const REF_H: f64 = 240.0;
+pub(crate) const ROW_UNITS: f64 = 1.2;
+pub(crate) const CENTRE_X: f64 = 160.0;
+pub(crate) const CENTRE_ROW: f64 = 100.0;
 /// The drop's slope halves past this depth (the march's double steps).
 const BAIL_HALVE: f64 = 64.0;
 /// The colour formula: `v = h + zwave − 240 + 140 − j/8`.
 const COLOUR_OFFSET: f64 = 140.0;
-/// The palette's last entry smooth reaches (ruling SF3).
+/// The palette's last entry smooth reaches: it clamps where classic's index
+/// wraps to the dark entries.
 const MAX_INDEX: f64 = 127.0;
-/// The picture's top row at `sr = 0`, and the rows `sr` spans to the bottom.
-const TOP_ROW: f64 = 70.0;
-const SINK_ROWS: f64 = 130.0;
+/// The picture's top row at `sr = 0` (`docopy`'s copy destination row 70),
+/// and the rows `sr` spans to the bottom: `sr = 130` puts it at the bottom
+/// edge.
+pub(crate) const TOP_ROW: i32 = 70;
+pub(crate) const SINK_ROWS: i32 = 130;
 
 /// World (X, Y) to table (P, Q): `P = X`, `Q = −sin φ·X + cos φ·Y`.
 pub fn to_pq(xy: [f64; 2]) -> [f64; 2] {
@@ -87,19 +91,18 @@ pub fn averaged(waves: &Waves) -> [Vec<f32>; 2] {
     [one(&waves.w1), one(&waves.w2)]
 }
 
-/// The slope under smooth's light (review round 3): for each of
-/// [`averaged`]'s tables, at each word, the table's mean slope per word over
-/// the 256 words around it, `(t[i + 128] − t[i − 128]) / 256`, circular.
+/// The slope under smooth's light: for each of [`averaged`]'s tables, at
+/// each word, the table's mean slope per word over the 256 words around it,
+/// `(t[i + 128] − t[i − 128]) / 256`, circular.
 ///
-/// The light used to take the difference of the two words a point lies
-/// between, one value a word. An averaged table moves in steps of 1/256, and
-/// its neighbouring differences are the difference of two raw words 256
-/// apart, as rough as the raw table: that slope jumped by up to 8/256 from
-/// one word to the next in W1 (2/256 in W2), 5% of the light. The mean over
-/// the averaging window is the same central difference a window wide; it
-/// moves by at most 15/65,536 a word, and [`sample`] interpolates it between
-/// words, so the light is continuous. The waves lose under 2% of their
-/// slope (W1's shortest is 2,341 words long).
+/// Not the difference of neighbouring words: an averaged table moves in steps
+/// of 1/256, and its neighbouring differences are the difference of two raw
+/// words 256 apart, as rough as the raw table, jumping by up to 8/256 from
+/// one word to the next in W1 (2/256 in W2), 5% of the light, which shows as
+/// bands. The mean over the averaging window moves by at most 15/65,536 a
+/// word, and [`sample`] interpolates it between words, so the light is
+/// continuous. The waves lose under 2% of their slope (W1's shortest is
+/// 2,341 words long).
 pub fn slopes(tables: &[Vec<f32>; 2]) -> [Vec<f32>; 2] {
     let half = AVERAGE_WORDS / 2;
     let one = |t: &[f32]| -> Vec<f32> {
@@ -185,7 +188,7 @@ pub fn project(cam: &Camera, l: f64, f: f64, z: f64) -> (f64, f64) {
 }
 
 /// Smooth's palette index: `min((h + zwave(j) − 100 − j/8 + 256)/2, 127)`,
-/// where classic wraps (ruling SF3).
+/// clamped where classic's wraps to the dark entries.
 pub fn colour_index(h: f64, j: f64) -> f64 {
     let v = h + zwave_f(j) - GROUND_OFFSET + COLOUR_OFFSET - j / 8.0;
     ((v + 256.0) / 2.0).min(MAX_INDEX)
@@ -198,10 +201,11 @@ pub fn bottom_row(frame: &Framing) -> f64 {
     CENTRE_ROW + h / 2.0 / ROW_UNITS
 }
 
-/// The rise's shift in rows, anchored to the bottom edge (ruling SF2):
+/// The rise's shift in rows, anchored to the output's bottom edge `B` so the
+/// terrain rises from and sinks below the bottom in every shape:
 /// `sr·(B − 70)/130`.
 pub fn shift(sr: f64, frame: &Framing) -> f64 {
-    sr * (bottom_row(frame) - TOP_ROW) / SINK_ROWS
+    sr * (bottom_row(frame) - f64::from(TOP_ROW)) / f64::from(SINK_ROWS)
 }
 
 /// Whether triangle `tri` and the box `lo..hi` overlap (separating axes).
@@ -228,16 +232,10 @@ fn overlaps(tri: &[[f64; 2]; 3], lo: [f64; 2], hi: [f64; 2]) -> bool {
 
 /// The eye-relative origins of the 1,536-byte patches (origins multiples
 /// of 1,536 in world X and Y) that lie within one patch of the view wedge:
-/// the output's full width, out to `J_MAX` steps. At most [`MAX_PATCHES`]:
-/// beyond that (aspects past about 9:1) the nearest are kept and the
-/// truncation is logged once.
-pub fn patches(cam: &Camera, frame: &Framing) -> Vec<[f32; 2]> {
-    let mut out = Vec::new();
-    patches_into(cam, frame, &mut out);
-    out
-}
-
-/// [`patches`] into `out` (cleared first), so a frame loop reuses its list.
+/// the output's full width, out to `J_MAX` steps, into `out` (cleared first,
+/// so a frame loop reuses its list). At most [`MAX_PATCHES`]: beyond that
+/// (aspects past about 9:1) the nearest are kept and the truncation is logged
+/// once.
 pub fn patches_into(cam: &Camera, frame: &Framing, out: &mut Vec<[f32; 2]>) {
     candidates_into(cam, frame, out);
     if out.len() > MAX_PATCHES {
@@ -304,6 +302,12 @@ mod tests {
     use crate::tables::{Waves, zwave_f};
     use crate::timeline::Timeline;
     use srr_core::Framing;
+
+    fn patches(cam: &Camera, frame: &Framing) -> Vec<[f32; 2]> {
+        let mut out = Vec::new();
+        patches_into(cam, frame, &mut out);
+        out
+    }
 
     #[test]
     fn the_world_basis_reproduces_the_columns() {
@@ -464,7 +468,7 @@ mod tests {
     fn every_shot_lists_at_most_512_patches() {
         let timeline = Timeline::new();
         for (width, height) in [(320, 180), (180, 320), (3840, 2160), (2160, 3840)] {
-            let frame = Framing { width, height };
+            let frame = Framing::new(width, height);
             let mut most = 0;
             for k in 0..timeline.shots().len() {
                 let state = crate::timeline::SinfldState {
@@ -486,7 +490,7 @@ mod tests {
             shift: 0.0,
         };
         for (width, height) in [(10_000, 100), (100, 10_000), (4000, 300)] {
-            let frame = Framing { width, height };
+            let frame = Framing::new(width, height);
             let mut all = Vec::new();
             candidates_into(&cam, &frame, &mut all);
             let kept = patches(&cam, &frame);
@@ -519,7 +523,7 @@ mod tests {
         let state = timeline.at(1004.0, srr_core::Style::Smooth);
         assert_eq!(state.picture, Some(500.0));
         for (width, height) in [(320, 180), (180, 320)] {
-            let frame = Framing { width, height };
+            let frame = Framing::new(width, height);
             let cam = timeline.camera(&state, &frame);
             let list = patches(&cam, &frame);
             assert!(!list.is_empty() && list.len() <= 2048, "{}", list.len());

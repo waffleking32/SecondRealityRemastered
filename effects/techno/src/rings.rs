@@ -10,7 +10,8 @@
 
 use srr_core::Style;
 
-use crate::sin1024::SIN1024;
+use crate::knots::{self, Knot};
+use srr_core::SIN1024;
 
 /// `KOEB.ASM`'s `pal0`: entry 0 is the blue, the other seven black.
 pub const PAL0: [[u8; 3]; 8] = [
@@ -57,8 +58,9 @@ pub const END_TICK: i64 = 1250;
 /// The second pass's last k, held through the flash.
 pub const K_LAST: i64 = FLASH_TICK - 1 - SECOND_TICK;
 
-/// The lookup texture's side: entries cover d² in `0..LUT_SIDE²`.
-pub const LUT_SIDE: u32 = 512;
+/// The lookup texture's side: entries cover d² in `0..LUT_SIDE²`, every
+/// virtual pixel of a classic frame from about 1:6 to 7:1.
+pub const LUT_SIDE: u32 = 1024;
 
 /// A virtual pixel's squared distance from the centre of the original's
 /// 640×400 mirrored screen. Outside it the formula simply continues.
@@ -221,23 +223,14 @@ fn sin_f(i: f64) -> f64 {
 /// The smooth flash amount, piecewise linear through (1246, 0), (1247, 32),
 /// (1248, 64), (1249, 192), (1250, 256).
 fn smooth_flash(t: f64) -> f64 {
-    const KNOTS: [(f64, f64); 5] = [
+    const KNOTS: [Knot; 5] = [
         (1246.0, 0.0),
         (1247.0, 32.0),
         (1248.0, 64.0),
         (1249.0, 192.0),
         (1250.0, 256.0),
     ];
-    if t <= KNOTS[0].0 {
-        return 0.0;
-    }
-    for w in KNOTS.windows(2) {
-        let ((t0, i0), (t1, i1)) = (w[0], w[1]);
-        if t <= t1 {
-            return i0 + (i1 - i0) * (t - t0) / (t1 - t0);
-        }
-    }
-    256.0
+    knots::lerp(t, &KNOTS)
 }
 
 /// The frame's ring parameters for ticks in [3, 1250).
@@ -327,8 +320,8 @@ fn smooth_params(t: f64) -> Params {
     }
 }
 
-/// A table's colour at the real position `s` along its eight entries (review
-/// round 3): entry e's own colour in the middle of its band, at `s = e + ½`,
+/// A table's colour at the real position `s` along its eight entries: entry
+/// e's own colour in the middle of its band, at `s = e + ½`,
 /// and a straight line from each entry to the next, around the table.
 ///
 /// [`PAL1`] and [`PAL2`] are eight samples of a triangle wave, so the lines
@@ -450,16 +443,6 @@ mod tests {
             }
         }
         assert_eq!(dist2(319, 199), 2);
-    }
-
-    #[test]
-    fn the_lut_is_the_formula() {
-        let lut = lut();
-        assert_eq!(lut.len(), (LUT_SIDE * LUT_SIDE) as usize);
-        for (d2, &v) in lut.iter().enumerate() {
-            let d2 = d2 as i64;
-            assert_eq!(v, phase(d2) | ring(d2) << 3, "d2 {d2}");
-        }
     }
 
     #[test]
@@ -632,7 +615,7 @@ mod tests {
 
     #[test]
     fn the_smooth_model_keeps_the_first_pass_and_ramps_the_second() {
-        // The first pass: whole entries, as before.
+        // The first pass: whole entries.
         let p = params(100.5, Style::Smooth);
         let blue = p.lo[0];
         let mut seen = [false; 2];

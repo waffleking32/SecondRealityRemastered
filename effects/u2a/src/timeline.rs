@@ -14,7 +14,8 @@ use crate::poses::U2aPoses;
 pub const STATE_ZERO: f64 = 1048.0;
 /// The stream's END is parsed: the teardown clears to the landscape.
 pub const TEARDOWN: i64 = 1551;
-/// Smooth's end overlay starts (ruling UA6): f = (t − 1535)/16.
+/// Smooth's end overlay starts, fading the last ships out rather than
+/// cutting them at the teardown: f = (t − 1535)/16.
 pub const FADE_OUT: f64 = 1535.0;
 /// The part's length: 1,552 ticks (22.14 s). After it the landscape holds.
 pub const DURATION_TICKS: f64 = 1552.0;
@@ -117,7 +118,7 @@ mod tests {
     #[test]
     fn the_timeline_follows_the_ports_ticks() {
         let tl = Timeline::new();
-        for style in [Style::Smooth, Style::Classic] {
+        for style in Style::ALL {
             let at = |t: f64| tl.at(t, style);
             assert_eq!(at(0.0).phase, Phase::Hold);
             assert_eq!(at(1047.9).phase, Phase::Hold);

@@ -24,10 +24,6 @@ impl Mntscrl {
         Mntscrl { style, built: None }
     }
 
-    pub fn style(&self) -> Style {
-        self.style
-    }
-
     /// Builds the timeline (the assets, the fitted surface and its mesh, the
     /// sky level) and the pass, once. The assets are embedded, so their
     /// decode failing is a build defect.
@@ -58,7 +54,7 @@ impl Effect<Gpu> for Mntscrl {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("mntscrl"),
             });
-        pass.draw(gpu, &mut enc, target, &state, frame, style);
+        pass.draw(gpu, &mut enc, target, &state, frame);
         gpu.queue.submit([enc.finish()]);
     }
 

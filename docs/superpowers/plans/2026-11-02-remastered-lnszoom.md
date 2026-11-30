@@ -1,6 +1,5 @@
 # Remastered LNS&ZOOM Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add LNS&ZOOM, the face wipe, the glass ball and the rotozoomer, to the player. It plays
 live and exports, at any shape and refresh rate, in the `smooth` and `classic` styles, on the
@@ -28,7 +27,7 @@ workspace) as a dev-dependency, as TECHNO uses it. No new dependencies.
 `.superpowers/drafts/`. §3 holds every tick and the music anchors; §4 every formula; §5.1 the
 port's hashes. Read it with this plan.
 
-**Reference implementation:** the faithful port at `/home/ew/workplace/reality/SecondRealityRust`,
+**Reference implementation:** the faithful port (https://github.com/waffleking32/SecondRealityRust),
 `bins/secondreality/src/parts/lnszoom.rs` (`build_palette`, `build_fades`, `build_rotpic`,
 `build_rotpic90`, `draw_lens`, `dorow`, `dorow2`, `dorow3`, `displacements`, `rotate`, `frame`).
 The simulations are in `upstream/SecondReality/LENS/MAIN.C` (`part2` and `part3` under
@@ -43,8 +42,8 @@ that reproduces all 3,200 dumped ticks 0–3199, index and RGB, with 0 differing
 
 ## Global Constraints
 
-- **Repo:** `/home/ew/workplace/reality/SecondRealityRemastered`, on branch `main`, remote
-  `origin` (private). Push, merge and tag only with the user's explicit go-ahead.
+- **Repo:** this repository, on branch `main`, remote
+  `origin`. Push, merge and tag only with the maintainer's explicit go-ahead.
 - **Git dependencies:** `{ git = "https://github.com/waffleking32/SecondRealityRust", tag = "v2026-10-31.0" }`
   for `sr-audio`, `sr-assets` and `sr-engine`. Use HTTPS, so CI needs no SSH key.
 - **Versions:** pin every direct dependency with `=x.y.z` in `[workspace.dependencies]`, and
@@ -71,7 +70,7 @@ that reproduces all 3,200 dumped ticks 0–3199, index and RGB, with 0 differing
   (TUNNELI). It depends on no other effect. The registry test's unknown name is handled in
   Task 5.
 - **Scratch files:** `/tmp` is small and RAM-backed. Put port dumps under
-  `/home/ew/.cache/srr-scratch/lnszoom/` and dump only the ticks you need.
+  a scratch folder and dump only the ticks you need.
 
 ## Review Focus
 
@@ -401,7 +400,7 @@ What the shader does (spec §4.3–§4.8):
   with the ball drawn over it, and classic is black there (the original's black border extended,
   the lens kept inside the picture). The rotozoomer shows more tiles. Compare each image by eye with the
   port's frame at the same tick:
-  `secondreality --part lnszoom --headless --no-audio --dump-frames 20,530,1000,1500,2448,3100 --dump-dir /home/ew/.cache/srr-scratch/lnszoom/look`.
+  `secondreality --part lnszoom --headless --no-audio --dump-frames 20,530,1000,1500,2448,3100 --dump-dir DIR`.
   The dump is `.rgb`, 320×200; convert it with
   `ffmpeg -f rawvideo -pix_fmt rgb24 -s 320x200 -i f.rgb f.png`. Only then commit the PNGs.
 - [ ] **Step 4:** Run the tests without `SRR_BLESS`, then the gate. Expected: pass.
@@ -463,7 +462,7 @@ What the shader does (spec §4.3–§4.8):
       (1210);
     - the flat black frames at 43.58 s (3054), the whitening from 43.79 s (3069), all white at
       45.56 s (3193); the end at 45.60 s.
-  - Note in the report that smoothness at 120 Hz is checked by the user on a native desktop.
+  - Note in the report that smoothness at 120 Hz is checked by the reviewer on a native desktop.
 - [ ] **Step 5: Commit:** "lnszoom: the Lnszoom effect and its registry entry".
 
 ### Task 6: the README

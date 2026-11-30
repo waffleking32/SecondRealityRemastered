@@ -29,8 +29,9 @@ use crate::fixed::{DrawConfig, draw_instances};
 use crate::poses::PoseSource;
 use crate::scene::Scene;
 
-/// The page's width and height, mode 13h.
+/// The page's width, mode 13h.
 pub const WIDTH: usize = 320;
+/// The page's height, mode 13h.
 pub const HEIGHT: usize = 200;
 
 /// `vid_clear255()` (`U2E.C:395`).

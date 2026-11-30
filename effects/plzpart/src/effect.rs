@@ -29,10 +29,6 @@ impl Plzpart {
         }
     }
 
-    pub fn style(&self) -> Style {
-        self.style
-    }
-
     fn ensure(&mut self, gpu: &Gpu, samples: u32) {
         self.plasma.get_or_insert_with(|| PlasmaPass::new(gpu));
         if self.cube.as_ref().map(CubePass::samples) != Some(samples) {
@@ -87,20 +83,5 @@ impl Effect<Gpu> for Plzpart {
 
 /// Clears the target's resolved `view` to black.
 fn clear_black(enc: &mut wgpu::CommandEncoder, target: &Target) {
-    enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-        label: Some("plzpart black"),
-        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-            view: &target.view,
-            depth_slice: None,
-            resolve_target: None,
-            ops: wgpu::Operations {
-                load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                store: wgpu::StoreOp::Store,
-            },
-        })],
-        depth_stencil_attachment: None,
-        timestamp_writes: None,
-        occlusion_query_set: None,
-        multiview_mask: None,
-    });
+    srr_gpu::clear_pass(enc, "plzpart black", &target.view);
 }

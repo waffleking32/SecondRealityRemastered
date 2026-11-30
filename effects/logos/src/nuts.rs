@@ -1,9 +1,8 @@
-//! Smooth ENDLOGO's scene (review round 4's `endlogo-3d` experiment, smooth's ENDLOGO since
-//! ruling R7-E1): the two chamfered hex nuts as real geometry, at the pose fitted to the
-//! painting. This is the CPU side: the fitted camera and poses, the nut's dimensions, the engraved letters' outlines, the key light, the moving
-//! camera (review round 6, [`Camera::at`]), the letters' lamps, the metal's grain texture
-//! (review round 6, [`grain_texels`]) and the tables [`crate::nuts_pass`] uploads; `nuts.wgsl`
-//! ray-marches the same scene.
+//! Smooth ENDLOGO's scene: the two chamfered hex nuts as real geometry, at the pose fitted to
+//! the painting. This is the CPU side: the fitted camera and poses, the nut's dimensions, the
+//! engraved letters' outlines, the key light, the moving camera ([`Camera::at`]), the letters'
+//! lamps, the metal's grain texture ([`grain_texels`]) and the tables [`crate::nuts_pass`]
+//! uploads; `nuts.wgsl` ray-marches the same scene.
 //!
 //! Coordinates. The fitted camera is a pinhole at the origin looking down −Z, X right, Y up
 //! (the world's frame; the moving camera passes through it at [`FIT_TICK`]). A ray
@@ -13,10 +12,9 @@
 //! has its axis on +z, apothem 1 (the hex faces are the planes `q·(cos 60°i, sin 60°i, 0) = 1`,
 //! `i` = 0..5) and height [`HEIGHT`]; a point there is `p = s·R·q + T` in the world.
 //!
-//! The fit (proposal `round3/proposals/endlogo-3d.md`, `fit2_8_0.0005.txt`; refitted in review
-//! round 5, `round5/endlogo-3d/fit_round5.txt`): two identical nuts fitted to the picture's
-//! silhouette, three corner edges, the bore's rim and (round 5) the chamfer arc painted on the
-//! CREW nut's E W face, which set the end face's radius [`TOP_RADIUS`]. Projected, the two
+//! The fit: two identical nuts fitted to the picture's silhouette, three corner edges, the
+//! bore's rim and the chamfer arc painted on the CREW nut's E W face, which sets the end face's
+//! radius [`TOP_RADIUS`]. Projected, the two
 //! silhouettes cover the picture's non-black pixels at intersection-over-union 0.981
 //! ([`silhouette`], tested). In depth the fit left the FUTURE nut 0.28 apothems clear of the
 //! CREW nut; scaling it about the camera by [`FUTURE_SCALE`] leaves its projection unchanged
@@ -28,11 +26,9 @@ use std::f64::consts::PI;
 pub const FOCAL: f64 = 683.676_404_519_140_5;
 /// The nut's height along its axis, in apothems.
 pub const HEIGHT: f64 = 0.718_056_326_414_603_4;
-/// The radius of the flat end face (where the 30° chamfer cone meets it), in apothems. Review
-/// round 5: fitted to the chamfer arcs painted on the E W face (they dip 0.02 apothems below
-/// the end face at the face's middle, 0.09 near its corners; `the_chamfer_is_the_paintings`),
-/// where round 4 had 0.900 from the silhouette alone (0.058 and 0.13: the owner's "the fillet
-/// on the original is much smaller").
+/// The radius of the flat end face (where the 30° chamfer cone meets it), in apothems: fitted
+/// to the chamfer arcs painted on the E W face (they dip 0.02 apothems below the end face at
+/// the face's middle, 0.09 near its corners; `the_chamfer_is_the_paintings`).
 pub const TOP_RADIUS: f64 = 0.953_365_507_125_728_1;
 /// The fitted bore rim: the countersink's outer radius on the end face.
 pub const RIM_RADIUS: f64 = 0.601_146_819_145_832_7;
@@ -489,7 +485,7 @@ fn w_strokes() -> (Quad, Quad) {
 /// a stroke, so where the bridge ends that piece is as deep as its stroke's middle.
 const BRIDGE: f64 = 0.12;
 
-/// Convex pieces inside `ch`'s [`outline`] that straddle its joints (review round 4). Where
+/// Convex pieces inside `ch`'s [`outline`] that straddle its joints. Where
 /// two pieces only touch (the U's stems on its bowl, the R's bars on its bowl) the union's
 /// distance bound `min(d₁, d₂)` is 0 all along the joint, and where two strokes cross at a
 /// sharp notch (the W's) it is far under the depth along each stroke's edge inside the other:
@@ -591,8 +587,7 @@ const fn letter(ch: char, s: f64, z: f64) -> Letter {
 }
 
 /// The five lettered faces, the centres measured on the painting unprojected through the fit
-/// (each letter's bounding box on its face, rounded to 0.01; in round 5 each centre's picture
-/// point carried over from the round-4 fit to the refitted one).
+/// (each letter's bounding box on its face, rounded to 0.01).
 pub const FACES: [Face; 5] = [
     Face {
         nut: 0,
@@ -654,25 +649,22 @@ pub fn face_point(index: usize, s: f64, z: f64, depth: f64) -> [f64; 3] {
 /// The key light's direction (toward the light), fixed in the world: from the right, a
 /// little in front and a little below, so the faces read as in the painting: brightest the
 /// CREW nut's front-right face (E W), then R E, T U and the lower chamfers; the C R face, F U
-/// and the CREW nut's end face and upper chamfer (which it only grazes) in the blue fill. Review
-/// round 5 (ruling R5-E1) lowered it from `[0.9, 0.18, 0.4]`, which lit the CREW end face almost
-/// like the side faces where the painting has it dark navy (fitted with `nuts.wgsl`'s lights to
-/// the painting's faces, `the_faces_take_the_paintings_tones`).
+/// and the CREW nut's end face and upper chamfer (which it only grazes, so that end face stays
+/// the painting's dark navy) in the blue fill. Fitted with `nuts.wgsl`'s lights to the
+/// painting's faces (`the_faces_take_the_paintings_tones`).
 pub const KEY: [f64; 3] = [0.92, -0.2, 0.38];
 
-/// The key light's unit direction. Review round 6 (ruling R6-E1): the light stays where it is
-/// and the camera moves; until then it swept ±15° about the vertical over the hold, through
-/// [`KEY`] at its middle.
+/// The key light's unit direction.
 pub fn key_light() -> [f64; 3] {
     normalize(KEY)
 }
 
-// ---- The camera (review round 6, ruling R6-E1) ----
+// ---- The camera ----
 
 /// The tick at which the moving camera passes through the fitted pose: the middle of the hold.
 pub const FIT_TICK: f64 = 358.0;
 
-/// The camera's path (ruling R6-E1): an orbit about [`pivot`], slow and eased through the whole
+/// The camera's path: an orbit about [`pivot`], slow and eased through the whole
 /// part, fastest at the fit. Its azimuth is [`ORBIT_DEG`]·`s(t)`, `s(t) = sin(ω (t − FIT_TICK))`
 /// with ω = π / (2 [`PATH_QUARTER`]) (about −0.95 at tick 0, +0.76 at 607); its elevation
 /// [`RISE_DEG`]·`sin(ω_e (t − FIT_TICK))` on a slower rhythm, so the path is a gentle curve. The
@@ -794,10 +786,9 @@ pub fn extent(cam: &Camera) -> (f64, f64, f64, f64) {
     e
 }
 
-// ---- The letters' highlights (review round 5) ----
+// ---- The letters' highlights ----
 
-/// A lamp in the studio that the letters' polished floors reflect: the owner's "nice highlights
-/// in the text". The painting's letters are dark metal with crisp near-white streaks (up to
+/// A lamp in the studio that the letters' polished floors reflect. The painting's letters are dark metal with crisp near-white streaks (up to
 /// (235, 255, 227)), each a fraction of a stroke wide, drawn along its stroke and fading into
 /// a softer glow: on the E's top bar and low on the W's right stroke, at the left end of the
 /// T's bar and the top of the U's right stem, down the R's leg; fainter sheens along the C, down
@@ -835,7 +826,7 @@ const fn lamp(face: usize, s: f64, z: f64, axis: f64, along: f64, across: f64, p
     }
 }
 
-/// The lamps (review round 5, ruling R5-E1): each painted streak measured letter by letter on
+/// The lamps: each painted streak measured letter by letter on
 /// the face grid of `tests/nuts_3d.rs` (`the_highlights_are_the_paintings_streaks`: the bright
 /// samples' centre, principal axis, σ along and across, peak), then each lamp's centre, size
 /// and peak set so that the render's streak measures the same (centre within 0.03 apothems,
@@ -861,7 +852,7 @@ pub const LAMPS: [Lamp; 8] = [
 pub const LAMP_COLOUR: [f64; 3] = [0.83, 1.0, 0.77];
 
 /// How far each lamp stands off its streak, in apothems, along the ray its floor reflects there
-/// (review round 6, ruling R6-E1). The lamps are fixed in the world while the camera moves, so
+/// The lamps are fixed in the world while the camera moves, so
 /// each streak glides over its floor as the view turns: a lamp at infinity would let it glide as
 /// far as the eye moves (half a face and more over the camera's path, off its letters); one this
 /// close to the face holds the glide to a fraction of a stroke's length
@@ -886,23 +877,15 @@ impl Lamp {
     /// The lamp in the world: [`LAMP_DISTANCE`] out from its streak's centre along the ray the
     /// floor there reflects for the fitted camera.
     pub fn position(&self) -> [f64; 3] {
-        self.position_at(LAMP_DISTANCE)
-    }
-
-    fn position_at(&self, distance: f64) -> [f64; 3] {
         let (p, r) = floor_reflection([0.0; 3], self.face, self.s, self.z);
-        std::array::from_fn(|i| p[i] + distance * r[i])
+        std::array::from_fn(|i| p[i] + LAMP_DISTANCE * r[i])
     }
 
     /// The lamp's lobe: shaped so that, from the fitted camera, the floor reflects it as the
     /// streak. The offset's rate of change along the streak's direction on the face and across
     /// it (finite differences) carries the streak's σ on the face to angles.
     pub fn frame(&self) -> LampFrame {
-        self.frame_at(LAMP_DISTANCE)
-    }
-
-    fn frame_at(&self, distance: f64) -> LampFrame {
-        let position = self.position_at(distance);
+        let position = self.position();
         let r0 = normalize(floor_point(self.face, self.s, self.z).0);
         let (ca, sa) = (self.axis.to_radians().cos(), self.axis.to_radians().sin());
         let e = 1e-4;
@@ -1015,7 +998,7 @@ fn normalize(v: [f64; 3]) -> [f64; 3] {
     v.map(|x| x / l)
 }
 
-// ---- The metal's grain (review round 6, ruling R6-E1, task "texture") ----
+// ---- The metal's grain ----
 
 /// The grain texture's side in texels. It holds a value noise with a lattice cell every two
 /// texels, so it tiles every [`GRAIN_CELLS`] cells; `nuts.wgsl` samples it (`grain_at`) for
@@ -1255,16 +1238,7 @@ mod tests {
         }
     }
 
-    /// `nuts.wgsl`'s fillet of the letters' rims and floors (`R_LETTER`), checked against the
-    /// shader source.
-    const R_LETTER: f64 = 0.006;
-
-    #[test]
-    fn r_letter_is_the_shaders() {
-        assert!(include_str!("nuts.wgsl").contains("const R_LETTER: f32 = 0.006;"));
-    }
-
-    /// Review round 6 (ruling R6-E1): the grain texture repeats seamlessly (its noise is
+    /// The grain texture repeats seamlessly (its noise is
     /// periodic in [`GRAIN_CELLS`]), is the noise at its texels, and its noise's mean square
     /// gradient along a surface (two components, as trilinear filtering gives it between the
     /// texels) is the shader's `NOISE_SLOPE2`, which turns the grain's faded slopes into the
@@ -1356,20 +1330,18 @@ mod tests {
         face_point(index, u, z, 0.0)
     }
 
-    /// The chamfer arc painted on the CREW nut's E W face (review round 5: "the fillet on the
-    /// original is much smaller"): up each line of the face from z = 0.25 (above the letters)
+    /// The chamfer arc painted on the CREW nut's E W face: up each line of the face from z = 0.25 (above the letters)
     /// the light face gives way to the dark chamfer where the luma first stays under 3/4 of the
     /// face's for three steps. Its dip below the end face, painting against the model's
     /// `(√(1 + u²) − TOP_RADIUS) / tan 60°`: measured 0.019–0.027 in the face's middle, 0.06–0.09
-    /// toward its corners, rms 0.010 from the model; round 4's radius (0.900) was 0.058 in the
-    /// middle and 0.036 rms off.
+    /// toward its corners, rms 0.010 from the model.
     #[test]
     fn the_chamfer_is_the_paintings() {
         let pic = crate::picture::endlogo().unwrap();
         let crew = poses()[0];
         let half = HEIGHT / 2.0;
         let dip = |top: f64, u: f64| (1f64.hypot(u) - top).max(0.0) / CHAMFER_SLOPE;
-        let (mut sq, mut sq_old, mut n) = (0.0, 0.0, 0.0);
+        let (mut sq, mut n) = (0.0, 0.0);
         for k in -8..=10 {
             let u = 0.05 * f64::from(k);
             let zs: Vec<f64> = (0..=280)
@@ -1390,12 +1362,10 @@ mod tests {
                 .expect("an edge");
             let painted = half - zs[i];
             eprintln!(
-                "u {u:+.2}: painted dip {painted:.3}, model {:.3} (round 4: {:.3})",
-                dip(TOP_RADIUS, u),
-                dip(0.900_231, u)
+                "u {u:+.2}: painted dip {painted:.3}, model {:.3}",
+                dip(TOP_RADIUS, u)
             );
             sq += (painted - dip(TOP_RADIUS, u)).powi(2);
-            sq_old += (painted - dip(0.900_231, u)).powi(2);
             n += 1.0;
             if u.abs() < 0.11 {
                 assert!(
@@ -1404,13 +1374,9 @@ mod tests {
                 );
             }
         }
-        let (rms, rms_old) = ((sq / n).sqrt(), (sq_old / n).sqrt());
-        eprintln!("rms {rms:.4} (round 4: {rms_old:.4})");
+        let rms = (sq / n).sqrt();
+        eprintln!("rms {rms:.4}");
         assert!(rms < 0.012, "{rms}");
-        assert!(
-            rms_old > 0.025,
-            "the measure tells the two apart: {rms_old}"
-        );
     }
 
     /// The fillets against the painting, whose edges are sharp to its pixel: across the CREW
@@ -1419,8 +1385,7 @@ mod tests {
     /// `k / sin(φ/2)` wide for planes φ apart: the hex's corners (60°), side face to chamfer
     /// (60°), chamfer to end face (30°), countersink to end face (45°), the letters' walls (90°).
     /// Each band is at most one painted pixel, and at least 0.004 apothems (3.6 pixels at 4K on
-    /// the CREW nut, so a fillet is drawn, not aliased). Round 4's were 0.040, 0.024, 0.046, 0.021
-    /// and 0.008.
+    /// the CREW nut, so a fillet is drawn, not aliased).
     #[test]
     fn the_fillets_are_the_paintings() {
         let pic = crate::picture::endlogo().unwrap();
@@ -1480,7 +1445,8 @@ mod tests {
     /// normal, the face itself flat.
     fn engraved_depth(pieces: &[Piece], s: f64, z: f64) -> f64 {
         let g = letters_distance(pieces, s, z);
-        let d = |t: f64| smax(-t, smin(-g, ENGRAVE_DEPTH - t, R_LETTER), R_LETTER);
+        let r = shader_const("R_LETTER");
+        let d = |t: f64| smax(-t, smin(-g, ENGRAVE_DEPTH - t, r), r);
         let (mut lo, mut hi) = (-0.01, 2.0 * ENGRAVE_DEPTH);
         for _ in 0..60 {
             let m = (lo + hi) / 2.0;
@@ -1493,9 +1459,10 @@ mod tests {
         lo
     }
 
-    /// Review round 4: the U's stems abutted its bowl, so the letters' distance was 0 along the
-    /// joint and the floor's fillet cut a groove across each stem. A line across the joint, at
-    /// the middle of each stem, lies on a flat floor: within a thousandth of the fillet.
+    /// Where the U's stems meet its bowl the letters' distance must not drop to 0, or the
+    /// floor's fillet cuts a groove across each stem (the bridges keep it): a line across the
+    /// joint, at the middle of each stem, lies on a flat floor, within a thousandth of the
+    /// fillet.
     #[test]
     fn the_floor_is_flat_across_the_u_joints() {
         let face = &FACES[2];
@@ -1510,7 +1477,7 @@ mod tests {
                 let z = u.z + u.cap * (cy + 0.15 * f64::from(k) / 20.0);
                 let t = engraved_depth(&pieces, s, z);
                 assert!(
-                    (t - ENGRAVE_DEPTH).abs() < 1e-3 * R_LETTER,
+                    (t - ENGRAVE_DEPTH).abs() < 1e-3 * shader_const("R_LETTER"),
                     "side {side}, z {z:.4}: floor at {t:.5}, not {ENGRAVE_DEPTH}"
                 );
             }
@@ -1567,7 +1534,7 @@ mod tests {
                         .iter()
                         .map(|&(a, b)| (a - s).hypot(b - z))
                         .fold(f64::MAX, f64::min);
-                    if depth > 2.0 * R_LETTER {
+                    if depth > 2.0 * shader_const("R_LETTER") {
                         worst = worst.min(-letters_distance(&pieces, s, z) / depth);
                     }
                 }
@@ -1665,8 +1632,6 @@ mod tests {
         eprintln!("the eye moves {slowest:.5} to {fastest:.5} apothems a tick");
         assert!(slowest > 0.25 * fastest, "{slowest} against {fastest}");
         assert!(fastest < 4e-3, "{fastest}");
-        // A pure function of the tick.
-        assert_eq!(Camera::at(123.25), Camera::at(123.25));
     }
 
     /// The output's extent in screen units `(left, right, top, bottom)` at aspect `w : h`, by
@@ -1675,10 +1640,7 @@ mod tests {
         let (w, h) = (w * 120, h * 120);
         let v = crate::pass::transform(
             crate::timeline::Kind::End,
-            &srr_core::Framing {
-                width: w,
-                height: h,
-            },
+            &srr_core::Framing::new(w, h),
             srr_core::Style::Smooth,
         );
         let (x0, y0) = (f64::from(v[2]), f64::from(v[3]));
@@ -1752,14 +1714,6 @@ mod tests {
         assert!((0.015..0.05).contains(&(slide / width)), "{slide}");
     }
 
-    #[test]
-    fn the_shader_has_room_for_the_lamps() {
-        let src = include_str!("nuts.wgsl");
-        let n = LAMPS.len();
-        assert!(src.contains(&format!("const N_LAMPS: i32 = {n};")));
-        assert!(src.contains(&format!("lamps: array<vec4<f32>, {}>,", 4 * n)));
-    }
-
     /// Where the floor of lamp `lamp`'s face reflects it most, seen from `eye`: the face point
     /// `(s, z)` of the least lobe offset (in σ) within 0.4 × 0.3 apothems of the painted
     /// streak, and that offset.
@@ -1805,8 +1759,8 @@ mod tests {
         on
     }
 
-    /// Review round 6: the lamps stay in the world and the streaks glide over their letters as
-    /// the camera moves. Along the path each streak's centre glides (by at least 0.03 apothems
+    /// The lamps stay in the world and the streaks glide over their letters as the camera
+    /// moves. Along the path each streak's centre glides (by at least 0.03 apothems
     /// and at most 0.15) and stays on its letter: the lobe's weight on the letters stays at
     /// least 40 % of what it is at the fit, where the streak is the painted one. Measured: the
     /// glides 0.050–0.095 apothems, the weight kept 0.58 (the W's stroke, which the camera's

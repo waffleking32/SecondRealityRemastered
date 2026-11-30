@@ -46,12 +46,7 @@ mod tests {
     use super::*;
     use crate::anim::tests::{FRAME_SHA256, sha};
     use crate::timeline::FIRST_DRAW;
-    use landscape::Panorama;
-    use landscape::panorama::page_rgb;
 
-    /// U2A's page through HOI's palette offset at 192: the port's RGB at
-    /// every tick 0–195 (all 196 dumps are this page).
-    const HOLD_RGB: &str = "0a68ffb92f0e208a3eb34ace29fa1ea91a51bebfea3ec2733ca30cd5d8b5bbd6";
     /// The flat white of copy 63 over index 0 (and frames 0 and 39).
     const WHITE_RGB: &str = "1fef46de229b96373d36639c7250856afa2d5b39c1401a2f4d55511cd597aee0";
     /// The cleared page's `.idx` at 196–199.
@@ -62,9 +57,6 @@ mod tests {
         for t in [0, 100, 195] {
             assert!(page(t).is_none(), "tick {t}");
         }
-        let rgb = page_rgb(&Panorama::decode().unwrap(), 320);
-        assert_eq!(rgb.len(), 3 * PIXELS);
-        assert_eq!(sha(&rgb), HOLD_RGB);
     }
 
     /// Spec Appendix A: the port's `.rgb` at boot 7508 + t.

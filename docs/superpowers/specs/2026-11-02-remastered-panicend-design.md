@@ -1,6 +1,6 @@
 # Second Reality Remastered: PANICEND
 
-Date: 2026-11-02. Status: approved by controller under the user's autonomy grant. Builds on the foundation spec
+Date: 2026-11-02. Status: implemented. Builds on the foundation spec
 `docs/superpowers/specs/2026-11-01-remastered-plzpart-design.md` (§1 intent and decisions, §2 the
 `Effect` interface and lifecycle, §3 time, music and output, §5 testing, §6 rules) and on TECHNO
 (`docs/superpowers/specs/2026-11-02-remastered-techno-design.md`, §4.1 and §4.6, rulings TC4–TC6).
@@ -294,7 +294,7 @@ times are in ticks.
 ### 4.4 Rendering
 
 One full-screen pass, `effects/panicend/src/panicend.wgsl`, is drawn single-sample into the
-target's resolved `view`. It is prepended with `srr_gpu::srgb::with_wgsl`, as TECHNO's pass is.
+target's resolved `view`. It is prepended with `srr_gpu::with_wgsl`, as TECHNO's pass is.
 
 - **Uniforms**, one block a draw, written with `queue.write_buffer`:
   - the troll transform;

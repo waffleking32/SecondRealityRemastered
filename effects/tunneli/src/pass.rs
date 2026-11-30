@@ -1,11 +1,10 @@
 //! TUNNELI's GPU side (spec §4.4, §4.5): the view transform from reference
 //! units to NDC (upright in smooth, rotated a quarter turn for portrait in
-//! classic), and the
-//! instanced dot pass, one quad per dot, single-sample into the target's
-//! resolved `view`.
+//! classic), and the instanced dot pass, one quad per dot, single-sample into
+//! the target's resolved `view`.
 
 use srr_core::{Framing, Style};
-use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
+use srr_gpu::{COLOR_FORMAT, Gpu, Target};
 
 use crate::dots::{Dot, MAX_DOTS};
 
@@ -40,23 +39,20 @@ impl ViewTransform {
     }
 }
 
-/// Smooth's portrait extent's height in reference units: the square frame's
-/// (review round 5, ruling R5-T1).
+/// Smooth's portrait extent's height in reference units: the square frame's.
 const SMOOTH_PORTRAIT_H: f64 = REF_W;
 
 /// Spec §4.4. Landscape and square frames, in both styles, fit 320 × 240
 /// inside the frame, centred.
 ///
-/// Portrait in smooth (review round 5, ruling R5-T1) stays upright with one
-/// scale for both axes, so a ring keeps the original's shape on its 4:3
+/// Portrait in smooth stays upright with one scale for both axes, so a ring keeps the original's shape on its 4:3
 /// display, 1.7 : 1.2 (1.417 wide), in every frame shape. The extent is
 /// `320·w/h × 320` units, centred: the square frame's height, which meets
 /// the landscape framing at 1:1, keeps the near rings filling the frame's
 /// top and bottom, and crops the sides (the tunnel's mouth runs further off
 /// the side edges than at 4:3).
 ///
-/// Portrait in classic is the tunnel turned 90° clockwise, as before:
-/// it fits 240 × 320 in screen axes, centred; reference x runs down the
+/// Portrait in classic is the tunnel turned 90° clockwise: it fits 240 × 320 in screen axes, centred; reference x runs down the
 /// screen and reference y from right to left,
 /// `ndc_x = −(y − 120)·2/ew`, `ndc_y = −(x − 160)·2/eh`. Its rings stand
 /// 1.417 tall.
@@ -116,7 +112,9 @@ impl TunneliPass {
         let device = &gpu.device;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("tunneli"),
-            source: wgpu::ShaderSource::Wgsl(srgb::with_wgsl(include_str!("tunneli.wgsl")).into()),
+            source: wgpu::ShaderSource::Wgsl(
+                srr_gpu::with_wgsl(include_str!("tunneli.wgsl")).into(),
+            ),
         });
         let view = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("tunneli view"),
@@ -229,22 +227,7 @@ impl TunneliPass {
             gpu.queue
                 .write_buffer(&self.instances, 0, bytemuck::cast_slice(dots));
         }
-        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("tunneli dots"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &target.view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
+        let mut pass = srr_gpu::clear_pass(enc, "tunneli dots", &target.view);
         if !dots.is_empty() {
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &self.bind_group, &[]);
@@ -264,20 +247,8 @@ mod tests {
 
     #[test]
     fn classic_view_transform_centres_and_rotates() {
-        let wide = view_transform(
-            &Framing {
-                width: 320,
-                height: 180,
-            },
-            Style::Classic,
-        );
-        let tall = view_transform(
-            &Framing {
-                width: 180,
-                height: 320,
-            },
-            Style::Classic,
-        );
+        let wide = view_transform(&Framing::new(320, 180), Style::Classic);
+        let tall = view_transform(&Framing::new(180, 320), Style::Classic);
         assert!(close(wide.apply(160.0, 120.0), [0.0, 0.0]));
         assert!(close(tall.apply(160.0, 120.0), [0.0, 0.0]));
 
@@ -307,12 +278,8 @@ mod tests {
         assert!((tall.units_per_px - 240.0 / 180.0).abs() < 1e-6);
     }
 
-    fn frame(width: u32, height: u32) -> Framing {
-        Framing { width, height }
-    }
-
-    /// Landscape and square frames are the same in both styles, as before
-    /// review round 5: `fit_inside(320, 240)`, centred, unrotated.
+    /// Landscape and square frames are the same in both styles:
+    /// `fit_inside(320, 240)`, centred, unrotated.
     #[test]
     fn landscape_is_the_same_in_both_styles() {
         for (w, h) in [
@@ -322,7 +289,7 @@ mod tests {
             (2560, 1080),
             (320, 181),
         ] {
-            let f = frame(w, h);
+            let f = Framing::new(w, h);
             let (ew, eh) = f.fit_inside(REF_W, REF_H);
             let want = ViewTransform {
                 scale: [(2.0 / ew) as f32, (-2.0 / eh) as f32],
@@ -335,12 +302,11 @@ mod tests {
         }
     }
 
-    /// Smooth portrait (review round 5, ruling R5-T1): no quarter turn, one
-    /// scale for both axes, the square frame's 320 units of height, centred.
+    /// Smooth portrait: no quarter turn, one scale for both axes, the square frame's 320 units of height, centred.
     #[test]
     fn smooth_portrait_is_upright_and_uniform() {
         for (w, h) in [(180, 320), (2160, 3840), (1080, 1081), (1000, 3000)] {
-            let f = frame(w, h);
+            let f = Framing::new(w, h);
             let t = view_transform(&f, Style::Smooth);
             assert!(!t.rotate, "{w}x{h}");
             assert!(close(t.apply(160.0, 120.0), [0.0, 0.0]), "{w}x{h}");
@@ -356,8 +322,8 @@ mod tests {
             assert!((f64::from(t.units_per_px) * px_x - 1.0).abs() < 1e-6);
         }
         // At the square it meets the landscape framing.
-        let s = view_transform(&frame(1080, 1080), Style::Smooth);
-        let p = view_transform(&frame(1080, 1081), Style::Smooth);
+        let s = view_transform(&Framing::new(1080, 1080), Style::Smooth);
+        let p = view_transform(&Framing::new(1080, 1081), Style::Smooth);
         assert!((s.scale[0] / p.scale[0] - 1.0).abs() < 2e-3);
         assert!((s.scale[1] / p.scale[1] - 1.0).abs() < 2e-3);
     }

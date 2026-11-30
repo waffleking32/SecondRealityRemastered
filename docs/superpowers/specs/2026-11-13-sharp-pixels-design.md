@@ -1,6 +1,6 @@
 # Second Reality Remastered: sharp pixels ("C+")
 
-Date: 2026-11-13. Status: look decided by the user (2026-11-13), design by the designer, revised
+Date: 2026-11-13. Status: look decided by the reviewer (2026-11-13), design by the designer, revised
 after review (§11), awaiting plan execution. Supersedes the algorithm of
 `docs/superpowers/specs/2026-11-09-picture-enhancer-design.md` (§8 lists exactly what). Touches the
 smooth style only; every classic code path, its byte-identity tests and its goldens stay as they
@@ -8,7 +8,7 @@ are.
 
 ## 1. Intent
 
-The user looked at the picture enhancer (xBR edges plus de-banded Catmull-Rom) and chose the look
+The reviewer looked at the picture enhancer (xBR edges plus de-banded Catmull-Rom) and chose the look
 called C+ instead:
 
 - the smooth style shows the **original pixels** of every hand-drawn picture as crisp blocks: no
@@ -413,7 +413,7 @@ unchanged. `pass.rs`: `SCALE` 4 → 1.
   smaller window the hand-over does start during the squeeze (at 1080p `lod` is about 0.57 at
   `R/H = 4`, with columns still 4.5 pixels wide): there the Catmull-Rom share briefly softens
   columns that `boxed` then draws sharp again. It is transient and partly masked by the `m` mix;
-  it is listed for the user's hand check (§6.5), and the fix if it shows is to floor `troll_at`'s
+  it is listed for the reviewer's hand check (§6.5), and the fix if it shows is to floor `troll_at`'s
   level by the column axis, or to mix by `log2(dx)` as `boxed` does.
 - `boxed` (the box-averaged band the squeeze mixes into from `R/H > 2`) interpolates its columns
   with Catmull-Rom today. At 4K a column is 9 pixels wide, so the band would turn from crisp
@@ -528,7 +528,7 @@ is untouched, as are the letters.
 
 ### 4.9 The landscape canvas (ALKU, U2A, PAM)
 
-> **Reversed for the landscape (review round 3; the user's note of 2026-11-18, "Landscape
+> **Reversed for the landscape (review round 3; the reviewer's note of 2026-11-18, "Landscape
 > background is too blocky.").** The canvas is no longer drawn as sharp pixels:
 > `landscape_canvas_at(pos, lod)` is `picture_sample` (de-ringed Catmull-Rom with mips) at every
 > magnification, for the 1× canvas and the 2× art canvas alike, and the ground keeps its level and
@@ -635,7 +635,7 @@ fn landscape_smooth(X: f32, Y: f32, lod: f32, centre: f32) -> vec3<f32> {
 
 ### 4.10 PAM frames (`pam.wgsl:90`–`:94`)
 
-> **Reversed for PAM (review round 3; the user's note of 2026-11-19, "Explosion effect is very
+> **Reversed for PAM (review round 3; the reviewer's note of 2026-11-19, "Explosion effect is very
 > pixelated.").** `pam_delta(slot, p)` samples its slot and the background page with
 > `picture_sample(·, landscape_linear_clamp, uv, u.lod)` at every tick, key frames and in-betweens
 > alike; the footprint `fw` is gone. There is no block grid, so the grid ghost below is void, and
@@ -659,7 +659,7 @@ a slot's re-run every 4 ticks is now a 320×200 decode. The `U.lod` comment in `
 4× pictures' levels") and `pam_delta`'s doc comment change with the code, in the same commit.
 
 Two looks change character and are judged on a 4K frame before the goldens are blessed (plan
-Task 3 Step 12), then by the user (§6.5):
+Task 3 Step 12), then by the reviewer (§6.5):
 
 - **The ghost.** `docs/superpowers/rulings/2026-11-02-pam.md` records a faint landscape ghost
   inside the cloud on in-betweens. The result is `base(p) + s.a·(s(p′) − b(p′))`, the base on the
@@ -791,13 +791,13 @@ PANICEND's hand-off from TECHNO and PAM's hold against U2A stay.
 
 Every classic byte-identity test passes unchanged, and no `*-classic-*` golden changes by a byte.
 
-### 6.5 Hand check for the user
+### 6.5 Checks by eye
 
 The Windows build, smooth, at 4K and at an odd window size: all nine pictures; ALKU's pan (stars)
 and MNTSCRL's scroll in motion; the rotozoomer zooming through the hand-over; PANICEND's squeeze;
 the lens crossing the face.
 
-Looks left to the user's judgement (the rulings file lists them under that heading):
+Looks left to the reviewer's judgement (the rulings file lists them under that heading):
 
 - JPLOGO's jelly edges at the quarter footprint (SP8; 0.5 is the fallback).
 - The lens's rim and a squashed jelly handing over to the mips (SP13).
@@ -853,7 +853,7 @@ In `docs/superpowers/rulings/2026-11-09-picture-enhancer.md`:
 - "the AK-M2 ground blur floor now counts 2× levels": superseded for the 1× canvas, which counts
   1× levels again; it still describes the art canvas.
 - "the plan double-counted the canvas scale": moot, `canvas_lod` is now in 1× levels.
-- "Looks left to the user's judgement" (crisp stars, harder stipple): closed; they are the
+- "Looks left to the reviewer's judgement" (crisp stars, harder stipple): closed; they are the
   original pixels.
 - The performance table stands as history; the run is now cheaper.
 
@@ -938,7 +938,7 @@ reason.
   `R/H = 4`, checked.
 - **Lens and jelly hand-over level: taken, with one change.** The review's inline
   `max(lod, log2(max(fw.x, fw.y)))` would also raise the level of replacement art, whose `lod` is
-  in the art's own levels, and so change the art slot's behaviour at the rim, which the user's
+  in the art's own levels, and so change the art slot's behaviour at the rim, which the reviewer's
   decision forbids. The floor is therefore the helper `picture_pixels_lod` (§2.2), which leaves a
   texture larger than its picture alone. The jelly gives it the whole pixel's footprint, not the
   sub-sample's (SP13).
@@ -974,12 +974,3 @@ reason.
 - **PANICEND below 4K** (columns softening before `boxed` sharpens them): no code change;
   described in §4.4 with its fix and listed for the hand check.
 
-### Open question for the user
-
-- **The commit trailer.** The repository's `CLAUDE.md` says
-  `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. The twelve most recent
-  commits (`cda1938` to `e6337ab`, the merges into `main` among them) name the model that wrote
-  them (`Claude Fable 5.1`, then `Claude Fable 5.2`), and this plan's commits do the same,
-  because a trailer naming another model would be untrue. `CLAUDE.md` is the user's instruction and formally wins, so this is the
-  user's to settle: update the line in `CLAUDE.md`, or say the commits should carry its trailer.
-  Implementers do not edit `CLAUDE.md`.

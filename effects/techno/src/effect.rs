@@ -24,10 +24,6 @@ impl Techno {
         Techno { style, state: None }
     }
 
-    pub fn style(&self) -> Style {
-        self.style
-    }
-
     /// Builds the timeline and the pass, once. The troll is an embedded
     /// asset, so its decode failing is a build defect.
     fn ensure(&mut self, gpu: &Gpu) -> &mut (Timeline, TechnoPass) {

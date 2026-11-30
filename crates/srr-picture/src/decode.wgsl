@@ -16,13 +16,6 @@ struct Params {
 // Shares (0, 0) with `p`: no entry point uses both.
 @group(0) @binding(0) var down_src: texture_2d<f32>;
 
-@vertex
-fn vs_full(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
-    let x = f32(i32(i & 1u) * 4 - 1);
-    let y = f32(i32(i >> 1u) * 4 - 1);
-    return vec4<f32>(x, y, 0.0, 1.0);
-}
-
 fn clamp_tap(t: vec2<i32>) -> vec2<i32> {
     return clamp(t, vec2<i32>(0), vec2<i32>(p.size) - 1);
 }

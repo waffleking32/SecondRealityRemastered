@@ -1,10 +1,9 @@
 # Rulings made in review round 6 (2026-11-27)
 
-The owner's notes on the round-5 Windows build. One section per task: the note, what was found,
-what was changed, what was deliberately not changed, and what is left to the owner's eye.
+The reviewer's notes on the round-5 Windows build. One section per task: the note, what was found,
+what was changed, what was deliberately not changed, and what is left to the reviewer's eye.
 Classic is byte-identical throughout. Measurements are on Dozen (RTX 3090) unless stated;
-images are `--frames` exports (never dithered). "Before" is the build the owner reviewed
-(`~/.cache/srr-scratch/round6/bin/remastered`).
+images are `--frames` exports (never dithered). "Before" is the build the reviewer reviewed.
 
 ## ENDLOGO 3D: texture and camera (R6-E1)
 
@@ -177,9 +176,9 @@ second rendered at 7680×4320 and box-downscaled, so 4 to 20 samples a pixel.
   the filter was dropped.
 - **The 9:16 frame** costs 1.1 ms more than the cached version, but it stays under 6 ms.
 
-### Left to the owner's eye
+### Left to the reviewer's eye
 
-Evidence is in `~/.cache/srr-scratch/round6/camera/`:
+Evidence is in a scratch folder:
 
 - `strip_169.png` and `strip_916.png`: ticks 180, 270, 358, 450, 540.
 - `sheet_358_1920x1080.png` and `sheet_358_1080x1920.png`: painting | before | after at
@@ -204,7 +203,7 @@ texture could help. Maybe bring back just a little bit of the texture in the let
 
 #### Found
 
-The painting's bodies, enlarged (`picrev/src/endlogo.png`; `round6/texture/tools/grain.py`,
+The painting's bodies, enlarged (`picrev/src/endlogo.png`; `grain.py`,
 each pixel against its 3×3 mean, in clean boxes away from letters and edges):
 
 | surface | mean luma | grain (rms) | lag-1 correlation (x, y) |
@@ -222,7 +221,7 @@ each pixel against its 3×3 mean, in clean boxes away from letters and edges):
 - It is about as strong in contrast on the lit face as on the dark ones. It is weaker on the
   end face, and the bore is smoother, banded along its axis by its reflections.
 - The letters' fill shows thin, lighter, crack-like veins and a soft mottling. Round 4's
-  marbling had the veins, in mint, and much stronger (`round4/fix/ov.png`).
+  marbling had the veins, in mint, and much stronger (`ov.png`).
 
 The round-6 render had none of it: inside a plain face at 4K, the rms of each pixel against its
 5×5 mean was 0.00–0.02 levels.
@@ -323,7 +322,7 @@ Before is the camera task's build (b07d503 + 640db96), measured in the same sess
   painted ones (bound 0.03), peaks 149–251 against 162–249 painted.
 - **Sparks** (tick 350): 14 at 1920×1080 and 9 at 1080×1920, before and after, the same
   pixels.
-- **Flicker.** One second at 120 fps from tick 300 at 4K (`round6/camera/tools/flicker.py`), the
+- **Flicker.** One second at 120 fps from tick 300 at 4K (`flicker.py`), the
   same frames from both builds. These six 512-pixel regions are not the camera task's (its
   coordinates were not recorded), so its numbers and these do not compare:
 
@@ -379,9 +378,9 @@ classic, the part is the picture byte for byte (`off_it_draws_the_picture`).
   4K, against 1.5–3.8 in the painting's pixels) is a little lower, so it stays subtle seen
   whole.
 
-#### Left to the owner's eye
+#### Left to the reviewer's eye
 
-The evidence is in `~/.cache/srr-scratch/round6/texture/`. "Before" is the build the owner
+The evidence is in a scratch folder. "Before" is the build the reviewer
 reviewed.
 
 - `sheet_358_1920x1080.png` and `sheet_358_1080x1920.png`: painting | before | after, tick 358.
@@ -415,7 +414,7 @@ frame for about 8 frames each time; pixel (2071, 1096) read 40, 53, 32, 44, 32, 
 #### Found
 
 - **Confirmed.** Re-exported from c7e5aba: 607 bounces (a change of 10/255 or more that the
-  next change reverses; `round6/camera/tools/flicker.py`) in one second in the 300×250 window at
+  next change reverses; `flicker.py`) in one second in the 300×250 window at
   (2000, 1000), on 287 pixels; pixel (2071, 1096) read 41, 41, 37, 37, 40, 53, 32, 44, 32, 48.
 - **Not the all-or-nothing edge weight.** A debug render of the edge weights showed every pixel
   of the tip already taking the full five-sample mean (weight 1, from the turn between the
@@ -503,21 +502,21 @@ The FUTURE bore seen from below, by E W's right edge, still has about 2,600 boun
 its 500×250 window at 4K. That is the thread's crests, not a lip. The texture task measured it
 too (its region D). It was not in this finding.
 
-#### Left to the owner's eye
+#### Left to the reviewer's eye
 
-The evidence is in `~/.cache/srr-scratch/round6/fix/`:
+The evidence is in a scratch folder:
 
 - `tip_frames_38_41.png`: the CREW tip, 2× at 4K, frames 38–41 from tick 330, before (top) and
   after.
 - `bounces_1080_crew_bore.png`: where the CREW bore bounces at 1920×1080 over a second, before
   and after.
-- `still_358_1920x1080_bore.png`: the CREW bore at 1:1 at tick 358 in the build the owner
+- `still_358_1920x1080_bore.png`: the CREW bore at 1:1 at tick 358 in the build the reviewer
   reviewed, before and after.
 - `still_358_1920x1080_full.png` and `still_358_1080x1920_full.png`: the whole frame in the same
   three builds.
 - `farlip_4k_before_after_ref64.png`: the far lip at 4K: before, after, and 64 samples a pixel.
 
-The question for the owner: the lip's thin bright line is gone where the lip is narrower than a
+The question for the reviewer: the lip's thin bright line is gone where the lip is narrower than a
 pixel. Is the bore's rim too plain without it?
 
 ### The FUTURE bore and the letters' outlines (task "stability")
@@ -587,8 +586,8 @@ block, reverted), counting bounces in fixed windows:
 
 #### Numbers
 
-Bounces in one second at 120 fps from tick 330 (`round6/stability/tools/scan.c`, the rule of
-`round6/camera/tools/flicker.py`, checked against it: 2,647 both). Windows are 500 × 250 at 4K
+Bounces in one second at 120 fps from tick 330 (`scan.c`, the rule of
+`flicker.py`, checked against it: 2,647 both). Windows are 500 × 250 at 4K
 and 9:16 and the same scene's 250 × 125 at 1920 × 1080, scanned at steps of a tenth of a window
 (top five, not overlapping). Before is ab95656 (`prev-remastered`), after this commit.
 
@@ -667,9 +666,9 @@ No difference within the noise. The 4K mean stays at the 8 ms edge.
 **Gate:** `cargo test --workspace` 1,118 passed, 0 failed, 11 ignored, 0 warnings on Dozen and
 on lavapipe (`SRR_REQUIRE_GPU=1`). Clippy is clean in debug and release, and rustfmt is clean.
 
-#### Left to the owner's eye
+#### Left to the reviewer's eye
 
-The evidence is in `~/.cache/srr-scratch/round6/stability/`:
+The evidence is in a scratch folder:
 
 - `worst_358_3840x2160.png` and `worst_358_1920x1080.png`: before | after | difference × 10,
   tick 358.
@@ -690,7 +689,7 @@ To see it: `remastered --part endlogo --experiment endlogo-3d`.
 
 ### The note
 
-The owner (2026-11-28), after the stability round above: "Looks good! Let's use the new 3d nut
+The reviewer (2026-11-28), after the stability round above: "Looks good! Let's use the new 3d nut
 scene."
 
 ### Ruling
@@ -759,7 +758,7 @@ dead weight.
 
 ### Byte identity with the approved build
 
-The approved build (`~/.cache/srr-scratch/round7/bin/remastered`) against this branch's release
+The approved build against this branch's release
 build, `--frames` exports of three frames at 120 fps from each of ticks 20, 96, 200, 300, 358,
 450, 576 and 607, at 320×180, 180×320, 1280×720 and 720×1280:
 
@@ -796,7 +795,7 @@ SKAVEN" as the picture did. The slot table (`tools/cred-stills/src/table.rs`,
   reproduced, cause unknown; if it recurs, look at teardown order on Dozen first (compare the
   GLENZ note in the round-3 ruling).
 
-### Left to the owner's eye
+### Left to the reviewer's eye
 
 - **cred-19**: tick 358 (the painting's pose). Another hold tick (200 to 530) would show the
   orbit's other angles; the difference is small.

@@ -1,6 +1,5 @@
 # Sharp Pixels Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** In the smooth style every hand-drawn picture (BEGLOGO, ENDLOGO, JPLOGO, the troll in
 TECHNO and PANICEND, the 21 CRED screens, the LENS face, the rotozoomer's `rotpic`, HILLBACK, the
@@ -53,16 +52,7 @@ the tests, §7 the golden policy. Section numbers below are that spec's.
   (PANICEND's `smooth_starts_where_techno_ends` renders both passes and compares them), and the
   landscape parts with PAM (one canvas). Inside a group, run only the group's crates' tests
   until both halves are written; the workspace gate runs once, on the whole group.
-- Commit messages end with:
-
-      Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
-      Claude-Session: https://claude.ai/code/session_015XMfwA3GnCpjTTBnuWNyhd
-
-  **Open question for the user, not settled here:** `CLAUDE.md` still says
-  `Co-Authored-By: Claude Opus 5.5`, while the twelve most recent commits name the model that
-  wrote them (Fable 5.1, then 5.2). This plan follows those commits. `CLAUDE.md` is the user's
-  instruction and formally wins: the user either updates that line or asks for its trailer
-  (spec §11). Implementers do not edit `CLAUDE.md`, and the final report repeats the question.
+- Commit messages end with the session's attribution lines.
 
 - Where this plan's expected value disagrees with what the code provably does, fix the test, say
   so in the commit message, and add a line to the rulings file in Task 4.
@@ -676,7 +666,7 @@ row against 1 a column), so this is the hand-over's "denser axis" (spec §2.3, �
   continuous in the scale, 0 at scale 1, so key frames stay the frames' pixels and
   `smooth_at_a_whole_frame_is_the_frames_pixels` still holds), look again, and record it for
   the rulings file; if it does not show, record that it was looked for. Either way note the
-  mask edge's squared ramp (`s.a * (s.rgb - b.rgb)`) for the user's hand check. Bless
+  mask edge's squared ramp (`s.a * (s.rgb - b.rgb)`) for the reviewer's hand check. Bless
   (`SRR_BLESS=1 cargo test -p alku -p u2a -p pam`), check no classic file changed, gate, then two
   commits: `landscape, pam: a 1× canvas and frames of sharp pixels; the ground hands over to its
   blur` (code and tests of landscape, alku, u2a, pam), and `alku, u2a, pam: re-bless smooth
@@ -784,11 +774,11 @@ row against 1 a column), so this is the hand-over's "denser axis" (spec §2.3, �
     is scalar on the denser axis, so the 320×400 pictures' columns soften with their rows in
     windows about 200 to 400 px tall; intended, not a bug); the review notes of spec §11 in
     brief; the open question on the commit trailer (`CLAUDE.md` says Opus 5.5, the commits say
-    Fable 5.2: the user's to settle); the supersession list of §8;
+    Fable 5.2: the reviewer's to settle); the supersession list of §8;
     "Rulings made during execution" (every place a test's expected value or a step was changed,
     which of the landscape/PAM commit orders was used, any tolerance that had to move and by how
     much); the goldens re-blessed, by effect, with the files that did not change; the lavapipe
-    result of Step 6; "Looks left to the user's judgement" (the hand check of §6.5 with its
+    result of Step 6; "Looks left to the reviewer's judgement" (the hand check of §6.5 with its
     list: the jelly's quarter footprint, the lens's rim, PANICEND below 4K and its row floor,
     PAM's ghost and squared mask ramp, the scalar hand-over, the ground's fanned columns);
     "Not leftovers": the words xBR and Hyllian remain on purpose in the 2026-11-09 spec, plan
@@ -825,5 +815,5 @@ row against 1 a column), so this is the hand-over's "denser axis" (spec §2.3, �
 - No golden changed in this task (the decode at scale 1 is what Tasks 2 and 3 already drew
   through), unless Step 6's fallback was needed and recorded.
 - `picture-review` builds and writes `src/`, `bicubic/`, `sharp/`, `pairs/`.
-- The rulings file exists and lists every re-blessed golden, the looks left to the user and the
+- The rulings file exists and lists every re-blessed golden, the looks left to the reviewer and the
   open trailer question; nothing was pushed, merged or tagged; `CLAUDE.md` is unchanged.

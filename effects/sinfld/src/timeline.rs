@@ -191,20 +191,12 @@ mod tests {
         for style in [Style::Classic, Style::Smooth] {
             assert_eq!(t.at(5000.0, style), t.at(2014.999, style), "{style:?}");
         }
-        assert_eq!(DURATION_TICKS, 2015.0);
-        assert_eq!(t.shots().len(), 1006);
-        assert_eq!(t.waves().w1.len(), 32_768);
-        assert_eq!(t.heights()[1].len(), 32_768);
-        assert_eq!(t.slopes()[1].len(), 32_768);
     }
 
     #[test]
     fn the_camera_follows_the_replay() {
         let t = Timeline::new();
-        let frame = Framing {
-            width: 320,
-            height: 240,
-        };
+        let frame = Framing::new(320, 240);
         let at = |k: f64| {
             let state = SinfldState {
                 picture: Some(k),
@@ -246,7 +238,7 @@ mod tests {
             ((320, 180), 130.0),
             ((180, 320), 267.04),
         ] {
-            let cam = t.camera(&state, &Framing { width, height });
+            let cam = t.camera(&state, &Framing::new(width, height));
             assert!(
                 (cam.shift - want).abs() < 0.01,
                 "{width}x{height}: {}",

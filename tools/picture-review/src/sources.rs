@@ -35,12 +35,8 @@ impl Source {
 
     /// Whether texel `i` shows (for the CPU reference of a cut-out picture).
     pub fn opaque(&self, i: usize) -> bool {
-        match self.mask {
-            MaskRule::None => true,
-            MaskRule::Green => self.green.as_ref().is_some_and(|g| g[i] != 0),
-            MaskRule::IndexAtLeast(n) => self.index[i] < n,
-            MaskRule::IndexIsNot(n) => self.index[i] == n,
-        }
+        let green = self.green.as_ref().map_or(0, |g| g[i]);
+        self.mask.covers(self.index[i], green)
     }
 }
 
@@ -130,4 +126,24 @@ pub fn all() -> Result<Vec<Source>> {
     s.mask = MaskRule::Green;
     out.push(s);
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The CPU reference cuts out what the decode shader cuts out.
+    #[test]
+    fn opaque_follows_the_decodes_mask_rules() {
+        let mut s = Source::new(
+            "t",
+            (3, 1),
+            vec![31, 32, 40],
+            Palette::from_6bit(&[[0; 3]; 256]),
+        );
+        s.mask = MaskRule::IndexAtLeast(32);
+        assert_eq!([0, 1, 2].map(|i| s.opaque(i)), [false, true, true]);
+        s.mask = MaskRule::IndexIsNot(32);
+        assert_eq!([0, 1, 2].map(|i| s.opaque(i)), [true, false, true]);
+    }
 }

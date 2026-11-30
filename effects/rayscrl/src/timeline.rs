@@ -33,16 +33,9 @@ pub struct RayscrlState {
 }
 
 /// The part's data, built once.
+#[derive(Debug)]
 pub struct Timeline {
     pub data: Data,
-}
-
-impl std::fmt::Debug for Timeline {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Timeline")
-            .field("data", &self.data)
-            .finish()
-    }
 }
 
 impl Timeline {

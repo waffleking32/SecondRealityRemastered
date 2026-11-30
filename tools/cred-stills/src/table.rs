@@ -1,9 +1,8 @@
-//! The 21 credit pictures as moments of the remaster (review round 4, `cred-stills`; proposal
-//! `round3/proposals/cred.md`, the owner's decisions in ruling R4-C1): each slot's part, tick,
-//! and mask. Every still is the part's full 4:3 frame in the default smooth look.
+//! The 21 credit pictures as moments of the remaster: each slot's part, tick, and mask. Every
+//! still is the part's full 4:3 frame in the default smooth look.
 
-/// How a still's transparency is made (the art slot's alpha, ruling CR-M1a's cut-out policy:
-/// where the picture is the screen's own black, CRED's backdrop shows instead).
+/// How a still's transparency is made (the art slot's alpha: where the picture is the screen's
+/// own black, CRED's backdrop shows instead).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Mask {
     /// Opaque everywhere: the frame as rendered.
@@ -159,7 +158,7 @@ pub const SLOTS: [Slot; 21] = [
         "endlogo",
         358,
         EDGE_BLACK,
-        "the end logo: smooth's 3D nuts at the painting's pose (R7-E1)",
+        "the end logo: smooth's 3D nuts at the painting's pose",
     ),
     slot(
         RECURSIVE,

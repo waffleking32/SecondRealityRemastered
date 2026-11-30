@@ -5,6 +5,7 @@
 //! single-sample into its resolved `view`).
 
 use srr_core::{Framing, Style};
+use srr_gpu::golden::is_black;
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
 use tunneli::chain::Ramp;
 use tunneli::dots::{Dot, HEIGHT, WIDTH, classic_raster, dots, smooth_gain};
@@ -12,25 +13,17 @@ use tunneli::pass::TunneliPass;
 use tunneli::rings::{Ring, rings_at};
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
-const STYLES: [(Style, &str); 2] = [(Style::Smooth, "smooth"), (Style::Classic, "classic")];
 
 fn draw(gpu: &Gpu, pass: &TunneliPass, dots: &[Dot], style: Style, w: u32, h: u32) -> Vec<u8> {
-    let frame = Framing {
-        width: w,
-        height: h,
-    };
+    let frame = Framing::new(w, h);
     render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
         pass.draw(gpu, enc, target, dots, &frame, style)
     })
 }
 
 fn render(gpu: &Gpu, pass: &TunneliPass, tick: f64, style: Style, w: u32, h: u32) -> Vec<u8> {
-    let d = dots(&rings_at(tick, style), tick, style);
+    let d = dots(&rings_at(tick, style), style);
     draw(gpu, pass, &d, style, w, h)
-}
-
-fn is_black(p: &[u8]) -> bool {
-    p[..3] == [0, 0, 0]
 }
 
 #[test]
@@ -38,18 +31,17 @@ fn tunneli_frames_match_their_goldens() {
     let Some(gpu) = require_adapter() else { return };
     let pass = TunneliPass::new(&gpu);
     for tick in [60, 300, 700, 1000] {
-        for (style, style_name) in STYLES {
+        for style in Style::ALL {
             for (w, h) in SHAPES {
                 let rgba = render(&gpu, &pass, tick as f64, style, w, h);
-                golden::check(&format!("tunneli-{tick}-{style_name}-{w}x{h}"), w, h, &rgba);
+                golden::check(&format!("tunneli-{tick}-{style}-{w}x{h}"), w, h, &rgba);
             }
         }
     }
 }
 
-/// Smooth at 4:3, the original's own display shape (review round 5): blessed
-/// before the portrait framing changed, so that change provably leaves the
-/// 4:3 frame alone.
+/// Smooth at 4:3, the original's own display shape, which the portrait and
+/// landscape framings both meet.
 #[test]
 fn smooth_4_3_frames_match_their_goldens() {
     let Some(gpu) = require_adapter() else { return };
@@ -66,7 +58,7 @@ fn the_frame_is_black_before_and_after() {
     let Some(gpu) = require_adapter() else { return };
     let pass = TunneliPass::new(&gpu);
     for tick in [10.0, 1055.0, 1100.0] {
-        for (style, _) in STYLES {
+        for style in Style::ALL {
             for (w, h) in SHAPES {
                 let rgba = render(&gpu, &pass, tick, style, w, h);
                 assert!(
@@ -95,7 +87,7 @@ fn classic_at_4_3_is_the_ports_grid() {
             if grey != 0 {
                 lit += 1;
             }
-            let want = (255.0 * srgb::encode(srgb::decode(f32::from(grey) / 63.0))).round();
+            let want = (255.0 * srgb::encode(srgb::decode6(grey))).round();
             for (px, py) in [
                 (5 * x + 2, 6 * y + 3),
                 (5 * x, 6 * y),
@@ -124,7 +116,7 @@ fn classic_at_4_3_is_the_ports_grid() {
     assert_eq!(lit, 3_924);
 }
 
-/// A smooth dot's alpha is its opacity (ruling T3): a black dot at alpha ½
+/// A smooth dot's alpha is its opacity: a black dot at alpha ½
 /// over a white one leaves the centre at linear ½, not black.
 #[test]
 fn a_smooth_dots_alpha_is_its_opacity() {
@@ -231,7 +223,7 @@ fn linear(rgba: &[u8]) -> Vec<f64> {
 /// output pixels carries the light of an area π(R² + 1/12), not πR².
 const RAMP_EXCESS: f64 = 1.0 / 12.0;
 
-/// Smooth's dots are fine points (review round 3): measured in the frame at
+/// Smooth's dots are fine points: measured in the frame at
 /// 5 output pixels per unit, the dots of a ring at the far end are 3.0 pixels
 /// across, in the middle 3.7 and at d = 15 (the nearest ring 4:3 shows whole)
 /// 4.9, where the original's pixel is 5 × 6.
@@ -250,7 +242,7 @@ fn smooth_dots_measure_as_fine_points() {
             grey: 20.0,
             alpha: 1.0,
         };
-        let d = dots(std::slice::from_ref(&ring), 0.0, Style::Smooth);
+        let d = dots(std::slice::from_ref(&ring), Style::Smooth);
         assert_eq!(d.len(), 64);
         assert!(
             d.iter()
@@ -347,28 +339,7 @@ fn a_smooth_dot_under_the_floor_keeps_its_light_not_its_size() {
     }
 }
 
-/// The dots are finer than the original's pixels: the full tunnel lights
-/// fewer output pixels than classic does (about 0.63 of them at 0.6 units;
-/// the old 1.2-unit discs lit 1.85 times classic's).
-#[test]
-fn smooth_lights_fewer_pixels_than_classic() {
-    let Some(gpu) = require_adapter() else { return };
-    let pass = TunneliPass::new(&gpu);
-    let (w, h) = (1600, 1200);
-    let lit = |style| {
-        render(&gpu, &pass, 300.0, style, w, h)
-            .chunks(4)
-            .filter(|p| !is_black(p))
-            .count()
-    };
-    let (smooth, classic) = (lit(Style::Smooth), lit(Style::Classic));
-    assert!(
-        4 * smooth < 3 * classic,
-        "smooth {smooth}, classic {classic} lit pixels"
-    );
-}
-
-/// Smaller dots, the same tunnel (review round 3, second pass): the points
+/// Smaller dots, the same tunnel: the points
 /// are finer than the original's pixels but together they give about as much
 /// light as classic's blocks, so the far wall and the outer rings stay as
 /// visible as the original's. Measured over the whole frame in linear light

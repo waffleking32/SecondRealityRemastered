@@ -2,37 +2,48 @@
 // classic); `fs_dither` adds triangular noise of +-1 output step in encoded space before the
 // destination quantises (less within a step of black and white, which stay exact). The output is
 // decoded back to linear when the destination format is sRGB (the hardware re-encodes it), so
-// both kinds of destination match.
+// both kinds of destination match. `srgb_encode` / `srgb_decode` come from `srgb.wgsl`.
 
 override OUT_SRGB: bool = true;
-// The destination pixel of the picture's top-left texel: (0, 0) except in the live player's
-// letterbox (`Tonemap::run_at`), which draws the picture into a rectangle of a larger swapchain.
-override ORIGIN_X: i32 = 0;
-override ORIGIN_Y: i32 = 0;
 
 @group(0) @binding(0) var src: texture_2d<f32>;
 
-@vertex
-fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
-    // One triangle covering the viewport.
-    let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
-    return vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
+struct Vertex {
+    @builtin(position) pos: vec4<f32>,
+    // The position in `src`'s texels. The viewport is the picture's rectangle of the
+    // destination, so this needs no origin: the letterbox (`Tonemap::run_at`) only moves it.
+    @location(0) texel: vec2<f32>,
 }
 
-// `srgb_encode` / `srgb_decode` come from `srgb.wgsl`, prepended by `Tonemap::new`.
+@vertex
+fn vs(@builtin(vertex_index) i: u32) -> Vertex {
+    // One triangle covering the viewport.
+    let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
+    var out: Vertex;
+    out.pos = vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
+    out.texel = vec2<f32>(uv.x, 1.0 - uv.y) * vec2<f32>(textureDimensions(src));
+    return out;
+}
+
+// The texel under a fragment, clamped into the picture.
+fn texel_of(v: Vertex) -> vec2<i32> {
+    let dims = vec2<i32>(textureDimensions(src));
+    return clamp(vec2<i32>(floor(v.texel)), vec2<i32>(0), dims - 1);
+}
+
+// The texel's colour and alpha, clamped to 0-1.
+fn load(p: vec2<i32>) -> vec4<f32> {
+    return clamp(textureLoad(src, p, 0), vec4<f32>(0.0), vec4<f32>(1.0));
+}
 
 @fragment
-fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
-    let dims = vec2<i32>(textureDimensions(src));
-    let p = clamp(vec2<i32>(pos.xy) - vec2<i32>(ORIGIN_X, ORIGIN_Y), vec2<i32>(0), dims - 1);
-    let c = textureLoad(src, p, 0);
-    let lin = clamp(c.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
-    let a = clamp(c.a, 0.0, 1.0);
+fn fs(v: Vertex) -> @location(0) vec4<f32> {
+    let c = load(texel_of(v));
     if OUT_SRGB {
         // The destination encodes; a decode/encode round trip here would only lose precision.
-        return vec4<f32>(lin, a);
+        return c;
     }
-    return vec4<f32>(srgb_encode(lin), a);
+    return vec4<f32>(srgb_encode(c.rgb), c.a);
 }
 
 // Only `fs_dither` reads this, so only the dithered pipeline has the group.
@@ -55,12 +66,9 @@ fn ign(p: vec2<f32>) -> f32 {
 }
 
 @fragment
-fn fs_dither(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
-    let dims = vec2<i32>(textureDimensions(src));
-    let p = clamp(vec2<i32>(pos.xy) - vec2<i32>(ORIGIN_X, ORIGIN_Y), vec2<i32>(0), dims - 1);
-    let c = textureLoad(src, p, 0);
-    let lin = clamp(c.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
-    let a = clamp(c.a, 0.0, 1.0);
+fn fs_dither(v: Vertex) -> @location(0) vec4<f32> {
+    let p = texel_of(v);
+    let c = load(p);
     // Two samples with the gradient along different axes (a shifted copy of the first would be
     // the same sawtooth, so the sum would not be triangular). Their sum minus one is triangular
     // in (-1, 1): the rounding error then has zero mean and a variance that does not depend on
@@ -68,7 +76,7 @@ fn fs_dither(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let q = vec2<f32>(p) + 0.5 + dither.offset;
     let n = ign(q) + ign(q.yx + vec2<f32>(19.19, 73.31)) - 1.0;
     // The same noise on r, g and b: greys stay neutral.
-    let e = srgb_encode(lin);
+    let e = srgb_encode(c.rgb);
     // The clamp below would cut off the half of the noise that leaves the range and keep the
     // other half: one pixel in eight of a pure black field would come out as code 1, and of a
     // white one as 254. So the amplitude falls from a full step, 0.75 of a step from either end,
@@ -77,7 +85,7 @@ fn fs_dither(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let amp = clamp(room + dither.end, vec3<f32>(dither.end), vec3<f32>(1.0));
     let s = clamp(e + n * amp * dither.lsb, vec3<f32>(0.0), vec3<f32>(1.0));
     if OUT_SRGB {
-        return vec4<f32>(srgb_decode(s), a);
+        return vec4<f32>(srgb_decode(s), c.a);
     }
-    return vec4<f32>(s, a);
+    return vec4<f32>(s, c.a);
 }

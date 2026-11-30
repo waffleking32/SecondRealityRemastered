@@ -12,7 +12,7 @@
 //! pixel's width, a line is `(3/400) / (4/320)` = [`LINE_ASPECT`] = 0.6 tall
 //! (a 320×200 pixel is 1.2 tall, and a line is half of one). The visible
 //! plasma, 320 pixels by 280 lines (screen lines 60–340), is therefore
-//! 320 × 168 square units. Ruling R11 ("recompose, no crop"): with
+//! 320 × 168 square units. The frame is recomposed, never cropped: with
 //! `(ew, eh) = fit_inside(320, 280 · 0.6)` in square units, the whole band is
 //! always visible and the field extends beyond it on the longer axis. The
 //! output shows `ew` pixels by `eh / 0.6` lines, centred on the band's centre
@@ -37,8 +37,9 @@
 //! `top_line` = 340, where the plasma left the original view. The field
 //! moves rigidly with the edge; the rows above it are black.
 //!
-//! Ruling R10: the original's 60/61 split jitter and 4/0 pan are not
-//! reproduced; only their k/l parity swap (`swap_phase`) is, in `Classic`.
+//! The original's 60/61 split jitter (a one-line vertical shimmer) and 4/0
+//! pan are not reproduced; only their k/l parity swap (`swap_phase`) is, in
+//! `Classic`.
 
 use srr_core::{Framing, Style};
 use srr_gpu::{Gpu, Target, srgb};
@@ -105,7 +106,9 @@ impl PlasmaPass {
         let device = &gpu.device;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("plzpart plasma"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("plasma.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(
+                srr_gpu::with_wgsl(include_str!("plasma.wgsl")).into(),
+            ),
         });
         let buffer = |label, size, usage| {
             device.create_buffer(&wgpu::BufferDescriptor {
@@ -142,46 +145,25 @@ impl PlasmaPass {
                 entry(1, wgpu::BufferBindingType::Storage { read_only: true }),
             ],
         });
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("plzpart plasma"),
-            layout: &layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: params.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: palette.as_entire_binding(),
-                },
-            ],
-        });
+        let bind_group = srr_gpu::bind_group(
+            device,
+            "plzpart plasma",
+            &layout,
+            &[params.as_entire_binding(), palette.as_entire_binding()],
+        );
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("plzpart plasma"),
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("plzpart plasma"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::TextureFormat::Rgba16Float.into())],
-            }),
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        let pipeline = srr_gpu::fullscreen_pipeline_in(
+            device,
+            "plzpart plasma",
+            Some(&pipeline_layout),
+            &shader,
+            "fs",
+            wgpu::TextureFormat::Rgba16Float.into(),
+        );
         PlasmaPass {
             pipeline,
             params,
@@ -242,22 +224,7 @@ impl PlasmaPass {
             .write_buffer(&self.params, 0, bytemuck::cast_slice(&params));
         gpu.queue
             .write_buffer(&self.palette, 0, bytemuck::cast_slice(&palette));
-        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("plzpart plasma"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &target.view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
+        let mut pass = srr_gpu::clear_pass(enc, "plzpart plasma", &target.view);
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.bind_group, &[]);
         pass.draw(0..3, 0..1);
@@ -269,18 +236,7 @@ mod tests {
     use super::*;
 
     fn map(w: u32, h: u32, top_line: f64) -> PlasmaMap {
-        PlasmaMap::new(
-            &Framing {
-                width: w,
-                height: h,
-            },
-            top_line,
-        )
-    }
-
-    #[test]
-    fn a_line_is_six_tenths_of_a_pixel_wide() {
-        assert!((LINE_ASPECT - 0.6).abs() < 1e-12);
+        PlasmaMap::new(&Framing::new(w, h), top_line)
     }
 
     #[test]

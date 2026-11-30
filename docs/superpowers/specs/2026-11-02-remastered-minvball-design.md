@@ -1,6 +1,6 @@
 # Second Reality Remastered: MINVBALL
 
-Date: 2026-11-02. Status: implemented (branch `remaster-minvball`, 2026-11-02; approved by controller under the user's autonomy grant). Builds on the foundation spec
+Date: 2026-11-02. Status: implemented (branch `remaster-minvball`, 2026-11-02). Builds on the foundation spec
 `docs/superpowers/specs/2026-11-01-remastered-plzpart-design.md` (§1 intent and decisions, §2 the
 `Effect` interface, §3 time, music and output, §5 testing, §6 rules). Nothing here changes the
 foundation. The only change outside the new effect is a new constant, `srr_music::MINVBALL_START`.
@@ -294,7 +294,7 @@ above row 123 and darker below; smooth's shadow always darkens (part of M3).
 **Two stages.** Everything above is drawn in raw 6-bit display values (divided by 63) into an
 effect-owned `Rgba16Float` texture at the target's size, 4 samples, resolved. A full-screen
 composite applies §4.5's palette effect to each pixel, decodes sRGB to linear with srr-gpu's
-snippet (`srr_gpu::srgb::with_wgsl`; CPU checks with `srr_gpu::srgb::decode`) and writes the
+snippet (`srr_gpu::with_wgsl`; CPU checks with `srr_gpu::srgb::decode`) and writes the
 target's `view`. So the fades act on the shaded colour exactly as the original's act on palette
 entries.
 
@@ -323,7 +323,7 @@ them.
 
 ### 4.6 Rendering
 
-`effects/minvball/src/minvball.wgsl`, assembled with `srr_gpu::srgb::with_wgsl`:
+`effects/minvball/src/minvball.wgsl`, assembled with `srr_gpu::with_wgsl`:
 
 - **classic**: one full-screen pass into the target's `view`, 1 sample: the grid texture
   (`R8Uint`, `Grid`-sized, re-uploaded each frame, recreated when the grid's size changes) and the

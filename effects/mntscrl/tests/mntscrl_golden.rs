@@ -9,6 +9,9 @@
 //! CPU, smooth's surface target against `Surface::invert`, and the nearer
 //! surface winning at a fold.
 
+use srr_gpu::golden::{display6, pixel, reduce};
+use std::sync::OnceLock;
+
 use mntscrl::Timeline;
 use mntscrl::classic;
 use mntscrl::data::{HEIGHT, WIDTH};
@@ -19,7 +22,6 @@ use srr_core::{Framing, Style};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
-const STYLES: [(Style, &str); 2] = [(Style::Smooth, "smooth"), (Style::Classic, "classic")];
 const TICKS: [i64; 6] = [12, 200, 681, 1281, 1881, 2010];
 
 /// The golden's tick: smooth's 1281 at 1281.5, between whole ticks.
@@ -30,13 +32,16 @@ fn golden_tick(tick: i64, style: Style) -> (f64, String) {
     }
 }
 
-fn framing(width: u32, height: u32) -> Framing {
-    Framing { width, height }
+/// The timeline, built once: the surface fit and the sky diffusion take a
+/// while.
+fn timeline() -> &'static Timeline {
+    static T: OnceLock<Timeline> = OnceLock::new();
+    T.get_or_init(|| Timeline::new().expect("timeline"))
 }
 
 struct Rig {
     gpu: Gpu,
-    timeline: Timeline,
+    timeline: &'static Timeline,
     pass: MntscrlPass,
 }
 
@@ -44,8 +49,8 @@ impl Rig {
     /// The pass as the player builds it: the bundled art in smooth.
     fn new() -> Option<Rig> {
         let gpu = require_adapter()?;
-        let timeline = Timeline::new().expect("timeline");
-        let pass = MntscrlPass::new(&gpu, &timeline);
+        let timeline = timeline();
+        let pass = MntscrlPass::new(&gpu, timeline);
         Some(Rig {
             gpu,
             timeline,
@@ -56,46 +61,41 @@ impl Rig {
     /// The pass with smooth's picture decoded from HILLBACK's indices (the
     /// path without art).
     fn index() -> Option<Rig> {
-        let mut rig = Rig::new()?;
-        rig.use_art(None);
-        Some(rig)
+        let gpu = require_adapter()?;
+        let timeline = timeline();
+        let pass = MntscrlPass::with_art(&gpu, timeline, None);
+        Some(Rig {
+            gpu,
+            timeline,
+            pass,
+        })
     }
 
     /// Swaps in a pass with smooth's picture from `(leaves, sky)`, or decoded
     /// when `None`, on the same device.
     fn use_art(&mut self, art: Option<(&[u8], &[u8])>) {
-        self.pass = MntscrlPass::with_art(&self.gpu, &self.timeline, art);
+        self.pass = MntscrlPass::with_art(&self.gpu, self.timeline, art);
     }
 
     fn render(&mut self, tick: f64, style: Style, w: u32, h: u32) -> Vec<u8> {
-        let frame = framing(w, h);
+        let frame = Framing::new(w, h);
         let state = self.timeline.at(tick, style);
         let (gpu, pass) = (&self.gpu, &mut self.pass);
         render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
-            pass.draw(gpu, enc, target, &state, &frame, style)
+            pass.draw(gpu, enc, target, &state, &frame)
         })
     }
-}
-
-/// A 6-bit display value through decode and encode, as the tonemap writes it.
-fn byte(v: u8) -> f32 {
-    (255.0 * srgb::encode(srgb::decode(f32::from(v) / 63.0))).round()
-}
-
-fn pixel(rgba: &[u8], w: u32, x: usize, y: usize) -> [u8; 3] {
-    let at = (y * w as usize + x) * 4;
-    [rgba[at], rgba[at + 1], rgba[at + 2]]
 }
 
 #[test]
 fn mntscrl_frames_match_their_goldens() {
     let Some(mut rig) = Rig::new() else { return };
     for tick in TICKS {
-        for (style, style_name) in STYLES {
+        for style in Style::ALL {
             for (w, h) in SHAPES {
                 let (t, name) = golden_tick(tick, style);
                 let rgba = rig.render(t, style, w, h);
-                golden::check(&format!("mntscrl-{name}-{style_name}-{w}x{h}"), w, h, &rgba);
+                golden::check(&format!("mntscrl-{name}-{style}-{w}x{h}"), w, h, &rgba);
             }
         }
     }
@@ -107,7 +107,7 @@ fn mntscrl_frames_match_their_goldens() {
 fn black_frames() {
     let Some(mut rig) = Rig::new() else { return };
     for tick in [0.0, 1.0, 2043.0, 2100.0] {
-        for (style, _) in STYLES {
+        for style in Style::ALL {
             for (w, h) in SHAPES {
                 let rgba = rig.render(tick, style, w, h);
                 let brightest = rgba.chunks(4).flat_map(|p| p[..3].to_vec()).max();
@@ -129,7 +129,7 @@ fn classic_cells_equal_the_cpu() {
     let (w, h) = (1600, 1200);
     for tick in [500i64, 1881] {
         let rgba = rig.render(tick as f64, Style::Classic, w, h);
-        let data = &rig.timeline.data;
+        let data = &timeline().data;
         let index = classic::index_frame(data, tick);
         let palette = classic::palette(data, tick);
         for y in 0..HEIGHT {
@@ -137,7 +137,7 @@ fn classic_cells_equal_the_cpu() {
                 let want = palette[usize::from(index[y * WIDTH + x])];
                 let got = pixel(&rgba, w, 5 * x + 2, 6 * y + 3);
                 for c in 0..3 {
-                    let b = byte(want[c]);
+                    let b = display6(f32::from(want[c]));
                     assert!(
                         (f32::from(got[c]) - b).abs() <= 1.0,
                         "tick {tick} cell ({x}, {y}): {got:?}, want 6-bit {want:?} \
@@ -158,7 +158,8 @@ fn reference_pixel(i: usize, j: usize) -> (f64, f64) {
 /// At every covered pixel of the surface target, the (u, v) written is the
 /// fitted map's inverse at the pixel's centre, within 0.05, at ≥ 99 % of the
 /// covered pixels. (The mesh is the map sampled every 0.5 and interpolated
-/// linearly in each triangle; the cell-hit rate is Task 3's CPU test.)
+/// linearly in each triangle; `surface::tests::the_fit_matches_the_lists`
+/// checks the cell-hit rate on the CPU.)
 #[test]
 fn the_surface_pass_matches_the_lists() {
     let Some(mut rig) = Rig::new() else { return };
@@ -166,7 +167,7 @@ fn the_surface_pass_matches_the_lists() {
     let state = rig.timeline.at(1000.0, Style::Smooth);
     let texels = rig
         .pass
-        .surface_texels(&rig.gpu, &state, &framing(w as u32, h as u32));
+        .surface_texels(&rig.gpu, &state, &Framing::new(w as u32, h as u32));
     let surface = &rig.timeline.surface;
     let (mut covered, mut close, mut worst) = (0usize, 0usize, 0.0f64);
     for j in 0..h {
@@ -218,7 +219,7 @@ fn preimages(rig: &Rig, (x, y): (f64, f64), near: (f64, f64)) -> Vec<(f64, f64)>
     out
 }
 
-/// At the folds over sky (Task 3's fold list, u ∈ [119, 237], where the
+/// At the folds over sky (`Surface::folds`, u ∈ [119, 237], where the
 /// picture is not leaves), the surface overlaps itself: where an output
 /// pixel's centre has several preimages on the mesh, the target holds the
 /// one with the smallest u.
@@ -229,7 +230,7 @@ fn the_nearer_surface_wins() {
     let state = rig.timeline.at(1000.0, Style::Smooth);
     let texels = rig
         .pass
-        .surface_texels(&rig.gpu, &state, &framing(w as u32, h as u32));
+        .surface_texels(&rig.gpu, &state, &Framing::new(w as u32, h as u32));
     let folds = rig.timeline.surface.folds();
     let mut seen = std::collections::HashSet::new();
     let (mut checked, mut nearer) = (0usize, 0usize);
@@ -285,7 +286,7 @@ fn the_nearer_surface_wins() {
 fn the_smooth_picture_is_its_pixels() {
     let Some(mut rig) = Rig::index() else { return };
     let (w, h) = (1500u32, 1125u32);
-    let k = view_transform_centred(&framing(w, h)).map(f64::from);
+    let k = view_transform_centred(&Framing::new(w, h)).map(f64::from);
     // The whole output is the 4:3 frame: the extension's blur and darkening
     // cannot enter.
     assert_eq!((k[2], k[3]), (0.0, 0.0));
@@ -303,7 +304,7 @@ fn the_smooth_picture_is_its_pixels() {
         assert_eq!(state.palette, smooth::palette(&rig.timeline.data, tick));
         let rgba = rig.render(tick, Style::Smooth, w, h);
         // Smooth's picture indices and palette: HILLBACK's, the fringe faded
-        // with the sky (ruling MS-F1).
+        // with the sky.
         assert_eq!(
             state.picture_palette,
             smooth::picture_palette(&rig.timeline.data, tick)
@@ -336,15 +337,13 @@ fn the_smooth_picture_is_its_pixels() {
     }
 }
 
-/// Review round 3, MNTSCRL: "Before the background fades in, the tree image
-/// has blue fringes." HILLBACK's leaf edges are painted in blue leaf-range
+/// No blue fringe shows before the sky fades in. HILLBACK's leaf edges are painted in blue leaf-range
 /// entries (the leaves blended into the sky by hand), which fade in with the
 /// leaves from tick 2 while the sky stays black to 137. At 4:3, 1500×1125,
 /// every output pixel whose footprint holds a blue leaf texel next to the sky
 /// may show no more blue than the leaf texels of its footprint that are not
 /// blue, or the brightest blue the sky shows at that tick: none at 100, the
-/// sky's own level mid-fade at 150 and 170. With the bundled art (review
-/// round 4) the fringe is transparent, but the art is filtered and its edges
+/// sky's own level mid-fade at 150 and 170. With the bundled art the fringe is transparent, but the art is filtered and its edges
 /// are xBRZ's, so a pixel shows leaf colour from beyond its own texels and the
 /// rule above does not apply (measured: 3,056 of 33,047 edge pixels at 100,
 /// all green leaf). There no edge pixel may be bluer than its own red and
@@ -355,24 +354,20 @@ fn the_smooth_picture_is_its_pixels() {
 fn leaf_edges_show_only_the_leaf_and_the_visible_sky() {
     let Some(mut rig) = Rig::index() else { return };
     leaf_edges(&mut rig);
-    // The bundled art (review round 4): the fringe is transparent there.
+    // The bundled art: the fringe is transparent there.
     let Some(mut rig) = Rig::new() else { return };
     leaf_edges(&mut rig);
 }
 
 fn leaf_edges(rig: &mut Rig) {
     let (w, h) = (1500u32, 1125u32);
-    let k = view_transform_centred(&framing(w, h)).map(f64::from);
+    let k = view_transform_centred(&Framing::new(w, h)).map(f64::from);
     assert_eq!((k[2], k[3]), (0.0, 0.0));
     let (fx, fy) = (k[0], k[1] / 1.2);
-    let timeline = Timeline::new().expect("timeline");
-    let data = &timeline.data;
+    let data = &timeline().data;
     let bg = &data.bg;
     let (wi, hi) = (WIDTH as i64, HEIGHT as i64);
-    let blue = |e: u8| {
-        let [r, g, b] = data.pal[usize::from(e)];
-        e >= LEAF_INDEX && b > r.max(g)
-    };
+    let blue = |e: u8| smooth::is_blue_leaf(data, e);
     let sky = |x: i64, y: i64| bg[(y * wi + x) as usize] < LEAF_INDEX;
     let at_sky = |x: i64, y: i64| {
         (-1..=1).any(|dy| {
@@ -451,16 +446,16 @@ fn leaf_edges(rig: &mut Rig) {
 }
 
 /// Without art, the enhancer runs at construction (the tick-0 palette), then
-/// only when smooth's palette changes; classic draws never run it. With art
+/// only when smooth's picture palette changes; classic draws never run it. With art
 /// it never runs.
 #[test]
 fn the_enhancer_reruns_only_on_palette_change() {
     let Some(mut rig) = Rig::index() else { return };
     assert_eq!(rig.pass.runs(), 1, "new runs once");
-    let mut last = rig.timeline.at(0.0, Style::Smooth).palette;
+    let mut last = rig.timeline.at(0.0, Style::Smooth).picture_palette;
     let mut expected = 1;
     for tick in [300.0, 400.0, 100.0] {
-        let palette = rig.timeline.at(tick, Style::Smooth).palette;
+        let palette = rig.timeline.at(tick, Style::Smooth).picture_palette;
         if palette != last {
             expected += 1;
         }
@@ -470,8 +465,8 @@ fn the_enhancer_reruns_only_on_palette_change() {
     }
     // 300 and 400 are inside the constant ramp: the second run is skipped.
     assert_eq!(
-        rig.timeline.at(300.0, Style::Smooth).palette,
-        rig.timeline.at(400.0, Style::Smooth).palette
+        rig.timeline.at(300.0, Style::Smooth).picture_palette,
+        rig.timeline.at(400.0, Style::Smooth).picture_palette
     );
     assert_eq!(expected, 3);
     rig.render(1500.0, Style::Classic, 320, 180);
@@ -500,27 +495,6 @@ fn a_classic_draw_between_smooth_draws_changes_nothing() {
     }
 }
 
-/// `rgba` (`w`×`h`) box-reduced by `kx`×`ky` blocks, in 8-bit display units.
-fn reduce(rgba: &[u8], w: u32, h: u32, kx: u32, ky: u32) -> Vec<u8> {
-    let (rw, rh) = (w / kx, h / ky);
-    let mut out = Vec::with_capacity((rw * rh * 4) as usize);
-    for y in 0..rh {
-        for x in 0..rw {
-            let mut sum = [0u32; 4];
-            for dy in 0..ky {
-                for dx in 0..kx {
-                    let at = (((y * ky + dy) * w + x * kx + dx) * 4) as usize;
-                    for (c, v) in sum.iter_mut().enumerate() {
-                        *v += u32::from(rgba[at + c]);
-                    }
-                }
-            }
-            out.extend(sum.map(|v| (v as f32 / (kx * ky) as f32).round() as u8));
-        }
-    }
-    out
-}
-
 /// The share of pixels of `a` and `b` (RGBA) differing by more than `tol` in
 /// any channel, and the largest difference, over the pixels `keep` allows.
 fn differ(a: &[u8], b: &[u8], tol: u8, keep: impl Fn(usize) -> bool) -> (f64, u8) {
@@ -545,7 +519,7 @@ const FADE_TICKS: [f64; 18] = [
     1979.0, 1995.0, 2020.0, 2043.0,
 ];
 
-/// Review round 4: the art path draws the index path's picture and fades.
+/// The art path draws the index path's picture and fades.
 /// Art that is the picture itself (the leaves layer: each leaf pixel but the
 /// fringe, opaque; the sky layer: each sky pixel and, at a fringe pixel, that
 /// pixel's own colour, so it fades with the sky as the index path's fringe
@@ -575,8 +549,7 @@ fn the_art_path_is_the_index_path() {
         .iter()
         .map(|&t| rig.render(t, Style::Smooth, w, h))
         .collect();
-    let owned = mntscrl::data::Data::new().unwrap();
-    let data = &owned;
+    let data = &timeline().data;
     let fringe = smooth::fringe(data);
     let leaves = mntscrl::art::leaves(data);
     let mut sky: Vec<[u8; 4]> = mntscrl::art::sky(data)
@@ -659,7 +632,7 @@ fn both_paths(mut check: impl FnMut(&mut Rig, &str)) {
     check(&mut rig, "index");
 }
 
-/// Ruling MS-P1: at 9:16 smooth's 4:3 frame stands on the bottom of the
+/// At 9:16 smooth's 4:3 frame stands on the bottom of the
 /// screen at full width. At 360×640 the bottom 270 rows are the 360×270 (4:3)
 /// frame, pixel for pixel within the golden tolerance: the picture's bottom
 /// row is the screen's bottom row, and there is no mirrored copy below it.
@@ -681,7 +654,7 @@ fn smooth_portrait_frame_stands_on_the_bottom() {
     });
 }
 
-/// Ruling MS-P1: above the frame the night sky goes on. At 1080×1920 (9:16)
+/// Above the frame the night sky goes on. At 1080×1920 (9:16)
 /// and 1080×1440 (3:4), the frame's top edge 810 rows above the bottom, over
 /// the columns left of
 /// the top-right tree (x < 270 units):

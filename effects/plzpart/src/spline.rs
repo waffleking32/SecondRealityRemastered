@@ -144,16 +144,6 @@ impl Path {
         PATH.get_or_init(|| Path::load(PLZPART_EXE).expect("the embedded PLZPART.EXE loads"))
     }
 
-    /// The number of control points.
-    pub fn len(&self) -> usize {
-        self.buu.len() / WORDS_PER_POINT
-    }
-
-    /// Never: a loaded path holds 136 points.
-    pub fn is_empty(&self) -> bool {
-        self.buu.is_empty()
-    }
-
     /// Control point `i`'s eight words: `tx, ty, dis, kx, ky, kz, ls_kx, ls_ky`.
     pub fn point(&self, i: usize) -> [i16; 8] {
         core::array::from_fn(|w| self.buu[i * WORDS_PER_POINT + w])
@@ -183,8 +173,8 @@ impl Path {
     /// the angles are masked: `getspl`'s sums divided by 32,768 (the port takes
     /// `>> 15`, so at whole frames its word is the floor of this).
     pub fn words_at(&self, f: f64) -> [f64; 8] {
-        let p = (4.0 + f / 64.0).clamp(0.0, (self.len() - 4) as f64);
-        let segment = (p.floor() as usize).min(self.len() - 4);
+        let p = (4.0 + f / 64.0).clamp(0.0, (POINTS - 4) as f64);
+        let segment = (p.floor() as usize).min(POINTS - 4);
         let u = p - segment as f64;
         let weights: [f64; 4] =
             core::array::from_fn(|j| self.weight(SEGMENT * (u + 3.0 - j as f64)));
@@ -284,7 +274,7 @@ mod tests {
     #[test]
     fn the_spline_loads_136_points_from_the_release_exe() {
         let path = path();
-        assert_eq!(path.len(), 136);
+        assert_eq!(path.buu.len(), 136 * WORDS_PER_POINT);
         assert_eq!(path.point(0), [0, 2000, 500, 0, 3200, 4800, 0, 0]);
         assert_eq!(path.point(15), [0, 0, 300, 800, 2400, 4000, 2048, 0]);
         assert_eq!(path.point(35), [0, 0, 500, 800, 800, 800, 1536, 4096]);

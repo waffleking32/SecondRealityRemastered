@@ -1,13 +1,8 @@
 //! The sRGB transfer function, written once: in Rust here and in WGSL in `srgb.wgsl`, which
-//! shaders get prepended with [`with_wgsl`]. Both use the same constants.
+//! shaders get prepended with [`crate::with_wgsl`]. Both use the same constants.
 
-/// `srgb_encode` and `srgb_decode` (both `vec3<f32> -> vec3<f32>`) in WGSL.
+/// `srgb_encode`, `srgb_decode` and `srgb_decode6` (all `vec3<f32> -> vec3<f32>`) in WGSL.
 pub const WGSL: &str = include_str!("srgb.wgsl");
-
-/// `shader` with [`WGSL`] prepended, so it can call `srgb_encode` / `srgb_decode`.
-pub fn with_wgsl(shader: &str) -> String {
-    format!("{WGSL}\n{shader}")
-}
 
 /// sRGB-encoded display value (0–1) to linear.
 pub fn decode(s: f32) -> f32 {
@@ -16,6 +11,28 @@ pub fn decode(s: f32) -> f32 {
     } else {
         ((s + 0.055) / 1.055).powf(2.4)
     }
+}
+
+/// A 6-bit DAC value (0–63) to linear.
+pub fn decode6(v: u8) -> f32 {
+    decode(f32::from(v) / 63.0)
+}
+
+/// The first `N` entries of a 6-bit palette in linear light, entry `e` with alpha `alpha(e)`.
+pub fn linear_palette<const N: usize>(
+    pal: &[[u8; 3]],
+    alpha: impl Fn(usize) -> f32,
+) -> [[f32; 4]; N] {
+    std::array::from_fn(|e| {
+        let [r, g, b] = pal[e].map(decode6);
+        [r, g, b, alpha(e)]
+    })
+}
+
+/// The Rec. 709 luminance of a 6-bit colour, in linear light.
+pub fn luminance6(c: [u8; 3]) -> f32 {
+    let [r, g, b] = c.map(decode6);
+    0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 
 /// Linear (0–1) to an sRGB-encoded display value.
@@ -58,6 +75,6 @@ mod tests {
             assert!(WGSL.contains(k), "{k}");
         }
         assert!(WGSL.contains("fn srgb_encode(") && WGSL.contains("fn srgb_decode("));
-        assert!(with_wgsl("fn main() {}").ends_with("fn main() {}"));
+        assert!(crate::with_wgsl("fn main() {}").ends_with("fn main() {}"));
     }
 }

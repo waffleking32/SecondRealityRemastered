@@ -1,8 +1,8 @@
 # Rulings made in review round 4 (2026-11-20)
 
-Round 3's larger notes got proposals; the owner approved their recommendations ("go with your
+Round 3's larger notes got proposals; the reviewer approved their recommendations ("go with your
 recommendations"). One section per task: what was asked, what was built, deviations from the
-proposal, and what is left to the owner's eye. Classic is byte-identical throughout: no classic
+proposal, and what is left to the reviewer's eye. Classic is byte-identical throughout: no classic
 shader branch changed and no `*-classic-*` golden was re-blessed. Measurements are on Dozen
 (RTX 3090) unless stated; images are `--frames` exports (never dithered).
 
@@ -10,7 +10,7 @@ shader branch changed and no `*-classic-*` golden was re-blessed. Measurements a
 
 ### Asked
 
-Proposal `upscale-lab.md`, items 1, 2 and 4. Owner's decisions: xBRZ 4x for the sword, with
+Proposal `upscale-lab.md`, items 1, 2 and 4. Decided: xBRZ 4x for the sword, with
 alpha; xBRZ 4x for the MNTSCRL leaves, with the de-dithered pipeline for the sky; the blue fringe
 pixels round the leaves may become transparent edge; no troll art, no lens/hoi/PAM art.
 
@@ -39,7 +39,7 @@ pixels round the leaves may become transparent edge; no troll art, no lens/hoi/P
   texels: identical output), so the cut-out has no rim. The fade, window and strip edges are
   unchanged.
 
-  > Review round 5 (2026-11-26, ruling R5-R1): withdrawn at the owner's note ("We should keep
+  > Review round 5 (2026-11-26, ruling R5-R1): withdrawn at the reviewer's note ("We should keep
   > sharp square pixels on this on."). `sword.png`, its slot, `with_art` and the recipe lines are
   > gone; the strip is the round-3 sharp pixels again. R4-A2 (MNTSCRL) stands.
 - **R4-A2, MNTSCRL.** `MntscrlPass::new` loads both `hillback-*` files when bundled (one without
@@ -95,9 +95,9 @@ pixels round the leaves may become transparent edge; no troll art, no lens/hoi/P
 - Executable: 20,268,672 → 21,371,648 bytes (+1.10 MB; the PNGs are 59,382 + 291,859 + 748,849
   bytes).
 
-### Left to the owner's eye
+### Left to the reviewer's eye
 
-Before|after sheets in `~/.cache/srr-scratch/round4/art/` (`ray*`, `mnt*`).
+Before|after sheets in a scratch folder (`ray*`, `mnt*`).
 
 - **Sword**: clearly better at the far end and in the reflection: faceted gems, clean vine
   curls, ribbed grip, no blocks, no rim. Near the camera (magnified 5 to 10 times per art texel)
@@ -171,9 +171,9 @@ classic unchanged. P2 (cover) and a 3D rebuild were not wanted.
   rows 0 to 5, are all (8, 8, 28) over x < 275; `the_top_rows_sky_is_entry_1` checks the index
   over rows 0 to 9).
 
-### Left to the owner's eye
+### Left to the reviewer's eye
 
-Evidence in `~/.cache/srr-scratch/round4/mntscrl-916/`: `opening-t98-before-after.png`,
+Evidence in a scratch folder: `opening-t98-before-after.png`,
 `scroll-t1282-before-after.png`, `fadeout-t2011-before-after.png` (2160×3840 halved, before =
 main as pushed, which also predates the art), `join-t1282-1x1.png` and `join-t98-1x1.png` (1:1 at
 the frame's top edge by the tree), `aspects-after-t1261.png` (1:1, 4:5, 3:4, 9:16, τ 1261).
@@ -189,11 +189,11 @@ the frame's top edge by the tree), `aspects-after-t1261.png` (1:1, 4:5, 3:4, 9:1
 
 ## The `--experiment` switch, and LNS&ZOOM's tilted floor (`lnszoom-tilt`)
 
-> Review round 5 (2026-11-26, ruling R5-L1): the owner approved the tilted floor; it is now
+> Review round 5 (2026-11-26, ruling R5-L1): the reviewer approved the tilted floor; it is now
 > smooth LNS&ZOOM's default and the name `lnszoom-tilt` is gone. The switch and `endlogo-3d`
 > stay. Its goldens are `lnszoom-{1896,2796}-smooth-*`.
 >
-> Review round 7 (2026-11-28, ruling R7-E1 in `2026-11-27-review-round6.md`): the owner
+> Review round 7 (2026-11-28, ruling R7-E1 in `2026-11-27-review-round6.md`): the reviewer
 > approved `endlogo-3d` too; the nuts are smooth ENDLOGO's default. It was the last experiment,
 > so **the switch is retired**: `--experiment`, `srr_core::Experiment`/`Experiments`, the
 > registry's `Experiments` parameter, `app::Options::experiments` and `export::Job::experiments`
@@ -204,7 +204,7 @@ the frame's top edge by the tree), `aspects-after-t1261.png` (1:1, 4:5, 3:4, 9:1
 
 Proposal `lnszoom.md`, design A: the smooth rotozoomer's plane tilted into a floor with a
 horizon and depth fog, flat until k 264 and again from k 1816, the horizon 25–30 % down a 9:16
-frame. Owner's decision: a prototype behind a switch, to judge in motion on the Windows build;
+frame. Decided: a prototype behind a switch, to judge in motion on the Windows build;
 the default stays today's flat rotozoomer, every existing golden byte-identical. First a switch
 mechanism, once, for this and the next experiment (`endlogo-3d`).
 
@@ -240,7 +240,7 @@ mechanism, once, for this and the next experiment (`endlogo-3d`).
 ### Deviations from the proposal
 
 - A visible `--experiment` option instead of the proposal's `SRR_LNSZOOM_VARIANT` environment
-  variable or hidden flag (the owner's instruction). Only the tilt is built; B, C and D are not.
+  variable or hidden flag (the reviewer's instruction). Only the tilt is built; B, C and D are not.
 - The proposal's hinge `y_h` and distance `D` were unspecified; they are as above (hinge at the
   centre row, D from the horizon's fraction at 58°).
 - **Level of detail:** the larger-axis rule, not the mock's geometric mean. Measured (below)
@@ -294,9 +294,9 @@ mechanism, once, for this and the next experiment (`endlogo-3d`).
 - Gate: `cargo test --workspace` 1,037 passed, 0 failed, 9 ignored on Dozen and on lavapipe
   (`SRR_REQUIRE_GPU=1`); clippy clean in debug and release. No assets added.
 
-### Left to the owner's eye
+### Left to the reviewer's eye
 
-Evidence in `~/.cache/srr-scratch/round4/lnszoom-tilt/`: `sheet-16x9-today-vs-tilt.png` (six
+Evidence in a scratch folder: `sheet-16x9-today-vs-tilt.png` (six
 moments, k 276–1748), `sheet-9x16-today-vs-tilt.png` (four, k 556–1537),
 `crop-16x9-k1257-horizon-1to1.png`, `crop-16x9-k1537-horizon-1to1.png`,
 `crop-9x16-k1537-horizon-1to1.png`, `sheet-4x3-1x1-tilt.png`; whole-part 1 fps frames in
@@ -320,7 +320,7 @@ moments, k 276–1748), `sheet-9x16-today-vs-tilt.png` (four, k 556–1537),
 ### Asked
 
 Owner: "Can we recreate this as real 3d geometry? And model the missing threads in the nuts?"
-Proposal `round3/proposals/endlogo-3d.md`, option 1 (a ray-marched distance-field scene, static
+Proposal `endlogo-3d.md`, option 1 (a ray-marched distance-field scene, static
 camera at the fitted pose, a slow key-light sweep), approved as a first milestone to judge,
 behind `--experiment endlogo-3d`, smooth only: the two nuts at the painting's framing (pose
 validated against the picture's mask, IoU ≥ 0.95), the CREW bore threaded with a countersink,
@@ -397,9 +397,9 @@ under 8 ms a frame at 4K; experiment off: bit-identical.
   F U (23,53,76) → (25,47,74); R E (98,112,126) → (108,114,124); bore (109,118,129) →
   (83,101,125); letters (40–54, 42–58, 59–74) → (37–58, 43–64, 56–77).
 
-### Left to the owner's eye
+### Left to the reviewer's eye
 
-Evidence in `~/.cache/srr-scratch/round4/endlogo-3d/ev/`: `sheet_169.png` and `sheet_916.png`
+Evidence in a scratch folder: `sheet_169.png` and `sheet_916.png`
 (painting | smooth today | endlogo-3d, tick 350), the 4K stills `still_{169,916}_{before,after}
 _tick350.png`, 1:1 4K crops `crop_bore_1to1.png` (and `bore_before_after.png`),
 `crop_letters_1to1.png`, `crop_contact_1to1.png`, the light sweep `sweep_strip_full.png` and
@@ -416,7 +416,7 @@ _tick350.png`, 1:1 4K crops `crop_bore_1to1.png` (and `bore_before_after.png`),
 - **The sweep** brightens C R at its start (light more frontal) and darkens it toward the end;
   whether ±15° is too much or too little.
 - **Next milestone** would need: letter fidelity (trace the painting's glyph shapes and stroke
-  contrast, or pick a typeface the owner likes), the marbled chrome (an environment or a baked
+  contrast, or pick a typeface the reviewer likes), the marbled chrome (an environment or a baked
   texture with the painting's streaks), light tuning against the painting per face (an offline
   fit of the two lights' directions and colours), and decisions 1–4 of the proposal (camera
   drift, 9:16 framing, FUTURE's bore).
@@ -426,7 +426,7 @@ _tick350.png`, 1:1 4K crops `crop_bore_1to1.png` (and `bore_before_after.png`),
 ### Asked
 
 "Images used here should be hi-res images pulled from the remastered version." Proposal
-`round3/proposals/cred.md`, recommendation 1 with the owner's decisions: an offline tool, k = 8
+`cred.md`, recommendation 1 with these decisions: an offline tool, k = 8
 (1280×800 a picture), the closest real remaster moment for the edited originals (00, 01, 10),
 the full 4:3 frame for 12 and 18, picture 06 as smooth draws it, 17 opaque with its stage, 20
 the recursive picture of the remaster's own credits screen; the default smooth look, rendered
@@ -528,10 +528,10 @@ screen's picture decoded; `--at` for exports.
   have cost.
 - The proposal's "+6 MB" is 7.4 MB: the cut-outs are RGBA and slot 05's soft dots compress worse.
 
-### Left to the owner's eye
+### Left to the reviewer's eye
 
 Contact sheets (original | new on grey, 6 slots each) under
-`/home/ew/.cache/srr-scratch/round4/cred-stills/sheet-final-{0,1,2,3}.png`; 1:1 crops before |
+a scratch folder; 1:1 crops before |
 after at 3840×2160 and 2160×3840 `crop-{01,09,15}-{3840x2160,2160x3840}.png`; the four shapes
 of screens 9, 15 and 20 `full-shapes.png`.
 
@@ -630,9 +630,9 @@ sky opaque. The slot's straight sides showed as a box on the backdrop: a 1-pixel
   ignored, 0 warnings on Dozen and the same on lavapipe (`SRR_REQUIRE_GPU=1`); clippy clean in
   debug and release. No tolerance was loosened.
 
-### Left to the owner's eye
+### Left to the reviewer's eye
 
-Evidence is in `~/.cache/srr-scratch/round4/fix/`:
+Evidence is in a scratch folder:
 
 - `e350-{U,R,W}-1to1.png` and `e350-wall-4x.png`: before | after, at 3840×2160, tick 350;
 - `e350-916-band.png`: 9:16;
@@ -647,5 +647,5 @@ Things to judge:
 - **Slot 16.** CRED's backdrop is now built from the field alone. Because the sky no longer
   weighs it down, it is brighter and bluer around the slot (about (7,14,35)). At 9:16 the
   backdrop's vertical extension shows soft vertical streaks above the slot. This is the
-  composition main's index path had. Whether that backdrop suits the slot is for the owner to
+  composition main's index path had. Whether that backdrop suits the slot is for the reviewer to
   judge.

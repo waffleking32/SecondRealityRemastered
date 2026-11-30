@@ -1,6 +1,6 @@
 # Second Reality Remastered: RAYSCRL
 
-Date: 2026-11-02. Status: approved by controller under the user's autonomy grant. Builds on the foundation spec
+Date: 2026-11-02. Status: implemented. Builds on the foundation spec
 `docs/superpowers/specs/2026-11-01-remastered-plzpart-design.md` (§1 intent and decisions, §2 the
 `Effect` interface and lifecycle, §3 time, music and output, §5 testing, §6 rules). Nothing here
 changes the foundation. The only changes outside the new effect are a new constant,
@@ -557,7 +557,7 @@ Smooth renders the model of §4.4 at every output pixel, with 4 rotated-grid sam
   after the fade.
 
 **Update (review round 5, ruling R5-R1).** Round 4 (R4-A1) drew a bundled `sword` replacement
-art (xBRZ 4x) filtered in place of the strip; the owner asked for sharp square pixels, so that
+art (xBRZ 4x) filtered in place of the strip; the reviewer asked for sharp square pixels, so that
 art, its slot and `RayscrlPass::with_art` are gone. Smooth's strip is always the decoded 400 × 34
 strip read as sharp pixels by `picture_pixels` (review round 3), in the direct view and in every
 reflection.
@@ -577,7 +577,7 @@ ahead of `rayscrl.wgsl`; `tests/strip_filter.rs` draws it on synthetic views.
 
 ### 4.8 Rendering
 
-One WGSL module, `effects/rayscrl/src/rayscrl.wgsl`, assembled with `srr_gpu::srgb::with_wgsl`;
+One WGSL module, `effects/rayscrl/src/rayscrl.wgsl`, assembled with `srr_gpu::with_wgsl`;
 one full-screen pass per style, drawn single-sample into the target's resolved `view` (as
 TECHNO's), recording and submitting its own encoder.
 

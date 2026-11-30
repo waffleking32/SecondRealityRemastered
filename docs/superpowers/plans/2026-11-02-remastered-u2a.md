@@ -1,6 +1,5 @@
 # Remastered U2A Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add U2A, the ships over ALKU's still landscape, to the player, live and exported, at any
 shape and refresh rate, in `smooth` and `classic` styles, on the demo's block-1 music cues. The
@@ -38,7 +37,7 @@ hashes. Read it with this plan, and read the U2E spec and plan for the modules T
 **Prerequisite:** the U2E and ALKU plans have been executed (`effects/u2e`, `effects/landscape`
 and `effects/alku` exist and the gate passes). U2E's has; if ALKU's has not, stop and report.
 
-**Reference implementation:** the faithful port at `/home/ew/workplace/reality/SecondRealityRust`:
+**Reference implementation:** the faithful port (https://github.com/waffleking32/SecondRealityRust):
 - `bins/secondreality/src/parts/u2a.rs`;
 - `parts/visu/{mod.rs,math.rs,draw.rs}` (`Ring`, `Variant::U2a`, `Driver::draw_frame`);
 - `crates/sr-assets/src/visu.rs`.
@@ -59,8 +58,8 @@ wins. Fix the test, and say so in the commit message. Every value below was meas
 
 ## Global Constraints
 
-- **Repo:** `/home/ew/workplace/reality/SecondRealityRemastered`, on branch `main`, remote
-  `origin` (private). Push, merge and tag only with the user's explicit go-ahead.
+- **Repo:** this repository, on branch `main`, remote
+  `origin`. Push, merge and tag only with the maintainer's explicit go-ahead.
 - **Git dependencies:** `{ git = "https://github.com/waffleking32/SecondRealityRust", tag = "v2026-10-31.0" }`
   for `sr-audio`, `sr-assets` and `sr-engine`. Use HTTPS, so CI needs no SSH key.
 - **Versions:** pin every direct dependency with `=x.y.z` in `[workspace.dependencies]`, and
@@ -530,7 +529,7 @@ the mirroring) live in `effects/landscape` (ALKU's Task 2). Do not re-add them h
   - These should be seen and heard on their cues: the music's gate row and the Sippi's arrival
     (14.70–15.25 s), the first two ships (18.66 s) and the third (18.85 s), the bare landscape
     (22.13 s). Smoothness at 120 Hz is
-    checked by the user on a native desktop; note that in the report.
+    checked by the reviewer on a native desktop; note that in the report.
 - [ ] **Step 5: Commit:** "u2a: the U2a effect and its registry entry".
 
 ### Task 8: the README

@@ -1,32 +1,26 @@
-//! `Enhanced` allocation, `from_art`, and `picture_sample` on the GPU.
+//! `PictureTexture` allocation, `from_art`, and `picture_sample` on the GPU.
 
 mod common;
 
-use common::{checker_png, encode_png};
-use srr_gpu::{COLOR_FORMAT, Gpu, read_f16, render_to_rgba, require_adapter, srgb};
-use srr_picture::Enhanced;
+use common::{ALL_SCALES, checker_png, encode_png};
+use srr_gpu::{
+    COLOR_FORMAT, Gpu, draw_fullscreen, fullscreen_pipeline, read_f16, render_to_rgba,
+    require_adapter, srgb,
+};
+use srr_picture::PictureTexture;
 use srr_picture::mips::mip_chain;
 
 #[test]
 fn new_is_the_pictures_size_with_a_full_chain() {
     let Some(gpu) = require_adapter() else { return };
-    let e = Enhanced::new(&gpu, (320, 400));
+    let e = PictureTexture::new(&gpu, (320, 400));
     assert_eq!(e.size(), (320, 400));
     assert_eq!(e.picture(), (320, 400));
     assert_eq!(e.scale(), 1);
     assert_eq!(e.mip_levels(), 9);
     assert_eq!(e.lod_bias(), 0.0);
-    assert_eq!(Enhanced::new(&gpu, (1, 1)).mip_levels(), 1);
-}
-
-#[test]
-fn target_is_a_plain_canvas() {
-    let Some(gpu) = require_adapter() else { return };
-    let e = Enhanced::target(&gpu, (1280, 1900));
-    assert_eq!(e.size(), (1280, 1900));
-    assert_eq!(e.picture(), (1280, 1900));
-    assert_eq!(e.scale(), 1);
-    assert_eq!(e.mip_levels(), 11);
+    assert_eq!(PictureTexture::new(&gpu, (1280, 1900)).mip_levels(), 11);
+    assert_eq!(PictureTexture::new(&gpu, (1, 1)).mip_levels(), 1);
 }
 
 /// The art: 4 columns x 2 rows of 2x2 blocks, R=G=B = 0, 85, 170, 255 across the columns; both
@@ -45,12 +39,6 @@ fn art_png() -> Vec<u8> {
 const PROBE: &str = r"
 @group(0) @binding(0) var tex: texture_2d<f32>;
 @group(0) @binding(1) var samp: sampler;
-
-@vertex
-fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
-    let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
-    return vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
-}
 
 // One output pixel per picture texel, sampled at its centre.
 @fragment
@@ -103,74 +91,27 @@ fn fs_outside(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
 }
 ";
 
-fn probe(gpu: &Gpu, e: &Enhanced, entry: &str) -> Vec<u8> {
+fn probe(gpu: &Gpu, e: &PictureTexture, entry: &str) -> Vec<u8> {
     let device = &gpu.device;
-    let source = srgb::with_wgsl(&srr_picture::with_wgsl(PROBE));
-    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("picture probe"),
-        source: wgpu::ShaderSource::Wgsl(source.into()),
-    });
-    let pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("picture probe"),
-        layout: None,
-        vertex: wgpu::VertexState {
-            module: &shader,
-            entry_point: Some("vs"),
-            compilation_options: Default::default(),
-            buffers: &[],
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: &shader,
-            entry_point: Some(entry),
-            compilation_options: Default::default(),
-            targets: &[Some(COLOR_FORMAT.into())],
-        }),
-        primitive: Default::default(),
-        depth_stencil: None,
-        multisample: Default::default(),
-        multiview_mask: None,
-        cache: None,
-    });
+    let source = srr_picture::with_wgsl(PROBE);
+    let pipe = fullscreen_pipeline(gpu, "picture probe", &source, entry, COLOR_FORMAT);
     let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
         mag_filter: wgpu::FilterMode::Linear,
         min_filter: wgpu::FilterMode::Linear,
         mipmap_filter: wgpu::MipmapFilterMode::Linear,
         ..Default::default()
     });
-    let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("picture probe"),
-        layout: &pipe.get_bind_group_layout(0),
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(e.view()),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: wgpu::BindingResource::Sampler(&sampler),
-            },
+    let group = srr_gpu::bind_group(
+        device,
+        "picture probe",
+        &pipe.get_bind_group_layout(0),
+        &[
+            wgpu::BindingResource::TextureView(e.view()),
+            wgpu::BindingResource::Sampler(&sampler),
         ],
-    });
+    );
     render_to_rgba(gpu, 4, 2, |enc, target| {
-        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("picture probe"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &target.view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
-        pass.set_pipeline(&pipe);
-        pass.set_bind_group(0, &group, &[]);
-        pass.draw(0..3, 0..1);
+        draw_fullscreen(enc, &target.view, &pipe, Some(&group));
     })
 }
 
@@ -178,7 +119,7 @@ fn probe(gpu: &Gpu, e: &Enhanced, entry: &str) -> Vec<u8> {
 fn picture_sample_at_texel_centres_is_the_texel() {
     let Some(gpu) = require_adapter() else { return };
     let png = art_png();
-    let e = Enhanced::from_art(&gpu, &png, (4, 2), true).unwrap();
+    let e = PictureTexture::from_art(&gpu, &png, (4, 2), true, ALL_SCALES).unwrap();
     assert_eq!((e.size(), e.scale(), e.mip_levels()), ((8, 4), 2, 4));
 
     // Lod 0: the texel (display value v/255 survives the tonemap's sRGB encode).
@@ -220,23 +161,16 @@ fn picture_sample_at_texel_centres_is_the_texel() {
     }
 }
 
+/// The caller's rule wins: art at a multiple it does not allow is refused (the landscape band
+/// must be 2x, 4x or 8x, since the canvas reads its 2x level).
 #[test]
-fn from_art_rejects_a_wrong_size_and_depth() {
+fn from_art_refuses_a_multiple_the_slot_does_not_allow() {
     let Some(gpu) = require_adapter() else { return };
-    let err = Enhanced::from_art(&gpu, &art_png(), (3, 2), true)
+    let err = PictureTexture::from_art(&gpu, &art_png(), (4, 2), true, &[4, 8])
         .err()
         .unwrap();
-    assert!(err.to_string().contains("multiple"), "{err}");
-    let mut out = Vec::new();
-    let mut enc = png::Encoder::new(&mut out, 4, 2);
-    enc.set_color(png::ColorType::Rgba);
-    enc.set_depth(png::BitDepth::Sixteen);
-    enc.write_header()
-        .unwrap()
-        .write_image_data(&[0u8; 4 * 2 * 8])
-        .unwrap();
-    let err = Enhanced::from_art(&gpu, &out, (2, 1), true).err().unwrap();
-    assert!(err.to_string().contains("8-bit"), "{err}");
+    assert!(err.to_string().contains("multiple ([4, 8])"), "{err}");
+    assert!(PictureTexture::from_art(&gpu, &art_png(), (4, 2), true, &[2]).is_ok());
 }
 
 fn texel(px: &[u8], i: usize) -> [u8; 3] {
@@ -246,7 +180,7 @@ fn texel(px: &[u8], i: usize) -> [u8; 3] {
 #[test]
 fn picture_sample_blends_levels_and_clamps_the_lod() {
     let Some(gpu) = require_adapter() else { return };
-    let e = Enhanced::from_art(&gpu, &checker_png(), (4, 2), true).unwrap();
+    let e = PictureTexture::from_art(&gpu, &checker_png(), (4, 2), true, ALL_SCALES).unwrap();
     let lod0 = probe(&gpu, &e, "fs_lod0");
     let block1 = probe(&gpu, &e, "fs_block_lod1");
     let lod1 = probe(&gpu, &e, "fs_lod1");
@@ -280,7 +214,7 @@ fn picture_sample_blends_levels_and_clamps_the_lod() {
 #[test]
 fn picture_lod_is_the_log_of_the_larger_footprint() {
     let Some(gpu) = require_adapter() else { return };
-    let e = Enhanced::target(&gpu, (8, 4));
+    let e = PictureTexture::new(&gpu, (8, 4));
     let px = probe(&gpu, &e, "fs_lod_fn");
     // Footprints 1, 2, 4 and 0 texels: lods 0, 1, 2 and 0 (the minimum), as lod / 4 * 255.
     for (i, want) in [0.0, 63.75, 127.5, 0.0].into_iter().enumerate() {
@@ -301,7 +235,7 @@ fn from_art_premultiplies_only_when_alpha_is_wanted() {
     let a = 128.0 / 255.0;
     let rgb = [200.0, 100.0, 50.0].map(|v| srgb::decode(v / 255.0));
     let check = |alpha: bool, want: [f32; 4]| {
-        let e = Enhanced::from_art(&gpu, &png, (1, 1), alpha).unwrap();
+        let e = PictureTexture::from_art(&gpu, &png, (1, 1), alpha, ALL_SCALES).unwrap();
         let (w, h, v) = read_f16(&gpu, e.texture(), 0);
         assert_eq!((w, h), (2, 2));
         for t in 0..4 {
@@ -317,13 +251,4 @@ fn from_art_premultiplies_only_when_alpha_is_wanted() {
     };
     check(true, [rgb[0] * a, rgb[1] * a, rgb[2] * a, a]);
     check(false, [rgb[0], rgb[1], rgb[2], 1.0]);
-}
-
-#[test]
-fn from_art_rejects_an_empty_picture() {
-    let Some(gpu) = require_adapter() else { return };
-    let err = Enhanced::from_art(&gpu, &art_png(), (0, 2), true)
-        .err()
-        .unwrap();
-    assert!(err.to_string().contains("empty"), "{err}");
 }

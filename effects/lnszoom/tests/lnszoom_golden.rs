@@ -11,26 +11,25 @@
 //! art (`LnszoomPass::with_art(.., None)`). The art's own checks are in
 //! `art.rs`.
 
+mod common;
+
+use common::{PAINTED, interior};
 use lnszoom::classic::{classic_frame, classic_grid, grid_for};
 use lnszoom::palette::{classic_palette, to_rgb8};
 use lnszoom::pass::{Draw, LnszoomPass, smooth_uniforms, view_transform};
 use lnszoom::rotozoom::{smooth_params, smooth_uv};
 use srr_core::{Framing, Style};
+use srr_gpu::golden::pixel;
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
-const STYLES: [(Style, &str); 2] = [(Style::Smooth, "smooth"), (Style::Classic, "classic")];
 const TICKS: [i64; 6] = [20, 530, 1000, 1500, 2448, 3100];
-/// Smooth only: the tilted floor (review round 5; round 4's `lnszoom-tilt-*` goldens). Classic's
+/// Smooth only: the tilted floor. Classic's
 /// rotozoom is flat, and its frames at these ticks are no different from 1500's and 2448's.
 const SMOOTH_TICKS: [i64; 2] = [1896, 2796];
 
-fn framing(width: u32, height: u32) -> Framing {
-    Framing { width, height }
-}
-
 fn render(gpu: &Gpu, pass: &mut LnszoomPass, tick: i64, style: Style, w: u32, h: u32) -> Vec<u8> {
-    let frame = framing(w, h);
+    let frame = Framing::new(w, h);
     match style {
         Style::Classic => {
             let grid = grid_for(&frame);
@@ -54,11 +53,6 @@ fn render(gpu: &Gpu, pass: &mut LnszoomPass, tick: i64, style: Style, w: u32, h:
     }
 }
 
-fn pixel(rgba: &[u8], w: u32, x: usize, y: usize) -> [u8; 3] {
-    let at = (y * w as usize + x) * 4;
-    [rgba[at], rgba[at + 1], rgba[at + 2]]
-}
-
 fn within(a: [u8; 3], b: [u8; 3], tol: u8) -> bool {
     a.iter().zip(b).all(|(&x, y)| x.abs_diff(y) <= tol)
 }
@@ -68,10 +62,10 @@ fn lnszoom_frames_match_their_goldens() {
     let Some(gpu) = require_adapter() else { return };
     let mut pass = LnszoomPass::new(&gpu);
     for tick in TICKS {
-        for (style, name) in STYLES {
+        for style in Style::ALL {
             for (w, h) in SHAPES {
                 let rgba = render(&gpu, &mut pass, tick, style, w, h);
-                golden::check(&format!("lnszoom-{tick}-{name}-{w}x{h}"), w, h, &rgba);
+                golden::check(&format!("lnszoom-{tick}-{style}-{w}x{h}"), w, h, &rgba);
             }
         }
     }
@@ -87,20 +81,20 @@ fn lnszoom_frames_match_their_goldens() {
 fn black_and_white_frames() {
     let Some(gpu) = require_adapter() else { return };
     let mut pass = LnszoomPass::new(&gpu);
-    for (style, name) in STYLES {
+    for style in Style::ALL {
         for (w, h) in SHAPES {
             for tick in [0, 1195] {
                 let rgba = render(&gpu, &mut pass, tick, style, w, h);
                 assert!(
                     rgba.chunks(4).all(|p| p[..3] == [0; 3]),
-                    "{tick} {name} {w}x{h}: not black"
+                    "{tick} {style} {w}x{h}: not black"
                 );
             }
             for tick in [1196, 3195, 4000] {
                 let rgba = render(&gpu, &mut pass, tick, style, w, h);
                 assert!(
                     rgba.chunks(4).all(|p| p[..3].iter().all(|&c| c >= 254)),
-                    "{tick} {name} {w}x{h}: not white"
+                    "{tick} {style} {w}x{h}: not white"
                 );
             }
         }
@@ -136,13 +130,6 @@ fn classic_at_4_3_is_the_ports_frame() {
     assert_eq!(pass.grid_builds(), 2);
 }
 
-/// The interior rule (sharp-pixels spec §6.3): a source position whose
-/// footprint `f` lies inside one source pixel.
-fn interior(s: f64, f: f64) -> bool {
-    let fr = s - s.floor();
-    fr >= f / 2.0 + 0.02 && fr <= 1.0 - f / 2.0 - 0.02
-}
-
 /// Sharp pixels (sharp-pixels spec §4.6): at 1600×1200 (5 px a column, 6 a
 /// row) at tick 300 (the whole face, no ball) every output pixel whose
 /// footprint lies inside one painted picture pixel is that pixel's palette
@@ -158,7 +145,7 @@ fn smooth_face_is_the_picture() {
         d.palette,
         "tick 300 is the plain palette"
     );
-    let v = view_transform(&framing(w, h));
+    let v = view_transform(&Framing::new(w, h));
     let upp = f64::from(v.units_per_px);
     let (fx, fy) = (upp, upp / 1.2);
     let smooth = render(&gpu, &mut pass, 300, Style::Smooth, w, h);
@@ -203,7 +190,7 @@ fn the_rotozoomer_shows_rotpic_pixels() {
     let Some(gpu) = require_adapter() else { return };
     let mut pass = LnszoomPass::with_art(&gpu, None);
     let (w, h) = (1600u32, 1200u32);
-    let frame = framing(w, h);
+    let frame = Framing::new(w, h);
     let zoom = |tick: i64| {
         let p = smooth_params((tick - 1196) as f64);
         p[2].hypot(p[3])
@@ -232,7 +219,6 @@ fn the_rotozoomer_shows_rotpic_pixels() {
     let d = lnszoom::data::data();
     let rgba = render(&gpu, &mut pass, tick, Style::Smooth, w, h);
     let (mut area, mut checked) = (0usize, 0usize);
-    let mut seen = [false; 256];
     for py in 0..h as usize {
         for px in 0..w as usize {
             let rx = (px as f64 + 0.5) * upp;
@@ -245,7 +231,6 @@ fn the_rotozoomer_shows_rotpic_pixels() {
             checked += 1;
             let (tu, tv) = (uu.floor().rem_euclid(256.0), vv.floor().rem_euclid(256.0));
             let index = d.rotpic[tv as usize * 256 + tu as usize];
-            seen[usize::from(index)] = true;
             let want = d.palette[usize::from(index)].map(to_rgb8);
             let got = pixel(&rgba, w, px, py);
             assert!(
@@ -274,16 +259,7 @@ fn smooth_frames_are_pure_around_a_classic_draw() {
     }
 }
 
-/// The picture's painted bounds in picture pixels: columns 47–282, rows
-/// 6–189. Everything else of the 320×200 picture is index 0, its own black
-/// border.
-const PAINTED: ([f64; 2], [f64; 2]) = ([47.0, 6.0], [283.0, 190.0]);
-
-/// Review round 3, "Leave the black border on the image. Same for all
-/// static images": smooth smeared the painted edge over the picture's own
-/// black border and on to the frame's edge (rulings LZ7, LZ8): the stones on
-/// columns 47 and 282 became pipes to the sides, and row 189's neck two bars
-/// down a portrait frame. Now the face is the picture: every output pixel
+/// Smooth's face is the picture with its own black border: every output pixel
 /// outside the painted bounds is black, the border's index 0 and the same
 /// black beyond the picture, in every shape; in the wipe as well, and around
 /// the ball.
@@ -291,16 +267,8 @@ const PAINTED: ([f64; 2], [f64; 2]) = ([47.0, 6.0], [283.0, 190.0]);
 fn the_smooth_face_keeps_its_black_border() {
     let Some(gpu) = require_adapter() else { return };
     let mut pass = LnszoomPass::with_art(&gpu, None);
-    let d = lnszoom::data::data();
-    assert_eq!(d.palette[0], [0, 0, 0], "index 0 is black");
-    for (y, row) in d.picture.chunks(320).take(200).enumerate() {
-        for (x, &i) in row.iter().enumerate() {
-            let inside = (47..=282).contains(&x) && (6..=189).contains(&y);
-            assert!(inside || i == 0, "({x}, {y}) is painted outside the bounds");
-        }
-    }
     for (w, h) in [(1600u32, 900u32), (1600, 1200), (900, 900), (900, 1600)] {
-        let frame = framing(w, h);
+        let frame = Framing::new(w, h);
         let upp = f64::from(view_transform(&frame).units_per_px);
         // The frame's top-left corner in units: `fit_inside(320, 240)`
         // centred on (160, 120).
@@ -354,13 +322,13 @@ fn the_smooth_face_keeps_its_black_border() {
 }
 
 /// Classic is unchanged: the painted edge reaches above the picture in 9:16,
-/// constant up each column (ruling LZ9): row 6's cells through the palette.
+/// constant up each column: row 6's cells through the palette.
 #[test]
 fn classic_extends_the_painted_edge_in_9_16() {
     let Some(gpu) = require_adapter() else { return };
     let mut pass = LnszoomPass::new(&gpu);
     let (w, h) = (180u32, 320u32);
-    let frame = framing(w, h);
+    let frame = Framing::new(w, h);
     let v = view_transform(&frame);
     let upp = f64::from(v.units_per_px);
     let top = 120.0 - upp * f64::from(h) / 2.0;

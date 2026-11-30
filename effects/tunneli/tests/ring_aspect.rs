@@ -1,6 +1,5 @@
-//! The rings keep one shape on screen in every frame shape (review round 5,
-//! ruling R5-T1): "The aspect of the circle in TUNNELI should not change. The
-//! circle aspect should not change with the display."
+//! The rings keep one shape on screen in every frame shape: the original's
+//! ring on its 4:3 display, whatever the display.
 //!
 //! A ring's 64 dots sit at equal angles on an ellipse, so the second moments
 //! of their light give its semi-axes exactly: `var_x = a²/2`, `var_y = b²/2`.
@@ -53,12 +52,9 @@ fn aspect(points: impl Iterator<Item = (f64, f64, f64)>) -> f64 {
 /// The ring's aspect as smooth's view transform puts its dot centres on the
 /// output's pixels (unclipped, so the camera's ring counts too).
 fn projected_aspect(d: f64, w: u32, h: u32) -> f64 {
-    let frame = Framing {
-        width: w,
-        height: h,
-    };
+    let frame = Framing::new(w, h);
     let t = view_transform(&frame, Style::Smooth);
-    aspect(dots(&[ring(d)], 0.0, Style::Smooth).into_iter().map(|dot| {
+    aspect(dots(&[ring(d)], Style::Smooth).into_iter().map(|dot| {
         let [nx, ny] = t.apply(dot.x, dot.y);
         (
             (f64::from(nx) + 1.0) * 0.5 * f64::from(w),
@@ -83,11 +79,8 @@ fn smooth_rings_keep_the_originals_aspect_in_every_frame_shape() {
 
 /// The ring as drawn: its pixels' linear light.
 fn drawn_aspect(gpu: &Gpu, pass: &TunneliPass, d: f64, w: u32, h: u32) -> f64 {
-    let frame = Framing {
-        width: w,
-        height: h,
-    };
-    let dots = dots(&[ring(d)], 0.0, Style::Smooth);
+    let frame = Framing::new(w, h);
+    let dots = dots(&[ring(d)], Style::Smooth);
     let rgba = render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
         pass.draw(gpu, enc, target, &dots, &frame, Style::Smooth)
     });

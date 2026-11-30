@@ -8,8 +8,8 @@
 
 use crate::scene::Scene;
 
-/// The original's `rmatrix` (`CD.H:29-36`): the row-major 3×3 1.14 rotation,
-/// then the position.
+/// The original's `rmatrix` (`CD.H:29-36`, `AD.INC:35-39`): the row-major
+/// 3×3 1.14 rotation, then the position.
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub struct Mat {
     pub m: [i32; 9],

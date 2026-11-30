@@ -17,14 +17,6 @@ const REST_WIDTH: i32 = 184;
 const STRIP_BYTES: f32 = 185.0;
 const CENTRE_X: f32 = 160.5;
 const PI: f32 = 3.14159265358979;
-// JPLOGO smooth's ambient backdrop (ruling JL-M2, `backdrop.rs`): the
-// blurred strip's display value is desaturated toward its luma, keeping
-// BACKDROP_SATURATION of its chroma, then scaled to BACKDROP_GAIN of its
-// display brightness, before the decode.
-const BACKDROP_GAIN: f32 = 0.2;
-const BACKDROP_SATURATION: f32 = 0.7;
-// The backdrop texture's texel in strip texels (2^BACKDROP_LEVEL).
-const BACKDROP_STEP: f32 = 2.0;
 const STRIP_HEIGHT: f32 = 400.0;
 // The smooth picture, 320×400 (its own pixels, or replacement art at a
 // multiple); JPLOGO's strip is its columns 70..254.
@@ -37,7 +29,7 @@ struct U {
     // x: mode (0 picture, 1 jelly); y: 1 = classic; z: the background
     // index; w: jelly classic's phase (0 entry, 1 row table).
     misc: vec4<f32>,
-    // rgb: the (faded) background index in linear light (BL3's outside);
+    // rgb: the (faded) background index in linear light, shown outside the picture;
     // w: the smooth picture's level of detail (in its texture's levels).
     fade: vec4<f32>,
     // Jelly. Classic entry: z = ⌊s·k⌋. Smooth: x, y = the jelly's top and
@@ -59,12 +51,6 @@ struct U {
 @group(0) @binding(6) var picture_tex: texture_2d<f32>;
 @group(0) @binding(7) var picture_sampler: sampler;
 
-@vertex
-fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
-    let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
-    return vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
-}
-
 // An index's colour in linear light. Classic's fade is already in the DAC
 // the pass writes.
 fn colour(index: u32) -> vec3<f32> {
@@ -77,7 +63,7 @@ fn units(p: vec2<f32>) -> vec2<f32> {
 
 // ---- Texels ----
 
-// The picture's index at texel t; outside it the background (ruling BL3).
+// The picture's index at texel t; outside it the background, as the original's screen.
 fn picture_index(t: vec2<i32>) -> u32 {
     let d = vec2<i32>(textureDimensions(pic));
     if (any(t < vec2<i32>(0)) || any(t >= d)) {
@@ -169,7 +155,7 @@ fn jelly_coord(p: vec2<f32>) -> vec2<f32> {
     return vec2<f32>((r.x - CENTRE_X) * STRIP_BYTES / max(a + 1.0, 1e-3) + 0.5 * STRIP_BYTES, v);
 }
 
-// One smooth jelly sample at output position p (spec §4.5, ruling JL5):
+// One smooth jelly sample at output position p (spec §4.5):
 // rgb, and a = 1 where it falls inside the silhouette (0: the stage). `fw`
 // is the sample's footprint in strip pixels and `lod` its level of detail.
 fn jelly_sample(p: vec2<f32>, fw: vec2<f32>, lod: f32) -> vec4<f32> {
@@ -204,13 +190,12 @@ fn jelly_sample(p: vec2<f32>, fw: vec2<f32>, lod: f32) -> vec4<f32> {
     return vec4<f32>(c.rgb, 1.0);
 }
 
-// The ambient backdrop at output position p (ruling JL-M2). The jelly's
-// current box (rows y1..y2 about yc, half-width (a(v) + 1)/2 about 160.5)
-// is stretched about its centre, per axis, by the least factor ≥ 1 that
-// makes it cover the output; a pixel maps through that into the strip and
-// samples the blurred strip. During the entry it is scaled by the square
-// root of the share of the falling (rest-height) picture already on screen:
-// 0 at tick 0, up quickly, 1 from the landing.
+// The ambient backdrop at output position p (`backdrop.rs`): the stage
+// (`picture_stage`) of the jelly's current box, rows y1..y2 about yc and
+// half-width (a(v) + 1)/2 about 160.5, where v is the strip row the pixel's
+// row maps to vertically. During the entry it is scaled by the square root
+// of the share of the falling (rest-height) picture already on screen: 0 at
+// tick 0, up quickly, 1 from the landing.
 fn backdrop(p: vec2<f32>) -> vec3<f32> {
     let r = units(p);
     let row = r.y / ROW_UNITS;
@@ -218,22 +203,24 @@ fn backdrop(p: vec2<f32>) -> vec3<f32> {
     let bottom = (u.view.w + u.size.y * u.view.y) / ROW_UNITS;
     let left = u.view.z;
     let right = u.view.z + u.size.x * u.view.x;
-    let y1 = u.jelly.x;
-    let y2 = u.jelly.y;
-    let yc = 0.5 * (y1 + y2);
-    let hh = 0.5 * (y2 - y1);
+    let yc = 0.5 * (u.jelly.x + u.jelly.y);
+    let hh = 0.5 * (u.jelly.y - u.jelly.x);
     let zy = max(1.0, max(yc - top, bottom - yc) / hh);
     let v = STRIP_HEIGHT * 0.5 + (row - yc) / hh * (STRIP_HEIGHT * 0.5) / zy;
     let hw = (jelly_width(clamp(v, 0.0, STRIP_HEIGHT)) + 1.0) * 0.5;
-    let zx = max(1.0, max(CENTRE_X - left, right - CENTRE_X) / hw);
-    let col = STRIP_BYTES * 0.5 + (r.x - CENTRE_X) / hw * (STRIP_BYTES * 0.5) / zx;
-    let uv = vec2<f32>(col, v) / (vec2<f32>(textureDimensions(backdrop_tex)) * BACKDROP_STEP);
-    let s = textureSampleLevel(backdrop_tex, backdrop_sampler, uv, 0.0).rgb;
+    let s = picture_stage(
+        backdrop_tex,
+        backdrop_sampler,
+        vec2<f32>(r.x, row),
+        vec2<f32>(CENTRE_X, yc),
+        vec2<f32>(hw, hh),
+        vec2<f32>(left, top),
+        vec2<f32>(right, bottom),
+        vec2<f32>(STRIP_BYTES, STRIP_HEIGHT),
+    );
     let off = u.jelly.z;
     let shown = sqrt(clamp(((STRIP_HEIGHT - off) - max(-off, top)) / STRIP_HEIGHT, 0.0, 1.0));
-    let luma = dot(s, vec3<f32>(0.2126, 0.7152, 0.0722));
-    let d = mix(vec3<f32>(luma), s, BACKDROP_SATURATION) * (BACKDROP_GAIN * shown);
-    return srgb_decode(d);
+    return srgb_decode(s * shown);
 }
 
 // 4× rotated-grid samples a pixel, averaged in linear light, over the
@@ -242,9 +229,9 @@ fn backdrop(p: vec2<f32>) -> vec3<f32> {
 // The jelly's map is curved, so the pixel's footprint is the hardware
 // derivative of the strip position, taken here before any branch on the
 // fragment (`fs` reaches this through conditions on uniforms only). Each
-// sample takes a quarter of it (ruling SP8: the grid's offsets are 0.25
-// apart on each axis, so the four quarter boxes tile the pixel); the level
-// of detail rises where a squashed jelly minifies the strip (ruling SP13).
+// sample takes a quarter of it (the grid's offsets are 0.25 apart on each
+// axis, so the four quarter boxes tile the pixel); the level of detail rises
+// where a squashed jelly minifies the strip.
 fn jelly_smooth(p: vec2<f32>) -> vec3<f32> {
     let f = picture_footprint(jelly_coord(p));
     let fw = 0.25 * f;

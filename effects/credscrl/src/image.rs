@@ -51,7 +51,8 @@ const SCREENIN_PICTURE: usize = 5;
 pub const SCREEN_COUNT: usize = 21;
 /// `char far font[FONAY][1500]` (`MAIN.C:31`): segment `0x29f`.
 const CRED_FONT_AT: usize = 0x29f * 16;
-/// The raster's stride, and the rows the image links up to the first picture (port A8).
+/// The raster's stride, and the rows the image links up to the first picture (40, of which
+/// the scan reads 32: `strip::CRED_SCAN`).
 pub const CRED_FONT_WIDTH: usize = 1500;
 pub const CRED_FONT_ROWS: usize = 40;
 /// The far pointer `fonaorder` (`MAIN.C:32`; `les bx,[0092h]` at `0x1eed`).

@@ -14,6 +14,19 @@ use sr_assets::visu::{
     Animation, Master, ObjectData, read_animation, read_master, read_object, read_scene_list,
 };
 
+/// A scene file table, `[(name, bytes)]`, of files under
+/// `assets/VISU/C/SCENE/`. The path is relative to the invoking file, so the
+/// invoker must sit at `effects/<crate>/src/` like visu's own modules.
+#[macro_export]
+macro_rules! scene_files {
+    ($($name:literal),* $(,)?) => {
+        [$((
+            $name,
+            include_bytes!(concat!("../../../assets/VISU/C/SCENE/", $name)) as &[u8],
+        )),*]
+    };
+}
+
 /// [`InstanceInfo::object`] of the camera, `co[0]`, which has no geometry
 /// (`U2A.C:202-204`).
 pub const NO_OBJECT: usize = usize::MAX;

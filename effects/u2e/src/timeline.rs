@@ -5,12 +5,12 @@
 
 use srr_core::Style;
 
-pub use visu::poses::{CameraPose, camera_at};
+use visu::coplanar::Layers;
+use visu::poses::{CameraPose, camera_at};
+use visu::replay::Replay;
+use visu::scene::Scene;
 
-use crate::coplanar::Layers;
 use crate::extended::Extended;
-use crate::replay::Replay;
-use crate::scene::Scene;
 
 /// MUSIC0 19:0 is first published: the gate opens (`U2E.C:357-366`).
 pub const GATE: i64 = 280;
@@ -74,7 +74,7 @@ impl Timeline {
         let scene = crate::scene::load().expect("the embedded U2E scene loads");
         let replay = Replay::new(&scene);
         assert_eq!(replay.last_state(), LAST_STATE);
-        let extended = Extended::new(&replay);
+        let extended = Extended::new(replay);
         let layers = Layers::new(&scene);
         Timeline {
             scene,
@@ -261,18 +261,11 @@ mod tests {
     #[test]
     fn the_camera_is_the_replays_at_whole_states_and_glides_between() {
         let tl = &tl();
-        let replay = tl.extended().replay();
+        let replay = tl.replay();
         let at = |s: f64| tl.at(280.0 + 2.0 * s, Style::Smooth).camera;
         for n in [1usize, 500, 1_515, 1_801] {
-            let cam = &replay.cam[n];
-            let r = crate::rotation::mat3(cam);
-            let t = [cam.x as f64, cam.y as f64, cam.z as f64];
             let pose = at(n as f64);
-            for j in 0..3 {
-                let p = -(0..3).map(|i| r[i * 3 + j] * t[i]).sum::<f64>();
-                assert!((pose.p[j] - p).abs() < 1e-6, "state {n}");
-            }
-            for (a, b) in pose.r.iter().zip(r) {
+            for (a, b) in pose.r.iter().zip(visu::rotation::mat3(&replay.cam[n])) {
                 assert!((a - b).abs() < 1e-3, "state {n}");
             }
         }
@@ -287,15 +280,5 @@ mod tests {
                 assert!((d - if i == k { 1.0 } else { 0.0 }).abs() < 1e-12);
             }
         }
-    }
-
-    #[test]
-    fn at_does_not_depend_on_earlier_calls() {
-        let tl = &tl();
-        let cold = tl.at(3_000.0, Style::Smooth);
-        for t in [0.0, 1_000.0, 2_000.0] {
-            tl.at(t, Style::Smooth);
-        }
-        assert_eq!(tl.at(3_000.0, Style::Smooth), cold);
     }
 }

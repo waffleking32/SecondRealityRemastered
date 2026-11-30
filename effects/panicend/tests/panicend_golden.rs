@@ -10,13 +10,13 @@ use panicend::pass::{PanicendPass, classic_transform};
 use panicend::replay::Replay;
 use panicend::timeline;
 use srr_core::{Framing, Style};
+use srr_gpu::golden::{display6, pixel, reduce};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
 use techno::pass::TechnoPass;
 use techno::timeline::Timeline;
 use techno::troll::{Picture, decode};
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
-const STYLES: [(Style, &str); 2] = [(Style::Smooth, "smooth"), (Style::Classic, "classic")];
 const TICKS: [(f64, &str); 4] = [(1.5, "1.5"), (4.0, "4"), (30.0, "30"), (61.0, "61")];
 
 struct Rig {
@@ -32,7 +32,7 @@ impl Rig {
         let gpu = require_adapter()?;
         let picture: Picture = decode().expect("troll");
         let replay = Replay::new(&picture);
-        let pass = PanicendPass::new(&gpu, &picture, &replay);
+        let pass = PanicendPass::new(&gpu, &picture);
         Some(Rig {
             gpu,
             picture,
@@ -52,14 +52,11 @@ impl Rig {
     /// Swaps in a pass whose smooth troll is `art`, or decoded when `None`,
     /// on the same device.
     fn use_art(&mut self, art: Option<&[u8]>) {
-        self.pass = PanicendPass::with_art(&self.gpu, &self.picture, &self.replay, art);
+        self.pass = PanicendPass::with_art(&self.gpu, &self.picture, art);
     }
 
     fn render(&mut self, t: f64, style: Style, w: u32, h: u32) -> Vec<u8> {
-        let frame = Framing {
-            width: w,
-            height: h,
-        };
+        let frame = Framing::new(w, h);
         let (gpu, pass) = (&self.gpu, &mut self.pass);
         render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
             pass.draw(gpu, enc, target, t, &frame, style)
@@ -67,29 +64,14 @@ impl Rig {
     }
 }
 
-/// A 6-bit display value through decode and encode, as the tonemap writes it.
-fn byte(v: u8) -> f32 {
-    (255.0 * srgb::encode(srgb::decode(f32::from(v) / 63.0))).round()
-}
-
-fn pixel(rgba: &[u8], w: u32, x: usize, y: usize) -> [u8; 3] {
-    let at = (y * w as usize + x) * 4;
-    [rgba[at], rgba[at + 1], rgba[at + 2]]
-}
-
 #[test]
 fn panicend_frames_match_their_goldens() {
     let Some(mut rig) = Rig::new() else { return };
     for (t, name) in TICKS {
-        for (style, style_name) in STYLES {
+        for style in Style::ALL {
             for (w, h) in SHAPES {
                 let rgba = rig.render(t, style, w, h);
-                golden::check(
-                    &format!("panicend-{name}-{style_name}-{w}x{h}"),
-                    w,
-                    h,
-                    &rgba,
-                );
+                golden::check(&format!("panicend-{name}-{style}-{w}x{h}"), w, h, &rgba);
             }
         }
     }
@@ -110,7 +92,7 @@ fn classic_cells_are_the_replays_colours() {
                 let index = usize::from(f.indices[y * f.width + x]);
                 let got = pixel(&rgba, w, 5 * x + 2, cell_h * y + cell_h / 2);
                 for c in 0..3 {
-                    let want = byte(f.dac[3 * index + c]);
+                    let want = display6(f32::from(f.dac[3 * index + c]));
                     assert!(
                         (f32::from(got[c]) - want).abs() <= 1.0,
                         "tick {tick} cell ({x}, {y}): {got:?}, index {index}, want {want} in {c}"
@@ -139,17 +121,14 @@ fn cell_pixel(
     inside.then_some((px as usize, py as usize))
 }
 
-/// Ruling PE-M2: at ticks 4–20, classic 9:16 shows every lit column of the
+/// At ticks 4–20, classic 9:16 shows every lit column of the
 /// band and the line (x 40–276), each lit cell in its replay colour.
 #[test]
 fn classic_9_16_crops_no_lit_column() {
     let Some(mut rig) = Rig::new() else { return };
     // 9:16, wide enough that a cell is about 2 × 2.4 output pixels.
     let (w, h) = (468, 832);
-    let k = classic_transform(&Framing {
-        width: w,
-        height: h,
-    });
+    let k = classic_transform(&Framing::new(w, h));
     let mut span = (usize::MAX, 0);
     for tick in 4..=20i64 {
         let rgba = rig.render(tick as f64, Style::Classic, w, h);
@@ -165,7 +144,7 @@ fn classic_9_16_crops_no_lit_column() {
                     .unwrap_or_else(|| panic!("tick {tick} cell ({x}, {y}) is cropped"));
                 let got = pixel(&rgba, w, px, py);
                 for c in 0..3 {
-                    let want = byte(f.dac[3 * index + c]);
+                    let want = display6(f32::from(f.dac[3 * index + c]));
                     assert!(
                         (f32::from(got[c]) - want).abs() <= 1.0,
                         "tick {tick} cell ({x}, {y}): {got:?}, want {want} in {c}"
@@ -183,15 +162,12 @@ fn classic_9_16_crops_no_lit_column() {
 fn classic_9_16_shows_the_dot() {
     let Some(mut rig) = Rig::new() else { return };
     let (w, h) = (466, 828);
-    let k = classic_transform(&Framing {
-        width: w,
-        height: h,
-    });
+    let k = classic_transform(&Framing::new(w, h));
     assert!(k[0] <= 1.0, "a unit is {} px", 1.0 / k[0]);
     let rgba = rig.render(61.0, Style::Classic, w, h);
     let f = rig.replay.frame(61).clone();
     let (px, py) = cell_pixel(k, w, h, f.height, 160, 100).expect("the dot's cell");
-    let want = [0, 1, 2].map(|c| byte(f.dac[3 + c]) as u8);
+    let want = [0, 1, 2].map(|c| display6(f32::from(f.dac[3 + c])) as u8);
     assert_eq!(pixel(&rgba, w, px, py), want);
     assert!(want != [0; 3]);
     let lit = rgba.chunks(4).filter(|p| p[..3] != [0; 3]).count();
@@ -201,7 +177,7 @@ fn classic_9_16_shows_the_dot() {
 #[test]
 fn black_at_tick_60() {
     let Some(mut rig) = Rig::new() else { return };
-    for (style, _) in STYLES {
+    for style in Style::ALL {
         for (w, h) in SHAPES {
             let rgba = rig.render(60.0, style, w, h);
             assert!(
@@ -219,10 +195,7 @@ fn classic_flash_is_white_outside_the_band() {
     let Some(mut rig) = Rig::new() else { return };
     let (w, h) = (320, 180);
     let rgba = rig.render(1.0, Style::Classic, w, h);
-    let k = classic_transform(&Framing {
-        width: w,
-        height: h,
-    });
+    let k = classic_transform(&Framing::new(w, h));
     let mut outside = 0;
     for py in 0..h as usize {
         let row = (((py as f32 + 0.5) * k[1] + k[3]) / 0.6 + 1.0 / 256.0).floor() as i64;
@@ -257,7 +230,7 @@ fn the_seam_holds_with_and_without_art() {
     let techno = TechnoPass::with_art(&rig.gpu, tl.picture(), None);
     assert_the_seam(rig, techno, &tl, "index");
     let Some(mut rig) = Rig::index() else { return };
-    let art = nearest_art(&rig.picture);
+    let art = techno::troll::nearest_art(&rig.picture, 4);
     rig.use_art(Some(&art));
     let techno = TechnoPass::with_art(&rig.gpu, tl.picture(), Some(&art));
     assert_the_seam(rig, techno, &tl, "nearest art");
@@ -267,10 +240,7 @@ fn the_seam_holds_with_and_without_art() {
 fn assert_the_seam(mut rig: Rig, mut techno: TechnoPass, tl: &Timeline, what: &str) {
     let scene = tl.at(3967.0, Style::Smooth);
     for (w, h) in SHAPES.into_iter().chain([(1500, 1125)]) {
-        let frame = Framing {
-            width: w,
-            height: h,
-        };
+        let frame = Framing::new(w, h);
         let ours = rig.render(0.0, Style::Smooth, w, h);
         let gpu = &rig.gpu;
         let theirs = render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
@@ -289,14 +259,12 @@ fn assert_the_seam(mut rig: Rig, mut techno: TechnoPass, tl: &Timeline, what: &s
     }
 }
 
-/// Review round 3, "Leave the black border on the image. Same for all
-/// static images": the screen TECHNO leaves is the painting on its stage,
-/// and that is what collapses. In the band, left and right of the painting's
-/// columns 44–276 (and, in a portrait frame, above and below its rows), the
-/// squeezed frame is the stage, faded toward white with the rest: the CPU's
+/// The screen TECHNO leaves is the painting on its stage, and that is what
+/// collapses. In the band, left and right of the painting's columns 44–276
+/// (and, in a portrait frame, above and below its rows), the squeezed frame
+/// is the stage, faded toward white with the rest: the CPU's
 /// `Stage::display` at the source position, through the fade (tick 4 has no
-/// flash). Before, the painting's edge columns and rows were smeared over
-/// those parts of the band (rulings TC4, TC6).
+/// flash), not the painting's edge columns and rows smeared outward.
 #[test]
 fn the_band_squeezes_the_border_too() {
     let Some(mut rig) = Rig::new() else { return };
@@ -305,10 +273,7 @@ fn the_band_squeezes_the_border_too() {
     let f = timeline::fade(t);
     assert_eq!((f, timeline::flash(t)), (37.0, 0.0));
     for (w, h) in [(1600u32, 900u32), (900, 1600)] {
-        let frame = Framing {
-            width: w,
-            height: h,
-        };
+        let frame = Framing::new(w, h);
         let k = techno::pass::troll_transform(&frame).map(f64::from);
         let lo = [k[2], k[3]];
         let hi = [f64::from(w) * k[0] + k[2], f64::from(h) * k[1] + k[3]];
@@ -368,10 +333,7 @@ fn the_border_flashes_white_in_the_band() {
     let t = 1.5;
     assert_eq!(timeline::flash(t), 1.0);
     let (w, h) = (1600u32, 900u32);
-    let frame = Framing {
-        width: w,
-        height: h,
-    };
+    let frame = Framing::new(w, h);
     let k = techno::pass::troll_transform(&frame).map(f64::from);
     let r = timeline::half_rows(&frame);
     let (half, centre) = (timeline::band_half(t, r), timeline::centre(t, r));
@@ -394,7 +356,7 @@ fn the_border_flashes_white_in_the_band() {
     );
 }
 
-/// Sharp pixels in the squeeze (sharp-pixels spec §4.4, ruling SP7): once
+/// Sharp pixels in the squeeze (sharp-pixels spec §4.4): once
 /// the band is all box average (m = 1) its columns are still the troll's own.
 /// At 1500×1125 a column is 4.6875 output pixels wide; on the band's centre
 /// row, two neighbouring output pixels whose footprints both lie inside the
@@ -403,10 +365,7 @@ fn the_border_flashes_white_in_the_band() {
 fn the_squeezed_band_keeps_its_columns() {
     let Some(mut rig) = Rig::index() else { return };
     let (w, h) = (1500u32, 1125u32);
-    let frame = Framing {
-        width: w,
-        height: h,
-    };
+    let frame = Framing::new(w, h);
     let k = techno::pass::troll_transform(&frame).map(f64::from);
     let r = timeline::half_rows(&frame);
     // The first half tick at which the box mix is 1 with a band still at
@@ -450,10 +409,10 @@ fn the_squeezed_band_keeps_its_columns() {
     assert!(n * 10 >= w as usize * 4, "{n} of {w} pixels took part");
 }
 
-/// The enhancer runs once at construction and again only when the smooth
+/// The decoder runs once at construction and again only when the smooth
 /// draw's (fade, flash) key changes; the count follows the keys themselves.
 #[test]
-fn the_fade_reruns_the_enhancer_once_per_change() {
+fn the_fade_reruns_the_decoder_once_per_change() {
     let Some(mut rig) = Rig::index() else { return };
     let key = |t: f64| (timeline::fade(t) as f32, timeline::flash(t) as f32);
     assert_eq!(rig.pass.runs(), 1);
@@ -473,10 +432,10 @@ fn the_fade_reruns_the_enhancer_once_per_change() {
     assert_eq!(expected, 4);
 }
 
-/// A classic draw between two smooth draws neither runs the enhancer nor
+/// A classic draw between two smooth draws neither runs the decoder nor
 /// disturbs the key: the second smooth draw at the same time is a no-op.
 #[test]
-fn classic_draws_leave_the_enhancer_alone() {
+fn classic_draws_leave_the_decoder_alone() {
     let Some(mut rig) = Rig::index() else { return };
     rig.render(10.0, Style::Smooth, 320, 180);
     let runs = rig.pass.runs();
@@ -488,35 +447,9 @@ fn classic_draws_leave_the_enhancer_alone() {
     assert_eq!(before, after);
 }
 
-/// The troll's own picture as 4x replacement art (`troll::painted_rgba`).
-fn nearest_art(picture: &Picture) -> Vec<u8> {
-    srr_picture::art::nearest_png(320, 400, &techno::troll::painted_rgba(picture), 4)
-}
-
 /// A square frame where a troll column is 10 output pixels and an
 /// unsqueezed row 6 (unit 40 at the left edge).
 const SQUARE: (u32, u32) = (2400, 2400);
-
-/// `rgba` (w × h) averaged over kx × ky blocks.
-fn reduce(rgba: &[u8], w: u32, h: u32, kx: u32, ky: u32) -> Vec<u8> {
-    let (rw, rh) = (w / kx, h / ky);
-    let mut out = Vec::with_capacity((rw * rh * 4) as usize);
-    for y in 0..rh {
-        for x in 0..rw {
-            let mut sum = [0u32; 4];
-            for dy in 0..ky {
-                for dx in 0..kx {
-                    let at = (((y * ky + dy) * w + x * kx + dx) * 4) as usize;
-                    for (c, v) in sum.iter_mut().enumerate() {
-                        *v += u32::from(rgba[at + c]);
-                    }
-                }
-            }
-            out.extend(sum.map(|v| (v as f32 / (kx * ky) as f32).round() as u8));
-        }
-    }
-    out
-}
 
 /// The times the art tests read: the rest frame, the squeeze's start under
 /// the fade (0.5), the flash (1, 1.5), the box filter taking over (m from 0
@@ -530,9 +463,9 @@ const SQUEEZE: [f64; 11] = [0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 8.0, 12.0, 20.0, 
 /// blocks (a picture pixel at rest). Over the painted columns at most 3 % of
 /// the blocks differ by more than 3 levels and none by more than 24, at
 /// every time (measured: 2.6 %, worst 18 at rest, where the art is filtered
-/// and the index path sharp; worst 21 at 1; from 3 on worst 4 or less): the art's sums are its own texels, so the box filter's band
-/// is the art squeezed, and its fade is the palette's. (Before, the sums
-/// were the original pixels' and the art was faded in linear light.)
+/// and the index path sharp; worst 21 at 1; from 3 on worst 4 or less): the
+/// art's sums are its own texels, so the box filter's band is the art
+/// squeezed, and its fade is the palette's.
 #[test]
 fn the_art_path_is_the_index_path() {
     let Some(mut rig) = Rig::index() else { return };
@@ -541,7 +474,7 @@ fn the_art_path_is_the_index_path() {
         .iter()
         .map(|&t| rig.render(t, Style::Smooth, w, h))
         .collect();
-    let art = nearest_art(&rig.picture);
+    let art = techno::troll::nearest_art(&rig.picture, 4);
     rig.use_art(Some(&art));
     for (&t, index) in SQUEEZE.iter().zip(&index) {
         let rgba = rig.render(t, Style::Smooth, w, h);
@@ -560,10 +493,6 @@ fn the_art_path_is_the_index_path() {
             }
         }
         let share = off as f64 / n as f64;
-        eprintln!(
-            "t {t}: {:.3} % of {n} blocks off by more than 3, worst {worst}",
-            100.0 * share
-        );
         assert!(
             share <= 0.03 && worst <= 24,
             "t {t}: {share} off, worst {worst}"
@@ -572,8 +501,8 @@ fn the_art_path_is_the_index_path() {
 }
 
 /// The fade on replacement art is the palette's, `(f·63 + v·(64 − f))/64`
-/// on the art's own 6-bit display value (it was a mix toward white in
-/// linear light). At t 0.5 (f 1.5, the box filter not yet in) and at rest,
+/// on the art's own 6-bit display value, not a mix toward white in linear
+/// light. At t 0.5 (f 1.5, the box filter not yet in) and at rest,
 /// every output pixel whose source position is in the middle quarter of a
 /// painted pixel on both axes is that pixel's faded palette colour within
 /// one 8-bit level, as the index path's is.
@@ -586,12 +515,9 @@ fn the_art_takes_the_palettes_fade_exactly() {
         .iter()
         .map(|&t| rig.render(t, Style::Smooth, w, h))
         .collect();
-    let art = nearest_art(&rig.picture);
+    let art = techno::troll::nearest_art(&rig.picture, 4);
     rig.use_art(Some(&art));
-    let frame = Framing {
-        width: w,
-        height: h,
-    };
+    let frame = Framing::new(w, h);
     let k = techno::pass::troll_transform(&frame).map(f64::from);
     let r = timeline::half_rows(&frame);
     for (&t, index) in times.iter().zip(&index) {
@@ -635,11 +561,11 @@ fn the_art_takes_the_palettes_fade_exactly() {
     }
 }
 
-/// Replacement art has no palette: the enhancer never runs on it.
+/// Replacement art has no palette: the decoder never runs on it.
 #[test]
-fn art_never_runs_the_enhancer() {
+fn art_never_runs_the_decoder() {
     let Some(mut rig) = Rig::index() else { return };
-    let art = nearest_art(&rig.picture);
+    let art = techno::troll::nearest_art(&rig.picture, 4);
     rig.use_art(Some(&art));
     for t in [0.0, 1.5, 10.0, 61.0] {
         rig.render(t, Style::Smooth, 320, 180);
@@ -653,22 +579,20 @@ fn art_never_runs_the_enhancer() {
 /// picture's, as the index path draws it from the turned palette. Over the
 /// painted columns, on block rows wholly inside the band, at most 1 % of the
 /// 10 × 6 blocks differ by more than 3 levels and none by more than 12 (the
-/// art's columns are filtered, the index path's sharp). (When the sums were the original pixels', the band
-/// turned back into the original's colours as the box filter took over.)
+/// art's columns are filtered, the index path's sharp). Sums of the
+/// original pixels would turn the band back into the original's colours as
+/// the box filter takes over.
 #[test]
 fn the_squeeze_reads_the_art_not_the_pixels() {
     let Some(mut rig) = Rig::index() else { return };
     let (w, h) = SQUARE;
-    let frame = Framing {
-        width: w,
-        height: h,
-    };
+    let frame = Framing::new(w, h);
     let mut turned = rig.picture.clone();
     turned.palette = turned.palette.map(|[r, g, b]| [b, r, g]);
-    let art = nearest_art(&turned);
+    let art = techno::troll::nearest_art(&turned, 4);
     let times = [2.0, 4.0, 8.0];
     let theirs: Vec<Vec<u8>> = {
-        let mut pass = PanicendPass::with_art(&rig.gpu, &turned, &rig.replay, None);
+        let mut pass = PanicendPass::with_art(&rig.gpu, &turned, None);
         times
             .iter()
             .map(|&t| {
@@ -706,10 +630,6 @@ fn the_squeeze_reads_the_art_not_the_pixels() {
             }
         }
         let share = off as f64 / n as f64;
-        eprintln!(
-            "t {t}: {n} blocks in the band, {:.3} % off by more than 3, worst {worst}",
-            100.0 * share
-        );
         assert!(n >= 231, "t {t}: {n} blocks");
         assert!(
             share <= 0.01 && worst <= 12,

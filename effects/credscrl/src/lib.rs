@@ -7,7 +7,7 @@
 //! - [`cred`]: CRED's screens, iris timeline and classic frame;
 //! - [`endscrl`]: ENDSCRL's text, row table, scroll and classic frame;
 //! - [`glyphs`]: the smooth text's glyph coverage, built into atlases by `srr_text`;
-//! - [`backdrop`]: CRED smooth's ambient backdrop (ruling CR-M1);
+//! - [`backdrop`]: CRED smooth's ambient backdrop;
 //! - [`pass`] and `credscrl.wgsl`: the glyph and composite passes;
 //! - [`effect`]: the two whole effects, [`Cred`] and [`Endscrl`].
 

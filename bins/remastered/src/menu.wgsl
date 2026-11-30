@@ -1,6 +1,6 @@
-// The menu image, scaled (nearest) over the whole window. The image holds sRGB-encoded bytes in
-// an Rgba8Unorm texture and the destination is the swapchain's non-sRGB view, so the bytes pass
-// through unchanged.
+// The menu image, drawn (nearest) into the picture's rectangle. The texture's format matches the
+// destination's sRGB-ness (`menu::texture_format`), so the image's bytes reach the screen
+// unchanged.
 
 @group(0) @binding(0) var img: texture_2d<f32>;
 @group(0) @binding(1) var samp: sampler;

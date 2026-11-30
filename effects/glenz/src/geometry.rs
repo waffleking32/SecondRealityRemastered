@@ -11,16 +11,16 @@
 
 use srr_core::Style;
 
+use crate::model::{self, CLIP_UNTIL};
 use crate::physics::MainFrame;
 
-/// The transform's translation: `ypos + 1500` (`MAIN.C:606`).
-const Y_OFFSET: f64 = 1500.0;
-/// `zpos` (`MAIN.C:277`).
-const ZPOS: f64 = 7500.0;
-/// `ccliplist`'s floor (`MAIN.C:612`).
-const FLOOR: f64 = 1500.0;
-/// The first solid's clip ends at this frame (`frame<800`).
-const CLIP_UNTIL: usize = 800;
+const Y_OFFSET: f64 = model::Y_OFFSET as f64;
+const ZPOS: f64 = model::ZPOS as f64;
+const FLOOR: f64 = model::FLOOR as f64;
+const ADD_X: f64 = model::ADD_X as f64;
+const ADD_Y: f64 = model::ADD_Y as f64;
+const MUL_X: f64 = model::MUL_X as f64;
+const MUL_Y: f64 = model::MUL_Y as f64;
 /// The second solid's guard `frame>800` (`MAIN.C:618`).
 const SECOND_FROM: usize = 800;
 /// Smooth's `ypos` hold: over F 744–800 the replay hunts between −2799 and
@@ -172,7 +172,7 @@ pub fn project(points: &[[f64; 3]; 14], pose: &Pose) -> [[f64; 3]; 14] {
             y = y.min(FLOOR);
         }
         let z = pose.scale[1] / 512.0 * dot(row_depth, p) + pose.offset[2];
-        [160.0 + 256.0 * x / z, 130.0 + 213.0 * y / z, z]
+        [ADD_X + MUL_X * x / z, ADD_Y + MUL_Y * y / z, z]
     })
 }
 

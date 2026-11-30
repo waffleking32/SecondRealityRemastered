@@ -19,11 +19,13 @@
 
 use srr_core::{Framing, StripLayout, Style};
 use srr_gpu::{COLOR_FORMAT, DEPTH_FORMAT, Gpu, SAMPLES, Target, srgb};
-pub use visu::objects::{DELTA, ORIGINAL_GRID, WINDOW_H, WINDOW_W, view_transform};
-use visu::objects::{ObjectPass, ObjectUniforms, camera_rows};
+use visu::mesh::Vertex;
+pub use visu::objects::{ORIGINAL_GRID, view_transform};
+use visu::objects::{ObjectPass, ObjectUniforms};
+use visu::poses::CameraPose;
+use visu::reference::CLEAR;
 
-use crate::fixed;
-use crate::mesh::Vertex;
+use crate::replay::FOV;
 use crate::timeline::{Phase, U2eState, fade_dac_of};
 
 /// The uniform block: xform, proj, misc, size, the camera's three rows and
@@ -38,7 +40,7 @@ const PARAMS_BYTES: u64 = 8 * 16;
 /// (smooth, portrait) is the target on its side through that frame's own
 /// [`view_transform`].
 fn strip_uniform(xform: [f32; 4], width: u32, height: u32, style: Style) -> [f32; 4] {
-    let layout = StripLayout::of(&Framing { width, height }, style);
+    let layout = StripLayout::of(&Framing::new(width, height), style);
     if layout.turned {
         let turned = view_transform(&layout.frame);
         [turned[0], turned[2], 1.0, 0.0]
@@ -57,11 +59,9 @@ pub struct U2ePass {
     /// Indexed by `samples > 1`: for a 1-sample target and a [`SAMPLES`] one.
     world: [wgpu::RenderPipeline; 2],
     objects: ObjectPass,
-    /// The palette [`U2ePass::upload_palette`] last set; classic draws it
+    /// The palette [`U2ePass::set_palette`] last set; classic draws it
     /// through the fade's DAC, smooth's ramps read it.
     palette: [[u8; 3]; 256],
-    /// (δx, δy), [`DELTA`] unless a test measures another.
-    pub delta: [f32; 2],
 }
 
 impl U2ePass {
@@ -70,7 +70,9 @@ impl U2ePass {
         let device = &gpu.device;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("u2e"),
-            source: wgpu::ShaderSource::Wgsl(srgb::with_wgsl(include_str!("u2e.wgsl")).into()),
+            source: wgpu::ShaderSource::Wgsl(
+                visu::objects::with_wgsl(include_str!("u2e.wgsl")).into(),
+            ),
         });
         let params = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("u2e params"),
@@ -110,7 +112,7 @@ impl U2ePass {
                 layout: Some(&pipeline_layout),
                 vertex: wgpu::VertexState {
                     module: &shader,
-                    entry_point: Some("vs_full"),
+                    entry_point: Some("vs_fullscreen"),
                     compilation_options: Default::default(),
                     buffers: &[],
                 },
@@ -157,13 +159,14 @@ impl U2ePass {
             world,
             objects: ObjectPass::new(gpu),
             palette: crate::scene::palette(),
-            delta: DELTA,
         }
     }
 
     /// Replaces the palette the objects read (6-bit entries); [`U2ePass::new`]
-    /// takes the main palette. Classic shows it through the fade's DAC.
-    pub fn upload_palette(&mut self, _gpu: &Gpu, palette: &[[u8; 3]; 256]) {
+    /// takes the main palette. Classic shows it through the fade's DAC. For
+    /// tests (an index palette names each pixel's entry).
+    #[doc(hidden)]
+    pub fn set_palette(&mut self, palette: &[[u8; 3]; 256]) {
         self.palette = *palette;
     }
 
@@ -184,15 +187,8 @@ impl U2ePass {
         mesh: &[Vertex],
         xform: [f32; 4],
     ) {
-        let projection = fixed::projection();
-        let objects = ObjectUniforms::new(
-            xform,
-            &projection,
-            self.delta,
-            (target.width(), target.height()),
-            &state.camera,
-            4.0 * state.fade,
-        );
+        let projection = visu::fixed::projection(FOV);
+        let objects = ObjectUniforms::new(xform, &projection, 4.0 * state.fade);
         let [cam0, cam1, cam2] = camera_rows(&state.camera);
         let params: [[f32; 4]; 8] = [
             xform,
@@ -226,7 +222,7 @@ impl U2ePass {
             Style::Classic => {
                 self.objects
                     .set_palette(gpu, &fade_dac_of(&self.palette, state.fade as u32));
-                drop(self.colour_pass(enc, &target.view, void_colour(state.fade)));
+                drop(self.colour_pass(enc, &target.view, void_colour(&self.palette, state.fade)));
             }
             Style::Smooth => {
                 self.objects.set_palette(gpu, &self.palette);
@@ -297,11 +293,25 @@ impl U2ePass {
     }
 }
 
-/// The page clear, index 255, through classic's DAC at fade step `fade`, in
-/// linear light.
-fn void_colour(fade: f32) -> wgpu::Color {
-    let entry = crate::timeline::fade_dac(fade as u32)[usize::from(crate::reference::CLEAR)];
-    let c = |v: u8| f64::from(srgb::decode(f32::from(v) / 63.0));
+/// The camera's world-to-camera rotation rows, with its world position's
+/// component `i` in row i's w (`u2e.wgsl`'s `cam0`–`cam2`).
+fn camera_rows(camera: &CameraPose) -> [[f32; 4]; 3] {
+    let r = &camera.r;
+    std::array::from_fn(|i| {
+        [
+            r[i * 3] as f32,
+            r[i * 3 + 1] as f32,
+            r[i * 3 + 2] as f32,
+            camera.p[i] as f32,
+        ]
+    })
+}
+
+/// The page clear, index 255, through classic's DAC over `palette` at fade
+/// step `fade`, in linear light.
+fn void_colour(palette: &[[u8; 3]; 256], fade: f32) -> wgpu::Color {
+    let entry = fade_dac_of(palette, fade as u32)[usize::from(CLEAR)];
+    let c = |v: u8| f64::from(srgb::decode6(v));
     wgpu::Color {
         r: c(entry[0]),
         g: c(entry[1]),
@@ -314,18 +324,12 @@ fn void_colour(fade: f32) -> wgpu::Color {
 mod tests {
     use super::*;
 
-    #[test]
-    fn the_shader_projects_with_the_originals_multipliers() {
-        let p = fixed::projection();
-        assert_eq!((p.mul_x, p.mul_y, p.add_x, p.add_y), (446, 391, 159, 99));
-    }
-
     /// Smooth's intro stands in the frame's strip layout: the target's own
     /// transform in landscape, 4:3 and square frames and in classic; the
     /// transform of the frame on its side, flagged, in a portrait frame.
     #[test]
     fn the_intro_takes_the_strip_layout() {
-        let frame = |width, height| Framing { width, height };
+        let frame = |width, height| Framing::new(width, height);
         for (w, h, style) in [
             (3840, 2160, Style::Smooth),
             (1600, 1200, Style::Smooth),
@@ -347,15 +351,32 @@ mod tests {
 
     #[test]
     fn the_void_is_black_and_fades_from_main_0() {
+        let main = crate::scene::palette();
         assert_eq!(
-            void_colour(0.0),
+            void_colour(&main, 0.0),
             wgpu::Color {
                 a: 1.0,
                 ..wgpu::Color::BLACK
             }
         );
-        let half = void_colour(8.0);
+        let half = void_colour(&main, 8.0);
         let grey = f64::from(srgb::decode(32.0 / 63.0));
         assert!((half.r - grey).abs() < 1e-6 && half.r == half.g && half.g == half.b);
+    }
+
+    /// The void fades the palette the objects fade, not the embedded one.
+    #[test]
+    fn the_void_fades_the_palette_it_is_given() {
+        let mut other = crate::scene::palette();
+        other[0] = [20, 0, 0];
+        let red = void_colour(&other, 1.0);
+        assert!((red.r - f64::from(srgb::decode(24.0 / 63.0))).abs() < 1e-6);
+        assert_eq!(
+            (red.g, red.b),
+            (
+                f64::from(srgb::decode(4.0 / 63.0)),
+                f64::from(srgb::decode(4.0 / 63.0))
+            )
+        );
     }
 }

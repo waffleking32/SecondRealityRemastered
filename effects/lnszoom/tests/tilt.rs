@@ -1,9 +1,11 @@
-//! Smooth's tilted floor on the GPU (review round 4's `lnszoom-tilt` experiment, smooth's
-//! default since review round 5): wherever the plane is flat the effect draws the flat
+//! Smooth's tilted floor on the GPU: wherever the plane is flat the effect draws the flat
 //! rotozoomer byte for byte; tilted, the plane is the CPU reference's (`tilt::ground`), black
 //! above the horizon; classic is the original's flat rotozoom whatever the tick. The tilted
 //! golden frames are in `lnszoom_golden.rs`.
 
+mod common;
+
+use common::interior;
 use lnszoom::Lnszoom;
 use lnszoom::classic::{classic_grid, grid_for};
 use lnszoom::palette::{classic_palette, to_rgb8};
@@ -14,16 +16,13 @@ use lnszoom::rotozoom::smooth_params;
 use lnszoom::tilt::{tilt_at, tilt_uv};
 use lnszoom::timeline::ROT_START;
 use srr_core::{Effect, Framing, Style, Time};
+use srr_gpu::golden::pixel;
 use srr_gpu::{Gpu, SAMPLES, render_to_rgba_samples, require_adapter};
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 
-fn framing(width: u32, height: u32) -> Framing {
-    Framing { width, height }
-}
-
 fn render_effect(gpu: &Gpu, effect: &mut Lnszoom, ticks: f64, w: u32, h: u32) -> Vec<u8> {
-    let frame = framing(w, h);
+    let frame = Framing::new(w, h);
     effect.prepare(gpu, &frame);
     render_to_rgba_samples(gpu, w, h, SAMPLES, |_, target| {
         effect.render(gpu, target, &Time::from_ticks(ticks), &frame)
@@ -38,16 +37,11 @@ fn render_pass(
     w: u32,
     h: u32,
 ) -> Vec<u8> {
-    let frame = framing(w, h);
+    let frame = Framing::new(w, h);
     let u = smooth_uniforms_with(tick, &frame, pass.face_scale(), tilt);
     render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
         pass.draw(gpu, enc, target, &frame, Draw::Smooth(u))
     })
-}
-
-fn pixel(rgba: &[u8], w: u32, x: usize, y: usize) -> [u8; 3] {
-    let at = (y * w as usize + x) * 4;
-    [rgba[at], rgba[at + 1], rgba[at + 2]]
 }
 
 /// The default uniforms are the tilted ones; against the flat mapping they differ only in the
@@ -55,20 +49,18 @@ fn pixel(rgba: &[u8], w: u32, x: usize, y: usize) -> [u8; 3] {
 #[test]
 fn the_tilt_changes_only_the_tilted_frames_uniforms() {
     for (w, h) in [(320, 180), (180, 320), (3840, 2160), (900, 900)] {
-        let f = framing(w, h);
+        let f = Framing::new(w, h);
         let mut tick = -3.0;
         while tick < 3300.0 {
             let flat = smooth_uniforms_with(tick, &f, 1, false);
-            assert_eq!((flat.tilt, flat.fog), ([0.0; 4], 0.0), "tick {tick}");
+            assert_eq!(flat.tilt, [0.0; 4], "tick {tick}");
             let on = smooth_uniforms(tick, &f, 1);
-            assert_eq!(smooth_uniforms_with(tick, &f, 1, true), on);
             let k = tick - ROT_START as f64;
             let tilting = flat.phase == ROT && tilt_at(k, &f, 1.0).is_some();
             assert_eq!(on.tilt[0] > 0.0, tilting, "tick {tick}");
             assert_eq!(
                 lnszoom::pass::SmoothUniforms {
                     tilt: [0.0; 4],
-                    fog: 0.0,
                     ..on
                 },
                 flat,
@@ -103,7 +95,7 @@ fn flat_frames_are_the_flat_mapping_byte_for_byte() {
             assert!(got != flat, "flat at {tick} {w}x{h}");
         }
         let mut classic = Lnszoom::new(Style::Classic);
-        let frame = framing(w, h);
+        let frame = Framing::new(w, h);
         for tick in [1500i64, 1896, 2448, 2796] {
             let grid = grid_for(&frame);
             let cells = classic_grid(tick, &grid);
@@ -133,7 +125,7 @@ fn the_tilt_starts_and_ends_without_a_pop() {
     let mut pass = LnszoomPass::new(&gpu);
     for (w, h) in [(640u32, 360u32), (360, 640)] {
         for tick in [1460.05, 3011.95] {
-            let on = smooth_uniforms(tick, &framing(w, h), 1);
+            let on = smooth_uniforms(tick, &Framing::new(w, h), 1);
             assert!(
                 on.tilt[0] > 0.0 && on.tilt[0] < 1e-6,
                 "tick {tick}: {:?}",
@@ -154,12 +146,6 @@ fn the_tilt_starts_and_ends_without_a_pop() {
     }
 }
 
-/// The interior rule (sharp-pixels spec §6.3).
-fn interior(s: f64, f: f64) -> bool {
-    let fr = s - s.floor();
-    fr >= f / 2.0 + 0.02 && fr <= 1.0 - f / 2.0 - 0.02
-}
-
 /// The near floor (below the hinge row: no fog) is `rotpic`'s own pixels where the CPU
 /// reference of the tilted mapping puts them: every output pixel whose footprint lies inside one
 /// texel is that texel's palette colour. The far floor and the sky: the light the reference
@@ -173,7 +159,7 @@ fn the_tilted_floor_is_the_cpu_reference() {
     // k 700: 50°, magnified, no flash and no whitening.
     let tick = 1896.0;
     for (w, h) in [(1600u32, 900u32), (900, 1600)] {
-        let frame = framing(w, h);
+        let frame = Framing::new(w, h);
         let u = smooth_uniforms(tick, &frame, 1);
         assert_eq!((u.phase, u.flash, u.whiten), (ROT, 0.0, 0.0));
         let upp = f64::from(view_transform(&frame).units_per_px);
@@ -256,109 +242,4 @@ fn the_far_floor_fades_into_the_horizon() {
     let near = luma(450, 640);
     assert_eq!(sky, 0.0);
     assert!(far > 0.5 && far < 0.8 * near, "far {far}, near {near}");
-}
-
-/// The far field's temporal stability, measured (review round 4: shimmer at the far zoom-out).
-/// Renders 120 fps runs at 3840×2160 and 2160×3840 around k 1400–1700 and prints, per depth
-/// band, how much the mean display value (0–255) of each 4-row strip across the whole frame
-/// changes from one frame to the next, relative to its mean. On the tilted floor a row is a line
-/// of one depth through dozens of tiles, so a well-filtered floor keeps a steady strip mean
-/// however fast it moves, while shimmer and moiré make it beat. The flat mapping's frames, over the
-/// same strips, are the yardstick. Slow; run with
-/// `cargo test --release -p lnszoom --test tilt -- --ignored --nocapture`.
-/// `SRR_TILT_FOG` overrides the fog density for a trial.
-#[test]
-#[ignore]
-fn far_field_flicker() {
-    const S: usize = 4;
-    let Some(gpu) = require_adapter() else { return };
-    let mut pass = LnszoomPass::new(&gpu);
-    let fog = std::env::var("SRR_TILT_FOG")
-        .ok()
-        .and_then(|s| s.parse::<f32>().ok());
-    for (w, h) in [(3840u32, 2160u32), (2160, 3840)] {
-        let frame = framing(w, h);
-        let upp = f64::from(view_transform(&frame).units_per_px);
-        let top = 120.0 - upp * f64::from(h) / 2.0;
-        let strips = h as usize / S;
-        for k0 in [1400.0, 1500.0, 1607.0, 1700.0] {
-            let step = 70.086 / 120.0;
-            let tilt = tilt_at(k0, &frame, upp).unwrap();
-            // Bands by the depth at a strip's centre at the run's start.
-            let bands: Vec<Option<usize>> = (0..strips)
-                .map(|j| {
-                    let g = tilt.ground([160.0, top + ((j * S + S / 2) as f64) * upp]);
-                    if tilt.light(&g, upp) < 0.02 {
-                        None
-                    } else if g.z < 1.0 {
-                        Some(0usize)
-                    } else if g.z < 2.0 {
-                        Some(1)
-                    } else if g.z < 4.0 {
-                        Some(2)
-                    } else {
-                        Some(3)
-                    }
-                })
-                .collect();
-            let strip_means = |rgba: &[u8]| -> Vec<f64> {
-                let mut m = vec![0.0; strips];
-                for (y, row) in rgba.chunks(4 * w as usize).take(strips * S).enumerate() {
-                    let sum: u64 = row
-                        .chunks(4)
-                        .map(|p| u64::from(p[0]) + u64::from(p[1]) + u64::from(p[2]))
-                        .sum();
-                    m[y / S] += sum as f64 / (3.0 * f64::from(w) * S as f64);
-                }
-                m
-            };
-            let mut change = [[0.0f64; 4]; 2];
-            let mut level = [[0.0f64; 4]; 2];
-            let mut counts = [0usize; 4];
-            for (which, tilt_on) in [(0usize, false), (1, true)] {
-                let mut last: Option<Vec<f64>> = None;
-                for i in 0..32 {
-                    let tick = ROT_START as f64 + k0 + f64::from(i) * step;
-                    let mut u = smooth_uniforms_with(tick, &frame, pass.face_scale(), tilt_on);
-                    if let (Some(f), true) = (fog, tilt_on) {
-                        u.fog = f;
-                    }
-                    let rgba = render_to_rgba_samples(&gpu, w, h, SAMPLES, |enc, target| {
-                        pass.draw(&gpu, enc, target, &frame, Draw::Smooth(u))
-                    });
-                    let m = strip_means(&rgba);
-                    if let Some(a) = &last {
-                        for (j, band) in bands.iter().enumerate() {
-                            let Some(band) = *band else { continue };
-                            change[which][band] += (m[j] - a[j]).abs();
-                            level[which][band] += m[j];
-                            if which == 0 {
-                                counts[band] += 1;
-                            }
-                        }
-                    }
-                    last = Some(m);
-                }
-            }
-            let row = |which: usize| {
-                (0..4)
-                    .map(|b| {
-                        if counts[b] == 0 {
-                            return "-".to_string();
-                        }
-                        let n = counts[b] as f64;
-                        let (c, l) = (change[which][b] / n, level[which][b] / n);
-                        format!("{c:.2}/{l:.1} ({:.2}%)", 100.0 * c / l.max(1e-9))
-                    })
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            };
-            println!(
-                "{w}x{h} k {k0} ({:.1}°): strips per band [z<1, 1-2, 2-4, >=4 lit] {:?}",
-                lnszoom::tilt::tilt_deg(k0),
-                counts.map(|n| n / 31)
-            );
-            println!("  flat {}\n  tilt {}", row(0), row(1));
-        }
-    }
 }

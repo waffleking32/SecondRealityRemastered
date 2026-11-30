@@ -3,7 +3,7 @@
 //!
 //! Adapted from the port's `bins/secondreality/src/parts/glenz/poly.rs`
 //! (`ColourState::visible_face`'s base, `VEC.ASM:430-505`) and `mod.rs`
-//! (`upload_low_palette`: surface N shows `pal` after frame N − 1, A36).
+//! (`upload_low_palette`: surface N shows `pal` after frame N − 1).
 
 use srr_core::Style;
 

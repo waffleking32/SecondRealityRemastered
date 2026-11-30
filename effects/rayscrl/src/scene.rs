@@ -476,7 +476,7 @@ mod tests {
         use crate::classic;
         use crate::data::{HEIGHT, WIDTH};
         use crate::grid::Quantiser;
-        let data = crate::strip::tests::data();
+        let data = crate::testing::data();
         // Frame 500's colours: the hold palette, as the port dumps them.
         let hold = classic::palette(data, 500);
         let to8 = |v: u8| (f64::from(v) * 255.0 / 63.0).round();

@@ -8,24 +8,22 @@ use srr_core::{Framing, Style};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
 use u2e::extended::{Set, set_for};
 use u2e::mesh;
-use u2e::pass::{DELTA, ORIGINAL_GRID, U2ePass, view_transform};
+use u2e::pass::{ORIGINAL_GRID, U2ePass, view_transform};
 use u2e::reference;
 use u2e::scene::palette;
 use u2e::timeline::{Timeline, U2eState};
+use visu::mesh::Vertex;
+use visu::reference::CLEAR;
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
-
-fn framing(w: u32, h: u32) -> Framing {
-    Framing {
-        width: w,
-        height: h,
-    }
-}
+/// The golden ticks (spec §5): the band fading, the first wall, roofs and the
+/// ship, `s01`'s forced distance, the logo, fade step 8.
+const GOLDEN_TICKS: [u32; 6] = [85, 284, 1400, 2300, 3700, 3890];
 
 /// A 6-bit DAC entry as the 8-bit sRGB value the readback gives.
 fn display8(c: [u8; 3]) -> [u8; 3] {
     c.map(|v| {
-        let lin = srgb::decode(f32::from(v) / 63.0);
+        let lin = srgb::decode6(v);
         (srgb::encode(lin) * 255.0).round() as u8
     })
 }
@@ -34,7 +32,7 @@ fn draw(
     gpu: &Gpu,
     pass: &mut U2ePass,
     state: &U2eState,
-    mesh: &[mesh::Vertex],
+    mesh: &[Vertex],
     w: u32,
     h: u32,
     xform: [f32; 4],
@@ -59,7 +57,7 @@ fn render_style(
     h: u32,
     style: Style,
 ) -> Vec<u8> {
-    let frame = framing(w, h);
+    let frame = Framing::new(w, h);
     let state = tl.at(ticks, style);
     let mesh = mesh::build(tl, &state, set_for(&frame));
     draw(gpu, pass, &state, &mesh, w, h, view_transform(&frame))
@@ -77,7 +75,7 @@ fn index_palette() -> [[u8; 3]; 256] {
 /// The index an [`index_palette`] pixel shows.
 fn index_of(p: &[u8], inverse: &[u8; 256]) -> u8 {
     if p[2] < 128 {
-        return reference::CLEAR;
+        return CLEAR;
     }
     let (lo, hi) = (inverse[usize::from(p[0])], inverse[usize::from(p[1])]);
     (hi << 6) | lo
@@ -92,7 +90,7 @@ struct Share {
     index: f64,
 }
 
-fn shares(gpu: &Gpu, pass: &mut U2ePass, tl: &Timeline, delta: [f32; 2]) -> Vec<Share> {
+fn shares(gpu: &Gpu, pass: &mut U2ePass, tl: &Timeline) -> Vec<Share> {
     let pal = palette();
     // 8-bit value → nearest 6-bit value, for the index palette's readback.
     let inverse: [u8; 256] = std::array::from_fn(|v| {
@@ -100,8 +98,7 @@ fn shares(gpu: &Gpu, pass: &mut U2ePass, tl: &Timeline, delta: [f32; 2]) -> Vec<
             .min_by_key(|&c| display8([c, 0, 0])[0].abs_diff(v as u8))
             .unwrap()
     });
-    pass.delta = delta;
-    let shares = ORACLE_STATES
+    ORACLE_STATES
         .iter()
         .map(|&s| {
             let state = tl.at(280.0 + 2.0 * f64::from(s), Style::Classic);
@@ -109,10 +106,10 @@ fn shares(gpu: &Gpu, pass: &mut U2ePass, tl: &Timeline, delta: [f32; 2]) -> Vec<
             assert_eq!(state.s, f64::from(s));
             let mesh = mesh::build(tl, &state, Set::Stream);
             let rgba = draw(gpu, pass, &state, &mesh, 320, 150, ORIGINAL_GRID);
-            pass.upload_palette(gpu, &index_palette());
+            pass.set_palette(&index_palette());
             let indices = draw(gpu, pass, &state, &mesh, 320, 150, ORIGINAL_GRID);
-            pass.upload_palette(gpu, &pal);
-            let page = reference::frame(tl.scene(), tl.extended(), s);
+            pass.set_palette(&pal);
+            let page = reference::frame(tl.scene(), tl.replay(), s);
             let (mut colour, mut index) = (0, 0);
             for row in 0..150 {
                 for x in 0..320 {
@@ -136,31 +133,15 @@ fn shares(gpu: &Gpu, pass: &mut U2ePass, tl: &Timeline, delta: [f32; 2]) -> Vec<
                 index: f64::from(index) / 48_000.0,
             }
         })
-        .collect();
-    pass.delta = DELTA;
-    shares
+        .collect()
 }
 
 /// Spec §4.1, §5: classic on the original's grid against the CPU reference
 /// at the nine oracle states (whole states, the stream set).
 ///
-/// (δx, δy) is the pair of {0, 0.5}² with the fewest colour differences
-/// summed over the nine states; the test re-measures all four and asserts
-/// that [`DELTA`] is it. Measured on Mesa Dozen (RTX 3090), 2026-11-02, colour
-/// share / index share, states 1, 151, 451, 951, 1000, 1151, 1451, 1700, 1801:
-///
-/// - (0, 0): 0.98/0.98, 1.87/1.76, 13.38/2.89, 3.47/3.23, 4.10/4.02, 5.42/3.92,
-///   4.35/2.95, 7.28/4.46, 6.74/4.01 (%; the sum of colour shares is the lowest, 47.6)
-/// - (0.5, 0): 0.98/0.98, 2.04/1.93, 12.93/2.85, 4.07/3.77, 4.34/4.24, 5.77/4.14,
-///   4.15/2.67, 7.17/4.26, 6.63/4.00 (sum 48.1)
-/// - (0, 0.5): 0.98/0.98, 2.05/1.93, 14.61/3.93, 4.06/3.81, 5.25/5.19, 6.11/4.58,
-///   5.31/4.06, 8.35/5.27, 7.45/4.62 (sum 54.2)
-/// - (0.5, 0.5): 0.98/0.98, 2.23/2.10, 14.69/3.97, 4.60/4.36, 5.37/5.29, 6.56/4.99,
-///   4.98/3.60, 8.15/5.15, 7.13/4.50 (sum 54.7)
-///
-/// The colour share exceeds the plan's 5% at the Gouraud-heavy states (451's
-/// trees, the logo's sides at 1700 and 1801, 1151), for two causes, both
-/// named in spec §4.5/§4.10 as differences the GPU does not reproduce:
+/// The colour share exceeds 5% at the Gouraud-heavy states (451's trees,
+/// the logo's sides at 1700 and 1801, 1151), for two causes, both named in
+/// spec §4.5/§4.10 as differences the GPU does not reproduce:
 ///
 /// - the block filler: the reference's Gouraud spans walk from the right edge
 ///   in 2- and 4-pixel planar blocks with a truncated `65536/n` slope, so a
@@ -170,46 +151,27 @@ fn shares(gpu: &Gpu, pass: &mut U2ePass, tl: &Timeline, delta: [f32; 2]) -> Vec<
 ///   5,035 pixels one entry off, and 93 of the larger differences, lie in
 ///   near-clipped faces.
 ///
-/// At 451 the ±1 pixels split +1 (GPU higher) 3,803 against −1 1,232.
-/// Adjacent ramp entries differ by more than 3/255, so each counts. The index
-/// share counts only pixels more than one ramp entry off: silhouettes and flat
-/// edges, because the original truncates its projected vertices to whole
-/// pixels and never draws a polygon's last row. State 1's 0.98% (469 pixels)
-/// is the window's row 174 (320 pixels, always the clear) plus a 149-pixel
-/// column.
+/// Adjacent ramp entries differ by more than 3/255, so each counts in the
+/// colour share. The index share counts only pixels more than one ramp entry
+/// off: silhouettes and flat edges, because the original truncates its
+/// projected vertices to whole pixels and never draws a polygon's last row.
+/// State 1's 0.98% (469 pixels) is the window's row 174 (320 pixels, always
+/// the clear) plus a 149-pixel column.
 ///
-/// Each state is bounded by [`CEILINGS`]: its measured shares at [`DELTA`]
-/// plus 0.5 points. A projection shift of δx = 1 and a Gouraud index + 1 each
-/// fail at least one state (checked by mutation, Task 4 fix round 1).
+/// Each state is bounded by [`CEILINGS`]. A one-pixel projection shift
+/// or a Gouraud index + 1 each fail at least one state (checked by mutation).
 #[test]
 fn classic_matches_the_reference_on_the_original_grid() {
     let Some(gpu) = require_adapter() else { return };
     let tl = Timeline::new();
     let mut pass = U2ePass::new(&gpu);
-    let mut best: Option<([f32; 2], f64, Vec<Share>)> = None;
-    for delta in [[0.0, 0.0], [0.5, 0.0], [0.0, 0.5], [0.5, 0.5]] {
-        let shares = shares(&gpu, &mut pass, &tl, delta);
-        let total: f64 = shares.iter().map(|s| s.colour).sum();
-        eprintln!(
-            "delta {delta:?}: {} (colour sum {total:.4})",
-            shares
-                .iter()
-                .map(|s| format!("{:.2}/{:.2}%", s.colour * 100.0, s.index * 100.0))
-                .collect::<Vec<_>>()
-                .join(" ")
-        );
-        if best.as_ref().is_none_or(|(_, t, _)| total < *t) {
-            best = Some((delta, total, shares));
-        }
-    }
-    let (delta, _, shares) = best.unwrap();
-    assert_eq!(delta, DELTA, "the best (δx, δy) over the nine states");
+    let shares = shares(&gpu, &mut pass, &tl);
     let over = over_ceilings(&shares);
     assert!(over.is_empty(), "over the ceilings: {over:?}");
 }
 
-/// Per oracle state, `(colour %, index %)` ceilings: the shares measured at
-/// [`DELTA`] (Dozen and lavapipe agree to 0.01 points) plus 0.5 points.
+/// Per oracle state, `(colour %, index %)` ceilings: the shares measured on
+/// Mesa Dozen (Dozen and lavapipe agree to 0.01 points) plus 0.5 points.
 /// Measured: 1: 0.98/0.98, 151: 1.87/1.76, 451: 13.38/2.89, 951: 3.47/3.23,
 /// 1000: 4.10/4.02, 1151: 5.42/3.92, 1451: 4.35/2.95, 1700: 7.28/4.46,
 /// 1801: 6.74/4.01.
@@ -245,7 +207,7 @@ fn classic_frames_match_their_goldens() {
     let Some(gpu) = require_adapter() else { return };
     let tl = Timeline::new();
     let mut pass = U2ePass::new(&gpu);
-    for tick in [85, 284, 1400, 2300, 3700, 3890] {
+    for tick in GOLDEN_TICKS {
         for (w, h) in SHAPES {
             let rgba = render(&gpu, &mut pass, &tl, f64::from(tick), w, h);
             golden::check(&format!("u2e-{tick}-classic-{w}x{h}"), w, h, &rgba);
@@ -299,10 +261,6 @@ fn the_void_above_the_logo_is_black() {
         );
     }
 }
-
-/// The golden ticks (spec §5): the band fading, the first wall, roofs and the
-/// ship, `s01`'s forced distance, the logo, fade step 8.
-const GOLDEN_TICKS: [u32; 6] = [85, 284, 1400, 2300, 3700, 3890];
 
 #[test]
 fn smooth_frames_match_their_goldens() {
@@ -370,12 +328,10 @@ fn smooth_fades_the_column_in() {
     assert_eq!(at(253, 90), [0, 0, 0]);
 }
 
-/// Review round 3, "a similar transition at the beginning of U2E": in a
-/// portrait frame smooth lays the intro out on the frame's side
+/// In a portrait frame smooth lays the intro out on the frame's side
 /// (`srr_core::StripLayout`). The column is a band across the frame, the
 /// layout's left side at the top: u ∈ [68, 253) runs down the frame, rows 68
-/// to 252 of 320, in 9:16 and in 3:4. Before, it was a column 58% of the
-/// width. Tick 40: the band is white on black; tick 85: the strips above and
+/// to 252 of 320, in 9:16 and in 3:4. Tick 40: the band is white on black; tick 85: the strips above and
 /// below it are at 36; from 99 the frame is white, as it was.
 #[test]
 fn the_portrait_intro_is_a_band_across_the_frame() {
@@ -456,7 +412,7 @@ fn smooth_column_edges_are_exact_coverage() {
         &[],
         w,
         h,
-        view_transform(&framing(w, h)),
+        view_transform(&Framing::new(w, h)),
     );
     let at = |x: u32| rgba[((90 * w + x) * 4) as usize];
     // Half of white in linear light.

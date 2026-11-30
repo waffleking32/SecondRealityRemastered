@@ -30,9 +30,23 @@ impl Time {
     }
 }
 
-/// Convert an integer cue tick to seconds.
-pub fn cue_seconds(tick: i64) -> f64 {
-    tick as f64 / TICK_HZ
+/// The time of tick `tick`, in seconds: the smallest `f64` whose [`Time::whole_tick`] is `tick`.
+/// A plain `tick / TICK_HZ` can land an ulp either side: below for tick 43 (classic would then
+/// show tick 42), above for tick 33.
+pub fn tick_seconds(tick: i64) -> f64 {
+    let mut s = tick as f64 / TICK_HZ;
+    while (Time { seconds: s }).whole_tick() < tick {
+        s = s.next_up();
+    }
+    while (Time {
+        seconds: s.next_down(),
+    })
+    .whole_tick()
+        >= tick
+    {
+        s = s.next_down();
+    }
+    s
 }
 
 #[cfg(test)]
@@ -40,9 +54,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_cue_tick_converts_to_seconds_at_70_086_hz() {
-        assert!((cue_seconds(2641) - 2641.0 / 70.086).abs() < 1e-12);
+    fn a_tick_splits_into_its_whole_tick_and_fraction() {
         assert_eq!(Time::from_ticks(975.5).whole_tick(), 975);
         assert!((Time::from_ticks(975.5).tick_fraction() - 0.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_tick_lands_on_itself_at_its_earliest_time() {
+        for tick in 0..80_000 {
+            let s = tick_seconds(tick);
+            assert_eq!(Time { seconds: s }.whole_tick(), tick, "{tick}");
+            let before = Time {
+                seconds: s.next_down(),
+            };
+            assert!(before.whole_tick() < tick, "{tick}");
+            assert!((s - tick as f64 / TICK_HZ).abs() < 1e-12, "{tick}");
+        }
+        assert_eq!(tick_seconds(43), (43.0f64 / TICK_HZ).next_up());
+        assert_eq!(tick_seconds(33), (33.0f64 / TICK_HZ).next_down());
     }
 }

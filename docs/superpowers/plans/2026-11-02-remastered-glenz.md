@@ -1,6 +1,5 @@
 # Remastered GLENZ Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add GLENZ to the player: the wipe, the bouncing checkered plate and the two glass solids,
 live and exported, at any shape and refresh rate, in `smooth` and `classic` styles, on the
@@ -22,7 +21,7 @@ The effect stays a pure function of `Time` and `Framing`: the replay runs once, 
 **Spec:** `docs/superpowers/specs/2026-11-02-remastered-glenz-design.md` (drafted in
 `.superpowers/drafts/`). §3 holds every tick, §4 every formula. Read it with this plan.
 
-**Reference implementation:** the faithful port at `/home/ew/workplace/reality/SecondRealityRust`,
+**Reference implementation:** the faithful port (https://github.com/waffleking32/SecondRealityRust),
 under `bins/secondreality/src/parts/glenz/` (`mod.rs`, `math.rs`, `poly.rs`, `intro.rs`) and
 `parts/sin1024.rs`. The port is MIT-licensed and by the same author, so CPU-side code and unit
 tests may be adapted from it. Note in each file which port file it comes from.
@@ -32,8 +31,8 @@ wins. Fix the test, and say so in the commit message.
 
 ## Global Constraints
 
-- **Repo:** `/home/ew/workplace/reality/SecondRealityRemastered`, on branch `main`, remote
-  `origin` (private). Push, merge and tag only with the user's explicit go-ahead.
+- **Repo:** this repository, on branch `main`, remote
+  `origin`. Push, merge and tag only with the maintainer's explicit go-ahead.
 - **Git dependencies:** `{ git = "https://github.com/waffleking32/SecondRealityRust", tag = "v2026-10-31.0" }`
   for `sr-audio`, `sr-assets` and `sr-engine`. Use HTTPS, so CI needs no SSH key.
 - **Versions:** pin every direct dependency with `=x.y.z` in `[workspace.dependencies]`, and
@@ -390,6 +389,6 @@ What the shader does (spec §4.6):
   - `SRR_EXPORT_LIMIT=5 cargo run --release -p remastered -- --part glenz --export out/glenz.mp4 --size 3840x2160 --fps 120`
     and a 2160x3840 one, then extract and read one frame of each with ffmpeg.
   - The music gate (the wipe at 10.1 s), the first landing (18.7 s) and the end (47.27 s)
-    should be heard on their cues. Smoothness at 120 Hz is checked by the user on a native
+    should be heard on their cues. Smoothness at 120 Hz is checked by the reviewer on a native
     desktop; note that in the report.
 - [ ] **Step 5: Commit:** "glenz: the Glenz effect and its registry entry".

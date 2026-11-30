@@ -1,6 +1,4 @@
-//! Smooth's tilted floor (review round 4's `lnszoom-tilt` experiment, proposal design A; the
-//! owner approved it on 2026-11-26 and it is smooth's rotozoomer since review round 5): the
-//! rotozoomer's plane tilted into a floor that recedes to a horizon, fogged to black with depth.
+//! Smooth's rotozoomer: the plane tilted into a floor that recedes to a horizon, fogged to black with depth.
 //! Classic keeps the original's flat rotozoom.
 //!
 //! - The plane turns about the screen row through the frame's centre (the hinge), so that row
@@ -70,7 +68,7 @@ pub fn horizon_fraction(frame: &Framing) -> f64 {
     HORIZON_WIDE + (HORIZON_TALL - HORIZON_WIDE) * smoothstep(0.75, 1.5, tall)
 }
 
-/// The tilted plane for one frame: what the shader's `u.s.tilt` and `u.s.c.w` carry.
+/// The tilted plane for one frame: what the shader's `u.s.tilt` carries.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tilt {
     /// tan and 1/cos of the angle.
@@ -80,8 +78,6 @@ pub struct Tilt {
     pub hinge: f64,
     /// The viewer's distance from the hinge row, in units.
     pub depth: f64,
-    /// The fog's density.
-    pub fog: f64,
 }
 
 /// The tilt at rotozoomer frame `k` for `frame`, whose height is `units_per_px · height`
@@ -99,7 +95,6 @@ pub fn tilt_at(k: f64, frame: &Framing, units_per_px: f64) -> Option<Tilt> {
         sec: 1.0 / phi.cos(),
         hinge: CENTRE[1],
         depth,
-        fog: FOG,
     })
 }
 
@@ -137,7 +132,7 @@ impl Tilt {
     /// a ramp one output pixel (`units_per_px`) tall.
     pub fn light(&self, g: &Ground, units_per_px: f64) -> f64 {
         let cover = (g.w / (self.tan * units_per_px) + 0.5).clamp(0.0, 1.0);
-        cover * (-self.fog * (g.z - 1.0).max(0.0)).exp()
+        cover * (-FOG * (g.z - 1.0).max(0.0)).exp()
     }
 }
 
@@ -151,10 +146,6 @@ pub fn tilt_uv(params: [f64; 4], tilt: &Tilt, r: [f64; 2]) -> [f64; 2] {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn frame(width: u32, height: u32) -> Framing {
-        Framing { width, height }
-    }
 
     #[test]
     fn the_tilt_is_flat_outside_its_span_and_peaks_where_designed() {
@@ -195,7 +186,7 @@ mod tests {
 
     #[test]
     fn flat_frames_have_no_tilt() {
-        let f = frame(320, 180);
+        let f = Framing::new(320, 180);
         assert_eq!(tilt_at(100.0, &f, 4.0 / 3.0), None);
         assert_eq!(tilt_at(1900.0, &f, 4.0 / 3.0), None);
         assert!(tilt_at(700.0, &f, 4.0 / 3.0).is_some());
@@ -209,7 +200,7 @@ mod tests {
             ((1600, 1200), 0.05),
             ((2160, 3840), 0.28),
         ] {
-            let f = frame(w, h);
+            let f = Framing::new(w, h);
             let upp = if w * 240 >= h * 320 {
                 240.0 / f64::from(h)
             } else {
@@ -220,13 +211,13 @@ mod tests {
             let at = (t.horizon() - top) / (upp * f64::from(h));
             assert!((at - want).abs() < 1e-9, "{w}x{h}: {at}");
         }
-        let square = horizon_fraction(&frame(900, 900));
+        let square = horizon_fraction(&Framing::new(900, 900));
         assert!(square > 0.05 && square < 0.28, "{square}");
     }
 
     #[test]
     fn the_mapping_keeps_the_hinge_and_never_fails() {
-        let t = tilt_at(1400.0, &frame(2160, 3840), 320.0 / 2160.0).unwrap();
+        let t = tilt_at(1400.0, &Framing::new(2160, 3840), 320.0 / 2160.0).unwrap();
         // The hinge row is the flat mapping's.
         for x in [-50.0, 0.0, 160.0, 333.3] {
             let g = t.ground([x, 120.0]);
@@ -256,7 +247,7 @@ mod tests {
     #[test]
     fn the_light_fades_to_black_at_the_horizon() {
         let upp = 240.0 / 2160.0;
-        let t = tilt_at(1400.0, &frame(3840, 2160), upp).unwrap();
+        let t = tilt_at(1400.0, &Framing::new(3840, 2160), upp).unwrap();
         let light = |y: f64| t.light(&t.ground([160.0, y]), upp);
         assert_eq!(light(120.0), 1.0);
         assert_eq!(light(200.0), 1.0);

@@ -1,6 +1,6 @@
 # Second Reality Remastered: U2E
 
-Date: 2026-11-02. Status: approved by controller under the user's autonomy grant. Builds on the foundation spec
+Date: 2026-11-02. Status: implemented. Builds on the foundation spec
 `docs/superpowers/specs/2026-11-01-remastered-plzpart-design.md` (§1 intent and decisions, §2 the
 `Effect` interface as amended, §3 time, music and output, §5 testing, §6 rules). Nothing here
 changes the foundation. U2E is the first effect built on Psi's VISU vector engine and its 3D
@@ -377,7 +377,7 @@ It is not used for display.
   - A flat face samples `pal[index]` exactly.
   - A Gouraud face interpolates its 8.8 colour in screen space (`@interpolate(linear)`), as the
     original's spans do, then truncates to the index.
-  - The 6-bit entry is divided by 63 and decoded from sRGB (srr-gpu's `srgb::with_wgsl`).
+  - The 6-bit entry is divided by 63 and decoded from sRGB (`srr_gpu::with_wgsl`).
 - **Background.** The page clear is index 255, which the main palette makes black. The void, the
   sky and the streets are black, in every shape.
 - **Known differences from the reference:**

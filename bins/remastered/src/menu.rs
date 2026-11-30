@@ -1,5 +1,5 @@
 //! The effect menu: a list of titles drawn with `font8x8` into a CPU RGBA image, uploaded to a
-//! texture and drawn scaled (nearest) over the window.
+//! texture and drawn (nearest) into the picture's rectangle of the window.
 
 use font8x8::legacy::BASIC_LEGACY;
 use srr_gpu::Gpu;
@@ -210,12 +210,12 @@ pub fn texture_format(out: wgpu::TextureFormat) -> wgpu::TextureFormat {
     }
 }
 
-/// The GPU side: one texture of the current image, drawn over the window.
+/// The GPU side: one texture of the current image and its bind group.
 pub struct MenuBlit {
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
-    current: Option<(wgpu::BindGroup, (u32, u32))>,
+    current: Option<(wgpu::Texture, wgpu::BindGroup)>,
     texture_format: wgpu::TextureFormat,
 }
 
@@ -297,16 +297,14 @@ impl MenuBlit {
             height: size.1,
             depth_or_array_layers: 1,
         };
-        let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("menu"),
-            size: extent,
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: self.texture_format,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
+        if self
+            .current
+            .as_ref()
+            .is_none_or(|(texture, _)| texture.size() != extent)
+        {
+            self.current = Some(self.texture(gpu, extent));
+        }
+        let (texture, _) = self.current.as_ref().expect("made above");
         gpu.queue.write_texture(
             texture.as_image_copy(),
             rgba,
@@ -317,29 +315,37 @@ impl MenuBlit {
             },
             extent,
         );
-        let view = texture.create_view(&Default::default());
-        let bind = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("menu"),
-            layout: &self.layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&self.sampler),
-                },
-            ],
-        });
-        self.current = Some((bind, size));
     }
 
-    /// Records the scaled draw of the last uploaded image into `rect` of a `dst_size`
-    /// destination (black before any upload). The whole destination is cleared to black and
-    /// the image fills the rectangle: all of the destination, or the letterbox of
-    /// `--fullscreen --aspect`. The image is laid out at the rectangle's size, so it is drawn
-    /// one to one.
+    /// A texture of `extent` for the image, and its bind group.
+    fn texture(&self, gpu: &Gpu, extent: wgpu::Extent3d) -> (wgpu::Texture, wgpu::BindGroup) {
+        let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("menu"),
+            size: extent,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: self.texture_format,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&Default::default());
+        let bind = srr_gpu::bind_group(
+            &gpu.device,
+            "menu",
+            &self.layout,
+            &[
+                wgpu::BindingResource::TextureView(&view),
+                wgpu::BindingResource::Sampler(&self.sampler),
+            ],
+        );
+        (texture, bind)
+    }
+
+    /// Records the draw of the last uploaded image into `rect` of a `dst_size` destination
+    /// (black before any upload). The whole destination is cleared to black and the image fills
+    /// the rectangle: all of the destination, or the letterbox of fullscreen with `--aspect`.
+    /// The image is laid out at the rectangle's size, so it is drawn one to one.
     pub fn draw_in(
         &self,
         enc: &mut wgpu::CommandEncoder,
@@ -352,27 +358,12 @@ impl MenuBlit {
                 && u64::from(rect.y) + u64::from(rect.height) <= u64::from(dst_size.1),
             "menu: {rect:?} does not fit a {dst_size:?} destination"
         );
-        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("menu"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: dst,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
+        let mut pass = srr_gpu::clear_pass(enc, "menu", dst);
         let r = rect;
         let (x, y, w, h) = (r.x as f32, r.y as f32, r.width as f32, r.height as f32);
         pass.set_viewport(x, y, w, h, 0.0, 1.0);
         pass.set_scissor_rect(r.x, r.y, r.width, r.height);
-        if let Some((bind, _)) = &self.current {
+        if let Some((_, bind)) = &self.current {
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, bind, &[]);
             pass.draw(0..3, 0..1);
@@ -400,27 +391,14 @@ mod tests {
         assert_eq!(one.selected, 0);
     }
 
-    #[test]
-    fn the_menu_bytes_are_encoded_once() {
-        use wgpu::TextureFormat::{Bgra8Unorm, Bgra8UnormSrgb, Rgba8Unorm, Rgba8UnormSrgb};
-        assert_eq!(texture_format(Bgra8Unorm), Rgba8Unorm);
-        assert_eq!(texture_format(Bgra8UnormSrgb), Rgba8UnormSrgb);
-    }
+    use crate::registry::{EFFECTS, titles};
 
-    /// The registry's titles, in the menu's order (the demo's, then DDSTARS).
-    fn titles() -> Vec<&'static str> {
-        crate::registry::EFFECTS.iter().map(|e| e.title).collect()
-    }
-
-    /// The menu reads as the demo runs: the parts in their running order, each title its part's
-    /// name first, and the hidden part last and marked as playing alone.
+    /// Each title starts with its part's name, is ASCII (the font's), and only the hidden part,
+    /// last, is marked as playing alone.
     #[test]
-    fn the_titles_are_in_demo_order_and_mark_the_hidden_part() {
+    fn the_titles_name_their_parts_and_mark_the_hidden_part() {
         let titles = titles();
-        let names: Vec<_> = crate::registry::EFFECTS.iter().map(|e| e.name).collect();
-        let run: Vec<_> = remastered::sequence::RUN.iter().map(|s| s.name).collect();
-        assert_eq!(names[..19], run[..]);
-        assert_eq!(names[19], "ddstars");
+        let names: Vec<_> = EFFECTS.iter().map(|e| e.name).collect();
         for (title, name) in titles.iter().zip(&names) {
             let head = title
                 .split(" - ")

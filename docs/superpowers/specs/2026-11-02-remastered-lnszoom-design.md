@@ -1,6 +1,6 @@
 # Second Reality Remastered: LNS&ZOOM
 
-Date: 2026-11-02. Status: implemented (branch `remaster-lnszoom`, 2026-11-02; approved by controller under the user's autonomy grant). Builds on the foundation spec
+Date: 2026-11-02. Status: implemented (branch `remaster-lnszoom`, 2026-11-02). Builds on the foundation spec
 `docs/superpowers/specs/2026-11-01-remastered-plzpart-design.md` (§1 intent and decisions, §2 the
 `Effect` interface, §3 time, music and output, §5 testing, §6 rules). Nothing here changes the
 foundation. Outside the new effect, the changes are a new constant, `srr_music::LNSZOOM_START`,
@@ -366,7 +366,7 @@ The spin d2 accelerates to 0.02 rad a frame.
 - Not kept: the `rotpic90` branch (it equals `rotpic` turned, one texel off), the carry seam, and
   the 2×2 sample blocks.
 
-**Smooth's tilted floor** (review round 4's experiment `lnszoom-tilt`; the owner approved the
+**Smooth's tilted floor** (review round 4's experiment `lnszoom-tilt`; the reviewer approved the
 look on 2026-11-26 and since review round 5, ruling R5-L1, it is smooth's rotozoomer, with no
 switch: the name `lnszoom-tilt` is gone). Classic is the flat walk above, unchanged.
 `effects/lnszoom/src/tilt.rs`, `lnszoom.wgsl` `rotozoom_tilt`:
@@ -569,7 +569,7 @@ draws). It branches on a phase uniform.
 | 3100 | `5815021a06552328f672296742cb9ce8f1c5632b2b489f3de0b30854e1c51264` | |
 | 3193 | `539421148beadd36a7c614cecb009dee0e8416759756825c6719b5eaecdf8e5e` | `20f3d62f…8f9df8` (all white, equal to 1196) |
 
-## 6. Rulings (accepted under the autonomy grant)
+## 6. Rulings
 
 - **LZ1.** No `Start::skip`: the original's block-3 trace resets `zframe` at boot 2,452, at
   45:59, the `--part` run's tick 0, and the `--part` run follows the trace within ±2 ticks. The
@@ -597,11 +597,11 @@ draws). It branches on a phase uniform.
 - **LZ6.** Classic holds each whole tick, 70 Hz steps with no interpolation, because the original's
   motion is whole pixels and whole texels a tick. Cost if wrong: classic judders on a 120 Hz
   display, as the original does.
-- **LZ7** (controller). No bars in the face phases either. The picture's own border is black
+- **LZ7**. No bars in the face phases either. The picture's own border is black
   (index 0), so the extended area must come from the picture, not from a black clamp. Cost if
   wrong: none beyond LZ8's look. **Withdrawn for smooth in review round 3** (2026-11-19): the
   user asked for the black border to be left on every static picture.
-- **LZ8** (controller). Smooth clamps the picture to its painted bounds (x 47–282, y 6–189)
+- **LZ8**. Smooth clamps the picture to its painted bounds (x 47–282, y 6–189)
   everywhere in the face phases and draws the whole ball over it. Classic's extension is LZ9
   (it was the picture's own black edge, which left black bands in 9:16 and 16:9).
   Cost if wrong: smooth streaks the edge pixels across the extended area: the stones on column
@@ -609,7 +609,7 @@ draws). It branches on a phase uniform.
   (x 266–276) upward, row 189's chin and stones downward. The 4:3 margins change in smooth as well.
   **Withdrawn in review round 3** (2026-11-19): the cost was paid. Smooth shows the picture
   whole, with its black border, on black (§4.7); the ball is still drawn whole.
-- **LZ9** (controller, the binding no-bars rule). Classic also extends the painted edge outside
+- **LZ9** (the binding no-bars rule). Classic also extends the painted edge outside
   the original 320×200 frame: a cell outside 0–319 × 0–199 shows the cell clamped to x 47–282,
   y 6–189, from the wipe's frame in the wipe and from the picture (`back`, without the lens) in
   the lens phase. Inside the frame classic stays exactly the original, so the port's hashes and

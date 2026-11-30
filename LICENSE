@@ -24,12 +24,13 @@ SOFTWARE.
 
 Third-party notice
 
-This project is a source port of Second Reality (Future Crew, 1993). The original
-source code and media assets, obtained from https://github.com/mtuomi/SecondReality,
-were released into the public domain under the Unlicense. They are redistributed here
-under those terms, which impose no conditions.
+This project is a remaster of Second Reality (Future Crew, 1993). The original data and
+music in `assets/` (except `assets/art/`) come from https://github.com/mtuomi/SecondReality,
+released into the public domain under the Unlicense; they are redistributed here under those
+terms, which impose no conditions (see `assets/PROVENANCE.md`). The images in `assets/art/`
+are derived from those pictures (see `assets/art/README.md`) and are distributed under the
+MIT licence above.
 
-The files under `assets/` are from Future Crew's Second Reality (1993), public domain
-under the Unlicense; see `assets/PROVENANCE.md`.
+This project is not affiliated with or endorsed by Future Crew.
 
-The MIT licence above applies to the new Rust source code in this repository.
+The MIT licence above applies to the code in this repository (Rust, WGSL and scripts).

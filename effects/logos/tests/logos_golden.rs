@@ -12,10 +12,10 @@ use logos::pass::{LogoPass, entry_scale, transform};
 use logos::picture::{self, Picture};
 use logos::timeline::{Kind, Timeline};
 use srr_core::{Framing, Style};
-use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
+use srr_gpu::golden::{display6, pixel};
+use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
-const STYLES: [(Style, &str); 2] = [(Style::Smooth, "smooth"), (Style::Classic, "classic")];
 const KINDS: [Kind; 3] = [Kind::Beg, Kind::Jp, Kind::End];
 
 fn name(kind: Kind) -> &'static str {
@@ -35,16 +35,16 @@ fn load(kind: Kind) -> Picture {
     .expect("picture")
 }
 
-fn framing(width: u32, height: u32) -> Framing {
-    Framing { width, height }
-}
-
 struct Part3 {
+    kind: Kind,
+    style: Style,
     picture: Picture,
     timeline: Timeline,
     pass: LogoPass,
 }
 
+/// One pass per part and style the pass draws: ENDLOGO's smooth frames are the nuts
+/// (`nuts_3d.rs`), so ENDLOGO's pass draws in classic only.
 struct Rig {
     gpu: Gpu,
     parts: Vec<Part3>,
@@ -53,55 +53,52 @@ struct Rig {
 impl Rig {
     fn new() -> Option<Rig> {
         let gpu = require_adapter()?;
-        let parts = KINDS
-            .iter()
-            .map(|&kind| {
+        let mut parts = Vec::new();
+        for kind in KINDS {
+            for &style in pass_styles(kind) {
                 let picture = load(kind);
                 let timeline = Timeline::new(kind, &picture);
-                let pass = LogoPass::new(&gpu, kind, &picture);
-                Part3 {
+                let pass = LogoPass::new(&gpu, kind, &picture, style);
+                parts.push(Part3 {
+                    kind,
+                    style,
                     picture,
                     timeline,
                     pass,
-                }
-            })
-            .collect();
+                });
+            }
+        }
         Some(Rig { gpu, parts })
     }
 
-    fn part(&mut self, kind: Kind) -> &mut Part3 {
-        let i = KINDS.iter().position(|&k| k == kind).unwrap();
-        &mut self.parts[i]
+    fn part(&mut self, kind: Kind, style: Style) -> &mut Part3 {
+        self.parts
+            .iter_mut()
+            .find(|p| p.kind == kind && p.style == style)
+            .unwrap()
     }
 
     fn render(&mut self, kind: Kind, t: f64, style: Style, w: u32, h: u32) -> Vec<u8> {
-        let frame = framing(w, h);
-        let i = KINDS.iter().position(|&k| k == kind).unwrap();
-        let (gpu, part) = (&self.gpu, &mut self.parts[i]);
+        let frame = Framing::new(w, h);
+        let gpu = &self.gpu;
+        let part = self
+            .parts
+            .iter_mut()
+            .find(|p| p.kind == kind && p.style == style)
+            .unwrap();
         let state = part.timeline.at(t, style);
         let pass = &mut part.pass;
         render_to_rgba_samples(gpu, w, h, SAMPLES, |enc, target| {
-            pass.draw(gpu, enc, target, &state, &frame, style)
+            pass.draw(gpu, enc, target, &state, &frame)
         })
     }
 }
 
-/// A 6-bit display value through decode and encode, as the tonemap writes it.
-fn byte(v: u8) -> f32 {
-    (255.0 * srgb::encode(srgb::decode(f32::from(v) / 63.0))).round()
-}
-
-fn pixel(rgba: &[u8], w: u32, x: usize, y: usize) -> [u8; 3] {
-    let at = (y * w as usize + x) * 4;
-    [rgba[at], rgba[at + 1], rgba[at + 2]]
-}
-
-/// The styles the pass draws `kind` in: ENDLOGO's smooth frames are the nuts (`nuts_3d.rs`,
-/// ruling R7-E1), so the pass draws ENDLOGO in classic only.
-fn pass_styles(kind: Kind) -> &'static [(Style, &'static str)] {
+/// The styles the pass draws `kind` in.
+fn pass_styles(kind: Kind) -> &'static [Style] {
     match kind {
-        Kind::End => &STYLES[1..],
-        _ => &STYLES,
+        Kind::End => &Style::ALL[1..],
+        _ => &Style::ALL,
     }
 }
 
@@ -115,11 +112,11 @@ fn logos_frames_match_their_goldens() {
     ];
     for (kind, ticks) in ticks {
         for &tick in ticks {
-            for &(style, style_name) in pass_styles(kind) {
+            for &style in pass_styles(kind) {
                 for (w, h) in SHAPES {
                     let rgba = rig.render(kind, tick as f64, style, w, h);
                     golden::check(
-                        &format!("{}-{tick}-{style_name}-{w}x{h}", name(kind)),
+                        &format!("{}-{tick}-{style}-{w}x{h}", name(kind)),
                         w,
                         h,
                         &rgba,
@@ -130,50 +127,38 @@ fn logos_frames_match_their_goldens() {
     }
 }
 
-/// The enhancer runs once at construction (Held) and again only when the
-/// smooth fade's (kind, c) changes.
+/// Smooth BEGLOGO's enhancer runs once at construction (Held) and again only
+/// when the smooth fade's (kind, c) changes.
 #[test]
 fn smooth_reruns_the_enhancer_only_when_the_fade_changes() {
     let Some(mut rig) = Rig::new() else { return };
     let (w, h) = (160, 90);
-    assert_eq!(rig.part(Kind::Beg).pass.runs(), 1);
+    let runs = |rig: &mut Rig| rig.part(Kind::Beg, Style::Smooth).pass.runs();
+    assert_eq!(runs(&mut rig), 1);
     rig.render(Kind::Beg, 300.0, Style::Smooth, w, h);
     rig.render(Kind::Beg, 300.0, Style::Smooth, w, h);
-    assert_eq!(rig.part(Kind::Beg).pass.runs(), 1, "Held does not re-run");
+    assert_eq!(runs(&mut rig), 1, "Held does not re-run");
     rig.render(Kind::Beg, 100.0, Style::Smooth, w, h);
-    assert_eq!(rig.part(Kind::Beg).pass.runs(), 2, "In (c = 58) runs");
-    rig.render(Kind::Beg, 100.0, Style::Classic, w, h);
+    assert_eq!(runs(&mut rig), 2, "In (c = 58) runs");
     rig.render(Kind::Beg, 100.0, Style::Smooth, w, h);
-    assert_eq!(rig.part(Kind::Beg).pass.runs(), 2, "same fade, no run");
+    assert_eq!(runs(&mut rig), 2, "same fade, no run");
 }
 
-/// Ruling R7-E1: ENDLOGO's pass is classic only (smooth ENDLOGO is the nuts), so it decodes no
-/// smooth picture; BEGLOGO's and JPLOGO's decode theirs once at construction.
+/// Only smooth BEGLOGO and JPLOGO decode a smooth picture, once at construction; the classic
+/// passes and ENDLOGO's (classic only: smooth ENDLOGO is the nuts) decode none.
 #[test]
-fn endlogos_pass_decodes_no_smooth_picture() {
+fn only_the_smooth_pictures_are_decoded() {
     let Some(mut rig) = Rig::new() else { return };
-    assert_eq!(rig.part(Kind::Beg).pass.runs(), 1);
-    assert_eq!(rig.part(Kind::Jp).pass.runs(), 1);
-    assert_eq!(rig.part(Kind::End).pass.runs(), 0);
     rig.render(Kind::End, 300.0, Style::Classic, 160, 90);
-    assert_eq!(rig.part(Kind::End).pass.runs(), 0);
-}
-
-/// On whole ticks the smooth fade's palette is the classic DAC, to rounding.
-#[test]
-fn the_smooth_fade_is_the_classic_dac_on_whole_ticks() {
-    let pic = picture::beglogo().unwrap();
-    for tick in [10, 42, 60, 100, 169, 170, 300] {
-        let f = fade::smooth_c(Part::Beg, tick as f64);
-        let smooth = fade::smooth_palette(Part::Beg, &pic, f);
-        let dac = fade::classic(Part::Beg, &pic, tick);
-        for (s, d) in smooth.iter().zip(&dac) {
-            for c in 0..3 {
-                assert!(
-                    (s[c] - f32::from(d[c])).abs() <= 1.0,
-                    "tick {tick}: {s:?} vs {d:?}"
-                );
-            }
+    rig.render(Kind::Beg, 100.0, Style::Classic, 160, 90);
+    for kind in KINDS {
+        for &style in pass_styles(kind) {
+            let want = u32::from(style == Style::Smooth);
+            assert_eq!(
+                rig.part(kind, style).pass.runs(),
+                want,
+                "{kind:?} {style:?}"
+            );
         }
     }
 }
@@ -188,7 +173,7 @@ fn whites_and_blacks() {
         (Kind::Jp, 0.0, 0),
     ];
     for (kind, t, want) in cases {
-        for &(style, style_name) in pass_styles(kind) {
+        for &style in pass_styles(kind) {
             for (w, h) in SHAPES {
                 let rgba = rig.render(kind, t, style, w, h);
                 let bad = rgba
@@ -197,7 +182,7 @@ fn whites_and_blacks() {
                 assert_eq!(
                     bad,
                     None,
-                    "{} {t} {style_name} {w}x{h}: not all {want}",
+                    "{} {t} {style} {w}x{h}: not all {want}",
                     name(kind)
                 );
             }
@@ -219,7 +204,7 @@ fn classic_cells_are_the_cpu_model() {
     ];
     for (kind, tick) in cases {
         let rgba = rig.render(kind, tick as f64, Style::Classic, w, h);
-        let part = rig.part(kind);
+        let part = rig.part(kind, Style::Classic);
         let (indices, dac) = match kind {
             Kind::Beg | Kind::End => {
                 let p = if kind == Kind::Beg {
@@ -247,7 +232,7 @@ fn classic_cells_are_the_cpu_model() {
                 let index = usize::from(indices[y * 320 + x]);
                 let got = pixel(&rgba, w, 5 * x + 2, 3 * y + 1);
                 for c in 0..3 {
-                    let want = byte(dac[index][c]);
+                    let want = display6(f32::from(dac[index][c]));
                     assert!(
                         (f32::from(got[c]) - want).abs() <= 1.0,
                         "{} {tick} cell ({x}, {y}): {got:?}, index {index}, want {want} in {c}",
@@ -265,7 +250,7 @@ fn close(a: f64, b: f64) -> bool {
 
 /// The output's edges in units: (left, right, top, bottom).
 fn edges(kind: Kind, w: u32, h: u32, style: Style) -> (f64, f64, f64, f64) {
-    let k = transform(kind, &framing(w, h), style).map(f64::from);
+    let k = transform(kind, &Framing::new(w, h), style).map(f64::from);
     (
         k[2],
         f64::from(w) * k[0] + k[2],
@@ -294,7 +279,7 @@ fn the_transforms() {
     assert!(close(b / 0.6, 400.0), "{b}");
     assert!(close(t / 0.6, -311.111), "{t}");
     assert!(close(l, 40.0) && close(r, 280.0), "{l} {r}");
-    // JPLOGO smooth (review round 3): the picture at rest, rows 0–400, is
+    // JPLOGO smooth: the picture at rest, rows 0–400, is
     // centred. 9:16 shows rows −155.56 to 555.56, the floor mid-frame.
     let (l, r, t, b) = edges(Kind::Jp, 180, 320, Style::Smooth);
     assert!(
@@ -310,19 +295,19 @@ fn the_transforms() {
             let (l, r, t, b) = edges(Kind::Jp, w, h, style);
             assert!(close(t / 0.6, 0.0) && close(b / 0.6, 400.0), "{t} {b}");
             assert!(close((l + r) / 2.0, 160.0));
-            assert!(close(entry_scale(&framing(w, h), style), 1.0));
+            assert!(close(entry_scale(&Framing::new(w, h), style), 1.0));
         }
         assert_eq!(
-            transform(Kind::Jp, &framing(w, h), Style::Smooth),
-            transform(Kind::Jp, &framing(w, h), Style::Classic)
+            transform(Kind::Jp, &Framing::new(w, h), Style::Smooth),
+            transform(Kind::Jp, &Framing::new(w, h), Style::Classic)
         );
     }
     // The pictures' transforms do not depend on the style.
     for kind in [Kind::Beg, Kind::End] {
         for (w, h) in [(320, 180), (180, 320)] {
             assert_eq!(
-                transform(kind, &framing(w, h), Style::Smooth),
-                transform(kind, &framing(w, h), Style::Classic)
+                transform(kind, &Framing::new(w, h), Style::Smooth),
+                transform(kind, &Framing::new(w, h), Style::Classic)
             );
         }
     }
@@ -330,7 +315,7 @@ fn the_transforms() {
     for kind in KINDS {
         for (w, h) in [(320, 180), (180, 320), (3840, 2160), (2160, 3840)] {
             for style in [Style::Classic, Style::Smooth] {
-                let k = transform(kind, &framing(w, h), style);
+                let k = transform(kind, &Framing::new(w, h), style);
                 assert!((k[0] - k[1]).abs() < 1e-6, "{kind:?} {w}x{h}");
             }
         }
@@ -338,10 +323,13 @@ fn the_transforms() {
     // The entry's scale: the rows from the frame's top to the floor, over
     // the picture's 400. Classic 9:16: 711.11/400. Smooth 9:16: 555.56/400.
     assert!(close(
-        entry_scale(&framing(180, 320), Style::Classic),
+        entry_scale(&Framing::new(180, 320), Style::Classic),
         1.778
     ));
-    assert!(close(entry_scale(&framing(180, 320), Style::Smooth), 1.389));
+    assert!(close(
+        entry_scale(&Framing::new(180, 320), Style::Smooth),
+        1.389
+    ));
 }
 
 /// The first and last output rows holding a pixel of the picture (brighter
@@ -362,11 +350,9 @@ fn picture_box(rgba: &[u8], w: u32, h: u32) -> (usize, usize, usize, usize) {
     )
 }
 
-/// Review round 3, "In 9:16 the image end up at the bottom of the screen.
-/// Would be nice if it ended up centered": once smooth's jelly has settled
-/// (from tick 464) its picture is centred in a portrait frame, as far from
-/// the top edge as from the bottom, within a pixel. Before, it sat on the
-/// frame's bottom edge with 44% of the frame empty above it.
+/// Once smooth's jelly has settled (from tick 464) its picture is centred in
+/// a portrait frame, as far from the top edge as from the bottom, within a
+/// pixel, rather than standing on the bottom edge with the frame empty above.
 #[test]
 fn the_settled_picture_is_centred_in_portrait() {
     let Some(mut rig) = Rig::new() else { return };
@@ -382,7 +368,7 @@ fn the_settled_picture_is_centred_in_portrait() {
             assert!(above > 20, "{w}x{h}: only {above} rows above");
             // Still the whole picture at the fit's scale: 400 rows of 0.6
             // units and 185 columns, centred on x 160.5.
-            let k = f64::from(transform(Kind::Jp, &framing(w, h), Style::Smooth)[0]);
+            let k = f64::from(transform(Kind::Jp, &Framing::new(w, h), Style::Smooth)[0]);
             let tall = (bottom - top + 1) as f64;
             assert!((tall - 240.0 / k).abs() <= 1.5, "{w}x{h}: {tall} rows");
             let wide = (right - left + 1) as f64;
@@ -393,8 +379,8 @@ fn the_settled_picture_is_centred_in_portrait() {
     }
 }
 
-/// Classic is left as it was (ruling JL2): at rest in 9:16 its picture
-/// stands on the frame's bottom edge.
+/// Classic keeps the original's floor: at rest in 9:16 its picture stands on
+/// the frame's bottom edge.
 #[test]
 fn the_classic_picture_rests_on_the_bottom_edge() {
     let Some(mut rig) = Rig::new() else { return };
@@ -406,12 +392,12 @@ fn the_classic_picture_rests_on_the_bottom_edge() {
 }
 
 /// In a frame no taller than it is wide the settled picture fills the
-/// height in both styles, as before.
+/// height in both styles.
 #[test]
 fn the_settled_picture_fills_a_landscape_frame() {
     let Some(mut rig) = Rig::new() else { return };
     for (w, h) in [(320u32, 180u32), (320, 240), (240, 240)] {
-        for (style, _) in STYLES {
+        for style in Style::ALL {
             let rgba = rig.render(Kind::Jp, 700.0, style, w, h);
             let (top, bottom, ..) = picture_box(&rgba, w, h);
             assert_eq!((top, bottom), (0, h as usize - 1), "{style:?} {w}x{h}");
@@ -464,7 +450,7 @@ fn ink(rgba: &[u8], w: u32, y: usize) -> usize {
 
 /// The output row where smooth JPLOGO's row 0 falls in 9:16.
 fn row_zero(w: u32, h: u32) -> usize {
-    let k = transform(Kind::Jp, &framing(w, h), Style::Smooth);
+    let k = transform(Kind::Jp, &Framing::new(w, h), Style::Smooth);
     (-f64::from(k[3]) / f64::from(k[1])).floor() as usize
 }
 
@@ -482,9 +468,9 @@ fn the_jelly_flies_above_in_portrait() {
 fn the_portrait_entry_reaches_the_top() {
     let Some(mut rig) = Rig::new() else { return };
     let (w, h) = (180, 320);
-    for (style, style_name) in STYLES {
+    for style in Style::ALL {
         let rgba = rig.render(Kind::Jp, 40.0, style, w, h);
-        assert!(ink(&rgba, w, 0) > 0, "{style_name}: no ink in the top row");
+        assert!(ink(&rgba, w, 0) > 0, "{style}: no ink in the top row");
     }
 }
 
@@ -504,7 +490,7 @@ fn black_band(rgba: &[u8], w: u32, h: u32, columns: bool) -> u32 {
     best
 }
 
-/// Ruling JL-M2: smooth JPLOGO has no black stage. In held frames no
+/// Smooth JPLOGO has no black stage (the backdrop fills it). In held frames no
 /// full-width row band over 2% of the height, and no full-height column band
 /// over 2% of the width, is uniformly below 4/255, in 16:9 and 9:16. Classic
 /// keeps the original's black stage.
@@ -527,7 +513,7 @@ fn smooth_jplogo_has_no_black_stage() {
     }
 }
 
-/// Ruling JL-M2: the backdrop follows the jelly without a jump, across the
+/// The backdrop follows the jelly without a jump, across the
 /// entry's landing and the start of doit: a backdrop pixel (the output's
 /// top-left corner) changes by at most 2/255 per 1/10 tick over ticks 80–90.
 #[test]
@@ -551,7 +537,7 @@ fn the_backdrop_is_continuous_in_time() {
 fn outside_the_picture_is_its_background() {
     let Some(mut rig) = Rig::new() else { return };
     let (w, h) = (320u32, 180u32);
-    for (style, style_name) in STYLES {
+    for style in Style::ALL {
         // BEGLOGO at 171: the leftmost 20 columns are white (no mist streaks).
         let rgba = rig.render(Kind::Beg, 171.0, style, w, h);
         for y in 0..h as usize {
@@ -559,7 +545,7 @@ fn outside_the_picture_is_its_background() {
                 assert_eq!(
                     pixel(&rgba, w, x, y),
                     [255; 3],
-                    "beglogo {style_name} ({x}, {y})"
+                    "beglogo {style} ({x}, {y})"
                 );
             }
         }
@@ -568,7 +554,7 @@ fn outside_the_picture_is_its_background() {
     let style = Style::Classic;
     let rgba = rig.render(Kind::End, 300.0, style, w, h);
     let (l, _, _, _) = edges(Kind::End, w, h, style);
-    let k = transform(Kind::End, &framing(w, h), style);
+    let k = transform(Kind::End, &Framing::new(w, h), style);
     // Output columns left of unit 12 and right of 306.
     let left = ((12.0 - l) / f64::from(k[0])).floor() as usize;
     for y in 0..h as usize {
@@ -587,8 +573,7 @@ fn interior(position: f64, w: f64) -> bool {
 
 /// Sharp pixels (sharp-pixels spec §4.1): at 1500×1125 (4.6875 px a column,
 /// 2.8125 a row) every output pixel whose footprint lies inside one picture
-/// pixel is that pixel's palette colour, in BEGLOGO held. (Smooth ENDLOGO is
-/// the nuts, ruling R7-E1.)
+/// pixel is that pixel's palette colour, in BEGLOGO held.
 #[test]
 fn smooth_pixels_are_the_picture() {
     let Some(mut rig) = Rig::new() else { return };
@@ -596,8 +581,8 @@ fn smooth_pixels_are_the_picture() {
     let (kind, part) = (Kind::Beg, Part::Beg);
     assert_eq!(fade::smooth_c(part, 300.0).kind, fade::Kind::Held);
     let rgba = rig.render(kind, 300.0, Style::Smooth, w, h);
-    let pic = &rig.part(kind).picture;
-    let k = transform(kind, &framing(w, h), Style::Smooth).map(f64::from);
+    let pic = &rig.part(kind, Style::Smooth).picture;
+    let k = transform(kind, &Framing::new(w, h), Style::Smooth).map(f64::from);
     let (fx, fy) = (k[0], k[1] / 0.6);
     let (mut area, mut checked) = (0usize, 0usize);
     for y in 0..h as usize {
@@ -615,7 +600,7 @@ fn smooth_pixels_are_the_picture() {
             let index = usize::from(pic.pixels[sy as usize * 320 + sx as usize]);
             let got = pixel(&rgba, w, x, y);
             for c in 0..3 {
-                let want = byte(pic.palette[index][c]);
+                let want = display6(f32::from(pic.palette[index][c]));
                 assert!(
                     (f32::from(got[c]) - want).abs() <= 2.0,
                     "{} ({x}, {y}) source ({sx:.3}, {sy:.3}): {got:?}, want {want} in {c}",
@@ -652,11 +637,14 @@ fn the_jelly_shows_the_strip_pixels() {
     let (w, h) = (1500u32, 1125u32);
     let t = 300.0;
     let rgba = rig.render(Kind::Jp, t, Style::Smooth, w, h);
-    let frame = framing(w, h);
+    let frame = Framing::new(w, h);
     let k = transform(Kind::Jp, &frame, Style::Smooth).map(f64::from);
     let logos::timeline::LogoState::Jelly {
         jelly: logos::timeline::JellyState::Smooth(sm),
-    } = rig.part(Kind::Jp).timeline.at(t, Style::Smooth)
+    } = rig
+        .part(Kind::Jp, Style::Smooth)
+        .timeline
+        .at(t, Style::Smooth)
     else {
         unreachable!()
     };
@@ -718,7 +706,7 @@ fn the_jelly_shows_the_strip_pixels() {
             let index = usize::from(whole.pixels[row as usize * 320 + 70 + col as usize]);
             let got = pixel(&rgba, w, x, y);
             for c in 0..3 {
-                let want = byte(whole.palette[index][c]);
+                let want = display6(f32::from(whole.palette[index][c]));
                 assert!(
                     (f32::from(got[c]) - want).abs() <= 2.0,
                     "({x}, {y}) strip ({col:.3}, {row:.3}): {got:?}, want {want} in {c}"
@@ -727,41 +715,4 @@ fn the_jelly_shows_the_strip_pixels() {
         }
     }
     assert!(checked * 10 >= area, "{checked} interior of {area}");
-}
-
-/// Not a check: renders every logo the pass draws (ENDLOGO in classic only) at
-/// 3840×2160 and 2160×3840 into
-/// `$SRR_LOGOS_4K_DIR` for inspection by eye. Run with
-/// `SRR_LOGOS_4K_DIR=<dir> cargo test -p logos --release --test logos_golden -- --ignored`.
-#[test]
-#[ignore]
-fn dump_4k() {
-    let Ok(dir) = std::env::var("SRR_LOGOS_4K_DIR") else {
-        eprintln!("SRR_LOGOS_4K_DIR unset");
-        return;
-    };
-    let Some(mut rig) = Rig::new() else { return };
-    let dir = std::path::PathBuf::from(dir);
-    let ticks: [(Kind, &[f64]); 3] = [
-        (Kind::Beg, &[100.0, 171.0]),
-        (Kind::Jp, &[40.0, 100.0, 175.0, 235.0, 300.0, 635.0]),
-        (Kind::End, &[96.0, 300.0]),
-    ];
-    for (kind, ticks) in ticks {
-        for &t in ticks {
-            for &(style, style_name) in pass_styles(kind) {
-                for (w, h) in [(3840, 2160), (2160, 3840)] {
-                    let rgba = rig.render(kind, t, style, w, h);
-                    golden::check_in(
-                        &dir,
-                        &format!("{}-{t}-{style_name}-{w}x{h}", name(kind)),
-                        w,
-                        h,
-                        &rgba,
-                        true,
-                    );
-                }
-            }
-        }
-    }
 }

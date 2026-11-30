@@ -4,7 +4,8 @@
 //! (`wflip`, `labels`, `add32`, `adc_ax`, `adc_ecx`, `theloop`, and the
 //! column directions of `Coman::render`).
 
-use crate::tables::{SIN1024, Waves, zwave};
+use crate::tables::{Waves, zwave};
+use srr_core::SIN1024;
 
 /// `DOLOOP.C`: `bail = 192` ray steps; at `bailhalve = 64` the step doubles.
 const BAIL: usize = 192;
@@ -122,7 +123,8 @@ pub fn march(
         if (ax as i16) < (bx as i16) {
             // `dl = (v & 0xFF) >> 1`. Over the tables' range v is −228..20,
             // so v ≥ 0 is exactly the wrap to the dark entries; it is
-            // flagged in bit 7 ([`WRAPPED`]) for the raster (ruling SF7).
+            // flagged in bit 7 ([`WRAPPED`]) for the raster, which keeps
+            // the wrap only inside the original screen.
             let v = bx.wrapping_add((140 - j / 8) as u16) as i16;
             let dl = ((v as u8) >> 1) | if v >= 0 { WRAPPED } else { 0 };
             let l = wflip((j * 2560) as u32);
@@ -180,7 +182,6 @@ pub fn march(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tables::SIN1024;
 
     #[test]
     fn wflip_swaps_the_halves() {
@@ -193,20 +194,12 @@ mod tests {
 
     #[test]
     fn dirs_are_the_columns_steps() {
+        // Headings of spec §4.1's shots; the divisions truncate toward zero.
         assert_eq!(dirs(0, 0), (0, 74));
-        // The port's `Coman::render` formula.
-        let sin = |at: i32| i32::from(SIN1024[(at & 1023) as usize]);
-        for r in [0, 12, 118, 165] {
-            for x in [-80, 79] {
-                let (rsin, rcos) = (sin(r), sin(r + 256));
-                let (rsin2, rcos2) = (sin(r + 177), sin(r + 177 + 256));
-                let want = (
-                    (x * rcos + 160 * rsin) / 256,
-                    (160 * rcos2 - x * rsin2) / 256,
-                );
-                assert_eq!(dirs(r, x), want, "r {r} x {x}");
-            }
-        }
+        assert_eq!(dirs(0, 79), (79, 4));
+        assert_eq!(dirs(12, -80), (-68, 136));
+        assert_eq!(dirs(118, 79), (164, -114));
+        assert_eq!(dirs(165, -80), (93, -10));
     }
 
     #[test]

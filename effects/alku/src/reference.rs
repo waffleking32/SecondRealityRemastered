@@ -8,11 +8,15 @@
 use crate::Data;
 use crate::text::{HEIGHT, WIDTH};
 use crate::timeline::{self, AlkuState};
-use landscape::panorama::{BAND_ROWS, WIDTH as PANORAMA_WIDTH, to_8bit};
+use landscape::panorama::{BAND_ROWS, SHIPPED_PALETTE_ENTRIES, WIDTH as PANORAMA_WIDTH, to_8bit};
 use srr_core::Style;
 
-/// The text colours T₁, T₂, T₃ per channel, 6-bit (D24's grey entries 1–3).
-pub const TEXT_LEVELS: [i32; 3] = [10, 30, 63];
+/// The text colours T₁, T₂, T₃ per channel, 6-bit: the release's grey palette
+/// entries 1–3 ([`SHIPPED_PALETTE_ENTRIES`]).
+pub const TEXT_LEVELS: [i32; 3] = {
+    let e = SHIPPED_PALETTE_ENTRIES;
+    [e[0].1[0] as i32, e[1].1[0] as i32, e[2].1[0] as i32]
+};
 /// The band's first screen line; the band is lines 50–349, two lines per row.
 pub const BAND_TOP: usize = 50;
 
@@ -199,8 +203,8 @@ mod tests {
         let data = Data::load().unwrap();
         let end = rgb(&data, timeline::END);
         // The port's boot 5953 equals this in every pixel except line 399, where its
-        // closing routine's compaction leaves 224 non-black pixels for one frame (spec
-        // AK7, measured: blacking that line in the dump gives this hash). Not modelled.
+        // closing routine's compaction leaves 224 non-black pixels for one frame
+        // (measured: blacking that line in the dump gives this hash). Not modelled.
         assert_eq!(
             sha(&end),
             "1e32279422c09e7a185bc13fb6295286a4f4e9df8c2eccd55d8cf0fefc22c4b4"

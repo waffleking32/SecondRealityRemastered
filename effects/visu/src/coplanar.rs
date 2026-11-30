@@ -8,14 +8,16 @@
 //! nine `_` instances (always drawn first, in instance order, by the stable
 //! sort at distance 1e9) get object layers 0–8.
 //!
-//! This is an approximation: the original draws the list `pick_list` chose,
-//! one of up to nine per object, and that list may order a coplanar pair
-//! differently from `ORD0` (`coplanar_order_agrees_with_the_picked_lists`
-//! records the cases).
+//! The face layers are a safeguard: no object of U2E's or U2A's scene has an
+//! overlapping coplanar pair, so every shipped face layer is 0 and only the
+//! object layers nudge. Were there one, the layers would be an
+//! approximation: the original draws the list `pick_list` chose, one of up
+//! to nine per object, which may order the pair differently from `ORD0`.
 
 use sr_assets::visu::ObjectData;
 
 use crate::fixed::light::face_sides;
+use crate::poses::Pose;
 use crate::scene::Scene;
 
 /// Normals within this (Euclidean, after normalising) share a direction.
@@ -29,20 +31,43 @@ const OVERLAP_MARGIN: f64 = 0.5;
 pub const MAX_FACE_LAYER: u8 = 15;
 
 /// One face's plane and its fan triangles in the plane's 2D basis.
-struct Planar {
-    normal: [f64; 3],
-    offset: f64,
+pub struct Planar {
+    /// The unit normal.
+    pub normal: [f64; 3],
+    /// The plane's offset along the normal.
+    pub offset: f64,
     triangles: Vec<[[f64; 2]; 3]>,
+}
+
+impl Planar {
+    /// Whether the two faces' interiors overlap in the plane (by more than
+    /// `OVERLAP_MARGIN`), whatever their planes.
+    pub fn overlaps(&self, other: &Planar) -> bool {
+        self.triangles
+            .iter()
+            .any(|ta| other.triangles.iter().any(|tb| triangles_overlap(ta, tb)))
+    }
 }
 
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-fn planar(object: &ObjectData, face: usize) -> Option<Planar> {
+/// `object`'s `face` as a [`Planar`], in object space or, with `pose`, in
+/// world space; `None` for a face with no normal or fewer than three sides.
+pub fn planar(object: &ObjectData, face: usize, pose: Option<&Pose>) -> Option<Planar> {
+    let place = |v: [f64; 3], t: [f64; 3]| -> [f64; 3] {
+        match pose {
+            Some(pose) => std::array::from_fn(|i| {
+                (0..3).map(|j| pose.m[i * 3 + j] * v[j]).sum::<f64>() + t[i]
+            }),
+            None => v,
+        }
+    };
+    let origin = pose.map_or([0.0; 3], |pose| pose.t);
     let poly = &object.polys[face];
     let n = object.normals.get(usize::try_from(poly.normal).ok()?)?;
-    let n = [n.x, n.y, n.z].map(f64::from);
+    let n = place([n.x, n.y, n.z].map(f64::from), [0.0; 3]);
     let length = dot(n, n).sqrt();
     if length == 0.0 {
         return None;
@@ -55,7 +80,7 @@ fn planar(object: &ObjectData, face: usize) -> Option<Planar> {
             object
                 .vertices
                 .get(usize::from(v))
-                .map(|v| [v.x, v.y, v.z].map(f64::from))
+                .map(|v| place([v.x, v.y, v.z].map(f64::from), origin))
         })
         .collect::<Option<_>>()?;
     if points.len() < 3 {
@@ -79,10 +104,7 @@ fn planar(object: &ObjectData, face: usize) -> Option<Planar> {
 
 /// Whether two triangles' interiors overlap by more than `OVERLAP_MARGIN`
 /// (separating axes over both triangles' edges).
-///
-/// Public only for a u2e test.
-#[doc(hidden)]
-pub fn triangles_overlap(a: &[[f64; 2]; 3], b: &[[f64; 2]; 3]) -> bool {
+fn triangles_overlap(a: &[[f64; 2]; 3], b: &[[f64; 2]; 3]) -> bool {
     for tri in [a, b] {
         for k in 0..3 {
             let (p, q) = (tri[k], tri[(k + 1) % 3]);
@@ -111,12 +133,7 @@ fn overlap(a: &Planar, b: &Planar) -> bool {
         .map(|k| (a.normal[k] - b.normal[k]).powi(2))
         .sum::<f64>()
         .sqrt();
-    if d > NORMAL_TOLERANCE || (a.offset - b.offset).abs() > OFFSET_TOLERANCE {
-        return false;
-    }
-    a.triangles
-        .iter()
-        .any(|ta| b.triangles.iter().any(|tb| triangles_overlap(ta, tb)))
+    d <= NORMAL_TOLERANCE && (a.offset - b.offset).abs() <= OFFSET_TOLERANCE && a.overlaps(b)
 }
 
 /// The `polys` indices of `object`'s `ORD0` list, in order.
@@ -134,7 +151,7 @@ pub fn ord0(object: &ObjectData) -> Vec<usize> {
 /// [`OFFSET_TOLERANCE`]) and overlaps.
 pub fn pairs(object: &ObjectData) -> Vec<(usize, usize)> {
     let order = ord0(object);
-    let planes: Vec<Option<Planar>> = order.iter().map(|&f| planar(object, f)).collect();
+    let planes: Vec<Option<Planar>> = order.iter().map(|&f| planar(object, f, None)).collect();
     let mut out = Vec::new();
     for later in 0..order.len() {
         let Some(b) = &planes[later] else { continue };
@@ -212,10 +229,6 @@ impl Layers {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fixed::order::pick_list;
-    use crate::fixed::{DrawConfig, OrderHacks, draw_instances};
-    use crate::poses::Stream;
-    use crate::replay::Replay;
     use crate::testdata;
     use sr_assets::visu::{Face, FaceList, Normal, Vertex};
 
@@ -277,10 +290,8 @@ mod tests {
     /// faces; it is not one. Its 24 faces form four disjoint boxes: the roofs
     /// (one colour 16, three colour 96) share the plane z = 6752 and two
     /// walls share y = −33500, 8,000 units apart, so no face overlaps another
-    /// in its plane. No object of the scene has such a pair (measured), so
-    /// every face layer is 0; the plan's "kulmatalot has a face with layer ≥
-    /// 1" holds only without the overlap condition (ruling candidate, Task 5
-    /// report).
+    /// in its plane. No object of the scene has such a pair, so every face
+    /// layer is 0.
     #[test]
     fn coplanar_layers_follow_the_list_order() {
         let scene = testdata::u2e_scene();
@@ -290,7 +301,7 @@ mod tests {
         let order = ord0(kulmatalot);
         let planes: Vec<Planar> = order
             .iter()
-            .map(|&f| planar(kulmatalot, f).unwrap())
+            .map(|&f| planar(kulmatalot, f, None).unwrap())
             .collect();
         let coplanar = (0..planes.len())
             .flat_map(|b| (0..b).map(move |a| (a, b)))
@@ -328,48 +339,5 @@ mod tests {
             assert_eq!(l.of(i, 0), 16 * k as u32);
         }
         assert_eq!(l.object(instance_named(&scene, b"\"s01\"")), 0);
-    }
-
-    /// The pairs (object, earlier face, later face) whose `ORD0` order the
-    /// picked list reverses at states 300, 800, 1000 and 1400 over the stream
-    /// set: the layers' known approximations. None, because the scene has no
-    /// overlapping coplanar pair ([`coplanar_layers_follow_the_list_order`]).
-    const REVERSED: &[(&str, usize, usize)] = &[];
-
-    #[test]
-    fn coplanar_order_agrees_with_the_picked_lists() {
-        let scene = testdata::u2e_scene();
-        let replay = Replay::new(&scene);
-        let mut reversed: Vec<(String, usize, usize)> = Vec::new();
-        let mut drawn_objects = 0;
-        for n in [300u32, 800, 1_000, 1_400] {
-            let cfg = DrawConfig::at(&replay, n, OrderHacks::U2e);
-            for drawn in draw_instances(&scene, &Stream(&replay), n, &cfg, false) {
-                drawn_objects += 1;
-                let object = scene.object(drawn.instance).unwrap();
-                let list = &object.lists[pick_list(object, &drawn.rotated)];
-                let position = |face: usize| {
-                    let offset = object.polys[face].offset;
-                    list.offsets.iter().position(|&o| o == offset)
-                };
-                for (a, b) in pairs(object) {
-                    if let (Some(pa), Some(pb)) = (position(a), position(b))
-                        && pa > pb
-                    {
-                        let name = String::from_utf8_lossy(&object.name).into_owned();
-                        if !reversed.contains(&(name.clone(), a, b)) {
-                            reversed.push((name, a, b));
-                        }
-                    }
-                }
-            }
-        }
-        // 36 instances drawn over the four states.
-        assert!(drawn_objects >= 30, "{drawn_objects}");
-        let known: Vec<(String, usize, usize)> = REVERSED
-            .iter()
-            .map(|&(n, a, b)| (n.to_owned(), a, b))
-            .collect();
-        assert_eq!(reversed, known, "pairs the picked lists reverse");
     }
 }

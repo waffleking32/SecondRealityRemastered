@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """PAM's per-pair in-between scales S_0..S_38, fitted on the linear-light deltas.
 
-Spec `docs/superpowers/specs/2026-11-02-remastered-pam-design.md` §4.3 and §4.5, plan Task 4
-Step 1. Stdlib only (no numpy); the grid search runs on every core.
+Spec `docs/superpowers/specs/2026-11-02-remastered-pam-design.md` §4.3 and §4.5. Stdlib only (no numpy); the grid search runs on every core.
 
 - B is frame 0 with the spark set to LUT[47] = 36 (§4.2): its 20 pixels are the box x 157-162,
   y 98-101 but for the corners, which are 36 already, so the whole box is set.
@@ -15,8 +14,13 @@ Step 1. Stdlib only (no numpy); the grid search runs on every core.
   whole grid is searched (no coarse-to-fine). A best scale on an upper bound widens that bound by
   1 and the pair is refitted. Ties go to the smaller sx, then the smaller sy.
 
-The frames are the port's index planes at boot 7708 + 4k (Appendix A pins them); produce the
-dumps as `classic_model.py` says. Then:
+The frames are the port's index planes at boot 7708 + 4k (Appendix A pins them). Produce the
+dumps with the port's release binary (SecondRealityRust, tag v2026-10-31.0):
+
+    secondreality --block 1 --headless --no-audio \
+        --dump-dir <DUMP_DIR> --dump-frames $(seq -s, 7500 7935)
+
+(`--dump-frames` cannot be combined with `--frames`.) Then:
 
     python3 -I effects/pam/tools/fit_scales.py <DUMP_DIR> assets/PAM/PAL.PAL
 

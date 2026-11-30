@@ -7,12 +7,11 @@
 //!   blending, which is OR per plane; then `fs_composite`, full screen into
 //!   the target: the grid cell, the text on odd scanlines, the scanline-298
 //!   clear, the palette and the decode;
-//! - smooth (ruling DS4): the compute pre-pass `cs_comets`, one thread per
-//!   (member, tile, slot), culls and appends a comet record per survivor
-//!   through an atomic counter; `cs_args` turns the counter into
-//!   `draw_indirect`'s arguments; then the comets (4 vertices each, `Max`
-//!   blending, order-independent) and the text panel and ink (alpha
-//!   blended), in one render pass into the target.
+//! - smooth: the compute pre-pass `cs_comets`, one thread per
+//!   (member, tile, slot), writes that star's comet record into its own
+//!   slot, culled ones with opacity 0; then the comets in star order (4
+//!   vertices each, `Max` blending, culled ones without area) and the text
+//!   panel and ink (alpha blended), in one render pass into the target.
 //!
 //! The lives, the `muldiv` tables and `TEXTS.16` are uploaded once, in
 //! [`DdstarsPass::new`]. The grid texture is created on the first classic
@@ -22,18 +21,15 @@
 
 use bytemuck::{Pod, Zeroable};
 use srr_core::{Framing, Style};
-use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
+use srr_gpu::{COLOR_FORMAT, Gpu, Target};
 
 use crate::comets::output_extent;
 use crate::frame::{Family, members};
-use crate::grid::{Grid, tiles};
+use crate::grid::{Grid, REF_H, REF_W, tiles};
 use crate::stars::STARS;
 use crate::tables::{muldiv, text_planes};
 use crate::timeline::{DURATION_TICKS, DdstarsState, Timeline};
 
-/// The reference frame, 320 × 240 units.
-const REF_W: f64 = 320.0;
-const REF_H: f64 = 240.0;
 /// The members the uniform block holds (spec §4.8; 280 at tick 5,169).
 pub const MAX_MEMBERS: usize = 400;
 /// `cs_comets`' workgroup size, and the most workgroups in a dispatch row.
@@ -58,30 +54,6 @@ struct Uniforms {
     sizes: [u32; 4],
     palette: [[f32; 4]; 8],
     members: [[i32; 4]; MAX_MEMBERS / 4],
-}
-
-/// `[sx, sy, ox, oy]`: reference units `(x, y)` to NDC (y up),
-/// `ndc = ref · s + o`, through `fit_inside(320, 240)` centred on (160, 120).
-pub fn view_transform(frame: &Framing) -> [f32; 4] {
-    let (ew, eh) = frame.fit_inside(REF_W, REF_H);
-    [
-        (2.0 / ew) as f32,
-        (-2.0 / eh) as f32,
-        (-REF_W / ew) as f32,
-        (REF_H / eh) as f32,
-    ]
-}
-
-/// `[kx, ky, cx, cy]`: an output pixel position (pixels, y down) to
-/// reference units, `ref = px · k + c`. The inverse of [`view_transform`].
-fn to_reference(frame: &Framing) -> [f32; 4] {
-    let (ew, eh) = frame.fit_inside(REF_W, REF_H);
-    [
-        (ew / f64::from(frame.width)) as f32,
-        (eh / f64::from(frame.height)) as f32,
-        ((REF_W - ew) / 2.0) as f32,
-        ((REF_H - eh) / 2.0) as f32,
-    ]
 }
 
 fn family_code(f: Family) -> i32 {
@@ -109,12 +81,12 @@ struct GridTexture {
     bind_group: wgpu::BindGroup,
 }
 
-/// Smooth's comet records, counter, indirect arguments and counter readback.
+/// Smooth's comet records, one per star index.
 struct CometBuffers {
     capacity: u32,
-    count: wgpu::Buffer,
-    staging: wgpu::Buffer,
-    args: wgpu::Buffer,
+    records: wgpu::Buffer,
+    /// The records the last frame wrote and drew.
+    drawn: u32,
     compute_group: wgpu::BindGroup,
     draw_group: wgpu::BindGroup,
 }
@@ -132,7 +104,6 @@ pub struct DdstarsPass {
     text_layout: wgpu::PipelineLayout,
     grid_pipeline: wgpu::RenderPipeline,
     cs_comets: wgpu::ComputePipeline,
-    cs_args: wgpu::ComputePipeline,
     targeted: Vec<Targeted>,
     grid: Option<GridTexture>,
     comets: Option<CometBuffers>,
@@ -149,7 +120,9 @@ impl DdstarsPass {
         let device = &gpu.device;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("ddstars"),
-            source: wgpu::ShaderSource::Wgsl(srgb::with_wgsl(include_str!("ddstars.wgsl")).into()),
+            source: wgpu::ShaderSource::Wgsl(
+                srr_gpu::with_wgsl(include_str!("ddstars.wgsl")).into(),
+            ),
         });
         let params = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("ddstars params"),
@@ -265,11 +238,7 @@ impl DdstarsPass {
         );
         let compute_layout = layout(
             "ddstars comets out",
-            &[
-                entry(0, wgpu::ShaderStages::COMPUTE, storage_ty(false)),
-                entry(1, wgpu::ShaderStages::COMPUTE, storage_ty(false)),
-                entry(2, wgpu::ShaderStages::COMPUTE, storage_ty(false)),
-            ],
+            &[entry(0, wgpu::ShaderStages::COMPUTE, storage_ty(false))],
         );
         let draw_layout = layout(
             "ddstars comets in",
@@ -283,32 +252,18 @@ impl DdstarsPass {
                 texture_ty(wgpu::TextureSampleType::Float { filterable: false }),
             )],
         );
-        let data_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("ddstars data"),
-            layout: &data_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: params.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: tables.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: offsets.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: xys.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: wgpu::BindingResource::TextureView(&text_view),
-                },
+        let data_group = srr_gpu::bind_group(
+            device,
+            "ddstars data",
+            &data_layout,
+            &[
+                params.as_entire_binding(),
+                tables.as_entire_binding(),
+                offsets.as_entire_binding(),
+                xys.as_entire_binding(),
+                wgpu::BindingResource::TextureView(&text_view),
             ],
-        });
+        );
         let pipeline_layout = |label, groups: &[Option<&wgpu::BindGroupLayout>]| {
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some(label),
@@ -342,18 +297,14 @@ impl DdstarsPass {
                 samples: 1,
             },
         );
-        let compute = |label, entry_point| {
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some(label),
-                layout: Some(&compute_pipeline_layout),
-                module: &shader,
-                entry_point: Some(entry_point),
-                compilation_options: Default::default(),
-                cache: None,
-            })
-        };
-        let cs_comets = compute("ddstars cs_comets", "cs_comets");
-        let cs_args = compute("ddstars cs_args", "cs_args");
+        let cs_comets = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("ddstars cs_comets"),
+            layout: Some(&compute_pipeline_layout),
+            module: &shader,
+            entry_point: Some("cs_comets"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
         DdstarsPass {
             shader,
             params,
@@ -366,7 +317,6 @@ impl DdstarsPass {
             text_layout,
             grid_pipeline,
             cs_comets,
-            cs_args,
             targeted: Vec::new(),
             grid: None,
             comets: None,
@@ -390,14 +340,27 @@ impl DdstarsPass {
         (self.grid_builds, self.comet_builds)
     }
 
-    /// The last smooth frame's atomic counter (the comets `cs_comets`
-    /// appended, before the capacity clamp), read back; 0 before any. The
-    /// frame must have been submitted. Blocks on the device.
+    /// The comet records the last smooth frame wrote and drew, one per star
+    /// index (`head`, `tail`, `radius`, `z`, `opacity`, padding as `f32`s;
+    /// opacity 0 for a culled star), read back; empty before any. The frame
+    /// must have been submitted. Blocks on the device.
     #[doc(hidden)]
-    pub fn comet_count(&self, gpu: &Gpu) -> u32 {
-        let Some(c) = &self.comets else { return 0 };
+    pub fn comet_records(&self, gpu: &Gpu) -> Vec<[f32; 8]> {
+        let Some(c) = self.comets.as_ref().filter(|c| c.drawn > 0) else {
+            return Vec::new();
+        };
+        let size = u64::from(c.drawn) * COMET_BYTES;
+        let staging = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("ddstars comets readback"),
+            size,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        enc.copy_buffer_to_buffer(&c.records, 0, &staging, 0, size);
+        gpu.queue.submit([enc.finish()]);
         let (tx, rx) = std::sync::mpsc::channel();
-        c.staging.map_async(wgpu::MapMode::Read, .., move |r| {
+        staging.map_async(wgpu::MapMode::Read, .., move |r| {
             let _ = tx.send(r);
         });
         gpu.device
@@ -405,13 +368,15 @@ impl DdstarsPass {
             .expect("device poll failed");
         rx.recv()
             .expect("map callback dropped")
-            .expect("counter readback failed to map");
-        let n = {
-            let view = c.staging.get_mapped_range(..).expect("mapped range");
-            u32::from_le_bytes([view[0], view[1], view[2], view[3]])
-        };
-        c.staging.unmap();
-        n
+            .expect("comet readback failed to map");
+        let view = staging.get_mapped_range(..).expect("mapped range");
+        let floats: Vec<f32> = view
+            .as_chunks()
+            .0
+            .iter()
+            .map(|b| f32::from_le_bytes(*b))
+            .collect();
+        floats.as_chunks().0.to_vec()
     }
 
     /// Builds ahead of the first frame what a `frame`-sized `style` run at
@@ -447,7 +412,7 @@ impl DdstarsPass {
         if frame.width == 0 || frame.height == 0 {
             return;
         }
-        let grid = Grid::for_framing(frame);
+        let grid = Grid::for_framing(frame).within(gpu.max_texture_side());
         let n = self.fill_uniforms(frame, &grid, state, style);
         self.ensure_targeted(gpu, target.samples());
         match style {
@@ -474,8 +439,8 @@ impl DdstarsPass {
         let members = &state.members[..state.members.len().min(MAX_MEMBERS)];
         let (ta, tb) = tiles(frame);
         let (extent, px) = output_extent(frame);
-        u.view = view_transform(frame);
-        u.to_ref = to_reference(frame);
+        u.view = frame.reference_to_ndc(REF_W, REF_H);
+        u.to_ref = frame.pixel_to_reference(REF_W, REF_H);
         u.extent = extent;
         u.grid = [grid.c0, grid.q0, grid.cols as i32, grid.rows as i32];
         u.info = [
@@ -548,34 +513,31 @@ impl DdstarsPass {
         let tiles = ((2 * ta + 1) * (tb + 1)) as u32;
         debug_assert_eq!(n, members as u32 * tiles * STARS as u32);
         self.ensure_comets(gpu, n, tiles);
-        let c = self.comets.as_ref().expect("ensured above");
+        let c = self.comets.as_mut().expect("ensured above");
+        let drawn = n.min(c.capacity);
+        c.drawn = drawn;
         self.uniforms.sizes[1] = c.capacity;
         self.write_uniforms(gpu);
-        enc.clear_buffer(&c.count, 0, None);
-        {
+        let c = self.comets.as_ref().expect("ensured above");
+        if drawn > 0 {
             let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("ddstars comets"),
                 timestamp_writes: None,
             });
             pass.set_bind_group(0, &self.data_group, &[]);
             pass.set_bind_group(1, &c.compute_group, &[]);
-            if n > 0 {
-                let groups = n.div_ceil(WORKGROUP);
-                let x = groups.min(MAX_GROUPS_X);
-                pass.set_pipeline(&self.cs_comets);
-                pass.dispatch_workgroups(x, groups.div_ceil(x), 1);
-            }
-            pass.set_pipeline(&self.cs_args);
-            pass.dispatch_workgroups(1, 1, 1);
+            let groups = drawn.div_ceil(WORKGROUP);
+            let x = groups.min(MAX_GROUPS_X);
+            pass.set_pipeline(&self.cs_comets);
+            pass.dispatch_workgroups(x, groups.div_ceil(x), 1);
         }
-        enc.copy_buffer_to_buffer(&c.count, 0, &c.staging, 0, 4);
         let p = self.targeted(target.samples());
         let (view, resolve) = attachments(target);
         let mut pass = begin(enc, "ddstars smooth", view, resolve);
         pass.set_bind_group(0, &self.data_group, &[]);
         pass.set_bind_group(1, &c.draw_group, &[]);
         pass.set_pipeline(&p.comet);
-        pass.draw_indirect(&c.args, 0);
+        pass.draw(0..4, 0..drawn);
         pass.set_pipeline(&p.text);
         pass.draw(0..3, 0..1);
     }
@@ -619,7 +581,7 @@ impl DdstarsPass {
             composite: make(
                 "ddstars composite",
                 &self.composite_layout,
-                "vs_full",
+                "vs_fullscreen",
                 "fs_composite",
                 list,
                 None,
@@ -635,7 +597,7 @@ impl DdstarsPass {
             text: make(
                 "ddstars text",
                 &self.text_layout,
-                "vs_full",
+                "vs_fullscreen",
                 "fs_text",
                 list,
                 Some(wgpu::BlendState {
@@ -699,11 +661,10 @@ impl DdstarsPass {
             as u32;
         let want = n.max(run).max(STARS as u32).min(most);
         if want < n {
-            // Past the capacity `cs_comets` drops records, and which ones it
-            // keeps depends on the append order: the picture is no longer
-            // deterministic. The default 128 MiB binding limit holds about
-            // 4.19 M records (683 members × 6 tiles); with the run's 280
-            // members drops begin only past 14 tiles, at very tall outputs.
+            // The star indices past the capacity draw nothing. The default
+            // 128 MiB binding limit holds about 4.19 M records (683 members
+            // × 6 tiles); with the run's 280 members that is 14 tiles, which
+            // only outputs wider than about 7:1 need.
             static WARNED: std::sync::Once = std::sync::Once::new();
             WARNED.call_once(|| {
                 eprintln!(
@@ -716,40 +677,19 @@ impl DdstarsPass {
             return;
         }
         let device = &gpu.device;
-        let buffer = |label, size, usage| {
-            device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(label),
-                size,
-                usage,
-                mapped_at_creation: false,
-            })
-        };
-        use wgpu::BufferUsages as B;
-        let records = buffer("ddstars comets", u64::from(want) * COMET_BYTES, B::STORAGE);
-        let count = buffer(
-            "ddstars comet count",
-            4,
-            B::STORAGE | B::COPY_DST | B::COPY_SRC,
-        );
-        let staging = buffer("ddstars comet count readback", 4, B::COPY_DST | B::MAP_READ);
-        let args = buffer("ddstars comet args", 16, B::STORAGE | B::INDIRECT);
+        let records = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("ddstars comets"),
+            size: u64::from(want) * COMET_BYTES,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: false,
+        });
         let compute_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("ddstars comets out"),
             layout: &self.compute_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: records.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: count.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: args.as_entire_binding(),
-                },
-            ],
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: records.as_entire_binding(),
+            }],
         });
         let draw_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("ddstars comets in"),
@@ -761,9 +701,8 @@ impl DdstarsPass {
         });
         self.comets = Some(CometBuffers {
             capacity: want,
-            count,
-            staging,
-            args,
+            records,
+            drawn: 0,
             compute_group,
             draw_group,
         });
@@ -893,24 +832,6 @@ fn begin<'e>(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn to_reference_inverts_the_view_transform() {
-        for (w, h) in [(320, 240), (320, 180), (180, 320), (3840, 2160)] {
-            let frame = Framing {
-                width: w,
-                height: h,
-            };
-            let t = view_transform(&frame);
-            let k = to_reference(&frame);
-            for (px, py) in [(0.0f32, 0.0f32), (w as f32, h as f32), (17.5, 3.25)] {
-                let (rx, ry) = (px * k[0] + k[2], py * k[1] + k[3]);
-                let (nx, ny) = (rx * t[0] + t[2], ry * t[1] + t[3]);
-                assert!((nx - (px / w as f32 * 2.0 - 1.0)).abs() < 1e-5);
-                assert!((ny - (1.0 - py / h as f32 * 2.0)).abs() < 1e-5);
-            }
-        }
-    }
 
     #[test]
     fn the_run_shows_at_most_280_members() {

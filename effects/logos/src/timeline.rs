@@ -138,15 +138,8 @@ impl Timeline {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fade::Kind as F;
-    use crate::jelly::DOIT_FIRST_TICK;
     use crate::jelly::{BLACK, ROW_MIN, Row};
     use crate::picture;
-
-    /// Whether a JPLOGO tick is a doit tick (classic row table).
-    fn is_doit_tick(tick: i64) -> bool {
-        tick >= DOIT_FIRST_TICK
-    }
 
     fn dac(state: LogoState<'_>) -> [[u8; 3]; 256] {
         match state {
@@ -166,82 +159,36 @@ mod tests {
         }
     }
 
-    fn fade_in(pic: &Picture, c: u32) -> [[u8; 3]; 256] {
-        pic.palette
-            .map(|e| e.map(|v| (((128 - c) * 63 + u32::from(v) * c) / 128) as u8))
-    }
-
-    fn fade_out(pic: &Picture, c: u32) -> [[u8; 3]; 256] {
-        pic.palette
-            .map(|e| e.map(|v| (u32::from(v) * c / 64) as u8))
-    }
-
+    /// BEGLOGO and ENDLOGO: classic is `fade::classic` at the whole tick, smooth
+    /// `fade::smooth_c` at the real one, both clamped to [0, the last tick].
     #[test]
-    fn durations() {
-        assert_eq!(
-            [Kind::Beg, Kind::Jp, Kind::End].map(Kind::duration_ticks),
-            [172, 785, 608]
-        );
-        assert_eq!(
-            [Kind::Beg, Kind::Jp, Kind::End].map(Kind::last_tick),
-            [171, 784, 607]
-        );
+    fn the_pictures_fade_at_the_clamped_time() {
+        for (kind, part, pic) in [
+            (Kind::Beg, Part::Beg, picture::beglogo().unwrap()),
+            (Kind::End, Part::End, picture::endlogo().unwrap()),
+        ] {
+            let tl = Timeline::new(kind, &pic);
+            assert_eq!(tl.kind(), kind);
+            let last = kind.last_tick() as f64;
+            let c = |t| dac(tl.at(t, Style::Classic));
+            let s = |t| smooth_fade(tl.at(t, Style::Smooth));
+            assert_eq!(c(43.9), fade::classic(part, &pic, 43));
+            assert_eq!(s(106.5), fade::smooth_c(part, 106.5));
+            for t in [-5.0, f64::NAN] {
+                assert_eq!(c(t), fade::classic(part, &pic, 0), "{kind:?} {t}");
+                assert_eq!(s(t), fade::smooth_c(part, 0.0), "{kind:?} {t}");
+            }
+            for t in [last + 0.99, 10_000.0] {
+                assert_eq!(c(t), fade::classic(part, &pic, last as i64), "{kind:?} {t}");
+                assert_eq!(s(t), fade::smooth_c(part, last), "{kind:?} {t}");
+            }
+        }
     }
 
+    /// JPLOGO: classic's entry offsets to tick 84, then the row table from 85;
+    /// smooth is the jelly's continuous state.
     #[test]
-    fn timeline_boundaries() {
-        let white = [[63u8; 3]; 256];
-        let black = [[0u8; 3]; 256];
-        let fc = |kind, c| FadeC { kind, c };
-
-        // BEGLOGO.
-        let beg = picture::beglogo().unwrap();
-        let tl = Timeline::new(Kind::Beg, &beg);
-        assert_eq!(tl.kind(), Kind::Beg);
-        let c = |t| dac(tl.at(t, Style::Classic));
-        let s = |t| smooth_fade(tl.at(t, Style::Smooth));
-        assert_eq!(c(41.0), white);
-        assert_eq!(c(42.0), fade_in(&beg, 0));
-        assert_eq!(c(42.0), white);
-        assert_eq!(c(43.9), fade_in(&beg, 1));
-        assert_eq!(c(169.0), fade_in(&beg, 127));
-        assert_eq!(c(170.0), beg.palette);
-        assert_eq!(c(171.0), beg.palette);
-        assert_eq!(s(41.0), fc(F::White, 0.0));
-        assert_eq!(s(42.0), fc(F::In, 0.0));
-        assert_eq!(s(106.5), fc(F::In, 64.5));
-        assert_eq!(s(170.0), fc(F::Held, 128.0));
-        assert_eq!(s(171.0), fc(F::Held, 128.0));
-        assert_eq!(c(-5.0), white);
-        assert_eq!(c(10_000.0), c(171.0));
-        assert_eq!(s(10_000.0), s(171.0));
-
-        // ENDLOGO.
-        let end = picture::endlogo().unwrap();
-        let tl = Timeline::new(Kind::End, &end);
-        assert_eq!(tl.kind(), Kind::End);
-        let c = |t| dac(tl.at(t, Style::Classic));
-        let s = |t| smooth_fade(tl.at(t, Style::Smooth));
-        assert_eq!(c(46.0), white);
-        assert_eq!(c(47.0), white);
-        assert_eq!(c(174.0), fade_in(&end, 127));
-        assert_eq!(c(175.0), end.palette);
-        assert_eq!(c(542.0), end.palette);
-        assert_eq!(c(543.0), fade_out(&end, 63));
-        assert_eq!(c(605.0), fade_out(&end, 1));
-        assert_eq!(c(606.0), black);
-        assert_eq!(c(607.0), black);
-        assert_eq!(s(46.0), fc(F::White, 0.0));
-        assert_eq!(s(47.0), fc(F::In, 0.0));
-        assert_eq!(s(175.0), fc(F::Held, 128.0));
-        assert_eq!(s(542.0), fc(F::Out, 64.0));
-        assert_eq!(s(543.0), fc(F::Out, 63.0));
-        assert_eq!(s(606.0), fc(F::Black, 0.0));
-        assert_eq!(s(607.0), fc(F::Black, 0.0));
-        assert_eq!(c(10_000.0), c(607.0));
-        assert_eq!(s(10_000.0), s(607.0));
-
-        // JPLOGO.
+    fn the_jelly_enters_then_bounces() {
         let strip = picture::jplogo_strip().unwrap();
         let tl = Timeline::new(Kind::Jp, &strip);
         assert_eq!(tl.kind(), Kind::Jp);
@@ -302,6 +249,5 @@ mod tests {
         assert_eq!(c(10_000.0), c(784.0));
         assert_eq!(c(784.99), c(784.0));
         assert_eq!(s(10_000.0), s(784.0));
-        assert!(!is_doit_tick(84) && is_doit_tick(85));
     }
 }

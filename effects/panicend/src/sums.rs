@@ -5,9 +5,7 @@
 
 use srr_gpu::srgb;
 use srr_picture::ArtImage;
-use techno::troll::{HEIGHT, Picture, WIDTH};
-
-use crate::timeline::PAINTED;
+use techno::troll::{HEIGHT, PAINTED, Picture, WIDTH};
 
 /// The painted columns' count, 233: the prefix-sum texture's width.
 pub const COLUMNS: usize = PAINTED.1 + 1 - PAINTED.0;

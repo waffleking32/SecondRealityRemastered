@@ -4,9 +4,12 @@
 
 mod common;
 
-use common::{checker_png, decode, grey_palette};
-use srr_gpu::{COLOR_FORMAT, Gpu, Target, read_f16, require_adapter, srgb};
-use srr_picture::{Enhanced, MaskRule};
+use common::{ALL_SCALES, checker_png, decode, grey_palette};
+use srr_gpu::{
+    COLOR_FORMAT, Gpu, Target, draw_fullscreen, fullscreen_pipeline, read_f16, require_adapter,
+    srgb,
+};
+use srr_picture::{MaskRule, PictureTexture};
 
 const TOL: f32 = 1.0 / 1024.0;
 
@@ -26,12 +29,6 @@ struct P {
 @group(0) @binding(0) var<uniform> u: P;
 @group(0) @binding(1) var tex: texture_2d<f32>;
 @group(0) @binding(2) var samp: sampler;
-
-@vertex
-fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
-    let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
-    return vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
-}
 
 @fragment
 fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
@@ -95,38 +92,14 @@ struct Probe {
 
 impl Probe {
     fn new(gpu: &Gpu) -> Probe {
-        let device = &gpu.device;
-        let source = srgb::with_wgsl(&srr_picture::with_wgsl(PROBE));
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("pixels probe"),
-            source: wgpu::ShaderSource::Wgsl(source.into()),
-        });
-        let pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("pixels probe"),
-            layout: None,
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs"),
-                compilation_options: Default::default(),
-                targets: &[Some(COLOR_FORMAT.into())],
-            }),
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
-        Probe { pipe }
+        let source = srr_picture::with_wgsl(PROBE);
+        Probe {
+            pipe: fullscreen_pipeline(gpu, "pixels probe", &source, "fs", COLOR_FORMAT),
+        }
     }
 
     /// Renders `e` through `v`; the output pixels, row-major.
-    fn render(&self, gpu: &Gpu, e: &Enhanced, v: &View) -> Vec<[f32; 4]> {
+    fn render(&self, gpu: &Gpu, e: &PictureTexture, v: &View) -> Vec<[f32; 4]> {
         let device = &gpu.device;
         let uniform: [f32; 12] = [
             v.a[0],
@@ -158,47 +131,19 @@ impl Probe {
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("pixels probe"),
-            layout: &self.pipe.get_bind_group_layout(0),
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(e.view()),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
-                },
+        let group = srr_gpu::bind_group(
+            device,
+            "pixels probe",
+            &self.pipe.get_bind_group_layout(0),
+            &[
+                buffer.as_entire_binding(),
+                wgpu::BindingResource::TextureView(e.view()),
+                wgpu::BindingResource::Sampler(&sampler),
             ],
-        });
+        );
         let target = Target::new(gpu, v.target.0, v.target.1, 1);
         let mut enc = device.create_command_encoder(&Default::default());
-        {
-            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("pixels probe"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &target.view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            pass.set_pipeline(&self.pipe);
-            pass.set_bind_group(0, &group, &[]);
-            pass.draw(0..3, 0..1);
-        }
+        draw_fullscreen(&mut enc, &target.view, &self.pipe, Some(&group));
         gpu.queue.submit([enc.finish()]);
         let (w, h, out) = read_f16(gpu, &target.texture, 0);
         assert_eq!((w, h), v.target);
@@ -244,7 +189,7 @@ impl Picture {
     }
 
     /// The picture decoded on the GPU at scale 1.
-    fn decoded(&self, gpu: &Gpu) -> Enhanced {
+    fn decoded(&self, gpu: &Gpu) -> PictureTexture {
         let greys = self.greys();
         let idx: Vec<u8> = self
             .grey
@@ -698,8 +643,8 @@ fn a_cut_out_edge_is_premultiplied() {
 }
 
 /// 2x replacement art for a 4x2 picture, and the view of it at 6 output pixels a picture pixel.
-fn art(gpu: &Gpu) -> (Enhanced, View) {
-    let tex = Enhanced::from_art(gpu, &checker_png(), (4, 2), true).unwrap();
+fn art(gpu: &Gpu) -> (PictureTexture, View) {
+    let tex = PictureTexture::from_art(gpu, &checker_png(), (4, 2), true, ALL_SCALES).unwrap();
     assert_eq!((tex.size(), tex.scale()), ((8, 4), 2));
     (tex, View::magnified((4, 2), 6.0, 6.0, (24, 12)))
 }
@@ -761,7 +706,7 @@ fn the_curved_map_level_follows_the_footprint() {
     let probe = Probe::new(&gpu);
     let pic = checker();
     let tex = pic.decoded(&gpu);
-    let level = |tex: &Enhanced, size: (u32, u32), a: [f32; 4]| {
+    let level = |tex: &PictureTexture, size: (u32, u32), a: [f32; 4]| {
         let mut v = View::magnified(size, 1.0, 1.0, (2, 2));
         v.a = a;
         v.lod = 0.3;

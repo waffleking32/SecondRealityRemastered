@@ -10,7 +10,7 @@ use srr_core::Style;
 use srr_gpu::srgb;
 use srr_picture::stage::{self, Stage};
 
-use crate::sin1024::SIN1024;
+use srr_core::SIN1024;
 
 /// `TROLL.UP`: the Origin RLE picture, 320×400, 256 colours.
 pub const TROLL_UP: &[u8] = include_bytes!("../../../assets/TECHNO/TROLL.UP");
@@ -21,12 +21,12 @@ pub const HEIGHT: usize = 400;
 /// The painting's columns, 44–276 inclusive, on every row: the other 87
 /// columns are index 0, the picture's own black border.
 pub const PAINTED: (usize, usize) = (44, 276);
+/// The painting's width in units, 233: the troll's frame fits
+/// `fit_inside(FIT_W, 240)`.
+pub const FIT_W: f64 = (PAINTED.1 + 1 - PAINTED.0) as f64;
 
 /// The order wait ends (35:49): the pan's first tick.
 pub const PAN_TICK: i64 = 3445;
-/// The pan's last tick: `xpos` first reaches 320, and the picture is at
-/// rest.
-pub const REST_TICK: i64 = RIPPLE_TICK - 1;
 /// The ripple's first tick, the frame after the pan reaches 320.
 pub const RIPPLE_TICK: i64 = 3498;
 /// The ripple's 50 frames end; `xpos` holds at 320 from here.
@@ -159,9 +159,7 @@ pub fn painted_indices(p: &Picture) -> Vec<u8> {
 /// The smooth picture as 8-bit RGBA, row-major: [`painted_indices`] through
 /// the palette, each 6-bit value rounded to 8 bits. It is the form the
 /// troll's replacement art takes (its border holds each row's edge texels,
-/// as `assets/art/troll.png`'s does); enlarged by nearest neighbour
-/// (`srr_picture::art::nearest_png`) it is art that is the picture itself,
-/// for tests that compare the art path with the index path.
+/// as `assets/art/troll.png`'s does).
 pub fn painted_rgba(p: &Picture) -> Vec<[u8; 4]> {
     let to8 = |v: u8| (f32::from(v) / 63.0 * 255.0).round() as u8;
     painted_indices(p)
@@ -173,26 +171,30 @@ pub fn painted_rgba(p: &Picture) -> Vec<[u8; 4]> {
         .collect()
 }
 
-/// The troll's stage (review round 3; `srr_picture::stage`, the JPLOGO
-/// method): the painting, columns 44–276, in its own palette, blurred. It is
+/// [`painted_rgba`] enlarged `scale` times by nearest neighbour as a PNG:
+/// replacement art that is the picture itself.
+pub fn nearest_art(p: &Picture, scale: u32) -> Vec<u8> {
+    srr_picture::art::nearest_png(WIDTH as u32, HEIGHT as u32, &painted_rgba(p), scale)
+}
+
+/// The troll's stage (`srr_picture::stage`, as JPLOGO's): the painting, columns 44–276, in its own palette, blurred. It is
 /// what smooth shows around the painting where the original shows the
 /// picture's black border and the black beyond it.
 pub fn stage(p: &Picture) -> Stage {
-    stage::build(PAINTED.1 + 1 - PAINTED.0, HEIGHT, |x, y| {
+    stage::build(FIT_W as usize, HEIGHT, |x, y| {
         p.palette[usize::from(p.pixels[y * WIDTH + PAINTED.0 + x])]
-            .map(|v| f64::from(srgb::decode(f32::from(v) / 63.0)))
+            .map(|v| f64::from(srgb::decode6(v)))
     })
 }
 
 /// The share of the stage's light that shows while the painting slides in,
 /// for the painting's left edge at `left` units, the frame's right edge at
 /// `frame_right`: the square root of the share of the painting's 233 columns
-/// that has entered the frame (JPLOGO's entry rule, ruling JL-M2). 0 before
+/// that has entered the frame (JPLOGO's entry rule). 0 before
 /// the painting shows, 1 from the tick it is all inside, and through the
 /// ripple.
 pub fn stage_shown(left: f64, frame_right: f64) -> f64 {
-    let width = (PAINTED.1 + 1 - PAINTED.0) as f64;
-    ((frame_right - left) / width).clamp(0.0, 1.0).sqrt()
+    ((frame_right - left) / FIT_W).clamp(0.0, 1.0).sqrt()
 }
 
 #[cfg(test)]

@@ -22,10 +22,6 @@ impl U2a {
         U2a { style, built: None }
     }
 
-    pub fn style(&self) -> Style {
-        self.style
-    }
-
     /// Builds the timeline (the scene, its replay and poses) and the pass
     /// (the landscape canvas, the objects, the decals), once.
     fn ensure(&mut self, gpu: &Gpu) -> &mut (Timeline, U2aPass) {

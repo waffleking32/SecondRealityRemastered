@@ -146,9 +146,7 @@ impl Readback {
             return Some(f);
         }
         let oldest = self.in_flight.front()?;
-        if block {
-            wait(gpu, &oldest.submission);
-        } else {
+        if !block {
             gpu.device
                 .poll(wgpu::PollType::Poll)
                 .expect("device poll failed");
@@ -161,6 +159,7 @@ impl Readback {
                 Err(mpsc::TryRecvError::Disconnected) => panic!("readback map callback dropped"),
             }
         }
+        // `complete` waits, so the wait counts in `stats.waited`.
         let oldest = self.in_flight.pop_front().expect("front");
         self.complete(gpu, oldest);
         self.ready.pop_front()

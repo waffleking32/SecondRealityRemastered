@@ -1,6 +1,6 @@
 # Rulings made while building sharp pixels (2026-11-13)
 
-The user's decision: in the smooth style the hand-drawn pictures are shown as their original
+The reviewer's decision: in the smooth style the hand-drawn pictures are shown as their original
 pixels, crisp blocks whose edges are anti-aliased over about one screen pixel at any window size,
 handing over to the mip-mapped filtered sampling when minified. No bicubic, no xBR. Replacement
 art is dropped for now; its slot stays and behaves as before. Spec:
@@ -13,7 +13,7 @@ art is dropped for now; its slot stays and behaves as before. Spec:
 - Ruling: SP2 — the hand-over to the filtered picture is linear over `lod` 0 to 1 — cost if wrong: a constant (`PICTURE_HANDOVER`).
 - Ruling: SP3 — a texture larger than its picture is replacement art and is filtered; the size is the switch — cost if wrong: a flag has to be plumbed through six uniform blocks.
 - Ruling: SP4 — footprints are analytic where the map is affine, `dpdxFine`/`dpdyFine` of the continuous position in uniform control flow where it is curved (lens, jelly) — cost if wrong: a golden of those two differs between adapters by more than the tolerance; the fix is a finite difference in the shader. (Not needed: see "Lavapipe" below.)
-- Ruling: SP5 — the landscape canvas is 1× (2× only with `hoi` art), `canvas_lod` is in 1× levels and unclamped, and the ground goes through the same sampler with its own level and its own footprint (SP14), so its blur floor joins the band without a line — cost if wrong: the ground's first 60 rows are crisper than a strictly filtered ground would be. *(2026-11-19: the user reversed the sharp landscape on 2026-11-18; the canvas stays 1× but is drawn filtered, `picture_sample`, at every magnification: rulings/2026-11-19-review-round3.md.)*
+- Ruling: SP5 — the landscape canvas is 1× (2× only with `hoi` art), `canvas_lod` is in 1× levels and unclamped, and the ground goes through the same sampler with its own level and its own footprint (SP14), so its blur floor joins the band without a line — cost if wrong: the ground's first 60 rows are crisper than a strictly filtered ground would be. *(2026-11-19: the reviewer reversed the sharp landscape on 2026-11-18; the canvas stays 1× but is drawn filtered, `picture_sample`, at every magnification: rulings/2026-11-19-review-round3.md.)*
 - Ruling: SP6 — MNTSCRL samples its sky level with the same rule, and gains a view level of detail — cost if wrong: letters shaded in blocks where a smooth ramp was liked better.
 - Ruling: SP7 — PANICEND's box-averaged band has sharp columns while a column is at least a pixel wide — cost if wrong: one `mix` weight.
 - Ruling: SP8 — the jelly's four sub-samples each take a quarter of the pixel's footprint: the rotated grid's offsets are 0.25 apart on each axis, so quarter boxes tile the pixel on the strip's near-axis-aligned edges (a 1.0-pixel ramp). The 4K look was the tie-break and 0.25 stayed; 0.5 (a 1.25-pixel trapezoid) is the fallback — cost if wrong: one constant.
@@ -31,10 +31,6 @@ art is dropped for now; its slot stays and behaves as before. Spec:
 - TECHNO then PANICEND could not each end green: accepted (SP15).
 - PANICEND's base level is unclamped; the lens and the jelly raise their level through `picture_pixels_lod`, which leaves replacement art alone (SP13); the jelly's sub-sample factor is 0.25 (SP8); `jelly_coord` and `lens_at` are evaluated for every fragment, with no early return, so the hardware derivatives are defined.
 - Declined for now: PANICEND's `half_rows ≥ 0.5` floor and its columns below 4K. Both are described in the spec's §4.4 with their one-line fixes and are on the hand-check list below.
-
-## Open question for the user
-
-- The commit trailer. `CLAUDE.md` says `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. The commits of this branch, like the twelve before them, name the model that wrote them (`Claude Fable 5.2`) and carry a `Claude-Session` line, because a trailer naming another model would be untrue. `CLAUDE.md` is the user's instruction and formally wins: the user either updates that line or asks for its trailer on these commits. `CLAUDE.md` was not edited.
 
 ## Superseded (design §8)
 
@@ -54,7 +50,7 @@ In `docs/superpowers/rulings/2026-11-09-picture-enhancer.md` (under its banner):
 - "stair test ideal crossings", "production tuning stays constants; `Enhancer::with_tuning`", "tuning frozen" and the "Frozen tuning" section: superseded (deleted code).
 - "the AK-M2 ground blur floor now counts 2× levels": superseded for the 1× canvas, which counts 1× levels again; it still describes the art canvas.
 - "the plan double-counted the canvas scale": moot, `canvas_lod` is now in 1× levels.
-- "Looks left to the user's judgement" (crisp stars, harder stipple): closed; they are the original pixels.
+- "Looks left to the reviewer's judgement" (crisp stars, harder stipple): closed; they are the original pixels.
 - The performance table stands as history; a run is now one decode and the mips.
 
 Per-effect rulings that stand and are relied on: SR1 (the de-ringed Catmull-Rom, now the filtered path only), AK-M2 (ground), AK-S1 (prefer analytic to `fwidth`), MS-M3, JL5, JL-M2, CR-M1, TC4, TC6, BL3, LZ8, LZ9.
@@ -84,7 +80,7 @@ Task 3 (LNS&ZOOM, MNTSCRL, the landscape, PAM):
 - Ruling: the landscape and PAM are one code commit (`01c816e`) and one goldens commit (`50df054`), in that order: the canvas, its shader, the three parts over it and PAM's frames together (SP15's second group) — cost if wrong: none.
 - Ruling: `landscape` gained `png` as a dev-dependency (the art-canvas test encodes a PNG); `Cargo.lock` gained that one edge. No new workspace dependency — cost if wrong: none.
 - Ruling: `u2a` needed no change — cost if wrong: none.
-- Ruling: PAM's grid ghost (plan Task 3 Step 12) shows, and the plan's remedy was built, looked at and not kept. On a 4K in-between (layer scales about 1.04 and 0.96) stars of the base stand inside the cloud as crisp squares with a coloured square where the warped frame hid them, and the two frames' pixel grids overlap. The remedy (`picture_sample` for a layer whose scale is not 1, weighted by `|scale − 1| / 0.02`) turns the cloud bicubic on every in-between and crisp only at key frames, and the star squares stay, because they come from `base(p) − b(p′)` and not from the filter. That is the look the user turned down plus a pulse. The frames stay sharp at every scale — cost if wrong: the user prefers the soft in-betweens; the remedy is about ten lines of `pam.wgsl`. **Superseded (review round 3, 2026-11-19; the user's note "Explosion effect is very pixelated."):** the frames are now filtered (`picture_sample`) at every tick, key frames and in-betweens alike, so there is neither a block grid nor a pulse; the grid ghost is gone with the blocks (`docs/superpowers/rulings/2026-11-19-review-round3.md`, PAM).
+- Ruling: PAM's grid ghost (plan Task 3 Step 12) shows, and the plan's remedy was built, looked at and not kept. On a 4K in-between (layer scales about 1.04 and 0.96) stars of the base stand inside the cloud as crisp squares with a coloured square where the warped frame hid them, and the two frames' pixel grids overlap. The remedy (`picture_sample` for a layer whose scale is not 1, weighted by `|scale − 1| / 0.02`) turns the cloud bicubic on every in-between and crisp only at key frames, and the star squares stay, because they come from `base(p) − b(p′)` and not from the filter. That is the look the reviewer turned down plus a pulse. The frames stay sharp at every scale — cost if wrong: the reviewer prefers the soft in-betweens; the remedy is about ten lines of `pam.wgsl`. **Superseded (review round 3, 2026-11-19; the reviewer's note "Explosion effect is very pixelated."):** the frames are now filtered (`picture_sample`) at every tick, key frames and in-betweens alike, so there is neither a block grid nor a pulse; the grid ghost is gone with the blocks (`docs/superpowers/rulings/2026-11-19-review-round3.md`, PAM).
 
 Task 4 (the shrink):
 
@@ -120,7 +116,7 @@ All are `tests/golden/<name>-smooth-{320x180,180x320}.png`, the intended look ch
 - Without `--no-fail-fast` the run stops at that test binary and reports only the 47 suites before it (601 passed).
 - On Dozen (the local adapter) the same tree: 95 suites, 926 passed, 0 failed, 8 ignored, 0 warnings.
 
-## Looks left to the user's judgement
+## Looks left to the reviewer's judgement
 
 The hand check of the spec's §6.5: the Windows build, smooth, at 4K and at an odd window size; all nine pictures; ALKU's pan (stars) and MNTSCRL's scroll in motion; the rotozoomer zooming through the hand-over; PANICEND's squeeze; the lens crossing the face. Everything was judged from stills and tests; nothing was judged in motion.
 

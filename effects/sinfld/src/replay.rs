@@ -3,7 +3,7 @@
 //! `SecondRealityRust/bins/secondreality/src/parts/coman.rs` (`Coman::render`,
 //! `Coman::iteration`).
 
-use crate::tables::SIN1024;
+use srr_core::SIN1024;
 
 /// Renders the part runs: k = 0..=1005 (the break fires before render 1006).
 pub const SHOTS: usize = 1006;
@@ -151,6 +151,5 @@ mod tests {
         for k in 0..LAST_SHOWN {
             assert_eq!(shown(tick(k + 1)), Some(k), "picture {k}");
         }
-        assert_eq!(RISE_FIRST, 917);
     }
 }

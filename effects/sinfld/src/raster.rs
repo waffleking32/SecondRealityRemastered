@@ -3,25 +3,19 @@
 //! Original mode is the port's `Coman::render` + `docol` + `docopy` +
 //! `compose` (`SecondRealityRust/bins/secondreality/src/parts/coman.rs`),
 //! rendered from a zeroed buffer: per column the march into a column array,
-//! then the copy shifted by `startrise`. Extended grids (ruling SF6) march
-//! the extra columns the same way and the extra rows below by a second,
-//! lower-starting march.
+//! then the copy shifted by `startrise`. Grids beyond the original screen
+//! march the extra columns the same way and the extra rows below by a
+//! second, lower-starting march.
 
 use srr_core::Framing;
 
 use crate::march::{FIRST_RAY_DIR, WRAPPED, dirs, march, wflip};
 use crate::replay::Shot;
 use crate::tables::Waves;
+use crate::world::{CENTRE_ROW, CENTRE_X, REF_H, REF_W, ROW_UNITS, SINK_ROWS, TOP_ROW};
 
-/// The reference frame in units: 320 × 240, a row 1.2 units tall.
-const REF_W: f64 = 320.0;
-const REF_H: f64 = 240.0;
-const ROW_UNITS: f64 = 1.2;
 /// A cell is one original column: 2 units wide.
 const CELL_W: f64 = 2.0;
-/// Centred on (160, row 100).
-const CENTRE_X: f64 = 160.0;
-const CENTRE_ROW: f64 = 100.0;
 /// Edges within this of a whole cell count as whole.
 const EPS: f64 = 1e-9;
 
@@ -29,10 +23,6 @@ const EPS: f64 = 1e-9;
 const FIRST_ROW: usize = 199;
 /// `docopy`: vbuf row R shows on screen row `R + 10 + startrise`.
 const COPY_OFFSET: i32 = 10;
-/// The picture's top row at `sr = 0` (`docopy`'s copy destination row 70);
-/// `sr = 130` puts it at the bottom edge.
-const TOP_ROW: i32 = 70;
-const SINK_ROWS: i32 = 130;
 /// `horizony = 70`, less one: the slope row of `firstraydir`.
 const HORIZON: i32 = 69;
 /// The ray slope a row: `2560/65536` height units a step.
@@ -47,7 +37,7 @@ pub const COPY_FIRST_ROW: usize = 60;
 const ORIGINAL_COLS: i32 = 160;
 const ORIGINAL_ROWS: i32 = 200;
 /// The entry a wrapped cell outside the original region takes: smooth's
-/// `min((v + 256)/2, 127)` (ruling SF7).
+/// `min((v + 256)/2, 127)`.
 const CLAMPED: u8 = 127;
 
 /// A rectangle of reference cells: columns `a0..a0 + cols` (2 units wide)
@@ -86,14 +76,31 @@ impl Grid {
         }
     }
 
+    /// At most `max_side` cells a side, as a grid texture must be: the middle
+    /// columns and the bottom rows. `fs_classic` repeats the edge cells
+    /// beyond. The rows cut from the top lie far above the picture, black as
+    /// the top row kept, and the bottom edge, which anchors the rise, stays.
+    /// Only frames taller than about 1:60 or wider than about 136:1 lose
+    /// cells.
+    pub fn within(self, max_side: u32) -> Grid {
+        let cols = self.cols.min(max_side);
+        let rows = self.rows.min(max_side);
+        Grid {
+            a0: self.a0 + ((self.cols - cols) / 2) as i32,
+            row0: self.row0 + (self.rows - rows) as i32,
+            cols,
+            rows,
+        }
+    }
+
     /// The bottom edge in 200-line rows.
     pub fn bottom(&self) -> i32 {
         self.row0 + self.rows as i32
     }
 }
 
-/// The rise's shift in rows, anchored to the bottom edge (ruling SF2):
-/// `sr·(bottom − 70)/130`, integer.
+/// [`crate::world::shift`] in integers, for the grid's whole bottom row:
+/// `sr·(bottom − 70)/130`, truncated.
 pub fn shift(sr: i32, bottom: i32) -> i32 {
     sr * (bottom - TOP_ROW) / SINK_ROWS
 }
@@ -105,8 +112,10 @@ fn even(v: i32) -> u16 {
 
 /// Classic's cells for `shot` over `grid`: `cols × rows` palette indices,
 /// row-major. Cell (a, s) is `col[a][s − 10 − shift]` when that vbuf row is
-/// in `0..=R_max`, else 0; a wrapped cell outside the original 160 × 200
-/// region is 127 instead (ruling SF7).
+/// in `0..=R_max`, else 0. The crest's wrap to the dark entries is the
+/// original's inside its 160 × 200 cells; outside them a wrapped cell is 127
+/// instead, as smooth clamps, so the extension shows no black notches the
+/// original never had.
 pub fn classic(waves: &Waves, shot: &Shot, grid: &Grid) -> Vec<u8> {
     let bottom = grid.bottom();
     // The vbuf rows the grid's last row needs at shift 0.
@@ -147,8 +156,6 @@ pub fn classic(waves: &Waves, shot: &Shot, grid: &Grid) -> Vec<u8> {
                 let c = col[vr as usize];
                 let s = grid.row0 + j as i32;
                 let inside = (0..ORIGINAL_COLS).contains(&a) && (0..ORIGINAL_ROWS).contains(&s);
-                // Ruling SF7: the crest wraps inside the original region
-                // (SF3) and clamps to the last entry outside it, as smooth.
                 out[j * cols + i] = if c & WRAPPED == 0 {
                     c
                 } else if inside {
@@ -189,7 +196,7 @@ mod tests {
     }
 
     fn grid(width: u32, height: u32) -> Grid {
-        Grid::for_framing(&Framing { width, height })
+        Grid::for_framing(&Framing::new(width, height))
     }
 
     fn cells(k: usize, grid: &Grid) -> Vec<u8> {
@@ -271,8 +278,8 @@ mod tests {
 
     #[test]
     fn the_wrap_stays_inside_the_original_region() {
-        // Ruling SF7: outside the original 160 × 200 cells the crest clamps
-        // to entry 127 instead of wrapping to the dark entries.
+        // Outside the original 160 × 200 cells the crest clamps to entry 127
+        // instead of wrapping to the dark entries.
         for g in [grid(180, 320), grid(320, 180)] {
             let mut clamped = 0;
             for k in [507, 520, 521, 522, 523] {
@@ -340,6 +347,11 @@ mod tests {
         assert_eq!(grid(320, 240), Grid::ORIGINAL);
         assert_eq!(Grid::ORIGINAL.bottom(), 200);
         assert_eq!(grid(180, 320).bottom(), 338);
+        let tall = grid(180, 320);
+        assert_eq!(tall.within(476), tall);
+        assert_eq!(tall.within(400), g(0, -62, 160, 400));
+        assert_eq!(tall.within(100), g(30, 238, 100, 100));
+        assert_eq!(tall.within(100).bottom(), tall.bottom());
         assert_eq!(
             (shift(130, 200), shift(130, 338), shift(1, 338)),
             (130, 268, 2)

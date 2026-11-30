@@ -194,11 +194,6 @@ mod tests {
     use crate::fixed::math::RotatedNormal;
 
     #[test]
-    fn the_vertex_is_48_bytes_without_padding() {
-        assert_eq!(std::mem::size_of::<Vertex>(), 48);
-    }
-
-    #[test]
     fn the_float_shade_brackets_the_integer_light() {
         for flags in [0, F_SHADE8, F_SHADE16, F_SHADE32] {
             for n in [

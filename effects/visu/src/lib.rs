@@ -1,5 +1,4 @@
-//! The VISU engine, shared by U2E and U2A (U2A spec §4.8): moved out of
-//! `effects/u2e` unchanged, with the U2E final review's seams.
+//! The VISU engine, shared by U2E and U2A (U2A spec §4.8).
 //!
 //! The data side: a packed scene from a part's file table ([`scene`]), the
 //! one-time replay of its animation stream with the field of vision per

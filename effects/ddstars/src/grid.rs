@@ -4,8 +4,8 @@
 
 use srr_core::Framing;
 
-const REF_W: f64 = 320.0;
-const REF_H: f64 = 240.0;
+pub(crate) const REF_W: f64 = 320.0;
+pub(crate) const REF_H: f64 = 240.0;
 /// A scanline's height in reference units (400 scanlines in 240).
 pub const SCANLINE: f64 = 0.6;
 /// The comparison tolerance of the grid's edges.
@@ -28,7 +28,7 @@ pub struct Grid {
 }
 
 /// The output's extent in reference units: (left, top, right, bottom).
-fn extent(frame: &Framing) -> (f64, f64, f64, f64) {
+pub(crate) fn extent(frame: &Framing) -> (f64, f64, f64, f64) {
     let (w, h) = frame.fit_inside(REF_W, REF_H);
     let (cx, cy) = (REF_W / 2.0, REF_H / 2.0);
     (cx - w / 2.0, cy - h / 2.0, cx + w / 2.0, cy + h / 2.0)
@@ -55,6 +55,19 @@ impl Grid {
             cols: (c1 - c0).max(0) as u32,
             rows: (q1 - q0).max(0) as u32,
         }
+    }
+
+    /// The middle `max_side × max_side` cells at most: a grid texture may be
+    /// no larger, and `fs_composite` shows cells outside the grid black. Only
+    /// frames taller than about 1:30 or wider than about 68:1 lose cells.
+    pub fn within(self, max_side: u32) -> Grid {
+        let cut = |start: i32, len: u32| {
+            let kept = len.min(max_side);
+            (start + ((len - kept) / 2) as i32, kept)
+        };
+        let (c0, cols) = cut(self.c0, self.cols);
+        let (q0, rows) = cut(self.q0, self.rows);
+        Grid { c0, q0, cols, rows }
     }
 
     /// The cell's index, row-major, if the grid holds it.
@@ -88,14 +101,10 @@ pub fn in_original(col: i32, q: i32) -> bool {
 mod tests {
     use super::*;
 
-    fn framing(width: u32, height: u32) -> Framing {
-        Framing { width, height }
-    }
-
     #[test]
     fn grids_and_tiles() {
         assert_eq!(
-            Grid::for_framing(&framing(320, 180)),
+            Grid::for_framing(&Framing::new(320, 180)),
             Grid {
                 c0: -54,
                 q0: 0,
@@ -104,7 +113,7 @@ mod tests {
             }
         );
         assert_eq!(
-            Grid::for_framing(&framing(180, 320)),
+            Grid::for_framing(&Framing::new(180, 320)),
             Grid {
                 c0: 0,
                 q0: -275,
@@ -112,14 +121,26 @@ mod tests {
                 rows: 950
             }
         );
-        assert_eq!(Grid::for_framing(&framing(320, 240)), Grid::ORIGINAL);
-        assert_eq!(Grid::for_framing(&framing(1600, 1200)), Grid::ORIGINAL);
+        assert_eq!(Grid::for_framing(&Framing::new(320, 240)), Grid::ORIGINAL);
+        assert_eq!(Grid::for_framing(&Framing::new(1600, 1200)), Grid::ORIGINAL);
         for (w, h) in [(320, 180), (180, 320), (320, 240), (1600, 1200)] {
-            assert_eq!(tiles(&framing(w, h)), (1, 1), "{w}x{h}");
+            assert_eq!(tiles(&Framing::new(w, h)), (1, 1), "{w}x{h}");
         }
+        let tall = Grid::for_framing(&Framing::new(180, 320));
+        assert_eq!(tall.within(950), tall);
+        assert_eq!(
+            tall.within(900),
+            Grid {
+                c0: 0,
+                q0: -250,
+                cols: 320,
+                rows: 900
+            }
+        );
+        assert_eq!(tall.within(100).c0, 110);
         // Very wide or tall outputs clamp at 8.
-        assert_eq!(tiles(&framing(100_000, 10)).0, 8);
-        assert_eq!(tiles(&framing(10, 100_000)).1, 8);
+        assert_eq!(tiles(&Framing::new(100_000, 10)).0, 8);
+        assert_eq!(tiles(&Framing::new(10, 100_000)).1, 8);
 
         assert!(in_original(0, 0) && in_original(319, 399));
         assert!(!in_original(-1, 0) && !in_original(320, 0));

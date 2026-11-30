@@ -12,7 +12,7 @@ struct Smooth {
     b: vec4<f32>,
     // Xp, Yp, XA, YA
     rot: vec4<f32>,
-    // flash, whitening a, rotpic's LOD, the tilt's fog density
+    // flash, whitening a, rotpic's LOD, -
     c: vec4<f32>,
     // Smooth's tilted floor (`tilt.rs`): tan and 1/cos of its angle, the hinge row and the
     // viewer's distance (units). All 0: the flat rotozoomer.
@@ -42,9 +42,7 @@ const ROW: f32 = 1.2;
 // 16/9 units a pixel), where f32 rounding would pick the cell differently per
 // GPU. Classic nudges its cell lookups off such ties.
 const TIE_BIAS: f32 = 1.0 / 256.0;
-// The sphere (spec §4.3).
-const RADIUS: f32 = 60.0;
-const IOR: f32 = 1.235;
+// The sphere (spec §4.3); RADIUS and IOR come from `sphere.rs`.
 const T1: vec3<f32> = vec3<f32>(0.0, 5.0, 15.0);
 const T2: vec3<f32> = vec3<f32>(0.0, 7.0, 26.0);
 const T3: vec3<f32> = vec3<f32>(0.0, 9.0, 37.0);
@@ -52,16 +50,6 @@ const SPOT: vec3<f32> = vec3<f32>(0.68, -0.43, 0.59);
 const RIM_LIGHT: vec3<f32> = vec3<f32>(0.6, 0.7, 1.0);
 // `ASM.ASM`'s aspect: the row step is 307/256 of the column step.
 const ASPECT: f32 = 307.0 / 256.0;
-
-@vertex
-fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
-    let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
-    return vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
-}
-
-fn decode6(c: vec3<f32>) -> vec3<f32> {
-    return srgb_decode(clamp(c, vec3<f32>(0.0), vec3<f32>(63.0)) / 63.0);
-}
 
 fn encode6(c: vec3<f32>) -> vec3<f32> {
     return 63.0 * srgb_encode(clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)));
@@ -74,7 +62,7 @@ fn classic(r: vec2<f32>) -> vec3<f32> {
         return vec3<f32>(0.0);
     }
     let index = textureLoad(grid, cell, 0).r;
-    return decode6(pal[index].rgb);
+    return srgb_decode6(pal[index].rgb);
 }
 
 // The wipe's coverage at picture position `q`: the row's span after n frames
@@ -112,7 +100,7 @@ fn level_for(t: texture_2d<f32>, fw: vec2<f32>, lod: f32, size: vec2<f32>) -> f3
 // The face at picture position `q`, revealed by the wipe: the picture's own
 // pixels, sharp, for an output pixel's footprint `fw` (picture pixels) at
 // level of detail `lod` (replacement art: filtered). The picture is whole,
-// with its own black border (review round 3): nothing of the painted area
+// with its own black border, as every static picture keeps it: nothing of the painted area
 // (x 47–282, y 6–189) is extended over it. Beyond the picture the frame is
 // the same black, the picture's background: its outermost rows and columns
 // are index 0, and the sampler clamps to them.
@@ -186,7 +174,7 @@ fn lens(r: vec2<f32>) -> vec3<f32> {
     // The added light: a glint and a Fresnel rim (Schlick).
     let f0 = pow((IOR - 1.0) / (IOR + 1.0), 2.0);
     let fresnel = f0 + (1.0 - f0) * pow(1.0 - through.h / RADIUS, 5.0);
-    let glass = decode6(g) + 0.8 * pow(ndh, 400.0) + 0.25 * fresnel * RIM_LIGHT;
+    let glass = srgb_decode6(g) + 0.8 * pow(ndh, 400.0) + 0.25 * fresnel * RIM_LIGHT;
     if (cover >= 1.0) {
         return glass;
     }
@@ -215,15 +203,12 @@ fn rotozoom(px: f32, py: f32) -> vec3<f32> {
     let c = encode6(picture_pixels(rotpic, rotpic_sampler, wrapped / 256.0, fw, u.s.c.z, size).rgb);
     let flashed = min(vec3<f32>(63.0), c + u.s.c.x);
     let a = u.s.c.y;
-    return decode6(flashed * (63.0 - a) / 63.0 + a);
+    return srgb_decode6(flashed * (63.0 - a) / 63.0 + a);
 }
 
-// The deepest the tilted plane goes, in multiples of the hinge's depth (`tilt::Z_MAX`).
-const TILT_Z_MAX: f32 = 64.0;
+// TILT_Z_MAX, the deepest the tilted plane goes, and FOG, its density, come from `tilt.rs`.
 
-// Smooth's tilted floor (review round 4's `lnszoom-tilt` experiment, the default since review
-// round 5; `tilt.rs`): the rotozoomer's plane tilted
-// about the hinge row into a floor that recedes to a horizon, at reference position `r`
+// Smooth's tilted floor (`tilt.rs`): the rotozoomer's plane tilted about the hinge row into a floor that recedes to a horizon, at reference position `r`
 // (units). The point it lands on maps as the flat rotozoomer's does. The texel position is
 // continuous across the screen (unwrapped, its depth clamped, no branch on the fragment), so its
 // hardware derivatives give `picture_pixels` the footprint, and the level rises with it toward
@@ -247,12 +232,12 @@ fn rotozoom_tilt(r: vec2<f32>) -> vec3<f32> {
     let lod = level_for(rotpic, fw, 0.0, size);
     let wrapped = t - 256.0 * floor(t / 256.0);
     let cover = clamp(w / (tl.x * u.misc.z) + 0.5, 0.0, 1.0);
-    let light = cover * exp(-u.s.c.w * max(z - 1.0, 0.0));
+    let light = cover * exp(-FOG * max(z - 1.0, 0.0));
     let lit = light * picture_pixels(rotpic, rotpic_sampler, wrapped / 256.0, fw, lod, size).rgb;
     let c = encode6(lit);
     let flashed = min(vec3<f32>(63.0), c + u.s.c.x);
     let a = u.s.c.y;
-    return decode6(flashed * (63.0 - a) / 63.0 + a);
+    return srgb_decode6(flashed * (63.0 - a) / 63.0 + a);
 }
 
 @fragment

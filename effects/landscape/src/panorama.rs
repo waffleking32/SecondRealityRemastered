@@ -1,5 +1,5 @@
 //! The panorama (spec §4.2): `HOI.U`'s rows 0–149, all 640 columns, and its
-//! palette's entries 0–63 with D24's shipped entries 1–3. And U2A's page: the
+//! palette's entries 0–63 with the release's entries 1–3. And U2A's page: the
 //! 320 × 200 screen U2A clears to, which is this panorama at column 320.
 //!
 //! Adapted from the port: `SecondRealityRust/bins/secondreality/src/parts/alku.rs`
@@ -21,8 +21,9 @@ const HOI_U_HEIGHT: usize = 200;
 /// The palette entries the picture uses (indices 0–52) and ALKU shows: the
 /// release aliases entry `v` to `v mod 64` (`MAIN.C:212`).
 pub const PALETTE_ENTRIES: usize = 64;
-/// The linked `hzpic`'s palette entries 1–3 (`asset-inventory.md` §E.18,
-/// D24): the text colours, and the dimmer stars.
+/// The linked `hzpic`'s palette entries 1–3, which the released binary has in
+/// place of `HOI.U`'s (the port's `asset-inventory.md` §E.18): the text
+/// colours, and the dimmer stars.
 pub const SHIPPED_PALETTE_ENTRIES: [(u8, [u8; 3]); 3] =
     [(1, [10, 10, 10]), (2, [30, 30, 30]), (3, [63, 63, 63])];
 
@@ -54,7 +55,7 @@ impl std::fmt::Debug for Panorama {
 
 impl Panorama {
     /// `HOI.U` through `sr_assets::load_any`, checked to be 640 × 200; its
-    /// rows 0–149 and its entries 0–63, with D24's entries 1–3.
+    /// rows 0–149 and its entries 0–63, with [`SHIPPED_PALETTE_ENTRIES`].
     pub fn decode() -> anyhow::Result<Panorama> {
         let image = sr_assets::load_any(HOI_U).context("decoding ALKU/HOI.U")?;
         ensure!(

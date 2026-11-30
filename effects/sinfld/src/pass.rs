@@ -12,25 +12,23 @@
 //!   the light's slopes live in two read-only storage buffers, a (height,
 //!   slope) pair a word, uploaded once. The palette is the real-valued
 //!   [`smooth_palette`]; classic's is the port's integers. Before the terrain,
-//!   in the same pass, a full-screen night sky (ruling SF8): near-black at
-//!   the top rising to a faint deep-blue glow at the horizon row, scaled by
-//!   [`sky_fade`] so it is black whenever the risen terrain is.
+//!   in the same pass, a full-screen night sky, so the terrain's horizon
+//!   does not end against flat black: near-black at the top rising to a
+//!   faint deep-blue glow at the horizon row, scaled by [`sky_fade`] so it is
+//!   black whenever the risen terrain is.
 //!
 //! Before tick 2 (`picture` is `None`) both styles clear to black; classic's
 //! sky stays black.
 
 use bytemuck::{Pod, Zeroable};
 use srr_core::{Framing, Style};
-use srr_gpu::{COLOR_FORMAT, DEPTH_FORMAT, Gpu, Target, srgb};
+use srr_gpu::{COLOR_FORMAT, DEPTH_FORMAT, Gpu, Target};
 
 use crate::palette::{DRAWN, palette, smooth_palette};
 use crate::raster::{self, Grid};
 use crate::timeline::{SinfldState, Timeline};
-use crate::world::{self, MAX_PATCHES, PATCH_QUADS};
+use crate::world::{self, MAX_PATCHES, PATCH_QUADS, REF_H, REF_W};
 
-/// The reference frame, 320 × 240 units (a 320×200 row is 1.2 units).
-const REF_W: f64 = 320.0;
-const REF_H: f64 = 240.0;
 /// The tables' (P, Q) period in bytes.
 const PQ_PERIOD: f64 = 65_536.0;
 /// A patch's vertices a side.
@@ -62,30 +60,6 @@ type Uniforms = [[f32; 4]; SLOTS];
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct PatchInstance([f32; 2]);
 
-/// `[sx, sy, ox, oy]`: reference units `(x, 1.2·row)` to NDC (y up),
-/// `ndc = ref · s + o`, through `fit_inside(320, 240)` centred on (160, 120).
-pub fn view_transform(frame: &Framing) -> [f32; 4] {
-    let (ew, eh) = frame.fit_inside(REF_W, REF_H);
-    [
-        (2.0 / ew) as f32,
-        (-2.0 / eh) as f32,
-        (-REF_W / ew) as f32,
-        (REF_H / eh) as f32,
-    ]
-}
-
-/// `[kx, ky, cx, cy]`: an output pixel position (pixels, y down) to
-/// reference units, `ref = px · k + c`. The inverse of [`view_transform`].
-fn to_reference(frame: &Framing) -> [f32; 4] {
-    let (ew, eh) = frame.fit_inside(REF_W, REF_H);
-    [
-        (ew / f64::from(frame.width)) as f32,
-        (eh / f64::from(frame.height)) as f32,
-        ((REF_W - ew) / 2.0) as f32,
-        ((REF_H - eh) / 2.0) as f32,
-    ]
-}
-
 /// The light in world (X, Y, up) for heading `psi`, unit length, and
 /// `1 / up` (flat ground keeps the palette's value).
 fn light(psi: f64) -> [f32; 4] {
@@ -100,9 +74,9 @@ fn light(psi: f64) -> [f32; 4] {
     [l[0] as f32, l[1] as f32, l[2] as f32, (1.0 / l[2]) as f32]
 }
 
-/// Smooth's sky brightness for `startrise` `sr` (ruling SF8): 1 when fully
-/// risen, falling linearly to 0 at `sr` 112 (the terrain's black-out) and
-/// above, so the sky rises and sinks with the terrain.
+/// Smooth's sky brightness for `startrise` `sr`: 1 when fully risen,
+/// falling linearly to 0 at `sr` 112 (the terrain's black-out) and above, so
+/// the sky rises and sinks with the terrain.
 pub fn sky_fade(sr: f64) -> f64 {
     (1.0 - sr / SKY_BLACK_SR).clamp(0.0, 1.0)
 }
@@ -148,7 +122,9 @@ impl SinfldPass {
         let device = &gpu.device;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("sinfld"),
-            source: wgpu::ShaderSource::Wgsl(srgb::with_wgsl(include_str!("sinfld.wgsl")).into()),
+            source: wgpu::ShaderSource::Wgsl(
+                srr_gpu::with_wgsl(include_str!("sinfld.wgsl")).into(),
+            ),
         });
         let params = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("sinfld params"),
@@ -241,20 +217,12 @@ impl SinfldPass {
             label: Some("sinfld heights"),
             entries: &[storage(0), storage(1)],
         });
-        let heights_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("sinfld heights"),
-            layout: &heights_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: w1.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: w2.as_entire_binding(),
-                },
-            ],
-        });
+        let heights_group = srr_gpu::bind_group(
+            device,
+            "sinfld heights",
+            &heights_layout,
+            &[w1.as_entire_binding(), w2.as_entire_binding()],
+        );
         let grid_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("sinfld grid"),
             entries: &[wgpu::BindGroupLayoutEntry {
@@ -283,27 +251,14 @@ impl SinfldPass {
             "sinfld terrain",
             &[Some(&params_layout), Some(&heights_layout)],
         );
-        let classic = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("sinfld classic"),
-            layout: Some(&classic_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_full"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_classic"),
-                compilation_options: Default::default(),
-                targets: &[Some(COLOR_FORMAT.into())],
-            }),
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        let classic = srr_gpu::fullscreen_pipeline_in(
+            device,
+            "sinfld classic",
+            Some(&classic_layout),
+            &shader,
+            "fs_classic",
+            COLOR_FORMAT.into(),
+        );
         let mut pass = SinfldPass {
             params,
             params_group,
@@ -358,7 +313,7 @@ impl SinfldPass {
                 layout: Some(&self.terrain_layout),
                 vertex: wgpu::VertexState {
                     module: &self.shader,
-                    entry_point: Some("vs_full"),
+                    entry_point: Some("vs_fullscreen"),
                     compilation_options: Default::default(),
                     buffers: &[],
                 },
@@ -450,8 +405,8 @@ impl SinfldPass {
                 return;
             }
         };
-        self.uniforms[VIEW] = view_transform(frame);
-        self.uniforms[TO_REF] = to_reference(frame);
+        self.uniforms[VIEW] = frame.reference_to_ndc(REF_W, REF_H);
+        self.uniforms[TO_REF] = frame.pixel_to_reference(REF_W, REF_H);
         match style {
             Style::Classic => self.draw_classic(gpu, enc, target, timeline, picture, frame),
             Style::Smooth => self.draw_smooth(gpu, enc, target, timeline, state, frame),
@@ -467,7 +422,7 @@ impl SinfldPass {
         picture: f64,
         frame: &Framing,
     ) {
-        let grid = Grid::for_framing(frame);
+        let grid = Grid::for_framing(frame).within(gpu.max_texture_side());
         self.uniforms[PAL..].copy_from_slice(&self.classic_palette[..]);
         self.uniforms[GRID] = [
             grid.a0 as f32,
@@ -655,24 +610,6 @@ mod tests {
     use super::*;
     use crate::world::PHI;
     use std::f64::consts::TAU;
-
-    #[test]
-    fn to_reference_inverts_the_view_transform() {
-        for (w, h) in [(320, 240), (320, 180), (180, 320), (3840, 2160)] {
-            let frame = Framing {
-                width: w,
-                height: h,
-            };
-            let t = view_transform(&frame);
-            let k = to_reference(&frame);
-            for (px, py) in [(0.0f32, 0.0f32), (w as f32, h as f32), (17.5, 3.25)] {
-                let (rx, ry) = (px * k[0] + k[2], py * k[1] + k[3]);
-                let (nx, ny) = (rx * t[0] + t[2], ry * t[1] + t[3]);
-                assert!((nx - (px / w as f32 * 2.0 - 1.0)).abs() < 1e-5);
-                assert!((ny - (1.0 - py / h as f32 * 2.0)).abs() < 1e-5);
-            }
-        }
-    }
 
     #[test]
     fn the_sky_fades_with_the_rise() {

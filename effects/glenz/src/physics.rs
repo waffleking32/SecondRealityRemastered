@@ -2,13 +2,15 @@
 //! (spec §4.4 "State replay", §4.5 "The low palette, by frame").
 //!
 //! Adapted from the port's `bins/secondreality/src/parts/glenz/mod.rs`
-//! (`MainState::step`, `fade_pal`, `rebuilt_backpal`; `MAIN.C:417-591`), with
-//! `SIN1024` copied from `bins/secondreality/src/parts/sin1024.rs`. The
-//! source's `int`s are 16-bit: every field is `i16`, products are
-//! `wrapping_mul` and divisions truncate. Only `−yposa·boingm` wraps in the
+//! (`MainState::step`, `fade_pal`, `rebuilt_backpal`; `MAIN.C:417-591`). The
+//! source's `int`s are 16-bit: every field is `i16`, products are `imul`'s
+//! low word (`wrapping_mul`) and divisions `cwd; idiv`'s truncation
+//! (`wrapping_div`). Only `−yposa·boingm` wraps in the
 //! shipped run (F 667–669), but the arithmetic stays 16-bit throughout. The
 //! frame-765..789 band clear's buffer writes are dropped: the erase is a row
 //! the renderer derives from the frame.
+
+use srr_core::SIN1024;
 
 /// One main-loop frame's state after its body (`MAIN.C:417-591`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,16 +51,6 @@ pub fn replay(backpal: [[u8; 3]; 16]) -> Vec<MainFrame> {
         frames.push(state.snapshot());
     }
     frames
-}
-
-/// The low word of a 16-bit `imul`.
-fn mul16(a: i16, b: i16) -> i16 {
-    a.wrapping_mul(b)
-}
-
-/// `cwd; idiv`: truncating toward zero.
-fn div16(a: i16, b: i16) -> i16 {
-    a.wrapping_div(b)
 }
 
 /// `sin1024[(a*n) & 1023]` with the 16-bit product's low word (`MAIN.C:456`).
@@ -148,10 +140,10 @@ impl MainState {
             // `MAIN.C:454-478`.
             let a = frame.wrapping_sub(900);
             let b = if a > 50 { 50 } else { a };
-            self.oxp = div16(mul16(sin1024(a, 3), b), 10);
-            self.oyp = div16(mul16(sin1024(a, 5), b), 10);
-            let half = div16(sin1024(a, 4), 2);
-            self.ozp = div16(mul16(half.wrapping_add(128), b), 16);
+            self.oxp = sin1024(a, 3).wrapping_mul(b).wrapping_div(10);
+            self.oyp = sin1024(a, 5).wrapping_mul(b).wrapping_div(10);
+            let half = sin1024(a, 4).wrapping_div(2);
+            self.ozp = half.wrapping_add(128).wrapping_mul(b).wrapping_div(16);
             if frame > 1800 {
                 // The three `(long)` products (`:459-466`).
                 let mut a2 = frame.wrapping_sub(1800).wrapping_add(64);
@@ -173,7 +165,7 @@ impl MainState {
                 if b2 < -99 {
                     b2 = -99;
                 }
-                self.oyp = self.oyp.wrapping_sub(div16(mul16(b2, b2), 2));
+                self.oyp = self.oyp.wrapping_sub(b2.wrapping_mul(b2).wrapping_div(2));
             }
         }
 
@@ -212,16 +204,20 @@ impl MainState {
             // `MAIN.C:502-536`: the bounce and the jello.
             if frame < 640 + 70 {
                 self.yposa = self.yposa.wrapping_add(31);
-                self.ypos = self.ypos.wrapping_add(div16(self.yposa, 40));
+                self.ypos = self.ypos.wrapping_add(self.yposa.wrapping_div(40));
                 if self.ypos > -300 {
-                    self.ypos = self.ypos.wrapping_sub(div16(self.yposa, 40));
+                    self.ypos = self.ypos.wrapping_sub(self.yposa.wrapping_div(40));
                     // The product wraps at 16 bits before the divide.
-                    self.yposa = div16(mul16(self.yposa.wrapping_neg(), self.boingm), self.boingd);
+                    self.yposa = self
+                        .yposa
+                        .wrapping_neg()
+                        .wrapping_mul(self.boingm)
+                        .wrapping_div(self.boingd);
                     self.boingm = self.boingm.wrapping_add(2);
                     self.boingd = self.boingd.wrapping_add(1);
                 }
                 if self.ypos > -900 && self.yposa > 0 {
-                    self.jello = div16(mul16(self.ypos.wrapping_add(900), 5), 3);
+                    self.jello = self.ypos.wrapping_add(900).wrapping_mul(5).wrapping_div(3);
                     self.jelloa = 0;
                 }
             } else if self.ypos > -2800 {
@@ -229,16 +225,16 @@ impl MainState {
             } else if self.ypos < -2800 {
                 self.ypos = self.ypos.wrapping_add(16);
             }
-            let jello_over_30 = div16(self.jello, 30);
+            let jello_over_30 = self.jello.wrapping_div(30);
             self.xscale = 120i16.wrapping_add(jello_over_30);
             self.yscale = self.xscale;
             self.zscale = 120i16.wrapping_sub(jello_over_30);
             let previous = self.jello;
             self.jello = self.jello.wrapping_add(self.jelloa);
             if (previous < 0 && self.jello > 0) || (previous > 0 && self.jello < 0) {
-                self.jelloa = div16(mul16(self.jelloa, 5), 6);
+                self.jelloa = self.jelloa.wrapping_mul(5).wrapping_div(6);
             }
-            self.jelloa = self.jelloa.wrapping_sub(div16(self.jello, 20));
+            self.jelloa = self.jelloa.wrapping_sub(self.jello.wrapping_div(20));
         }
 
         // `MAIN.C:538-590`: the palette phases.
@@ -290,76 +286,6 @@ pub(crate) fn rebuilt_backpal(a: usize) -> [u8; 3] {
     }
     rgb.map(|c| c.min(63))
 }
-
-/// `SIN1024.INC`: sin(2π·i/1024)·256, the source's words (copied from the
-/// port's `bins/secondreality/src/parts/sin1024.rs`).
-#[rustfmt::skip]
-const SIN1024: [i16; 1024] = [
-    0, 1, 3, 4, 6, 7, 9, 10, 12, 14, 15, 17, 18, 20, 21, 23,
-    25, 26, 28, 29, 31, 32, 34, 36, 37, 39, 40, 42, 43, 45, 46, 48,
-    49, 51, 53, 54, 56, 57, 59, 60, 62, 63, 65, 66, 68, 69, 71, 72,
-    74, 75, 77, 78, 80, 81, 83, 84, 86, 87, 89, 90, 92, 93, 95, 96,
-    97, 99, 100, 102, 103, 105, 106, 108, 109, 110, 112, 113, 115, 116, 117, 119,
-    120, 122, 123, 124, 126, 127, 128, 130, 131, 132, 134, 135, 136, 138, 139, 140,
-    142, 143, 144, 146, 147, 148, 149, 151, 152, 153, 155, 156, 157, 158, 159, 161,
-    162, 163, 164, 166, 167, 168, 169, 170, 171, 173, 174, 175, 176, 177, 178, 179,
-    181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196,
-    197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 211,
-    212, 213, 214, 215, 216, 217, 217, 218, 219, 220, 221, 221, 222, 223, 224, 225,
-    225, 226, 227, 227, 228, 229, 230, 230, 231, 232, 232, 233, 234, 234, 235, 235,
-    236, 237, 237, 238, 238, 239, 239, 240, 241, 241, 242, 242, 243, 243, 244, 244,
-    244, 245, 245, 246, 246, 247, 247, 247, 248, 248, 249, 249, 249, 250, 250, 250,
-    251, 251, 251, 251, 252, 252, 252, 252, 253, 253, 253, 253, 254, 254, 254, 254,
-    254, 254, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-    256, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 254,
-    254, 254, 254, 254, 254, 253, 253, 253, 253, 252, 252, 252, 252, 251, 251, 251,
-    251, 250, 250, 250, 249, 249, 249, 248, 248, 247, 247, 247, 246, 246, 245, 245,
-    244, 244, 244, 243, 243, 242, 242, 241, 241, 240, 239, 239, 238, 238, 237, 237,
-    236, 235, 235, 234, 234, 233, 232, 232, 231, 230, 230, 229, 228, 227, 227, 226,
-    225, 225, 224, 223, 222, 221, 221, 220, 219, 218, 217, 217, 216, 215, 214, 213,
-    212, 211, 211, 210, 209, 208, 207, 206, 205, 204, 203, 202, 201, 200, 199, 198,
-    197, 196, 195, 194, 193, 192, 191, 190, 189, 188, 187, 186, 185, 184, 183, 182,
-    181, 179, 178, 177, 176, 175, 174, 173, 171, 170, 169, 168, 167, 166, 164, 163,
-    162, 161, 159, 158, 157, 156, 155, 153, 152, 151, 149, 148, 147, 146, 144, 143,
-    142, 140, 139, 138, 136, 135, 134, 132, 131, 130, 128, 127, 126, 124, 123, 122,
-    120, 119, 117, 116, 115, 113, 112, 110, 109, 108, 106, 105, 103, 102, 100, 99,
-    97, 96, 95, 93, 92, 90, 89, 87, 86, 84, 83, 81, 80, 78, 77, 75,
-    74, 72, 71, 69, 68, 66, 65, 63, 62, 60, 59, 57, 56, 54, 53, 51,
-    49, 48, 46, 45, 43, 42, 40, 39, 37, 36, 34, 32, 31, 29, 28, 26,
-    25, 23, 21, 20, 18, 17, 15, 14, 12, 10, 9, 7, 6, 4, 3, 1,
-    0, -1, -3, -4, -6, -7, -9, -10, -12, -14, -15, -17, -18, -20, -21, -23,
-    -25, -26, -28, -29, -31, -32, -34, -36, -37, -39, -40, -42, -43, -45, -46, -48,
-    -49, -51, -53, -54, -56, -57, -59, -60, -62, -63, -65, -66, -68, -69, -71, -72,
-    -74, -75, -77, -78, -80, -81, -83, -84, -86, -87, -89, -90, -92, -93, -95, -96,
-    -97, -99, -100, -102, -103, -105, -106, -108, -109, -110, -112, -113, -115, -116, -117, -119,
-    -120, -122, -123, -124, -126, -127, -128, -130, -131, -132, -134, -135, -136, -138, -139, -140,
-    -142, -143, -144, -146, -147, -148, -149, -151, -152, -153, -155, -156, -157, -158, -159, -161,
-    -162, -163, -164, -166, -167, -168, -169, -170, -171, -173, -174, -175, -176, -177, -178, -179,
-    -181, -182, -183, -184, -185, -186, -187, -188, -189, -190, -191, -192, -193, -194, -195, -196,
-    -197, -198, -199, -200, -201, -202, -203, -204, -205, -206, -207, -208, -209, -210, -211, -211,
-    -212, -213, -214, -215, -216, -217, -217, -218, -219, -220, -221, -221, -222, -223, -224, -225,
-    -225, -226, -227, -227, -228, -229, -230, -230, -231, -232, -232, -233, -234, -234, -235, -235,
-    -236, -237, -237, -238, -238, -239, -239, -240, -241, -241, -242, -242, -243, -243, -244, -244,
-    -244, -245, -245, -246, -246, -247, -247, -247, -248, -248, -249, -249, -249, -250, -250, -250,
-    -251, -251, -251, -251, -252, -252, -252, -252, -253, -253, -253, -253, -254, -254, -254, -254,
-    -254, -254, -255, -255, -255, -255, -255, -255, -255, -255, -255, -255, -255, -255, -255, -255,
-    -256, -255, -255, -255, -255, -255, -255, -255, -255, -255, -255, -255, -255, -255, -255, -254,
-    -254, -254, -254, -254, -254, -253, -253, -253, -253, -252, -252, -252, -252, -251, -251, -251,
-    -251, -250, -250, -250, -249, -249, -249, -248, -248, -247, -247, -247, -246, -246, -245, -245,
-    -244, -244, -244, -243, -243, -242, -242, -241, -241, -240, -239, -239, -238, -238, -237, -237,
-    -236, -235, -235, -234, -234, -233, -232, -232, -231, -230, -230, -229, -228, -227, -227, -226,
-    -225, -225, -224, -223, -222, -221, -221, -220, -219, -218, -217, -217, -216, -215, -214, -213,
-    -212, -211, -211, -210, -209, -208, -207, -206, -205, -204, -203, -202, -201, -200, -199, -198,
-    -197, -196, -195, -194, -193, -192, -191, -190, -189, -188, -187, -186, -185, -184, -183, -182,
-    -181, -179, -178, -177, -176, -175, -174, -173, -171, -170, -169, -168, -167, -166, -164, -163,
-    -162, -161, -159, -158, -157, -156, -155, -153, -152, -151, -149, -148, -147, -146, -144, -143,
-    -142, -140, -139, -138, -136, -135, -134, -132, -131, -130, -128, -127, -126, -124, -123, -122,
-    -120, -119, -117, -116, -115, -113, -112, -110, -109, -108, -106, -105, -103, -102, -100, -99,
-    -97, -96, -95, -93, -92, -90, -89, -87, -86, -84, -83, -81, -80, -78, -77, -75,
-    -74, -72, -71, -69, -68, -66, -65, -63, -62, -60, -59, -57, -56, -54, -53, -51,
-    -49, -48, -46, -45, -43, -42, -40, -39, -37, -36, -34, -32, -31, -29, -28, -26,
-    -25, -23, -21, -20, -18, -17, -15, -14, -12, -10, -9, -7, -6, -4, -3, -1,
-];
 
 #[cfg(test)]
 pub(crate) mod tests {

@@ -1,9 +1,10 @@
 [package]
 name = "picture-review"
-version = "0.1.0"
+version.workspace = true
 edition.workspace = true
 license.workspace = true
-publish = false
+publish.workspace = true
+rust-version.workspace = true
 
 [dependencies]
 anyhow.workspace = true

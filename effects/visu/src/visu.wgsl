@@ -1,8 +1,9 @@
-// The VISU object pass (U2E spec §4.8, U2A spec §4.8), moved from U2E's `u2e.wgsl`.
-// `srgb_decode` comes from srr-gpu's `srgb.wgsl`, prepended by `srr_gpu::srgb::with_wgsl`.
+// The VISU object pass (U2E spec §4.8, U2A spec §4.8).
+// `NEAR`, `LAYER_NUDGE`, `TOP_ROW`, `ROW` and `decode6` are prepended by
+// `visu::objects::with_wgsl`.
 //
 // 1. Classic: camera-space vertices projected with the original's multipliers,
-//    u = x' + dx, v = 1.2 (y' + dy - 25), clip = (xform (u, v)) Z with z = Z - 512 and w = Z
+//    u = x', v = 1.2 (y' - 25), clip = (xform (u, v)) Z with z = Z - 512 and w = Z
 //    (the near plane at Z = 512, no depth test). Flat faces read `pal[flat]`, Gouraud faces
 //    `pal[floor(colour / 256)]` with the 8.8 colour interpolated in screen space. The palette is
 //    the part's DAC as it shows (U2E's fade rotation included).
@@ -13,38 +14,23 @@
 struct ObjectParams {
     // Reference (u, v) to NDC: ndc = (u, v) * xy + zw.
     xform: vec4<f32>,
-    // (mul_x, mul_y, add_x + dx, add_y + dy): x' = mul_x X / Z + add_x, likewise y'.
+    // (mul_x, mul_y, add_x, add_y): x' = mul_x X / Z + add_x, likewise y'.
     proj: vec4<f32>,
-    // (target width, target height, smooth's 6-bit add, -).
+    // (smooth's 6-bit add, -, -, -).
     misc: vec4<f32>,
-    // The camera's world-to-camera rotation rows in xyz, its world position in the w's.
-    cam0: vec4<f32>,
-    cam1: vec4<f32>,
-    cam2: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> params: ObjectParams;
 // The palette, 6-bit units in rgb.
 @group(0) @binding(1) var<uniform> pal: array<vec4<f32>, 256>;
 
-// The original's window starts at row 25; a row is 1.2 square units.
-const TOP_ROW: f32 = 25.0;
-const ROW: f32 = 1.2;
-const NEAR: f32 = 512.0;
 const F_GOURAUD: u32 = 0x1000u;
 const F_SHADE32: u32 = 0x0C00u;
 // `newlight` (ADRAW.ASM:46-72) in 1.14 units, fixed in camera space.
 const LIGHT: vec3<f32> = vec3<f32>(12118.0, 10603.0, 3030.0);
-// One coplanar layer's depth nudge, relative.
-const LAYER_NUDGE: f32 = 1.0 / 1048576.0;
-
-fn decode6(c: vec3<f32>) -> vec4<f32> {
-    return vec4<f32>(srgb_decode(clamp(c / 63.0, vec3<f32>(0.0), vec3<f32>(1.0))), 1.0);
-}
-
 // Smooth's add: every colour, in display units.
 fn add6(c: vec3<f32>) -> vec3<f32> {
-    return min(vec3<f32>(63.0), c + params.misc.z);
+    return min(vec3<f32>(63.0), c + params.misc.x);
 }
 
 // ---------------------------------------------------------------------------------------------
