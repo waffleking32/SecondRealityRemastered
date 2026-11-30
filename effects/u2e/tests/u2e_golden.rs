@@ -16,6 +16,9 @@ use visu::mesh::Vertex;
 use visu::reference::CLEAR;
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
+/// The golden ticks (spec §5): the band fading, the first wall, roofs and the
+/// ship, `s01`'s forced distance, the logo, fade step 8.
+const GOLDEN_TICKS: [u32; 6] = [85, 284, 1400, 2300, 3700, 3890];
 
 fn framing(w: u32, h: u32) -> Framing {
     Framing {
@@ -211,7 +214,7 @@ fn classic_frames_match_their_goldens() {
     let Some(gpu) = require_adapter() else { return };
     let tl = Timeline::new();
     let mut pass = U2ePass::new(&gpu);
-    for tick in [85, 284, 1400, 2300, 3700, 3890] {
+    for tick in GOLDEN_TICKS {
         for (w, h) in SHAPES {
             let rgba = render(&gpu, &mut pass, &tl, f64::from(tick), w, h);
             golden::check(&format!("u2e-{tick}-classic-{w}x{h}"), w, h, &rgba);
@@ -265,10 +268,6 @@ fn the_void_above_the_logo_is_black() {
         );
     }
 }
-
-/// The golden ticks (spec §5): the band fading, the first wall, roofs and the
-/// ship, `s01`'s forced distance, the logo, fade step 8.
-const GOLDEN_TICKS: [u32; 6] = [85, 284, 1400, 2300, 3700, 3890];
 
 #[test]
 fn smooth_frames_match_their_goldens() {
@@ -336,12 +335,10 @@ fn smooth_fades_the_column_in() {
     assert_eq!(at(253, 90), [0, 0, 0]);
 }
 
-/// Review round 3, "a similar transition at the beginning of U2E": in a
-/// portrait frame smooth lays the intro out on the frame's side
+/// In a portrait frame smooth lays the intro out on the frame's side
 /// (`srr_core::StripLayout`). The column is a band across the frame, the
 /// layout's left side at the top: u ∈ [68, 253) runs down the frame, rows 68
-/// to 252 of 320, in 9:16 and in 3:4. Before, it was a column 58% of the
-/// width. Tick 40: the band is white on black; tick 85: the strips above and
+/// to 252 of 320, in 9:16 and in 3:4. Tick 40: the band is white on black; tick 85: the strips above and
 /// below it are at 36; from 99 the frame is white, as it was.
 #[test]
 fn the_portrait_intro_is_a_band_across_the_frame() {

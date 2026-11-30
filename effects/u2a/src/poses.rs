@@ -1,7 +1,7 @@
 //! U2A's pose source (spec §4.3): the stream's poses, a camera fixed at its
-//! state-1 pose, and the lead-ins of ruling UA4, which extrapolate an
-//! instance's first two on-states back to where it is wholly behind the
-//! camera.
+//! state-1 pose, and the lead-ins, which extrapolate an instance's first
+//! two on-states back to where it is wholly behind the camera, so the ships
+//! fly in rather than appear in shapes that see beyond the band.
 //!
 //! The stream's poses are `visu::poses::Stream`'s, from the replay adapted
 //! from the port's `bins/secondreality/src/parts/visu/mod.rs`

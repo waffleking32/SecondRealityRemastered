@@ -12,7 +12,9 @@
 //! Classic (§4.5): `landscape_classic_at(u, v, 320)` into the target's
 //! 1-sample `view`, black off the band; then, in Flight, the mesh of whole
 //! state ⌊s⌋'s draw list at the poses of s, in painter's order, through the
-//! merged palette, with no depth and no window clip (ruling UA3).
+//! merged palette, with no depth and no window clip: the ships draw over
+//! the whole output (in 16:9 that is the original; in taller shapes the
+//! Sippi shows above the band).
 //!
 //! Smooth (§4.6, §4.9): `fs_landscape_smooth` samples ALKU's canvas
 //! (`landscape::canvas`, uploaded by [`LandscapeGpu`]) through
@@ -20,8 +22,8 @@
 //! 480)`, with `lod` = [`landscape::canvas_lod`]: panorama position
 //! (u + 320, v/1.2), so page row Y (v = 1.2·(Y − 25)) is band row Y − 25
 //! (`landscape_smooth` adds the canvas's `EXTEND` rows of sky itself), and
-//! the ground is magnified about column 480, the view's centre (ruling
-//! AK-M2). These are ALKU's own calls, so ALKU's smooth end and U2A's smooth
+//! the ground is magnified about column 480, the view's centre. These are
+//! ALKU's own calls, so ALKU's smooth end and U2A's smooth
 //! start are the same lookup. Per frame:
 //!
 //! 1. the landscape into `msaa_view` (or `view` with 1 sample), clearing the
@@ -33,7 +35,7 @@
 //!    Sippi's panels keep their place but take its hull's depth
 //!    ([`crate::decals`]), so depth shows every panel, as the original's
 //!    painter's order does;
-//! 3. while the end overlay f > 0 in Flight (ruling UA6), the landscape again
+//! 3. while the end overlay f > 0 in Flight, the landscape again
 //!    into the resolved 1-sample `view` (the object pass discards its
 //!    multisampled colour and depth), blended `src·f + dst·(1 − f)` with a
 //!    constant factor and no depth: object pixels mix toward the landscape

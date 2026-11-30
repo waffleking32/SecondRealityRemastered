@@ -29,7 +29,7 @@
 //!
 //! Classic and the oracle keep the original's geometry and order.
 //!
-//! The cost (ruling UA-M3): a decal reaches only its base's surface plus
+//! The cost: a decal reaches only its base's surface plus
 //! [`LIFT`] units, so it can overdraw only geometry within [`LIFT`] units in
 //! front of the hull there.
 //!

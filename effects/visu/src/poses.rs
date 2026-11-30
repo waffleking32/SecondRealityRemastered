@@ -2,9 +2,7 @@
 //! pipeline, the reference and the mesh read them from (U2E spec §4.3, U2A
 //! spec §4.8).
 //!
-//! [`Pose`] moved from U2E's `extended`, [`CameraPose`] and [`camera_at`]
-//! from its `timeline`, and [`Stream`] is U2E's former
-//! `Extended::stream_on`/`stream_pose`. A part with its own instance set
+//! [`Stream`] is the stream's own set; a part with its own instance set
 //! (U2E's extended scene, U2A's lead-ins) implements [`PoseSource`].
 
 use crate::replay::{Mat, Replay};

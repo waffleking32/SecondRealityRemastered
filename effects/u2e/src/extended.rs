@@ -1,5 +1,4 @@
-//! The extended scene: what the original's camera never showed (spec §4.4,
-//! ruling U5).
+//! The extended scene: what the original's camera never showed (spec §4.4).
 //!
 //! The stream turns an object on only where the exporter (`READVUE.C:126-176`)
 //! saw a visible pixel of it in its own 320 × 200 frame, which is exactly the
@@ -24,13 +23,13 @@ pub enum Set {
 }
 
 /// How much wider than the exporter's 320 units a shape may be and still
-/// draw the stream set (ruling U10): near-16:9 shapes such as 1366 × 768 or
+/// draw the stream set: near-16:9 shapes such as 1366 × 768 or
 /// 1920 × 1079 show at most a sliver beyond the on flags' frame.
 pub const STREAM_WIDTH_SLACK: f64 = 1.02;
 
 /// [`Set::Stream`] when the shape's `fit_inside(320, 180)` extent lies within
-/// the exporter's 320 × 240 units, its width within [`STREAM_WIDTH_SLACK`]
-/// (ruling U10), else [`Set::Extended`].
+/// the exporter's 320 × 240 units, its width within [`STREAM_WIDTH_SLACK`],
+/// else [`Set::Extended`].
 pub fn set_for(frame: &Framing) -> Set {
     let (width, height) = frame.fit_inside(320.0, 180.0);
     if width <= 320.0 * STREAM_WIDTH_SLACK + 1e-9 && height <= 240.0 + 1e-9 {
@@ -60,8 +59,8 @@ pub const MAX_GAP: u32 = 160;
 /// The bridged states that would enter the exporter's frame, as `(instance,
 /// first, last)`. Spec §4.4 lists the Python model's 17, whose rotation is an
 /// entrywise lerp, at whole states only. With the spec's slerp, `s01` also
-/// enters it at 1634, one state before it reappears. Ruling U11 also checks
-/// the quarter states with the interpolated camera: a hit between two whole
+/// enters it at 1634, one state before it reappears. The quarter states are
+/// checked too with the interpolated camera: a hit between two whole
 /// states excludes both where they are off the stream, which adds `s01`'s
 /// 790 and 1499 and instance 51's 1288 and 1344.
 pub const EXCLUDED: [(usize, u32, u32); 8] = [
@@ -574,7 +573,7 @@ mod tests {
             .count()
     }
 
-    /// The quarter states between whole states (ruling U11).
+    /// The quarter states between whole states, where smooth also draws.
     const QUARTERS: [f64; 3] = [0.25, 0.5, 0.75];
 
     /// The whole states where `ext` draws a vehicle off the stream inside the
@@ -649,7 +648,7 @@ mod tests {
         let (scene, replay) = build();
         let ext = Extended::new(replay.clone());
         assert_eq!(hit_states(&scene, &replay, &ext), []);
-        // Ruling U11: nor at the quarter states, with the interpolated camera.
+        // Nor at the quarter states, with the interpolated camera.
         assert_eq!(drawn_sub_hits(&scene, &replay, &ext), []);
 
         // Without the exclusions, the bridges enter the frame at whole states
@@ -667,7 +666,7 @@ mod tests {
         expected.extend((1_088..=1_091).chain(1_097..=1_100).map(|n| (52, n)));
         assert_eq!(whole, expected);
 
-        // The quarter-state hits (ruling U11): every quarter of the listed
+        // The quarter-state hits: every quarter of the listed
         // states, and the single ones.
         let sub = bridge_sub_hits(&scene, &replay, &unexcluded);
         let every = |instance: usize, states: &[u32]| {
@@ -723,7 +722,7 @@ mod tests {
             (1_920, 1_080),
             (320, 240),
             (320, 200),
-            // Ruling U10: within 2% of 16:9's width.
+            // Within 2% of 16:9's width.
             (1_366, 768),
             (1_920, 1_079),
             (1_958, 1_080),

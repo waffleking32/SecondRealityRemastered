@@ -143,8 +143,8 @@ struct Share {
 }
 
 /// Per oracle state, `(colour %, index %)` ceilings: the shares measured on
-/// Mesa Dozen (RTX 3090), 2026-11-02, plus 0.5 points, as U2E's (ruling
-/// UA-M2; lavapipe agrees to 0.002 points). The shares alone do not catch a
+/// Mesa Dozen (RTX 3090), 2026-11-02, plus 0.5 points, as U2E's (lavapipe
+/// agrees to 0.002 points). The shares alone do not catch a
 /// one-pixel projection shift (it adds at most 0.18 points here):
 /// [`classic_objects_are_not_shifted`] and
 /// [`classic_object_indices_are_unbiased`] do. Measured, colour/index %: 0:
@@ -512,7 +512,7 @@ fn the_classic_end_is_the_hold() {
     }
 }
 
-/// Ruling UA5: classic keeps the original's black above and below the band.
+/// Classic keeps the original's black above and below the band.
 #[test]
 fn classic_portrait_keeps_the_black_margins() {
     let Some((gpu, tl, mut pass)) = setup() else {
@@ -544,7 +544,7 @@ fn classic_portrait_keeps_the_black_margins() {
     assert!(band >= 100, "{band} band rows");
 }
 
-/// Ruling UA5: wider than 16:9, classic's left margin shows the panorama's
+/// Wider than 16:9, classic's left margin shows the panorama's
 /// real columns 270–319, its right margin repeats column 639.
 #[test]
 fn classic_wide_shows_the_panoramas_columns() {
@@ -625,7 +625,7 @@ fn smooth_ends_on_the_landscape() {
     }
 }
 
-/// Ruling UA5 (AK-M2): in portrait smooth continues the sky above the band
+/// In portrait smooth continues the sky above the band
 /// with stars and the ice below it, so no pixel of the top and bottom fifths
 /// is black, and some top-fifth pixel is a star.
 #[test]
@@ -649,7 +649,7 @@ fn smooth_portrait_extends_sky_and_ground() {
     assert!(brightest >= 100, "no star in the top fifth: {brightest}");
 }
 
-/// Spec §4.3, ruling UA4: at tick 1060 (s 12) the Sippi's lead-in shows
+/// Spec §4.3: at tick 1060 (s 12) the Sippi's lead-in shows
 /// above the band in portrait, but in 16:9 it barely reaches the frame.
 ///
 /// Measured on Mesa Dozen and lavapipe, 2026-11-02: in 180×320's top fifth
@@ -682,7 +682,7 @@ fn the_sippi_slides_in_above_the_band() {
     }
 }
 
-/// Ruling UA6: smooth's end overlay has faded the last ships by tick 1550.9.
+/// Smooth's end overlay has faded the last ships by tick 1550.9.
 ///
 /// Measured on Mesa Dozen and lavapipe, 2026-11-02: 12 of 57,600 pixels
 /// (0.02%) differ by more than 3/255.

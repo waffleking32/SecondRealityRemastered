@@ -5,7 +5,7 @@
 //    `misc.z`, the sides in `misc.w`, 6-bit display units (spec §4.2). Classic tests the pixel
 //    centre. Smooth lays the column out in the frame's strip layout (`strip`): in a portrait
 //    frame it is a band across the frame.
-// 2. Smooth's world (spec §4.6, ruling U6): full screen, the view ray from the pixel through the
+// 2. Smooth's world (spec §4.6): full screen, the view ray from the pixel through the
 //    inverse of the §4.1 projection and the camera; the road plane at world z = -152 with depth
 //    512 / Z_cam, and the night sky with depth 0. Smooth's fade is min(63, c + 4n) on every
 //    colour, with no rotation (spec §4.7); the objects take the same add.
@@ -31,7 +31,7 @@ struct Params {
 
 @group(0) @binding(0) var<uniform> params: Params;
 
-// Smooth's world, 6-bit display units (spec §4.6, ruling U6).
+// Smooth's world, 6-bit display units (spec §4.6).
 // The road plane's world height, just under the lowest wheel (Car02's local z -150, r0 z >= 1).
 const ROAD_Z: f32 = -152.0;
 const ROAD: vec3<f32> = vec3<f32>(5.0, 5.0, 7.0);
@@ -67,7 +67,7 @@ fn fs_intro_classic(in: FullOut) -> @location(0) vec4<f32> {
 }
 
 // Smooth: the column fades in and its edges are exact coverage of the pixel's width, blended in
-// linear light. The column stands in the frame's strip layout (review round 3): the output
+// linear light. The column stands in the frame's strip layout: the output
 // itself, or for a portrait frame the frame on its side, turned a quarter turn clockwise
 // (`StripLayout::place`), where the layout's x is the output's y: a band across the frame, the
 // layout's left side at the top.
