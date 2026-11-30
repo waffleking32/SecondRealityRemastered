@@ -20,7 +20,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver};
 
 use bytemuck::{Pod, Zeroable};
-use srr_core::{Framing, Style};
+use srr_core::{Framing, ROW_200, Style};
 use srr_gpu::{COLOR_FORMAT, Gpu, Target};
 use srr_picture::{
     ArtLevels, Input, MaskRule, Palette, PictureDecoder, PictureTexture, art, stage,
@@ -30,7 +30,7 @@ use wgpu::util::DeviceExt;
 use crate::backdrop;
 use crate::cred::{
     self, CAPTION_LINES, Credits, LINE_LEN, PICTURE_COLOUR_OFFSET, PICTURE_HEIGHT, PICTURE_WIDTH,
-    ROW_UNITS, Screen, TEXT_CENTRE, TEXT_FIRST_LINE, TEXT_LINE_STEP,
+    Screen, TEXT_CENTRE, TEXT_FIRST_LINE, TEXT_LINE_STEP,
 };
 use crate::endscrl::{self, GREYS, Scroller};
 use crate::glyphs;
@@ -65,9 +65,9 @@ fn shader_prelude() -> String {
          const HOLD_SPLIT: i32 = {};\nconst SCREEN_CENTRE: vec2<f32> = vec2<f32>({:?}, {:?});\n\
          const ROW_WORDS: i32 = {ROW_WORDS};\nconst ENDSCRL_W: i32 = {};\n\
          const TEXT_GREY: f32 = {}.0;\n",
-        ROW_UNITS as f32,
+        ROW_200 as f32,
         PICTURE_LEFT as i32,
-        (PICTURE_HEIGHT as f64 * ROW_UNITS) as f32,
+        (PICTURE_HEIGHT as f64 * ROW_200) as f32,
         HOLD_SPLIT as i32,
         CRED_CENTRE.0 as f32,
         CRED_CENTRE.1 as f32,
@@ -98,7 +98,7 @@ pub fn endscrl_transform(frame: &Framing) -> [f32; 4] {
 
 /// ENDSCRL's output height in rows, H: the fitted height in units / 1.2.
 pub fn endscrl_height_rows(frame: &Framing) -> f64 {
-    frame.fit_inside(ENDSCRL_FIT.0, ENDSCRL_FIT.1).1 / ROW_UNITS
+    frame.fit_inside(ENDSCRL_FIT.0, ENDSCRL_FIT.1).1 / ROW_200
 }
 
 /// The glyph pass's units → NDC for a view `[kx, ky, cx, cy]` at `w` × `h`.
@@ -621,7 +621,7 @@ fn cred_instances(
                 let width = credits.metrics.line_width(line);
                 let mut x = TEXT_CENTRE - width / 2;
                 let logical = TEXT_FIRST_LINE + TEXT_LINE_STEP * l;
-                let y = ROW_UNITS * HOLD_SPLIT + 0.5 * ROW_UNITS * logical as f64;
+                let y = ROW_200 * HOLD_SPLIT + 0.5 * ROW_200 * logical as f64;
                 for &ch in line {
                     all.extend(instance(atlas, ch, [x as f64, y]));
                     x += credits.metrics.of(ch).1 + ADVANCE_GAP;
@@ -1063,9 +1063,9 @@ impl CredPass {
             left as f32,
             self.gains[state.screen] * share as f32,
             (w_units / PICTURE_WIDTH as f64) as f32,
-            (h_units / (PICTURE_HEIGHT as f64 * ROW_UNITS)) as f32,
+            (h_units / (PICTURE_HEIGHT as f64 * ROW_200)) as f32,
         ];
-        let rise = ROW_UNITS * state.rise * k_y;
+        let rise = ROW_200 * state.rise * k_y;
         // The decoded picture's level of detail: (its scale, 1 unless art) texels per source
         // texel across the larger of an output pixel's two footprints.
         let scale = self
@@ -1073,7 +1073,7 @@ impl CredPass {
             .iter()
             .find(|r| r.screen == state.screen)
             .map_or(1.0, |r| f64::from(r.picture.scale()));
-        let lod = (scale * f64::from(view[0]).max(f64::from(view[1]) / ROW_UNITS))
+        let lod = (scale * f64::from(view[0]).max(f64::from(view[1]) / ROW_200))
             .log2()
             .max(0.0);
         p.glyph = [0.0, rise as f32, lod as f32, 0.0];
@@ -1110,7 +1110,7 @@ fn endscrl_instances(
     for line in &scroller.lines {
         let start = all.len() as u32;
         let mut x = line.tstart as f64;
-        let y = ROW_UNITS * line.start_row as f64;
+        let y = ROW_200 * line.start_row as f64;
         for &ch in &line.chars {
             all.extend(instance(atlas, ch, [x, y]));
             x += (scroller.metrics.of(ch).1 + ADVANCE_GAP) as f64;
@@ -1221,7 +1221,7 @@ impl EndscrlPass {
         let mut p = self.core.params(view, size);
         let h = endscrl_height_rows(frame);
         let v = endscrl::rate(h, self.last_ink_row);
-        p.motion[0] = (f64::from(view[1]) / ROW_UNITS) as f32;
+        p.motion[0] = (f64::from(view[1]) / ROW_200) as f32;
         if self.core.style == Style::Classic {
             let n = s.floor();
             if n >= 1.0 {
@@ -1239,7 +1239,7 @@ impl EndscrlPass {
         p.mode[1] = i32::from(!glyphs.is_empty());
         p.glyph = [
             0.0,
-            (ENDSCRL_BOTTOM - ROW_UNITS * (1.0 + v * (s - 1.0))) as f32,
+            (ENDSCRL_BOTTOM - ROW_200 * (1.0 + v * (s - 1.0))) as f32,
             0.0,
             0.0,
         ];

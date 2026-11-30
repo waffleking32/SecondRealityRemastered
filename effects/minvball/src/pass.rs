@@ -15,7 +15,7 @@
 //! texture when the target's size changes; neither per frame.
 
 use bytemuck::{Pod, Zeroable};
-use srr_core::{Framing, Style};
+use srr_core::{Framing, SCREEN_H, SCREEN_W, Style};
 use srr_gpu::{COLOR_FORMAT, Gpu, Target};
 
 use crate::palette::{self, Fx};
@@ -24,9 +24,6 @@ use crate::replay::DOTS;
 use crate::smooth::{self, Ball, Shadow};
 use crate::timeline::{MinvballState, Timeline};
 
-/// The reference frame, 320 × 240 units (a 320×200 row is 1.2 units).
-const REF_W: f64 = 320.0;
-const REF_H: f64 = 240.0;
 /// Smooth's raw texture: its format and samples (effect-owned, spec §4.4).
 const RAW_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 const RAW_SAMPLES: u32 = 4;
@@ -68,8 +65,8 @@ fn fx_affine(fx: Fx) -> (f32, [f32; 3]) {
 
 /// The uniform block, except classic's palette.
 fn fill_uniforms(u: &mut Uniforms, frame: &Framing, grid: &Grid, fx: Fx) {
-    u[VIEW] = frame.reference_to_ndc(REF_W, REF_H);
-    let k = frame.pixel_to_reference(REF_W, REF_H);
+    u[VIEW] = frame.reference_to_ndc(SCREEN_W, SCREEN_H);
+    let k = frame.pixel_to_reference(SCREEN_W, SCREEN_H);
     u[TO_REF] = k;
     u[GRID] = [
         grid.x0 as f32,

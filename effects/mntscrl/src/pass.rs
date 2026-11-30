@@ -34,7 +34,7 @@
 //! `Framing::pixel_to_units` over `fit_inside(320, 240)` ([`view_transform`]), with smooth's
 //! portrait anchor.
 
-use srr_core::{Framing, Style};
+use srr_core::{Framing, SCREEN_H, SCREEN_W, Style};
 use srr_gpu::{COLOR_FORMAT, Gpu, Target};
 use srr_picture::{Input, MaskRule, Palette, PictureDecoder, PictureTexture, art};
 
@@ -43,10 +43,6 @@ use crate::data::{HEIGHT, NO_LIST, STRIP_ROWS, STRIP_WIDTH, WIDTH};
 use crate::smooth::{self, LEAF_INDEX};
 use crate::surface::{MESH_U_MAX, MESH_U_MIN, Vertex};
 use crate::timeline::{MntscrlState, Timeline};
-
-/// The reference frame, 320 × 240 units (a 320×200 row is 1.2 units).
-const REF_W: f64 = 320.0;
-const REF_H: f64 = 240.0;
 
 /// The surface target's format: (u, v, strip mip level, covered).
 pub const SURFACE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
@@ -135,11 +131,11 @@ pub fn view_transform(frame: &Framing, style: Style) -> [f32; 4] {
 }
 
 fn view_with_anchor(frame: &Framing, anchor: f64) -> [f32; 4] {
-    let (ew, eh) = frame.fit_inside(REF_W, REF_H);
+    let (ew, eh) = frame.fit_inside(SCREEN_W, SCREEN_H);
     frame.pixel_to_units(
         (ew, eh),
-        REF_W / 2.0 - ew / 2.0,
-        REF_H / 2.0 - eh / 2.0 - anchor * (eh - REF_H) / 2.0,
+        SCREEN_W / 2.0 - ew / 2.0,
+        SCREEN_H / 2.0 - eh / 2.0 - anchor * (eh - SCREEN_H) / 2.0,
     )
 }
 

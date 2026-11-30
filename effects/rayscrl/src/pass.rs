@@ -57,7 +57,7 @@ type SceneUniforms = [[f32; 4]; 26];
 /// Both styles use it.
 fn view_transform(frame: &Framing) -> [f32; 4] {
     let (l, t, r, b) = grid::view_rect(frame);
-    let row = grid::ROW_UNITS;
+    let row = srr_core::ROW_200;
     frame.pixel_to_units((r - l, (b - t) * row), l, t * row)
 }
 

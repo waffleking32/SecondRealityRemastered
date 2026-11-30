@@ -15,7 +15,7 @@
 //! The view is [`Framing::pixel_to_units`]; ENDLOGO's narrow frames slide with
 //! [`slide_centre`].
 
-use srr_core::{Framing, Style, slide_centre};
+use srr_core::{Framing, ROW_400, SCREEN_H, SCREEN_W, Style, slide_centre};
 use srr_gpu::{COLOR_FORMAT, Gpu, Target, srgb};
 use srr_picture::{
     Input, MaskRule, Palette as PicPalette, PictureDecoder, PictureTexture, art, stage,
@@ -28,11 +28,6 @@ use crate::jelly::{REST_WIDTH, ROW_MIN, ROWS};
 use crate::picture::{self, CROP_LEFT, HEIGHT, Picture, STRIP_BORDER, STRIP_WIDTH, WIDTH};
 use crate::timeline::{JellyState, Kind, LogoState, PictureFade};
 
-/// The reference screen, 320 × 240 units (a 320×400 row is 0.6 units).
-const REF_W: f64 = 320.0;
-const REF_H: f64 = 240.0;
-/// One 320×400 row in units.
-const ROW_UNITS: f64 = 0.6;
 /// ENDLOGO's painted columns 12–305: units [12, 306), fitted 294 wide.
 const END_PAINTED: (f64, f64) = (12.0, 306.0);
 /// JPLOGO's fit: 240 × 240 units, enough for the widest jelly (224).
@@ -64,7 +59,7 @@ fn shader_prelude() -> String {
          const STRIP_BYTES: f32 = {STRIP_WIDTH}.0;\nconst STRIP_HEIGHT: f32 = {HEIGHT}.0;\n\
          const STRIP_LEFT: f32 = {CROP_LEFT}.0;\n\
          const PICTURE_SIZE: vec2<f32> = vec2<f32>({WIDTH}.0, {HEIGHT}.0);\n",
-        ROW_UNITS as f32,
+        ROW_400 as f32,
     )
 }
 
@@ -81,8 +76,8 @@ fn shader_prelude() -> String {
 fn jp_frame(frame: &Framing, style: Style) -> (f64, f64, f64) {
     let (ew, eh) = frame.fit_inside(JP_FIT, JP_FIT);
     let top = match style {
-        Style::Classic => REF_H - eh,
-        Style::Smooth => REF_H / 2.0 - eh / 2.0,
+        Style::Classic => SCREEN_H - eh,
+        Style::Smooth => SCREEN_H / 2.0 - eh / 2.0,
     };
     (ew, eh, top)
 }
@@ -101,18 +96,18 @@ fn jp_frame(frame: &Framing, style: Style) -> (f64, f64, f64) {
 /// Only JPLOGO's depends on `style`.
 pub fn transform(kind: Kind, frame: &Framing, style: Style) -> [f32; 4] {
     let (fit_w, fit_h) = match kind {
-        Kind::Beg => (REF_W, REF_H),
-        Kind::End => (END_PAINTED.1 - END_PAINTED.0, REF_H),
+        Kind::Beg => (SCREEN_W, SCREEN_H),
+        Kind::End => (END_PAINTED.1 - END_PAINTED.0, SCREEN_H),
         Kind::Jp => (JP_FIT, JP_FIT),
     };
     let (ew, eh) = frame.fit_inside(fit_w, fit_h);
     let cx = match kind {
-        Kind::End => slide_centre(REF_W / 2.0, END_PAINTED, ew),
-        _ => REF_W / 2.0,
+        Kind::End => slide_centre(SCREEN_W / 2.0, END_PAINTED, ew),
+        _ => SCREEN_W / 2.0,
     };
     let top = match kind {
         Kind::Jp => jp_frame(frame, style).2,
-        _ => REF_H / 2.0 - eh / 2.0,
+        _ => SCREEN_H / 2.0 - eh / 2.0,
     };
     frame.pixel_to_units((ew, eh), cx - ew / 2.0, top)
 }
@@ -124,7 +119,7 @@ pub fn transform(kind: Kind, frame: &Framing, style: Style) -> [f32; 4] {
 /// height in rows; smooth's centred frame has `(height + 400) / 2`.
 pub fn entry_scale(frame: &Framing, style: Style) -> f64 {
     let (_, _, top) = jp_frame(frame, style);
-    ((REF_H - top) / ROW_UNITS / HEIGHT as f64).max(1.0)
+    ((SCREEN_H - top) / ROW_400 / HEIGHT as f64).max(1.0)
 }
 
 /// What `uniforms` needs beyond the state: the picture's own palette and
@@ -156,7 +151,7 @@ fn uniforms(
     // denser axis of a 320×400 picture under the isotropic fit (0.6 units a
     // row against 1 a column), so this is the footprint's larger axis
     // (sharp-pixels spec §2.3, §4) without a `max`.
-    let lod = (f64::from(look.scale) * f64::from(u[VIEW][1]) / ROW_UNITS)
+    let lod = (f64::from(look.scale) * f64::from(u[VIEW][1]) / ROW_400)
         .log2()
         .max(0.0) as f32;
     let bg = look.palette[usize::from(look.background)].map(f32::from);

@@ -10,17 +10,12 @@
 
 use std::sync::OnceLock;
 
-use srr_core::Framing;
+use srr_core::{Framing, ROW_200, SCREEN_H, SCREEN_W};
 
 use crate::data::{BANDS, Data, HEIGHT, NO_LIST, WIDTH, WINDOW_COLUMNS};
 use crate::scene::{CAM_L, camera_ray, shade, strip_path};
 use crate::strip::{col_plus, fog_k, row};
 
-/// The reference frame in units (a row is 1.2 units): 320 × 240.
-pub const REF_W: f64 = 320.0;
-pub const REF_H: f64 = 240.0;
-/// Units a reference row.
-pub const ROW_UNITS: f64 = 1.2;
 /// The extent is rounded outward to multiples of 16 cells.
 const CELL_STEP: i32 = 16;
 /// The output aspect is clamped to 1:4..4:1; outside it the edge cells
@@ -78,7 +73,7 @@ pub fn top_row() -> i32 {
 /// [`top_row`] ≤ 0 and the view has ≥ 200 rows, rows 0..200 stay inside.
 fn place(ew: f64, eh: f64) -> (f64, f64, f64, f64) {
     let (cx, cy) = (WIDTH as f64 / 2.0, HEIGHT as f64 / 2.0);
-    let rows = eh / ROW_UNITS;
+    let rows = eh / ROW_200;
     let top = (cy - rows / 2.0).max(f64::from(top_row()));
     (cx - ew / 2.0, top, cx + ew / 2.0, top + rows)
 }
@@ -87,7 +82,7 @@ fn place(ew: f64, eh: f64) -> (f64, f64, f64, f64) {
 /// `Framing::fit_inside(320, 240)` placed by `place`. Both styles draw
 /// it (`pass::view_transform`).
 pub fn view_rect(frame: &Framing) -> (f64, f64, f64, f64) {
-    let (ew, eh) = frame.fit_inside(REF_W, REF_H);
+    let (ew, eh) = frame.fit_inside(SCREEN_W, SCREEN_H);
     place(ew, eh)
 }
 
@@ -102,12 +97,12 @@ fn reference_rect(frame: &Framing) -> (f64, f64, f64, f64) {
     let a = if a.is_finite() {
         a.clamp(MIN_ASPECT, MAX_ASPECT)
     } else {
-        REF_W / REF_H
+        SCREEN_W / SCREEN_H
     };
-    if a >= REF_W / REF_H {
-        place(REF_H * a, REF_H)
+    if a >= SCREEN_W / SCREEN_H {
+        place(SCREEN_H * a, SCREEN_H)
     } else {
-        place(REF_W, REF_W / a)
+        place(SCREEN_W, SCREEN_W / a)
     }
 }
 

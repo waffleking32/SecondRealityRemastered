@@ -8,7 +8,7 @@
 //! extends the frame over a recomposed output (§4.7): no bars, and inside the
 //! 320×200 frame exactly the original.
 
-use srr_core::{Framing, middle_cells};
+use srr_core::{Framing, SCREEN_H, SCREEN_W, middle_cells};
 
 use crate::data::{HEIGHT, MEMORY, PICTURE_BYTES, WIDTH, data};
 use crate::lens::draw_lens;
@@ -17,10 +17,8 @@ use crate::textures::{PAINTED_X, PAINTED_Y};
 use crate::timeline::{Phase, phase_at};
 use crate::wipe::classic_span;
 
-/// The reference frame: 320 × 240 square units, a row 1.2 units tall.
-const REF_W: f64 = 320.0;
-const REF_H: f64 = 240.0;
-const ROW: f64 = REF_H / HEIGHT as f64;
+/// A row of the picture in reference units.
+const ROW: f64 = SCREEN_H / HEIGHT as f64;
 /// The tolerance of the cover's edges, so an exact edge adds no cell.
 const EPSILON: f64 = 1e-9;
 
@@ -50,9 +48,9 @@ impl Grid {
 /// (the left and top edges floored, the right and bottom ones ceiled). 16:9
 /// is x −54, 428 wide; 9:16 is y −138, 476 tall.
 pub fn grid_for(frame: &Framing) -> Grid {
-    let (w, h) = frame.fit_inside(REF_W, REF_H);
-    let (left, right) = (REF_W / 2.0 - w / 2.0, REF_W / 2.0 + w / 2.0);
-    let (top, bottom) = (REF_H / 2.0 - h / 2.0, REF_H / 2.0 + h / 2.0);
+    let (w, h) = frame.fit_inside(SCREEN_W, SCREEN_H);
+    let (left, right) = (SCREEN_W / 2.0 - w / 2.0, SCREEN_W / 2.0 + w / 2.0);
+    let (top, bottom) = (SCREEN_H / 2.0 - h / 2.0, SCREEN_H / 2.0 + h / 2.0);
     let x0 = (left + EPSILON).floor() as i32;
     let x1 = (right - EPSILON).ceil() as i32;
     let y0 = (top / ROW + EPSILON).floor() as i32;

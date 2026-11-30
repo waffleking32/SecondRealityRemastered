@@ -7,7 +7,7 @@
 
 use std::f64::consts::TAU;
 
-use srr_core::Framing;
+use srr_core::{Framing, ROW_200, SCREEN_H, SCREEN_W};
 
 use crate::tables::Waves;
 
@@ -53,11 +53,7 @@ pub(crate) const MAX_INDEX: f64 = 127.0;
 const PATCH_BYTES: f64 = PATCH_QUADS as f64 * CELL_BYTES;
 /// A table's words; its byte period is twice this.
 const WORDS: usize = 32_768;
-/// The reference frame both styles fit inside the output: 320 × 240 units, a
-/// row of the 200-line screen 1.2 units tall, centred on (160, row 100).
-pub(crate) const REF_W: f64 = 320.0;
-pub(crate) const REF_H: f64 = 240.0;
-pub(crate) const ROW_UNITS: f64 = 1.2;
+/// The point both styles centre the reference frame on: column 160, row 100.
 pub(crate) const CENTRE_X: f64 = 160.0;
 pub(crate) const CENTRE_ROW: f64 = 100.0;
 /// The picture's top row at `sr = 0` (`docopy`'s copy destination row 70),
@@ -143,8 +139,8 @@ impl Camera {
 /// The output's bottom edge in 200-line rows under `fit_inside(320, 240)`
 /// (200 in 4:3 and 16:9, 337.04 at 9:16).
 pub fn bottom_row(frame: &Framing) -> f64 {
-    let (_, h) = frame.fit_inside(REF_W, REF_H);
-    CENTRE_ROW + h / 2.0 / ROW_UNITS
+    let (_, h) = frame.fit_inside(SCREEN_W, SCREEN_H);
+    CENTRE_ROW + h / 2.0 / ROW_200
 }
 
 /// The rise's shift in rows, anchored to the output's bottom edge `B` so the
@@ -209,7 +205,7 @@ fn distance2(o: [f32; 2]) -> f64 {
 /// Every patch within one patch of the wedge, untruncated.
 fn candidates_into(cam: &Camera, frame: &Framing, out: &mut Vec<[f32; 2]>) {
     out.clear();
-    let (w, _) = frame.fit_inside(REF_W, REF_H);
+    let (w, _) = frame.fit_inside(SCREEN_W, SCREEN_H);
     let far = J_MAX * STEP_BYTES;
     let (rt, fw) = (cam.right(), cam.forward());
     let corner = |x_ref: f64| {

@@ -3,14 +3,11 @@
 //! classic), and the instanced dot pass, one quad per dot, single-sample into
 //! the target's resolved `view`.
 
-use srr_core::{Framing, Style};
+use srr_core::{Framing, SCREEN_H, SCREEN_W, Style};
 use srr_gpu::{COLOR_FORMAT, Gpu, Target};
 
 use crate::dots::{Dot, MAX_DOTS};
 
-/// The reference frame, 320 × 240 square units.
-const REF_W: f64 = 320.0;
-const REF_H: f64 = 240.0;
 /// The uniform block: scale, offset, misc.
 const VIEW_FLOATS: usize = 8;
 /// Two triangles a quad.
@@ -40,7 +37,7 @@ impl ViewTransform {
 }
 
 /// Smooth's portrait extent's height in reference units: the square frame's.
-const SMOOTH_PORTRAIT_H: f64 = REF_W;
+const SMOOTH_PORTRAIT_H: f64 = SCREEN_W;
 
 /// Spec §4.4. Landscape and square frames, in both styles, fit 320 × 240
 /// inside the frame, centred.
@@ -57,7 +54,7 @@ const SMOOTH_PORTRAIT_H: f64 = REF_W;
 /// `ndc_x = −(y − 120)·2/ew`, `ndc_y = −(x − 160)·2/eh`. Its rings stand
 /// 1.417 tall.
 pub fn view_transform(frame: &Framing, style: Style) -> ViewTransform {
-    let (cx, cy) = (REF_W / 2.0, REF_H / 2.0);
+    let (cx, cy) = (SCREEN_W / 2.0, SCREEN_H / 2.0);
     let upright = |ew: f64, eh: f64| ViewTransform {
         scale: [(2.0 / ew) as f32, (-2.0 / eh) as f32],
         offset: [(-2.0 * cx / ew) as f32, (2.0 * cy / eh) as f32],
@@ -65,13 +62,13 @@ pub fn view_transform(frame: &Framing, style: Style) -> ViewTransform {
         units_per_px: (ew / f64::from(frame.width)) as f32,
     };
     if !frame.is_portrait() {
-        let (ew, eh) = frame.fit_inside(REF_W, REF_H);
+        let (ew, eh) = frame.fit_inside(SCREEN_W, SCREEN_H);
         return upright(ew, eh);
     }
     match style {
         Style::Smooth => upright(SMOOTH_PORTRAIT_H * frame.aspect(), SMOOTH_PORTRAIT_H),
         Style::Classic => {
-            let (ew, eh) = frame.fit_inside(REF_H, REF_W);
+            let (ew, eh) = frame.fit_inside(SCREEN_H, SCREEN_W);
             ViewTransform {
                 scale: [(-2.0 / ew) as f32, (-2.0 / eh) as f32],
                 offset: [(2.0 * cy / ew) as f32, (2.0 * cx / eh) as f32],
@@ -285,10 +282,10 @@ mod tests {
             (320, 181),
         ] {
             let f = Framing::new(w, h);
-            let (ew, eh) = f.fit_inside(REF_W, REF_H);
+            let (ew, eh) = f.fit_inside(SCREEN_W, SCREEN_H);
             let want = ViewTransform {
                 scale: [(2.0 / ew) as f32, (-2.0 / eh) as f32],
-                offset: [(-REF_W / ew) as f32, (REF_H / eh) as f32],
+                offset: [(-SCREEN_W / ew) as f32, (SCREEN_H / eh) as f32],
                 rotate: false,
                 units_per_px: (ew / f64::from(w)) as f32,
             };

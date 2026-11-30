@@ -26,6 +26,7 @@ use anyhow::{Context, ensure};
 
 use crate::image::{self, CRED_FONT_WIDTH, SCREEN_COUNT};
 use crate::strip::{self, ADVANCE_GAP, CRED_SCAN, Metrics};
+use srr_core::ROW_200;
 
 /// The picture's size (`screenin`'s `char (*pic)[160]`, `MAIN.C:174`'s 160 × 100 loop).
 pub const PICTURE_WIDTH: usize = 160;
@@ -80,11 +81,6 @@ const Y_FULL: u32 = 200 * 128;
 const OPEN_RATIO: f64 = 12.0 / 13.0;
 /// The smooth open curve's last step: y reaches 0 at u = 101.
 const OPEN_LAST: f64 = (OPEN_STEPS - 1) as f64;
-
-/// The 4:3 screen in units: 320 × 240, a display row 1.2 units (spec §4.2).
-pub const UNITS_WIDTH: f64 = 320.0;
-pub const UNITS_HEIGHT: f64 = 240.0;
-pub const ROW_UNITS: f64 = 1.2;
 
 /// One screen: its picture, the palette it uploads, its caption memory and lines.
 #[derive(Clone, Debug)]
@@ -337,7 +333,7 @@ pub fn anchors(width_units: f64, height_units: f64) -> (f64, f64) {
 /// The caption's first line top in units for split row `s` and `k_y`: logical line 16 shows at
 /// display row s + 8.
 pub fn first_line_top(s: f64, k_y: f64) -> f64 {
-    ROW_UNITS * (100.0 + (s - 100.0) * k_y) + ROW_UNITS * (TEXT_FIRST_LINE / 2) as f64
+    ROW_200 * (100.0 + (s - 100.0) * k_y) + ROW_200 * (TEXT_FIRST_LINE / 2) as f64
 }
 
 /// The port's 320 × 200 index frame at tick `tick` (4:3): above the split, the picture (+16)
@@ -392,6 +388,7 @@ pub fn classic_dac(credits: &Credits, tick: i64) -> [[u8; 3]; 256] {
 mod tests {
     use super::*;
     use crate::fixtures::credits;
+    use srr_core::{SCREEN_H, SCREEN_W};
     use srr_gpu::golden::sha256_hex;
 
     /// The port's dump rule: 6-bit DAC values widened as `srgb::widen6`, RGB per pixel.
@@ -649,8 +646,8 @@ mod tests {
         // 362/363 is a screen boundary: nothing on the output either side, in every shape.
         for (w, h) in [(320.0, 240.0), (426.0 + 2.0 / 3.0, 240.0), (256.0, 455.11)] {
             let (k_x, k_y) = anchors(w, h);
-            let left = UNITS_WIDTH / 2.0 - w / 2.0;
-            let bottom = UNITS_HEIGHT / 2.0 + h / 2.0;
+            let left = SCREEN_W / 2.0 - w / 2.0;
+            let bottom = SCREEN_H / 2.0 + h / 2.0;
             for t in [362.0, 362.5, 362.99] {
                 let state = smooth_state(t);
                 assert!(!state.parked);
@@ -682,7 +679,7 @@ mod tests {
         for ((w, h), expected) in shapes {
             let (k_x, k_y) = anchors(w, h);
             close((k_x, k_y), expected);
-            let bottom = UNITS_HEIGHT / 2.0 + h / 2.0;
+            let bottom = SCREEN_H / 2.0 + h / 2.0;
             // τ 3: classic s = 192 puts the first line on the bottom edge.
             let classic = classic_state(3);
             assert_eq!(classic.split(), 192.0);

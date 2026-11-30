@@ -17,7 +17,7 @@
 use crate::geometry::{ADD_Y, MUL_Y, Y_OFFSET, ZPOS};
 use crate::model::POINTS;
 use crate::physics::MainFrame;
-use crate::{REF_H, ROW};
+use srr_core::{ROW_200, SCREEN_H};
 
 /// The scale the first solid falls at, before the jello (`MAIN.C:281`).
 const FALL_SCALE: f64 = 120.0;
@@ -26,7 +26,7 @@ const FALL_SCALE: f64 = 120.0;
 /// `fit_inside(320, 240)` height is `eh` square units: 0 at 4:3 and wider,
 /// negative for a narrower frame (−137.0 at 9:16).
 pub fn top_row(eh: f64) -> f64 {
-    (REF_H - eh) / 2.0 / ROW
+    (SCREEN_H - eh) / 2.0 / ROW_200
 }
 
 /// The first solid's vertical offset at `ypos` before frame 900:

@@ -8,7 +8,7 @@
 //! 1024×1024 `R8Uint` d² lookup ([`rings::lut`]) and `TROLL.UP`'s 320×400
 //! `R8Uint` indices; for smooth, the [`SmoothTroll`], which PANICEND shares.
 
-use srr_core::{Framing, SIN1024, StripLayout, Style, slide_centre};
+use srr_core::{Framing, SCREEN_H, SCREEN_W, SIN1024, StripLayout, Style, slide_centre};
 use srr_gpu::{COLOR_FORMAT, Gpu, Target};
 use srr_picture::{
     ArtImage, Input, MaskRule, Palette, PictureDecoder, PictureTexture, art, stage, validate_art,
@@ -19,10 +19,6 @@ use crate::rings::{self, LUT_SIDE, Pass};
 use crate::timeline::{BarsState, Scene};
 use crate::troll::{self, Picture};
 use crate::{bars, wipe};
-
-/// The reference frame, 320 × 240 units (a 320×200 row is 1.2 units).
-const REF_W: f64 = 320.0;
-const REF_H: f64 = 240.0;
 
 /// The uniform block's `vec4<f32>` slots (see `techno.wgsl`'s `U`).
 const VIEW: usize = 0;
@@ -75,8 +71,8 @@ pub fn with_wgsl(shader: &str) -> String {
         v2(left, 0.0),
         v2(left + troll::FIT_W, h),
         v2(troll::FIT_W, h),
-        v2(left + half, REF_H / 2.0),
-        v2(half, REF_H / 2.0),
+        v2(left + half, SCREEN_H / 2.0),
+        v2(half, SCREEN_H / 2.0),
     )
 }
 
@@ -93,7 +89,7 @@ type Uniforms = [[f32; 4]; SLOTS];
 /// reference units `(x, 1.2·row)`, `ref = p · k + c`, through
 /// `fit_inside(320, 240)` centred on (160, 120).
 pub fn view_transform(frame: &Framing) -> [f32; 4] {
-    frame.pixel_to_reference(REF_W, REF_H)
+    frame.pixel_to_reference(SCREEN_W, SCREEN_H)
 }
 
 /// `[kx, ky, cx, cy]` for a frame that fits the columns `lo..hi` and the
@@ -101,9 +97,9 @@ pub fn view_transform(frame: &Framing) -> [f32; 4] {
 /// wherever the output's width still covers those columns, and otherwise
 /// sliding toward their centre ([`slide_centre`]), so none is cropped.
 pub fn fitted(frame: &Framing, (lo, hi): (f64, f64)) -> [f32; 4] {
-    let (ew, eh) = frame.fit_inside(hi - lo, REF_H);
-    let cx = slide_centre(REF_W / 2.0, (lo, hi), ew);
-    frame.pixel_to_units((ew, eh), cx - ew / 2.0, REF_H / 2.0 - eh / 2.0)
+    let (ew, eh) = frame.fit_inside(hi - lo, SCREEN_H);
+    let cx = slide_centre(SCREEN_W / 2.0, (lo, hi), ew);
+    frame.pixel_to_units((ew, eh), cx - ew / 2.0, SCREEN_H / 2.0 - eh / 2.0)
 }
 
 /// The troll's transform, [`fitted`] to its painted columns 44–276: units

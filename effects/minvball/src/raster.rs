@@ -4,7 +4,7 @@
 //! (`bins/secondreality/src/parts/minvball.rs`); extended
 //! mode is the same erase-then-draw sequence in 2-D cells clipped to a grid.
 
-use srr_core::{Framing, middle_cells};
+use srr_core::{Framing, ROW_200, SCREEN_H, SCREEN_W, middle_cells};
 
 use crate::replay::{
     DEPTH, DOTS, Dot, LAST_FRAME, Replay, SHADOW, VIDEO_BYTES, bgpic, depth_entry, drawdots,
@@ -20,10 +20,6 @@ pub struct Grid {
     pub height: u32,
 }
 
-/// The reference frame in units: 320 × 240, a row 1.2 units tall.
-const REF_W: f64 = 320.0;
-const REF_H: f64 = 240.0;
-const ROW_UNITS: f64 = 1.2;
 /// Centred on (160, row 100), the horizon.
 const CENTRE_X: f64 = 160.0;
 const CENTRE_ROW: f64 = 100.0;
@@ -42,8 +38,8 @@ impl Grid {
     /// The smallest whole-cell rectangle covering `framing` under
     /// `fit_inside(320, 240)`, centred on (160, row 100).
     pub fn for_framing(framing: &Framing) -> Grid {
-        let (w, h) = framing.fit_inside(REF_W, REF_H);
-        let (half_x, half_rows) = (w / 2.0, h / 2.0 / ROW_UNITS);
+        let (w, h) = framing.fit_inside(SCREEN_W, SCREEN_H);
+        let (half_x, half_rows) = (w / 2.0, h / 2.0 / ROW_200);
         let x0 = (CENTRE_X - half_x + EPS).floor() as i32;
         let x1 = (CENTRE_X + half_x - EPS).ceil() as i32;
         let row0 = (CENTRE_ROW - half_rows + EPS).floor() as i32;

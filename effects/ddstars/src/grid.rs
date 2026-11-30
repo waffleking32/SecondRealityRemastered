@@ -2,12 +2,8 @@
 //! 4:3 frame, 320 × 240 units, fitted inside the output and centred: column
 //! `c` spans `[c, c + 1)` and scanline `q` spans `[0.6q, 0.6q + 0.6)`.
 
-use srr_core::{Framing, middle_cells};
+use srr_core::{Framing, ROW_400, SCREEN_H, SCREEN_W, middle_cells};
 
-pub(crate) const REF_W: f64 = 320.0;
-pub(crate) const REF_H: f64 = 240.0;
-/// A scanline's height in reference units (400 scanlines in 240).
-pub const SCANLINE: f64 = 0.6;
 /// The comparison tolerance of the grid's edges.
 const EPSILON: f64 = 1e-9;
 /// `D` at `z = 255`: `150 + 4 * 255`, the farthest star's divisor.
@@ -29,8 +25,8 @@ pub struct Grid {
 
 /// The output's extent in reference units: (left, top, right, bottom).
 pub(crate) fn extent(frame: &Framing) -> (f64, f64, f64, f64) {
-    let (w, h) = frame.fit_inside(REF_W, REF_H);
-    let (cx, cy) = (REF_W / 2.0, REF_H / 2.0);
+    let (w, h) = frame.fit_inside(SCREEN_W, SCREEN_H);
+    let (cx, cy) = (SCREEN_W / 2.0, SCREEN_H / 2.0);
     (cx - w / 2.0, cy - h / 2.0, cx + w / 2.0, cy + h / 2.0)
 }
 
@@ -47,8 +43,8 @@ impl Grid {
         let (left, top, right, bottom) = extent(frame);
         let c0 = (left + EPSILON).floor() as i32;
         let c1 = (right - EPSILON).ceil() as i32;
-        let q0 = (top / SCANLINE + EPSILON).floor() as i32;
-        let q1 = (bottom / SCANLINE - EPSILON).ceil() as i32;
+        let q0 = (top / ROW_400 + EPSILON).floor() as i32;
+        let q1 = (bottom / ROW_400 - EPSILON).ceil() as i32;
         Grid {
             c0,
             q0,
@@ -81,7 +77,7 @@ impl Grid {
 pub fn tiles(frame: &Framing) -> (i32, i32) {
     let (left, top, right, _) = extent(frame);
     let hw = (right - left) / 2.0;
-    let rho_top = top / SCANLINE / 2.0;
+    let rho_top = top / ROW_400 / 2.0;
     let count = |reach: f64| (((reach - PERIOD / 2.0) / PERIOD).ceil() as i32).clamp(0, MAX_TILES);
     (
         count(hw * FAR_D / 288.0),

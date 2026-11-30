@@ -2,6 +2,16 @@
 
 use crate::Style;
 
+/// The original's 4:3 screen in reference units, 320 × 240: the frame most parts fit inside the
+/// output. Units are square, so a row of the original's 320 × 200 mode is [`ROW_200`] units tall
+/// and a line of its 320 × 400 mode [`ROW_400`].
+pub const SCREEN_W: f64 = 320.0;
+pub const SCREEN_H: f64 = 240.0;
+/// One row of a 200-line screen in reference units (240 / 200).
+pub const ROW_200: f64 = 1.2;
+/// One line of a 400-line screen in reference units (240 / 400).
+pub const ROW_400: f64 = 0.6;
+
 /// The size, in pixels, of the frame an effect renders.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Framing {

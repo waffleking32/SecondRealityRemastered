@@ -5,7 +5,7 @@
 use credscrl::cred::{self, Credits};
 use credscrl::endscrl::{self, GREYS, Scroller};
 use credscrl::pass::{ArtBytes, CredPass, EndscrlPass, bundled_art, endscrl_height_rows};
-use srr_core::{Framing, Style};
+use srr_core::{Framing, ROW_200, Style};
 use srr_gpu::golden::{SHAPES, assert_colour, dark_bands, display6, pixel};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
 
@@ -285,7 +285,7 @@ fn the_smooth_picture_is_its_pixels() {
     };
     let k = credscrl::pass::cred_transform(&Framing::new(w, h)).map(f64::from);
     // The picture's left edge at the hold is unit 80; a row is 1.2 units.
-    let (fx, fy) = (k[0], k[1] / cred::ROW_UNITS);
+    let (fx, fy) = (k[0], k[1] / ROW_200);
     let interior = |s: f64, f: f64| {
         let fr = s - s.floor();
         fr >= f / 2.0 + 0.02 && fr <= 1.0 - f / 2.0 - 0.02
@@ -294,7 +294,7 @@ fn the_smooth_picture_is_its_pixels() {
     for py in 0..h as usize {
         for px in 0..w as usize {
             let sx = (px as f64 + 0.5) * k[0] + k[2] - 80.0;
-            let sy = ((py as f64 + 0.5) * k[1] + k[3]) / cred::ROW_UNITS;
+            let sy = ((py as f64 + 0.5) * k[1] + k[3]) / ROW_200;
             let (x, y) = (sx.floor() as i64, sy.floor() as i64);
             let whole = artwork(x, y)
                 && artwork(x - 1, y)

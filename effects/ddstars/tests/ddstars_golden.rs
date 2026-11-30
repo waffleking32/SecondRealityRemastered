@@ -9,10 +9,10 @@ use std::sync::OnceLock;
 
 use ddstars::comets;
 use ddstars::frame::{classic, classic_screen};
-use ddstars::grid::{Grid, SCANLINE, tiles};
+use ddstars::grid::{Grid, tiles};
 use ddstars::pass::DdstarsPass;
 use ddstars::timeline::Timeline;
-use srr_core::{Framing, Style};
+use srr_core::{Framing, ROW_400, Style};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
 
 fn timeline() -> &'static Timeline {
@@ -194,7 +194,7 @@ fn smooth_text_rises_out_of_the_slot() {
     let (w, h) = (320, 180);
     let state = timeline().at(1600.0, Style::Smooth);
     let (_, a) = state.text.expect("a band at 1600");
-    let top = SCANLINE * (303.0 - 2.0 * a);
+    let top = ROW_400 * (303.0 - 2.0 * a);
     let frame = Framing::new(w, h);
     let mut draw = |state: &ddstars::timeline::DdstarsState| {
         render_to_rgba_samples(&gpu, w, h, SAMPLES, |enc, target| {

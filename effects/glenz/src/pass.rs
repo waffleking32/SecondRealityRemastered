@@ -7,13 +7,12 @@
 //! (the XOR compositor) and `poly.rs` (`EPOLYS`, `EPOLYSB`,
 //! `ColourState::face`); the plate rows follow `intro.rs` (`Bounce::tick`).
 
-use srr_core::{Framing, Style};
+use srr_core::{Framing, ROW_200, SCREEN_H, SCREEN_W, Style};
 use srr_gpu::{COLOR_FORMAT, Gpu, Target};
 
 use crate::model::TRIANGLES;
 use crate::plate;
 use crate::timeline::{self, GlenzState, Phase};
-use crate::{REF_H, REF_W, ROW};
 /// The coverage texture's format: small integer counts, exact in `f16`.
 const COVERAGE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// Smooth's coverage samples (the standard 4× pattern the composite assumes).
@@ -43,7 +42,7 @@ fn params(state: &GlenzState, frame: &Framing, style: Style) -> Vec<[f32; 4]> {
     };
     let rgb = |c: &[f32; 3]| [c[0], c[1], c[2], 0.0];
     let mut out = Vec::with_capacity(PARAMS_VEC4S);
-    out.push(frame.pixel_to_reference(REF_W, REF_H));
+    out.push(frame.pixel_to_reference(SCREEN_W, SCREEN_H));
     out.push([phase, classic, 0.0, 0.0]);
     out.push([top as f32, bottom as f32, grey as f32, 0.0]);
     out.push([
@@ -63,7 +62,7 @@ fn params(state: &GlenzState, frame: &Framing, style: Style) -> Vec<[f32; 4]> {
 /// corners in NDC with `(solid, face)`, as `[x, y, solid, face]` words; a
 /// solid that is off gives degenerate triangles.
 fn vertices(state: &GlenzState, frame: &Framing) -> Vec<[u32; 4]> {
-    let t = frame.reference_to_ndc(REF_W, REF_H);
+    let t = frame.reference_to_ndc(SCREEN_W, SCREEN_H);
     let mut out = Vec::with_capacity(VERTICES);
     for (solid, points) in state.solids.iter().enumerate() {
         for (face, tri) in TRIANGLES.iter().enumerate() {
@@ -71,7 +70,10 @@ fn vertices(state: &GlenzState, frame: &Framing) -> Vec<[u32; 4]> {
                 let (x, y) = match points {
                     Some(p) => {
                         let [sx, row, _] = p[corner];
-                        (sx as f32 * t[0] + t[2], (ROW * row) as f32 * t[1] + t[3])
+                        (
+                            sx as f32 * t[0] + t[2],
+                            (ROW_200 * row) as f32 * t[1] + t[3],
+                        )
                     }
                     None => (0.0, 0.0),
                 };

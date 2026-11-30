@@ -10,7 +10,7 @@
 //! ([`crate::textures::rotpic_from_art`]); classic never reads either.
 
 use bytemuck::{Pod, Zeroable};
-use srr_core::Framing;
+use srr_core::{Framing, ROW_200, SCREEN_H, SCREEN_W};
 use srr_gpu::{COLOR_FORMAT, Gpu, Target};
 use srr_picture::{
     ArtImage, Input, MaskRule, Palette, PictureDecoder, PictureTexture, art, validate_art,
@@ -26,10 +26,6 @@ use crate::textures::{ROT_SIDE, rotpic_from_art, rotpic_linear};
 use crate::tilt::{self, tilt_at};
 use crate::timeline::{LENS_FRAMES, LENS_START, ROT_FRAMES, ROT_START};
 
-/// The reference frame, 320 × 240 square units (a row is 1.2 units).
-const REF_W: f64 = 320.0;
-const REF_H: f64 = 240.0;
-const ROW: f64 = 1.2;
 /// The ticks the lens's effect fades in over: smooth draws the whole ball, which a 9:16 frame
 /// shows above the picture before it enters.
 const LENS_FADE_IN: f64 = 16.0;
@@ -52,11 +48,11 @@ pub struct ViewTransform {
 /// `fit_inside(320, 240)` centred on (160, 120), with no rotation in any
 /// shape.
 pub fn view_transform(frame: &Framing) -> ViewTransform {
-    let (ew, eh) = frame.fit_inside(REF_W, REF_H);
+    let (ew, eh) = frame.fit_inside(SCREEN_W, SCREEN_H);
     let (sx, sy) = (2.0 / ew, -2.0 / eh);
     ViewTransform {
         scale: [sx as f32, sy as f32],
-        offset: [(-REF_W / 2.0 * sx) as f32, (-REF_H / 2.0 * sy) as f32],
+        offset: [(-SCREEN_W / 2.0 * sx) as f32, (-SCREEN_H / 2.0 * sy) as f32],
         units_per_px: (ew / f64::from(frame.width.max(1))) as f32,
     }
 }
@@ -126,7 +122,7 @@ pub fn smooth_uniforms_with(
         if (0.0..LENS_FRAMES as f64).contains(&f) {
             let [x, y] = smooth_centre(f);
             u.phi = lens_fade(f) as f32;
-            u.centre = [x as f32, (ROW * y) as f32];
+            u.centre = [x as f32, (ROW_200 * y) as f32];
             u.fade_in = (f / LENS_FADE_IN).clamp(0.0, 1.0) as f32;
         }
     } else {

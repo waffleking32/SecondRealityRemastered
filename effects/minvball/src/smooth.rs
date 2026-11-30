@@ -5,6 +5,7 @@
 //! `bins/secondreality/src/parts/minvball.rs` `project_xz`/`project_y`) in continuous form.
 
 use crate::replay::{self, Dot, GRAVITY_BOTTOM, LAST_FRAME, Replay};
+use srr_core::ROW_200;
 
 /// A sphere's radius in world units, horizontally: 4 reference units across
 /// at w 36,000, the sprite's width at the scene's centre.
@@ -23,8 +24,6 @@ pub const EYE_DEPTH: f64 = 36000.0;
 /// The screen's centre column and the horizon row.
 const CENTRE_X: f64 = 160.0;
 const HORIZON_ROW: f64 = 100.0;
-/// A 320×200 row is 1.2 reference units.
-const ROW_UNITS: f64 = 1.2;
 const FLOOR_Y: f64 = replay::FLOOR_Y as f64;
 /// A ball is hidden while its `y` is above this (wrapped past the floor), and a jump in `y`
 /// larger than it is not interpolated: the five one-frame 16-bit wraps, which classic keeps.
@@ -140,7 +139,7 @@ pub fn scene_into(replay: &Replay, f: f64, balls: &mut Vec<Ball>, shadows: &mut 
         let radius = FOCAL_X * BALL_RADIUS / w * grow;
         balls.push(Ball {
             dot: k as u16,
-            centre: [cx as f32, (row * ROW_UNITS) as f32],
+            centre: [cx as f32, (row * ROW_200) as f32],
             radius: radius as f32,
             group: depth_group(w) as f32,
             w: w as f32,
@@ -181,7 +180,7 @@ fn shadow(cam: Camera, dot: u16, pos: [f64; 3], grow: f64) -> Option<Shadow> {
             .zip([(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)])
     {
         let [px, row, w] = project(cam, x + sx * r, FLOOR_Y, z + sz * r)?;
-        *c = [px as f32, (row * ROW_UNITS) as f32, w as f32];
+        *c = [px as f32, (row * ROW_200) as f32, w as f32];
     }
     Some(Shadow {
         dot,
@@ -208,7 +207,7 @@ mod tests {
             f64::from(d.z),
         )
         .unwrap();
-        [x, row * ROW_UNITS]
+        [x, row * ROW_200]
     }
 
     #[test]
@@ -265,7 +264,7 @@ mod tests {
             let got = ball(&balls, k).expect("present");
             assert!((f64::from(got.centre[0]) - x).abs() < 1e-3, "dot {k}");
             assert!(
-                (f64::from(got.centre[1]) - row * ROW_UNITS).abs() < 1e-3,
+                (f64::from(got.centre[1]) - row * ROW_200).abs() < 1e-3,
                 "dot {k}"
             );
             // And about halfway between the two frames' centres.

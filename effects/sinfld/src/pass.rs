@@ -20,7 +20,7 @@
 //! Before tick 2 (`picture` is `None`) both styles clear to black; classic's
 //! sky stays black.
 
-use srr_core::{Framing, Style};
+use srr_core::{Framing, ROW_200, SCREEN_H, SCREEN_W, Style};
 use srr_gpu::{COLOR_FORMAT, DEPTH_FORMAT, Gpu, Target};
 
 use crate::palette::{DRAWN, palette, smooth_palette};
@@ -28,8 +28,7 @@ use crate::raster::{self, Grid};
 use crate::timeline::{SinfldState, Timeline};
 use crate::world::{
     self, CELL_BYTES, COLOUR_OFFSET, Camera, FOCAL, GROUND_OFFSET, HORIZON_ROW, J_FADE, J_MAX,
-    MAX_INDEX, MAX_PATCHES, PATCH_QUADS, PHI, PRINCIPAL_X, REF_H, REF_W, ROW_UNITS, STEP_BYTES,
-    Z_PER_H,
+    MAX_INDEX, MAX_PATCHES, PATCH_QUADS, PHI, PRINCIPAL_X, STEP_BYTES, Z_PER_H,
 };
 
 /// The tables' (P, Q) period in bytes.
@@ -369,8 +368,8 @@ impl SinfldPass {
                 return;
             }
         };
-        self.uniforms[VIEW] = frame.reference_to_ndc(REF_W, REF_H);
-        self.uniforms[TO_REF] = frame.pixel_to_reference(REF_W, REF_H);
+        self.uniforms[VIEW] = frame.reference_to_ndc(SCREEN_W, SCREEN_H);
+        self.uniforms[TO_REF] = frame.pixel_to_reference(SCREEN_W, SCREEN_H);
         match state.style {
             Style::Classic => self.draw_classic(gpu, enc, target, timeline, picture, frame),
             Style::Smooth => self.draw_smooth(gpu, enc, target, timeline, state, frame),
@@ -518,7 +517,7 @@ fn shader_source() -> String {
          const COLOUR_OFFSET: f32 = {:?};\nconst MAX_INDEX: f32 = {:?};\n\
          const J_FADE: f32 = {:?};\nconst J_MAX: f32 = {:?};\n\
          const CELL_BYTES: f32 = {:?};\nconst PATCH_SIDE: u32 = {}u;\n{}",
-        ROW_UNITS as f32,
+        ROW_200 as f32,
         PHI.sin() as f32,
         PHI.cos() as f32,
         STEP_BYTES as f32,

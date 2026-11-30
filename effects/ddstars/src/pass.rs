@@ -20,12 +20,12 @@
 //! only when the tiles need more. A 0×0 frame touches neither.
 
 use bytemuck::{Pod, Zeroable};
-use srr_core::{Framing, Style};
+use srr_core::{Framing, SCREEN_H, SCREEN_W, Style};
 use srr_gpu::{COLOR_FORMAT, Gpu, Target};
 
 use crate::comets::output_extent;
 use crate::frame::{Family, members};
-use crate::grid::{Grid, REF_H, REF_W, tiles};
+use crate::grid::{Grid, tiles};
 use crate::stars::STARS;
 use crate::tables::{muldiv, text_planes};
 use crate::timeline::{DURATION_TICKS, DdstarsState, Timeline};
@@ -405,8 +405,8 @@ impl DdstarsPass {
         let members = &state.members[..state.members.len().min(MAX_MEMBERS)];
         let (ta, tb) = tiles(frame);
         let (extent, px) = output_extent(frame);
-        u.view = frame.reference_to_ndc(REF_W, REF_H);
-        u.to_ref = frame.pixel_to_reference(REF_W, REF_H);
+        u.view = frame.reference_to_ndc(SCREEN_W, SCREEN_H);
+        u.to_ref = frame.pixel_to_reference(SCREEN_W, SCREEN_H);
         u.extent = extent;
         u.grid = [grid.c0, grid.q0, grid.cols as i32, grid.rows as i32];
         u.info = [members.len() as i32, ta, tb, 0];

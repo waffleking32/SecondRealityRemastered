@@ -12,12 +12,6 @@
 //! passes ([`pass`]) and the whole effect ([`Glenz`]). Spec
 //! `docs/superpowers/specs/2026-11-02-remastered-glenz-design.md`.
 
-/// The reference frame every phase fits inside (spec §4.1), in square
-/// units; a 200-line row is 1.2 of them.
-pub(crate) const REF_W: f64 = 320.0;
-pub(crate) const REF_H: f64 = 240.0;
-pub(crate) const ROW: f64 = 1.2;
-
 mod effect;
 pub mod entry;
 pub mod fixed;

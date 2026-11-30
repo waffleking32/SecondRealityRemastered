@@ -20,7 +20,8 @@
 use srr_gpu::srgb;
 use srr_picture::{ArtImage, stage};
 
-use crate::cred::{PICTURE_COLOUR_OFFSET, PICTURE_HEIGHT, PICTURE_WIDTH, ROW_UNITS, Screen};
+use crate::cred::{PICTURE_COLOUR_OFFSET, PICTURE_HEIGHT, PICTURE_WIDTH, Screen};
+use srr_core::ROW_200;
 
 /// The Gaussian's standard deviation in units: about 9% of the picture's width, as the stage's
 /// 16 texels are of JPLOGO's 185-texel strip.
@@ -141,7 +142,7 @@ fn blur_weighted(img: &[[f64; 4]]) -> Vec<u8> {
         k.iter().map(|v| v / total).collect()
     };
     let gaussian = |sigma: f64| {
-        stage::blur_separable(img, w, h, &kernel(sigma, w), &kernel(sigma / ROW_UNITS, h))
+        stage::blur_separable(img, w, h, &kernel(sigma, w), &kernel(sigma / ROW_200, h))
     };
     // Far from any artwork the local blur has (next to) no weight: a blur
     // [`FILL_SCALE`] times as wide, which reaches every texel, fills in there, with a weight
