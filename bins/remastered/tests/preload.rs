@@ -2,6 +2,7 @@
 //! on the worker, warm-up render included, renders exactly as a part made the plain way.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use remastered::preload::{Preloader, Request};
 use remastered::registry::EFFECTS;
@@ -58,7 +59,9 @@ fn a_preloaded_part_renders_as_a_fresh_one() {
                 first: times[0],
                 spare: spare.take(),
             });
-            let mut ready = preloader.wait().expect("the worker answers");
+            let mut ready = preloader
+                .wait(Duration::from_secs(120))
+                .expect("the worker answers");
             assert_eq!((ready.run, ready.segment), (7, segment));
             assert_eq!((ready.target.width(), ready.target.height()), SIZE);
             for (t, want) in times.iter().zip(&want) {
@@ -77,6 +80,14 @@ fn a_preloaded_part_renders_as_a_fresh_one() {
     }
 }
 
+/// A worker that never answers fails a test instead of hanging it.
+#[test]
+fn waiting_on_a_silent_worker_times_out() {
+    let Some(gpu) = require_adapter() else { return };
+    let preloader = Preloader::new(Arc::new(gpu)).unwrap();
+    assert!(preloader.wait(Duration::from_millis(50)).is_none());
+}
+
 /// The numbers the preload is designed on (spec §6.3): for every boundary of the run at 4K, the
 /// part on screen renders a frame every 1/120 s (each frame waited for on the GPU) while the
 /// next is made ready on the worker, then the next is swapped in and renders its first frames.
@@ -88,7 +99,7 @@ fn a_preloaded_part_renders_as_a_fresh_one() {
 fn print_frame_times_across_the_boundaries() {
     use remastered::sequence::RUN;
     use srr_core::tick_seconds;
-    use std::time::{Duration, Instant};
+    use std::time::Instant;
     let Some(gpu) = require_adapter() else { return };
     let gpu = Arc::new(gpu);
     let preloader = Preloader::new(gpu.clone()).unwrap();

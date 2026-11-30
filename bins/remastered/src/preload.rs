@@ -140,9 +140,10 @@ impl Preloader {
         self.ready.try_recv().ok()
     }
 
-    /// Waits for the next finished part (tests and measurements only).
-    pub fn wait(&self) -> Option<Ready> {
-        self.ready.recv().ok()
+    /// Waits up to `timeout` for the next finished part (tests only), so a stuck worker fails a
+    /// test instead of hanging it.
+    pub fn wait(&self, timeout: Duration) -> Option<Ready> {
+        self.ready.recv_timeout(timeout).ok()
     }
 
     /// Drops `thing` on the worker, after what it was asked before.

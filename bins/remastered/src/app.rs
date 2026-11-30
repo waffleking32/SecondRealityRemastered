@@ -1687,7 +1687,9 @@ mod tests {
             pacing: Pacing::default(),
         };
         let take = |p: &mut Playing| {
-            let ready = preloader.wait().unwrap();
+            let ready = preloader
+                .wait(std::time::Duration::from_secs(120))
+                .expect("the worker answers");
             p.demo.as_mut().unwrap().receive(ready, &preloader);
         };
         let at = |p: &mut Playing, tick: i64, size| {
