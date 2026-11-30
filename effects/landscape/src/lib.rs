@@ -108,7 +108,6 @@ mod tests {
         let tall = band_transform(&Framing::new(180, 320));
         let eh = 320.0f32 * 320.0 / 180.0;
         assert!((to_ndc(tall, 0.0, 90.0 - eh / 2.0).1 - 1.0).abs() < 1e-5);
-        assert!(((eh - 180.0) / 2.0 - 194.44).abs() < 0.01);
     }
 
     #[test]

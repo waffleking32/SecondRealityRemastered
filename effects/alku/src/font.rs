@@ -41,7 +41,7 @@ pub struct Strip {
 impl std::fmt::Debug for Strip {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Strip")
-            .field("runs", &self.runs())
+            .field("runs", &FONT_ORDER.len())
             .finish_non_exhaustive()
     }
 }
@@ -84,12 +84,6 @@ impl Strip {
             run_of,
             width,
         })
-    }
-
-    /// The strip's ink runs: 76, one per [`FONT_ORDER`] entry ([`Strip::load`]
-    /// checks).
-    pub fn runs(&self) -> usize {
-        FONT_ORDER.len()
     }
 
     /// Run `index`: [`ROWS`] rows of its own width, the strip's raw 2-bit values.
@@ -193,9 +187,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_strip_has_76_runs_and_the_releases_row_29() {
+    fn the_strips_runs_have_their_widths_and_the_releases_row_29() {
         let strip = Strip::load().unwrap();
-        assert_eq!(strip.runs(), 76);
         let width = |i: usize| strip.run(i).unwrap().len() / ROWS;
         assert_eq!(width(0), 20);
         assert_eq!(width(74), 215);

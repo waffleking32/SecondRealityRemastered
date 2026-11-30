@@ -97,28 +97,25 @@ fn sky_at_a_distance(rgba: &[u8], w: u32, h: u32, sky: u32) -> (usize, f64) {
 
 /// At viewing distance smooth's sky is as rich a star field as the picture's
 /// own block stars (classic): at 45 s, 1920 × 1080 boxed down 4×, smooth
-/// lights 60–130% as many sky pixels over the sky as classic and carries at
-/// least 40% of its light (75% and 46% on Dozen). Points of 2.8 px at 4K in
-/// the source colour light about 10% and carry about 10%. (9:16 has no
-/// classic sky to compare with: classic letterboxes its picture there.)
+/// lights 60–130% as many sky pixels as classic and carries at least 40% of
+/// its light. (9:16 has no classic sky to compare with: classic letterboxes
+/// its picture there.)
 #[test]
 fn the_sky_is_a_rich_star_field_at_a_distance() {
     let Some(gpu) = require_adapter() else { return };
     let tick = 45.0 * srr_core::TICK_HZ;
-    {
-        let (w, h, sky) = (1920u32, 1080u32, 640u32);
-        let smooth = render_effect(&gpu, &mut Alku::new(Style::Smooth), tick, w, h);
-        let classic = render_effect(&gpu, &mut Alku::new(Style::Classic), tick, w, h);
-        let (s_lit, s_light) = sky_at_a_distance(&smooth, w, h, sky);
-        let (c_lit, c_light) = sky_at_a_distance(&classic, w, h, sky);
-        let lit = s_lit as f64 / c_lit as f64;
-        let light = s_light / c_light;
-        eprintln!(
-            "{w}x{h}: lit {s_lit} against classic's {c_lit} ({lit:.3}), light {s_light:.6} \
-             against {c_light:.6} ({light:.3})"
-        );
-        assert!(c_lit > 1000, "{w}x{h}: classic lights only {c_lit}");
-        assert!((0.6..=1.3).contains(&lit), "{w}x{h}: lit {lit}");
-        assert!(light >= 0.4, "{w}x{h}: light {light}");
-    }
+    let (w, h, sky) = (1920u32, 1080u32, 640u32);
+    let smooth = render_effect(&gpu, &mut Alku::new(Style::Smooth), tick, w, h);
+    let classic = render_effect(&gpu, &mut Alku::new(Style::Classic), tick, w, h);
+    let (s_lit, s_light) = sky_at_a_distance(&smooth, w, h, sky);
+    let (c_lit, c_light) = sky_at_a_distance(&classic, w, h, sky);
+    let lit = s_lit as f64 / c_lit as f64;
+    let light = s_light / c_light;
+    eprintln!(
+        "{w}x{h}: lit {s_lit} against classic's {c_lit} ({lit:.3}), light {s_light:.6} \
+         against {c_light:.6} ({light:.3})"
+    );
+    assert!(c_lit > 1000, "{w}x{h}: classic lights only {c_lit}");
+    assert!((0.6..=1.3).contains(&lit), "{w}x{h}: lit {lit}");
+    assert!(light >= 0.4, "{w}x{h}: light {light}");
 }

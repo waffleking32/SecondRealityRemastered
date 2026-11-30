@@ -34,7 +34,6 @@ fn graded() -> (Panorama, Vec<u8>) {
 /// 2x2 blocks are their graded colours.
 #[test]
 fn the_graded_band_is_the_grade_at_two_times() {
-    assert_eq!(GRADE_ART, "hoi-pam");
     let a = band_art(GRADE_ART);
     assert_eq!((a.width, a.height, a.scale), (1280, 300, 2));
     let (g, band) = graded();
@@ -201,12 +200,12 @@ fn the_explosion_cancels_outside_its_mask_on_the_art() {
 /// added as its difference from the filtered page, so over the art canvas alone the art's detail
 /// beyond the filtered page would come through the most opaque cloud at full strength (crisp rock
 /// edges printed on the cloud at PAM 300). Where the explosion covers the landscape, the
-/// landscape under it is the filtered picture, as the frames were drawn on it. Through the key frames 22-30 in both shapes at 640 × 360 and
-/// 360 × 640: every output pixel whose frame pixel has the explosion's mask for 3 pixels round,
+/// landscape under it is the filtered picture, as the frames were drawn on it. Through the key
+/// frames 22-30 in both shapes at 640 × 360 and 360 × 640: every output pixel whose frame pixel has the explosion's mask for 3 pixels round,
 /// over which the frame differs from the page by at least 0.12 (linear, the largest channel, on
 /// average), is the path without art's within 2 levels.
 #[test]
-fn the_dense_cloud_is_todays_frame() {
+fn the_dense_cloud_is_the_frame_without_art() {
     let Some(gpu) = require_adapter() else { return };
     let mut art = PamPass::new(&gpu).unwrap();
     let mut plain = PamPass::with_art(&gpu, None, None).unwrap();

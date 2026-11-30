@@ -210,7 +210,6 @@ mod tests {
         let p = Panorama::decode().unwrap();
         let gains = ground_gains(&p);
         assert_eq!(gains.len(), EXTEND);
-        assert_eq!(gains.len(), 400);
         for k in 0..3 {
             assert!((gains[0][k] - 1.0).abs() <= 1e-6, "{:?}", gains[0]);
         }

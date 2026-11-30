@@ -360,11 +360,8 @@ fn the_canvas_is_sky_band_and_ground() {
         "band (320, 500) against the band texture",
     );
 
-    // The seam: ground row 0 is the band's last row at gain 1.
-    let gain = c.gains[0];
-    for k in 0..3 {
-        assert!((gain[k] - 1.0).abs() <= 1e-6, "{gain:?}");
-    }
+    // The seam: ground row 0 is the band's last row (at gain 1, which
+    // `canvas::tests::the_ground_gains_start_at_one` checks).
     for x in [0, 320, 639] {
         close(at(x, 550), at(x, 549), 2e-3, "seam");
     }

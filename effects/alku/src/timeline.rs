@@ -204,7 +204,7 @@ mod tests {
 
     #[test]
     fn a_non_finite_time_is_the_start() {
-        for style in [Style::Classic, Style::Smooth] {
+        for style in Style::ALL {
             for t in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
                 assert_eq!(at(t, style), AlkuState::Black, "{t}");
             }
@@ -213,7 +213,7 @@ mod tests {
 
     #[test]
     fn the_phases_land_on_the_ports_ticks() {
-        for style in [Style::Classic, Style::Smooth] {
+        for style in Style::ALL {
             assert_eq!(at(1134.9, style), AlkuState::Black);
             assert_eq!(card(1135.0, style).0, 0);
             assert_eq!(card(1561.9, style).0, 0);
