@@ -22,14 +22,14 @@ use crate::registry::{self, EffectEntry};
 
 /// One part of the run: its stretch, the stretch tick its tick 0 lands on, and its own length.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Slot {
-    pub name: &'static str,
+struct Slot {
+    name: &'static str,
     /// 0, 1 or 2: MUSIC0 from order 0, MUSIC1 from order 0, MUSIC0 from order 18.
-    pub stretch: u8,
+    stretch: u8,
     /// Ticks since the stretch's first part's tick 0 (its song's effect tick).
-    pub at: i64,
+    at: i64,
     /// The effect's `duration()`, in ticks.
-    pub ticks: i64,
+    ticks: i64,
 }
 
 const fn slot(name: &'static str, stretch: u8, at: i64, ticks: i64) -> Slot {
@@ -45,7 +45,7 @@ const fn slot(name: &'static str, stretch: u8, at: i64, ticks: i64) -> Slot {
 /// `(skip + tick_offset) - (head.skip + head.tick_offset)`; a part started at its own order sits
 /// where the stretch's song publishes its own song's positions (measured; the test
 /// `the_order_started_parts_land_on_their_song_positions` pins each).
-pub const RUN: [Slot; 19] = [
+const RUN: [Slot; 19] = [
     slot("alku", 0, 0, 5552),
     slot("u2a", 0, 5552, 1552),
     slot("pam", 0, 7104, 377),
@@ -68,7 +68,7 @@ pub const RUN: [Slot; 19] = [
 ];
 
 /// The length of the hidden part, which plays alone.
-pub const DDSTARS_TICKS: i64 = 5170;
+const DDSTARS_TICKS: i64 = 5170;
 
 /// The part the demo starts with.
 pub const FIRST: &str = "alku";
@@ -120,7 +120,7 @@ pub struct Sequence {
 
 /// `global` seconds as the local time of a part whose tick 0 is global tick `origin`: the same
 /// fraction of a tick, and `whole_tick(local) == whole_tick(global) - origin` exactly.
-pub fn local_time(global: f64, origin: i64) -> Time {
+fn local_time(global: f64, origin: i64) -> Time {
     let g = Time { seconds: global }.whole_tick();
     let frac = global - tick_seconds(g);
     let tick = g - origin;
