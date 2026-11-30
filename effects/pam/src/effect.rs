@@ -21,10 +21,6 @@ impl Pam {
         Pam { style, pass: None }
     }
 
-    pub fn style(&self) -> Style {
-        self.style
-    }
-
     /// Builds and uploads the pass (both landscapes, the frames and the
     /// decoded background), once.
     fn ensure(&mut self, gpu: &Gpu) -> &mut PamPass {

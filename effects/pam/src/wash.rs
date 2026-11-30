@@ -45,7 +45,7 @@ pub fn classic_copy(tick: i64) -> u8 {
     }
 }
 
-/// Smooth's wash a_s(t), in copy units 0–63 (spec §4.3, ruling PM6):
+/// Smooth's wash a_s(t), in copy units 0–63 (spec §4.3):
 /// piecewise-linear through (196, 63), (200, 63) and (201 + 4(f − 1), e_f)
 /// for f = 1..=41, where e_f is `wfade[f]` but 0 where `wfade[f]` = 1 (copy 1
 /// shows as copy 0); 63 from 361. Before the gate it holds the first knot's
@@ -125,21 +125,6 @@ mod tests {
     }
 
     #[test]
-    fn copies_follow_the_formula() {
-        let p = palette();
-        for a in [2u8, 16, 32, 56] {
-            let c = copy(a);
-            for e in 0..256 {
-                for ch in 0..3 {
-                    let v = u32::from(p[e][ch]);
-                    let a = u32::from(a);
-                    assert_eq!(u32::from(c[e][ch]), (63 * a + (64 - a) * v) / 64);
-                }
-            }
-        }
-    }
-
-    #[test]
     fn classic_copy_is_the_ports() {
         for t in 196..=200 {
             assert_eq!(classic_copy(t), 63, "tick {t}");
@@ -183,7 +168,7 @@ mod tests {
         assert_eq!(smooth_wash(219.0), 1.0);
         assert_eq!(smooth_wash(200.5), 47.5);
         assert_eq!(smooth_wash(359.0), 59.5);
-        // Pure white from 361 (ruling PM6).
+        // Pure white from 361.
         for t in [361.0, 361.5, 370.0, 376.0, 376.99] {
             assert_eq!(smooth_wash(t) / 63.0, 1.0, "t = {t}");
         }

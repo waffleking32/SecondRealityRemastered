@@ -1,11 +1,11 @@
-//! PAM's landscapes with the learned-art round's bands (ruling
-//! `docs/superpowers/rulings/2026-11-28-learned-art.md`): the hold draws HOI's `hoi` art, and
+//! PAM's landscapes with the bundled art bands
+//! (`docs/superpowers/rulings/2026-11-28-learned-art.md`): the hold draws HOI's `hoi` art, and
 //! from the gate the graded landscape draws `hoi-pam`, the same band made by the same recipe
 //! from the picture in PAM's grade (the grade recolours by palette index, so one RGB file cannot
 //! serve both). The explosion's frames stay the filtered original frames, added as their
 //! difference from the filtered background page, which still cancels outside the explosion.
 
-use landscape::panorama::{BAND_ROWS, WIDTH, to_8bit};
+use landscape::panorama::{WIDTH, to_8bit};
 use landscape::{Panorama, canvas};
 use pam::anim;
 use pam::grade::{background, grade_panorama};
@@ -14,29 +14,11 @@ use pam::timeline::phi;
 use pam::wash::smooth_wash;
 use srr_core::{Framing, Style};
 use srr_gpu::{Gpu, SAMPLES, read_f16, render_to_rgba_samples, require_adapter, srgb};
-use srr_picture::{ArtImage, art, validate_art};
 
-#[path = "../../landscape/tests/glow/mod.rs"]
-mod glow;
+#[path = "../../landscape/tests/band/mod.rs"]
+mod band;
 
-/// The ridge texels `landscape::stars` keeps (they touch the mountains).
-const RIDGE: [(usize, usize); 3] = [(282, 98), (376, 93), (628, 65)];
-
-fn band_art(name: &str) -> ArtImage {
-    let png = art::lookup(name).unwrap_or_else(|| panic!("{name}.png is not bundled"));
-    validate_art(
-        png,
-        (WIDTH as u32, BAND_ROWS as u32),
-        false,
-        art::allowed_scales(name),
-    )
-    .unwrap()
-}
-
-fn texel8(a: &ArtImage, x: usize, y: usize) -> [u8; 3] {
-    let t = a.texels[y * a.width as usize + x];
-    std::array::from_fn(|k| (srgb::encode(t[k]) * 255.0).round() as u8)
-}
+use band::{RIDGE, agreement, band_art, sky_around, texel8};
 
 /// The graded panorama and its star-free band (the pixels are HOI's, so are the stars).
 fn graded() -> (Panorama, Vec<u8>) {
@@ -56,37 +38,16 @@ fn the_graded_band_is_the_grade_at_two_times() {
     let a = band_art(GRADE_ART);
     assert_eq!((a.width, a.height, a.scale), (1280, 300, 2));
     let (g, band) = graded();
-    let (mut sum, mut over, mut max) = (0.0f64, 0usize, 0.0f64);
-    for y in 0..BAND_ROWS {
-        for x in 0..WIDTH {
-            let want = g.palette[usize::from(band[y * WIDTH + x])].map(to_8bit);
-            for (k, &w8) in want.iter().enumerate() {
-                let m = (0..4)
-                    .map(|i| a.texels[(2 * y + i / 2) * 1280 + 2 * x + i % 2][k])
-                    .sum::<f32>()
-                    / 4.0;
-                let d = (f64::from(srgb::encode(m)) * 255.0 - f64::from(w8)).abs();
-                sum += d;
-                over += usize::from(d > 16.0);
-                max = max.max(d);
-            }
-        }
-    }
-    let n = (WIDTH * BAND_ROWS * 3) as f64;
-    assert!(sum / n <= 2.5, "mean {}", sum / n);
+    let (mean, over, max) = agreement(&a, &band, &g.palette);
+    assert!(mean <= 2.5, "mean {mean}");
     assert!(max <= 32.0, "max {max}");
-    assert!(over as f64 / n <= 0.005, "over 16: {}", over as f64 / n);
+    assert!(over <= 0.005, "over 16: {over}");
 
     let sky = g.palette[usize::from(canvas::SKY)].map(to_8bit);
-    let sky_around = |x: usize, y: usize| {
-        (y.saturating_sub(2)..(y + 3).min(BAND_ROWS)).all(|v| {
-            (x.saturating_sub(2)..(x + 3).min(WIDTH)).all(|u| band[v * WIDTH + u] == canvas::SKY)
-        })
-    };
     let mut checked = 0;
     for y in 0..300 {
         for x in 0..1280 {
-            if y < 120 || sky_around(x / 2, y / 2) {
+            if y < 120 || sky_around(&band, x / 2, y / 2, 2) {
                 assert_eq!(texel8(&a, x, y), sky, "({x}, {y})");
                 checked += 1;
             }
@@ -102,11 +63,11 @@ fn the_graded_band_is_the_grade_at_two_times() {
 }
 
 /// `hoi-pam`'s horizon glow is the model's smooth gradient in the graded source's colours, as
-/// `hoi`'s is (ruling `docs/superpowers/rulings/2026-11-29-hoi-glow.md`).
+/// `hoi`'s is (`docs/superpowers/rulings/2026-11-29-hoi-glow.md`).
 #[test]
 fn the_graded_glow_is_smooth_in_the_source_colours() {
     let (g, band) = graded();
-    glow::assert_smooth_glow(&band_art(GRADE_ART), &band, &g.palette);
+    band::assert_smooth_glow(&band_art(GRADE_ART), &band, &g.palette);
 }
 
 /// The bundled pass reads `hoi` for the hold and `hoi-pam` for the grade, texel for texel at
@@ -170,15 +131,15 @@ fn frame_pos(x: u32, y: u32, w: u32, h: u32) -> (f64, f64) {
     (u, 25.0 + v / 1.2)
 }
 
-/// The explosion over the art canvas (the owner's question: the filter stays on the explosion's
-/// frames, the landscape is the art): through every key frame with no wash, in both shapes at
-/// 640 × 360 and 360 × 640 (the frames magnified, read at their level 0, so the filter's reach
-/// is two frame pixels), every output pixel of the band (frame rows 27-172) more than 5 texels
-/// from every star (they twinkle on the landscape clock) whose frame pixel is the background
-/// page in that frame for 3 pixels round is the bare graded landscape: within 1/255 of the same
-/// pixel at the first key frame with no wash, where it is the background page too. So the difference against the filtered original
-/// page cancels outside the explosion on the art canvas: no ghost of the old landscape, no
-/// halo at the mask's edge.
+/// The explosion over the art canvas (the explosion's frames filtered, the landscape the art):
+/// through every key frame with no wash, in both shapes at 640 × 360 and 360 × 640 (the frames
+/// magnified, read at their level 0, so the filter's reach is two frame pixels), every output
+/// pixel of the band (frame rows 27-172) more than 5 texels from every star (they twinkle on the
+/// landscape clock) whose frame pixel is the background page in that frame for 3 pixels round is
+/// the bare graded landscape: within 1/255 of the same pixel at the first key frame with no wash,
+/// where it is the background page too. So the difference against the filtered original page
+/// cancels outside the explosion on the art canvas: no ghost of the old landscape, no halo at the
+/// mask's edge.
 #[test]
 fn the_explosion_cancels_outside_its_mask_on_the_art() {
     let Some(gpu) = require_adapter() else { return };
@@ -242,13 +203,11 @@ fn the_explosion_cancels_outside_its_mask_on_the_art() {
     }
 }
 
-/// The densest cloud is today's frame (the owner: "Keep the filter we use today. This filter
-/// only applies to the explosion right? Not the background."; fix round, review finding "the
-/// background art leaks into the explosion"). The explosion is added as its difference from the
-/// filtered page, so over the art canvas the art's detail beyond the filtered page came through
-/// the most opaque cloud at full strength (crisp rock edges printed on the cloud at PAM 300).
-/// Where the explosion covers the landscape, the landscape under it is the filtered picture, as
-/// the frames were drawn on it. Through the key frames 22-30 in both shapes at 640 × 360 and
+/// The densest cloud is the filtered frame, with no art showing through it. The explosion is
+/// added as its difference from the filtered page, so over the art canvas alone the art's detail
+/// beyond the filtered page would come through the most opaque cloud at full strength (crisp rock
+/// edges printed on the cloud at PAM 300). Where the explosion covers the landscape, the
+/// landscape under it is the filtered picture, as the frames were drawn on it. Through the key frames 22-30 in both shapes at 640 × 360 and
 /// 360 × 640: every output pixel whose frame pixel has the explosion's mask for 3 pixels round,
 /// over which the frame differs from the page by at least 0.12 (linear, the largest channel, on
 /// average), is the path without art's within 2 levels.

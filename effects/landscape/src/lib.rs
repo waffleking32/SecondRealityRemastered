@@ -1,13 +1,13 @@
-//! The ALKU landscape, shared with U2A. Spec
+//! The ALKU landscape, shared with U2A and PAM's hold. Spec
 //! `docs/superpowers/specs/2026-11-02-remastered-alku-design.md` §4.2 and §4.9.
 //!
-//! [`panorama`]: `HOI.U`'s 640 × 150 painted band and its palette (D24), and
-//! U2A's 320 × 200 page cut from it. [`canvas`]: smooth's canvas, the band
-//! with a star-field sky above and the painted ice below, which
-//! `landscape_smooth` continues toward the viewer (ruling AK-M2). [`gpu`]:
-//! both on the GPU, the band decoded at its own size and the canvas composed
-//! from it, sampled through [`WGSL`] (built with [`shader`]).
-//! [`band_transform`] and [`canvas_lod`]: the view both parts share.
+//! [`panorama`]: `HOI.U`'s 640 × 150 painted band and its palette, and U2A's
+//! 320 × 200 page cut from it. [`canvas`]: smooth's canvas, the band with a
+//! star-field sky above and the painted ice below, which `landscape_smooth`
+//! continues toward the viewer. [`stars`]: smooth's stars, found in the
+//! picture and drawn as points. [`gpu`]: all of it on the GPU, sampled through
+//! [`WGSL`] (built with [`shader`]). [`band_transform`] and [`canvas_lod`]: the
+//! view the parts share.
 
 pub mod canvas;
 pub mod gpu;
@@ -25,14 +25,44 @@ use srr_core::Framing;
 /// nudged off cell ties by `LANDSCAPE_TIE_BIAS`) and `landscape_classic_index`,
 /// `landscape_palette`, and smooth's `landscape_view` and `landscape_smooth`.
 /// ALKU and U2A both look up through these, so the hand-over between them
-/// matches pixel for pixel. It calls `srr_picture`'s `picture_sample`: build a
-/// part's shader with [`shader`].
+/// matches pixel for pixel. It needs [`constants`] and `srr_picture`'s
+/// `picture_sample`: build a part's shader with [`shader`].
 pub const WGSL: &str = include_str!("landscape.wgsl");
 
+/// The Rust constants [`WGSL`] reads, as WGSL `const`s, so the two cannot drift
+/// apart.
+pub fn constants() -> String {
+    use stars::{NEAR_ACROSS, NEAR_COUNT_BITS, NEAR_LEFT, NEAR_RIGHT};
+    let index = !(NEAR_LEFT | NEAR_RIGHT);
+    format!(
+        "const LANDSCAPE_WIDTH: i32 = {width};
+const LANDSCAPE_ROWS: i32 = {rows};
+const LANDSCAPE_EXTEND: f32 = {extend}.0;
+const LANDSCAPE_CANVAS_ROWS: f32 = {canvas_rows}.0;
+const LANDSCAPE_STAR_ROWS: i32 = {star_rows};
+const LANDSCAPE_MIRROR: i32 = {mirror};
+const LANDSCAPE_STAR_MAX_REACH: f32 = {NEAR_ACROSS:?};
+const LANDSCAPE_NEAR_COUNT_BITS: u32 = {NEAR_COUNT_BITS}u;
+const LANDSCAPE_NEAR_LEFT: u32 = {NEAR_LEFT:#010x}u;
+const LANDSCAPE_NEAR_RIGHT: u32 = {NEAR_RIGHT:#010x}u;
+const LANDSCAPE_NEAR_INDEX: u32 = {index:#010x}u;
+",
+        width = panorama::WIDTH,
+        rows = panorama::BAND_ROWS,
+        extend = canvas::EXTEND,
+        canvas_rows = canvas::HEIGHT,
+        star_rows = stars::ROWS,
+        mirror = 2 * panorama::WIDTH,
+    )
+}
+
 /// A part's shader over the landscape: `srr_gpu::srgb`'s and `srr_picture`'s
-/// WGSL, then [`WGSL`], then `effect_wgsl`.
+/// WGSL, then [`constants`] and [`WGSL`], then `effect_wgsl`.
 pub fn shader(effect_wgsl: &str) -> String {
-    srr_gpu::srgb::with_wgsl(&srr_picture::with_wgsl(&format!("{WGSL}\n{effect_wgsl}")))
+    srr_gpu::srgb::with_wgsl(&srr_picture::with_wgsl(&format!(
+        "{}{WGSL}\n{effect_wgsl}",
+        constants()
+    )))
 }
 
 /// The band in reference units: u ∈ [0, 320), v ∈ [0, 180) (spec §4.1).
@@ -52,16 +82,6 @@ pub fn band_transform(frame: &Framing) -> [f32; 4] {
         (-BAND_W / ew) as f32,
         (BAND_H / eh) as f32,
     ]
-}
-
-/// The level of detail, in the levels of a texture `scale` times its picture
-/// (ruling A8), for a view `xform` (as [`band_transform`]'s) on a target
-/// `width` pixels wide whose source texels are one unit wide: log2 of
-/// `scale` × source texels per output pixel, at least 0. The view is
-/// isotropic, so the horizontal scale decides.
-pub fn lod_for(xform: [f32; 4], width: u32, scale: u32) -> f32 {
-    let units_per_px = 2.0 / (xform[0].abs() * width.max(1) as f32);
-    (scale as f32 * units_per_px).log2().max(0.0)
 }
 
 /// `landscape_smooth`'s level of detail for a view `xform` (as
@@ -127,19 +147,11 @@ mod tests {
         assert!(at(320, 180).abs() < 1e-6);
         // 320 units across 80 pixels: 4 columns a pixel.
         assert!((at(80, 45) - 2.0).abs() < 1e-6);
-        // lod_for at scale 1 is the 1× count, clamped; at 4, two levels more.
+        // A mirrored view counts the same.
         let x = band_transform(&Framing {
             width: 80,
             height: 45,
         });
-        assert!((lod_for(x, 80, 1) - 2.0).abs() < 1e-6);
-        assert!((lod_for(x, 80, 4) - 4.0).abs() < 1e-6);
-        let big = band_transform(&Framing {
-            width: 3840,
-            height: 2160,
-        });
-        assert_eq!(lod_for(big, 3840, 1), 0.0);
-        // A mirrored view counts the same.
         assert_eq!(canvas_lod([-x[0], x[1], x[2], x[3]], 80), at(80, 45));
     }
 }
