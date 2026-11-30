@@ -43,7 +43,7 @@
 use landscape::gpu::LANDSCAPE_GROUP;
 use landscape::{LandscapeGpu, Panorama};
 use srr_core::Style;
-use srr_gpu::{COLOR_FORMAT, DEPTH_FORMAT, Gpu, SAMPLES, Target};
+use srr_gpu::{COLOR_FORMAT, DEPTH_FORMAT, Gpu, SAMPLES, Target, buffer_binding};
 use visu::coplanar::Layers;
 use visu::fixed::{DrawConfig, OrderHacks};
 use visu::objects::{ObjectPass, ObjectUniforms};
@@ -113,27 +113,13 @@ impl U2aPass {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("u2a"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            }],
-        });
-        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("u2a"),
-            layout: &layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: params.as_entire_binding(),
-            }],
-        });
+        let layout = srr_gpu::bind_group_layout(
+            device,
+            "u2a",
+            wgpu::ShaderStages::FRAGMENT,
+            &[buffer_binding(wgpu::BufferBindingType::Uniform)],
+        );
+        let bind = srr_gpu::bind_group(device, "u2a", &layout, &[params.as_entire_binding()]);
         assert_eq!(LANDSCAPE_GROUP, 1, "u2a's group 0, the landscape's 1");
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("u2a"),
@@ -256,7 +242,7 @@ impl U2aPass {
 
     /// Replaces the palette the objects read (6-bit entries); [`U2aPass::new`]
     /// sets the merged palette. For tests (an index palette names each
-    /// pixel's entry).
+    /// pixel's entry). It uploads at once: U2A draws no fade through it.
     #[doc(hidden)]
     pub fn set_object_palette(&self, gpu: &Gpu, palette: &[[u8; 3]; 256]) {
         self.objects.set_palette(gpu, palette);

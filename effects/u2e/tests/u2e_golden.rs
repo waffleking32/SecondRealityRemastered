@@ -106,9 +106,9 @@ fn shares(gpu: &Gpu, pass: &mut U2ePass, tl: &Timeline) -> Vec<Share> {
             assert_eq!(state.s, f64::from(s));
             let mesh = mesh::build(tl, &state, Set::Stream);
             let rgba = draw(gpu, pass, &state, &mesh, 320, 150, ORIGINAL_GRID);
-            pass.set_palette(&index_palette());
+            pass.set_object_palette(&index_palette());
             let indices = draw(gpu, pass, &state, &mesh, 320, 150, ORIGINAL_GRID);
-            pass.set_palette(&pal);
+            pass.set_object_palette(&pal);
             let page = reference::frame(tl.scene(), tl.replay(), s);
             let (mut colour, mut index) = (0, 0);
             for row in 0..150 {

@@ -24,7 +24,8 @@ pub use srr_core::f16;
 pub use bind::{bind_group, bind_group_layout, buffer_binding, texture_2d, texture_2d_array};
 pub use device::{Gpu, instance, require_adapter};
 pub use fullscreen::{
-    clear_pass, draw_fullscreen, fullscreen_pipeline, fullscreen_pipeline_in, with_wgsl,
+    clear_pass, clear_pass_to, draw_fullscreen, fullscreen_pipeline, fullscreen_pipeline_in,
+    with_wgsl,
 };
 pub use readback::{
     Readback, ReadbackStats, RgbaOut, read_f16, render_to_rgba, render_to_rgba_samples,

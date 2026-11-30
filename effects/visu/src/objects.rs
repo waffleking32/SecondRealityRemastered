@@ -133,20 +133,13 @@ impl ObjectPass {
         });
         let vertices = vertex_buffer(gpu, INITIAL_VERTICES);
 
-        let uniform = |binding| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Uniform,
-                has_dynamic_offset: false,
-                min_binding_size: None,
-            },
-            count: None,
-        };
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("visu objects"),
-            entries: &[uniform(0), uniform(1)],
-        });
+        let uniform = srr_gpu::buffer_binding(wgpu::BufferBindingType::Uniform);
+        let layout = srr_gpu::bind_group_layout(
+            device,
+            "visu objects",
+            wgpu::ShaderStages::VERTEX_FRAGMENT,
+            &[uniform, uniform],
+        );
         let bind = srr_gpu::bind_group(
             device,
             "visu objects",
