@@ -7,7 +7,7 @@
 //!   the [`Preloader`]'s worker while the current one plays and swapped in at its boundary; if it
 //!   is late, the current part's last frame holds until it arrives. The finished part is dropped
 //!   on the worker.
-//! - A `--part` run is one effect over its own music, as before.
+//! - A `--part` run is one effect over its own music.
 //!
 //! - The surface is configured `Fifo` with a maximum frame latency of 2 and, wherever the
 //!   surface allows it, drawn through a non-sRGB view ([`choose_format`]), so the tonemap shader
@@ -17,8 +17,8 @@
 //!   8-bit step there unless the display is known to show 10 bits ([`dither_step`]).
 //! - Each redraw takes `t` from [`Live`], renders the effect into a [`SAMPLES`]-sample MSAA [`Target`] at the
 //!   picture's size, tonemaps, presents and asks for the next redraw. Presenting blocks on vsync,
-//!   so this never spins. The picture is the whole surface, except with `--fullscreen --aspect`:
-//!   then it is the largest rectangle of that shape, centred ([`picture_rect`]), drawn one to one
+//!   so this never spins. The picture is the whole surface, except fullscreen (the default) with
+//!   `--aspect`: then it is the largest rectangle of that shape, centred ([`picture_rect`]), drawn one to one
 //!   with the rest of the surface cleared to black every frame.
 //! - At a `--part` effect's end the clock clamps to its duration, so the last frame holds;
 //!   redraws then stop until the window needs one. At a demo run's end the menu shows.
@@ -47,18 +47,10 @@ use crate::flow::{Command, Flow};
 use crate::menu::{self, MenuBlit, MenuState};
 use crate::registry::{self, EFFECTS, EffectEntry};
 
-/// What the player plays first.
-#[derive(Clone, Copy)]
-pub enum Begin {
-    /// `--part`: this part only.
-    Part(&'static EffectEntry),
-    /// The demo from this part on (`--start`, else the first part).
-    Demo(&'static EffectEntry),
-}
-
 /// What the player was asked to do.
 pub struct Options {
-    pub begin: Begin,
+    /// What it plays first: [`Flow::part`] for `--part`, else [`Flow::demo`] from `--start`.
+    pub begin: Flow,
     /// `--aspect`, if given: the window's shape ([`DEFAULT_ASPECT`] without it), and with
     /// `fullscreen` the shape of the picture inside the display ([`picture_rect`]).
     pub aspect: Option<(u32, u32)>,
@@ -73,7 +65,7 @@ pub struct Options {
 
 impl Options {
     /// The shape the picture is held to inside the surface, black bars around it: `--aspect`
-    /// with `--fullscreen`. `None` (a window, or fullscreen without `--aspect`) fills the
+    /// when fullscreen. `None` (a window, or fullscreen without `--aspect`) fills the
     /// surface, whatever its shape.
     pub fn letterbox(&self) -> Option<(u32, u32)> {
         self.aspect.filter(|_| self.fullscreen)
@@ -150,11 +142,6 @@ pub fn window_size(aspect: (u32, u32), monitor: (u32, u32)) -> (u32, u32) {
     let w = max_w.min(max_h * aw / ah).max(1);
     let h = (w * ah / aw).clamp(1, max_h.max(1));
     (w as u32, h as u32)
-}
-
-/// The surface size to configure, or `None` (skip the frame) for any zero dimension.
-pub fn surface_config_for(width: u32, height: u32) -> Option<(u32, u32)> {
-    (width > 0 && height > 0).then_some((width, height))
 }
 
 /// What `Surface::get_current_texture` returned, without the texture.
@@ -263,14 +250,10 @@ pub fn run(options: Options) -> anyhow::Result<()> {
     }
     let event_loop = builder.build().context("opening the event loop")?;
     event_loop.set_control_flow(ControlFlow::Wait);
-    let flow = match options.begin {
-        Begin::Part(entry) => Flow::part(item_of(entry.name)),
-        Begin::Demo(entry) => Flow::demo(item_of(entry.name)),
-    };
     let mut app = App {
+        flow: options.begin,
         options,
         gfx: None,
-        flow,
         scene: None,
         runs: 0,
         error: None,
@@ -286,14 +269,6 @@ pub fn run(options: Options) -> anyhow::Result<()> {
 #[cfg(target_os = "linux")]
 fn under_wsl() -> bool {
     std::env::var_os("WSL_DISTRO_NAME").is_some() && std::env::var_os("DISPLAY").is_some()
-}
-
-/// The menu item (index into [`EFFECTS`]) of a registered part.
-fn item_of(name: &str) -> usize {
-    EFFECTS
-        .iter()
-        .position(|e| e.name == name)
-        .expect("a registered part")
 }
 
 struct App {
@@ -471,7 +446,7 @@ impl App {
             size.height,
             self.options.bit_depth,
         )?;
-        if surface_config_for(size.width, size.height).is_some() {
+        if size.width > 0 && size.height > 0 {
             surface.configure(&gpu.device, &config);
         }
         // Asked once, here on the main thread (Metal wants that); only DXGI answers.
@@ -511,7 +486,7 @@ impl App {
         picture_rect(display, self.options.letterbox()).size()
     }
 
-    /// `--part`: `entry` alone, over its own music, exactly as before.
+    /// `--part`: `entry` alone, over its own music.
     fn play_part(&mut self, entry: &'static EffectEntry) {
         let Some(gfx) = &self.gfx else { return };
         let mut effect = (entry.make)(self.options.style);
@@ -618,9 +593,6 @@ impl App {
 
     /// Stops what plays (its effects dropped on the worker) and shows the flow's menu.
     fn show_menu(&mut self) {
-        if !matches!(self.flow, Flow::Menu(_)) {
-            return;
-        }
         self.leave_playing();
         self.scene = Some(Scene::Menu { drawn: None });
         if let Some(gfx) = &self.gfx {
@@ -703,61 +675,10 @@ impl App {
         if let Some(e) = gfx.fault.take() {
             anyhow::bail!(e);
         }
-        let size = gfx.window.inner_size();
-        // A minimised or zero-sized window: skip; a Resized event brings the next redraw.
-        let Some((w, h)) = surface_config_for(size.width, size.height) else {
+        let Some((frame, action)) = gfx.acquire()? else {
             return Ok(Command::Stay);
         };
-        if (w, h) != (gfx.config.width, gfx.config.height) {
-            gfx.config.width = w;
-            gfx.config.height = h;
-            gfx.surface.configure(&gfx.gpu.device, &gfx.config);
-            gfx.health.configured();
-        }
-        use wgpu::CurrentSurfaceTexture as C;
-        let (acquired, frame) = match gfx.surface.get_current_texture() {
-            C::Success(t) => (Acquired::Success, Some(t)),
-            C::Suboptimal(t) => (Acquired::Suboptimal, Some(t)),
-            C::Timeout => (Acquired::Timeout, None),
-            C::Validation => (Acquired::Validation, None),
-            C::Occluded => (Acquired::Occluded, None),
-            C::Outdated => (Acquired::Outdated, None),
-            C::Lost => (Acquired::Lost, None),
-        };
-        let action = gfx.health.on(acquired);
-        let frame = match (action, frame) {
-            (SurfaceAction::Draw | SurfaceAction::DrawThenReconfigure, Some(frame)) => frame,
-            (SurfaceAction::Retry, _) => {
-                gfx.window.request_redraw();
-                return Ok(Command::Stay);
-            }
-            // Hidden: wait for `Occluded(false)` rather than spinning.
-            (SurfaceAction::Wait, _) => return Ok(Command::Stay),
-            (SurfaceAction::Reconfigure, _) => {
-                gfx.surface.configure(&gfx.gpu.device, &gfx.config);
-                gfx.health.configured();
-                gfx.window.request_redraw();
-                return Ok(Command::Stay);
-            }
-            (SurfaceAction::Recreate, _) => {
-                gfx.surface = srr_gpu::instance()
-                    .create_surface(gfx.window.clone())
-                    .context("recreating the lost surface")?;
-                gfx.surface.configure(&gfx.gpu.device, &gfx.config);
-                gfx.health.configured();
-                gfx.window.request_redraw();
-                return Ok(Command::Stay);
-            }
-            (SurfaceAction::Fail, _) => {
-                let why = gfx.fault.take().unwrap_or_else(|| {
-                    "the surface was lost again right after it was recreated".into()
-                });
-                anyhow::bail!(why)
-            }
-            (SurfaceAction::Draw | SurfaceAction::DrawThenReconfigure, None) => {
-                unreachable!("only Success and Suboptimal draw, and both carry a texture")
-            }
-        };
+        let (w, h) = (gfx.config.width, gfx.config.height);
         let view = frame.texture.create_view(&wgpu::TextureViewDescriptor {
             format: Some(gfx.view_format),
             ..Default::default()
@@ -778,7 +699,7 @@ impl App {
             Scene::Playing(p) => {
                 let p = &mut **p;
                 let (t, changed) = match p.demo.is_some() {
-                    // `--part`: the clock is the part's time, as before.
+                    // `--part`: the clock is the part's time.
                     false => (
                         Time {
                             seconds: p.live.time(),
@@ -798,7 +719,8 @@ impl App {
                     }
                 };
                 if let Some(name) = changed {
-                    self.flow.part_changed(item_of(name));
+                    self.flow
+                        .part_changed(registry::index(name).expect("a registered part"));
                     p.pacing.changed();
                 }
                 // The presented-frame count moves the noise; the menu is an 8-bit image blitted
@@ -835,9 +757,8 @@ impl App {
                     display,
                     rect,
                 };
-                let state = match &self.flow {
-                    Flow::Menu(state) => *state,
-                    _ => MenuState::new(EFFECTS.len()),
+                let Flow::Menu(state) = self.flow else {
+                    unreachable!("the menu scene shows only while the flow is in the menu")
                 };
                 draw_menu(gpu, &mut enc, &mut gfx.menu, &state, drawn, into);
             }
@@ -863,6 +784,71 @@ impl App {
     }
 }
 
+impl Gfx {
+    /// The surface's next texture, configured at the window's size, with what to do after
+    /// presenting it; `None` when this redraw is skipped (a zero-sized window, or the surface
+    /// needs a reconfigure, a recreate or a wait first).
+    fn acquire(&mut self) -> anyhow::Result<Option<(wgpu::SurfaceTexture, SurfaceAction)>> {
+        let size = self.window.inner_size();
+        let (w, h) = (size.width, size.height);
+        // A minimised or zero-sized window: skip; a Resized event brings the next redraw.
+        if w == 0 || h == 0 {
+            return Ok(None);
+        }
+        if (w, h) != (self.config.width, self.config.height) {
+            self.config.width = w;
+            self.config.height = h;
+            self.surface.configure(&self.gpu.device, &self.config);
+            self.health.configured();
+        }
+        use wgpu::CurrentSurfaceTexture as C;
+        let (acquired, frame) = match self.surface.get_current_texture() {
+            C::Success(t) => (Acquired::Success, Some(t)),
+            C::Suboptimal(t) => (Acquired::Suboptimal, Some(t)),
+            C::Timeout => (Acquired::Timeout, None),
+            C::Validation => (Acquired::Validation, None),
+            C::Occluded => (Acquired::Occluded, None),
+            C::Outdated => (Acquired::Outdated, None),
+            C::Lost => (Acquired::Lost, None),
+        };
+        let action = self.health.on(acquired);
+        let frame = match (action, frame) {
+            (SurfaceAction::Draw | SurfaceAction::DrawThenReconfigure, Some(frame)) => frame,
+            (SurfaceAction::Retry, _) => {
+                self.window.request_redraw();
+                return Ok(None);
+            }
+            // Hidden: wait for `Occluded(false)` rather than spinning.
+            (SurfaceAction::Wait, _) => return Ok(None),
+            (SurfaceAction::Reconfigure, _) => {
+                self.surface.configure(&self.gpu.device, &self.config);
+                self.health.configured();
+                self.window.request_redraw();
+                return Ok(None);
+            }
+            (SurfaceAction::Recreate, _) => {
+                self.surface = srr_gpu::instance()
+                    .create_surface(self.window.clone())
+                    .context("recreating the lost surface")?;
+                self.surface.configure(&self.gpu.device, &self.config);
+                self.health.configured();
+                self.window.request_redraw();
+                return Ok(None);
+            }
+            (SurfaceAction::Fail, _) => {
+                let why = self.fault.take().unwrap_or_else(|| {
+                    "the surface was lost again right after it was recreated".into()
+                });
+                anyhow::bail!(why)
+            }
+            (SurfaceAction::Draw | SurfaceAction::DrawThenReconfigure, None) => {
+                unreachable!("only Success and Suboptimal draw, and both carry a texture")
+            }
+        };
+        Ok(Some((frame, action)))
+    }
+}
+
 /// The music of a demo run as one playlist: its runs back to back, each for the frames the
 /// export gives it and dropping its lead where the export does, the last playing on (spec §6.2,
 /// §8.1).
@@ -878,11 +864,6 @@ fn demo_playlist(seq: &Sequence) -> anyhow::Result<Playlist> {
         playlist.push((music, (k != last).then_some(run.frames)));
     }
     Ok(Playlist::new(playlist))
-}
-
-/// The keys a held press does not repeat: ESC and Enter change what plays.
-fn is_once_key(key: &Key) -> bool {
-    matches!(key, Key::Named(NamedKey::Escape | NamedKey::Enter))
 }
 
 /// What a demo run shows this frame.
@@ -1080,9 +1061,12 @@ impl ApplicationHandler for App {
             Ok(gfx) => self.gfx = Some(gfx),
             Err(e) => return self.fail(event_loop, e),
         }
-        match self.options.begin {
-            Begin::Part(entry) => self.play_part(entry),
-            Begin::Demo(entry) => self.play_demo(item_of(entry.name)),
+        match self.flow {
+            Flow::Playing {
+                from, alone: true, ..
+            } => self.play_part(&EFFECTS[from]),
+            Flow::Playing { from, .. } => self.play_demo(from),
+            Flow::Menu(_) | Flow::Quit => {}
         }
     }
 
@@ -1111,7 +1095,8 @@ impl ApplicationHandler for App {
             } => {
                 // A held ESC must not go on to quit from the menu it opened (nor a held Enter
                 // restart the run); held arrows keep moving.
-                if !(repeat && is_once_key(&logical_key)) {
+                let once = matches!(logical_key, Key::Named(NamedKey::Escape | NamedKey::Enter));
+                if !(repeat && once) {
                     self.key(event_loop, &logical_key);
                 }
             }
@@ -1384,7 +1369,7 @@ mod tests {
     #[test]
     fn only_fullscreen_with_an_aspect_letterboxes() {
         let options = |aspect, fullscreen| Options {
-            begin: Begin::Demo(&EFFECTS[0]),
+            begin: Flow::demo(0),
             aspect,
             fullscreen,
             style: Style::Smooth,
@@ -1469,8 +1454,8 @@ mod tests {
         );
     }
 
-    /// The letterbox, headless: each part is drawn as the player draws it into a display with
-    /// `--fullscreen --aspect` (`draw_effect` into `picture_rect`), and the picture inside the
+    /// The letterbox, headless: each part is drawn as the player draws it into a fullscreen
+    /// display with `--aspect` (`draw_effect` into `picture_rect`), and the picture inside the
     /// rectangle equals a plain render of the part at the rectangle's size (dithered or not),
     /// and the bars are exactly black.
     #[test]
@@ -1754,21 +1739,6 @@ mod tests {
         assert_eq!(at(&mut p, 50, small), (-1 - 9, None));
     }
 
-    /// A held ESC or Enter acts once; held arrows repeat.
-    #[test]
-    fn only_esc_and_enter_ignore_key_repeat() {
-        assert!(is_once_key(&Key::Named(NamedKey::Escape)));
-        assert!(is_once_key(&Key::Named(NamedKey::Enter)));
-        for k in [
-            NamedKey::ArrowUp,
-            NamedKey::ArrowDown,
-            NamedKey::ArrowLeft,
-            NamedKey::ArrowRight,
-        ] {
-            assert!(!is_once_key(&Key::Named(k)));
-        }
-    }
-
     #[test]
     fn window_size_keeps_aspect_within_the_monitor() {
         assert_eq!(window_size((16, 9), (1920, 1080)), (1536, 864));
@@ -1779,7 +1749,7 @@ mod tests {
     #[test]
     fn the_swapchain_is_always_shader_encoded() {
         use wgpu::TextureFormat::{Bgra8Unorm, Bgra8UnormSrgb, Rgba16Float};
-        // Today's 8-bit choices, which `--bit-depth 8` keeps and `auto` falls back to.
+        // The 8-bit choices, which `--bit-depth 8` keeps and `auto` falls back to.
         for depth in [BitDepth::Auto, BitDepth::Eight, BitDepth::Ten] {
             // sRGB storage viewed as its non-sRGB twin, where views are allowed.
             let both = [Bgra8UnormSrgb, Bgra8Unorm];
@@ -1812,7 +1782,7 @@ mod tests {
             assert_eq!(choose_format(&surface, views, BitDepth::Auto), ten);
             assert_eq!(choose_format(&surface, views, BitDepth::Ten), ten);
         }
-        // `--bit-depth 8`: as before 10-bit was preferred.
+        // `--bit-depth 8`: the 8-bit choices.
         assert_eq!(
             choose_format(&surface, true, BitDepth::Eight),
             Some((Bgra8UnormSrgb, Bgra8Unorm))
@@ -1917,12 +1887,5 @@ mod tests {
             h.on(Acquired::Suboptimal),
             SurfaceAction::DrawThenReconfigure
         );
-    }
-
-    #[test]
-    fn a_zero_sized_surface_is_skipped() {
-        assert_eq!(surface_config_for(0, 720), None);
-        assert_eq!(surface_config_for(1280, 0), None);
-        assert_eq!(surface_config_for(1280, 720), Some((1280, 720)));
     }
 }

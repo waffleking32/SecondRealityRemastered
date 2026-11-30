@@ -17,13 +17,8 @@ fn main() -> ExitCode {
         return export(&cli);
     }
     let begin = match (cli.part.as_deref(), cli.start.as_deref()) {
-        (Some(name), _) => registry::find(name).map(app::Begin::Part),
-        (None, start) => {
-            let name = start.unwrap_or(sequence::FIRST);
-            sequence::Sequence::from_start(name)
-                .and_then(|_| registry::find(name))
-                .map(app::Begin::Demo)
-        }
+        (Some(name), _) => registry::index(name).map(flow::Flow::part),
+        (None, start) => registry::index(start.unwrap_or(sequence::FIRST)).map(flow::Flow::demo),
     };
     let begin = match begin {
         Ok(begin) => begin,

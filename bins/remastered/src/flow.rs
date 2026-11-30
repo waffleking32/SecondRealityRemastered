@@ -82,15 +82,14 @@ impl Flow {
     }
 
     /// The run reached its next part, item `item`.
-    pub fn part_changed(&mut self, item: usize) -> Command {
+    pub fn part_changed(&mut self, item: usize) {
         if let Flow::Playing { on, .. } = self {
             *on = item;
         }
-        Command::Stay
     }
 
     /// The run's last part ended. A demo run shows the menu with the item it started from
-    /// selected (Enter plays it again); a `--part` run holds its last frame, as before.
+    /// selected (Enter plays it again); a `--part` run holds its last frame.
     pub fn ended(&mut self, len: usize) -> Command {
         match *self {
             Flow::Playing {
@@ -172,7 +171,7 @@ mod tests {
     fn parts_change_while_the_run_plays_on() {
         let mut f = Flow::demo(4);
         for item in 5..19 {
-            assert_eq!(f.part_changed(item), Command::Stay);
+            f.part_changed(item);
             assert_eq!(
                 f,
                 Flow::Playing {
@@ -184,7 +183,7 @@ mod tests {
         }
         // Outside a run it is ignored.
         let mut f = menu(3);
-        assert_eq!(f.part_changed(5), Command::Stay);
+        f.part_changed(5);
         assert_eq!(f, menu(3));
     }
 
