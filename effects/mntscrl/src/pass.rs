@@ -295,64 +295,44 @@ struct Layouts {
 }
 
 fn layouts(device: &wgpu::Device) -> Layouts {
-    let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
+    let stages = wgpu::ShaderStages::VERTEX_FRAGMENT;
+    let tex = srr_gpu::texture_2d;
+    let uint = tex(wgpu::TextureSampleType::Uint);
+    let filterable = tex(wgpu::TextureSampleType::Float { filterable: true });
+    let unfilterable = tex(wgpu::TextureSampleType::Float { filterable: false });
+    let statics_layout = srr_gpu::bind_group_layout(
+        device,
+        "mntscrl statics",
+        stages,
+        &[
+            srr_gpu::buffer_binding(wgpu::BufferBindingType::Uniform),
+            uint,
+            uint,
+            uint,
+            filterable,
+            filterable,
+            wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+        ],
+    );
+    let down_layout = srr_gpu::bind_group_layout(device, "mntscrl down", stages, &[unfilterable]);
+    let composite_layout = srr_gpu::bind_group_layout(
+        device,
+        "mntscrl composite",
+        stages,
+        &[filterable, unfilterable, filterable, filterable],
+    );
+    // The art's two bindings are in the shader's `picture_at`, which classic
+    // reaches too (never reading them, `fade.w` 0); they hold the picture. Binding 1 (the
+    // surface) is not, so the entries are numbered by hand.
+    let entry = |binding| wgpu::BindGroupLayoutEntry {
         binding,
-        visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-        ty,
+        visibility: stages,
+        ty: filterable,
         count: None,
     };
-    let tex = |sample_type| wgpu::BindingType::Texture {
-        sample_type,
-        view_dimension: wgpu::TextureViewDimension::D2,
-        multisampled: false,
-    };
-    let uint = wgpu::TextureSampleType::Uint;
-    let filterable = wgpu::TextureSampleType::Float { filterable: true };
-    let unfilterable = wgpu::TextureSampleType::Float { filterable: false };
-    let statics_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("mntscrl statics"),
-        entries: &[
-            entry(
-                0,
-                wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-            ),
-            entry(1, tex(uint)),
-            entry(2, tex(uint)),
-            entry(3, tex(uint)),
-            entry(4, tex(filterable)),
-            entry(5, tex(filterable)),
-            entry(
-                6,
-                wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-            ),
-        ],
-    });
-    let down_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("mntscrl down"),
-        entries: &[entry(0, tex(unfilterable))],
-    });
-    let composite_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("mntscrl composite"),
-        entries: &[
-            entry(0, tex(filterable)),
-            entry(1, tex(unfilterable)),
-            entry(2, tex(filterable)),
-            entry(3, tex(filterable)),
-        ],
-    });
-    // The art's two bindings are in the shader's `picture_at`, which classic
-    // reaches too (never reading them, `fade.w` 0); they hold the picture.
     let classic_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("mntscrl classic picture"),
-        entries: &[
-            entry(0, tex(filterable)),
-            entry(2, tex(filterable)),
-            entry(3, tex(filterable)),
-        ],
+        entries: &[entry(0), entry(2), entry(3)],
     });
     Layouts {
         statics: statics_layout,

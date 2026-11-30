@@ -188,25 +188,18 @@ impl CubePass {
         );
         gpu.queue
             .write_buffer(&sini, 0, bytemuck::cast_slice(&sini_data));
-        let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-            ty: wgpu::BindingType::Buffer {
-                ty,
-                has_dynamic_offset: false,
-                min_binding_size: None,
-            },
-            count: None,
-        };
-        let read_only = wgpu::BufferBindingType::Storage { read_only: true };
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("plzpart cube"),
-            entries: &[
-                entry(0, wgpu::BufferBindingType::Uniform),
-                entry(1, read_only),
-                entry(2, read_only),
+        let read_only =
+            srr_gpu::buffer_binding(wgpu::BufferBindingType::Storage { read_only: true });
+        let layout = srr_gpu::bind_group_layout(
+            device,
+            "plzpart cube",
+            wgpu::ShaderStages::VERTEX_FRAGMENT,
+            &[
+                srr_gpu::buffer_binding(wgpu::BufferBindingType::Uniform),
+                read_only,
+                read_only,
             ],
-        });
+        );
         let bind_group = srr_gpu::bind_group(
             device,
             "plzpart cube",

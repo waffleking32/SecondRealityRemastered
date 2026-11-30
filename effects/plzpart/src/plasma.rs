@@ -140,23 +140,15 @@ impl PlasmaPass {
             PALETTE_SIZE,
             wgpu::BufferUsages::STORAGE,
         );
-        let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Buffer {
-                ty,
-                has_dynamic_offset: false,
-                min_binding_size: None,
-            },
-            count: None,
-        };
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("plzpart plasma"),
-            entries: &[
-                entry(0, wgpu::BufferBindingType::Uniform),
-                entry(1, wgpu::BufferBindingType::Storage { read_only: true }),
+        let layout = srr_gpu::bind_group_layout(
+            device,
+            "plzpart plasma",
+            wgpu::ShaderStages::FRAGMENT,
+            &[
+                srr_gpu::buffer_binding(wgpu::BufferBindingType::Uniform),
+                srr_gpu::buffer_binding(wgpu::BufferBindingType::Storage { read_only: true }),
             ],
-        });
+        );
         let bind_group = srr_gpu::bind_group(
             device,
             "plzpart plasma",
