@@ -92,7 +92,7 @@ plays to its last frame's end. Found by the first whole-demo export, which refus
 ## DS7: the live player plays the demo as the export does
 
 One audio stream per run over the run's songs back to back (`srr_music::Playlist`), each for the
-frames `Sequence::music_frames` gives it (the export's numbers, so live and export hear the same
+frames `Sequence::music_frames` gives it (since DS15 `Sequence::audio`; the export's numbers, so live and export hear the same
 samples; tested), the last playing on; the song switches inside the audio thread's ring, so the
 stream never stops. The audio is the clock, as for a single part. The next part is made ready on
 a worker thread (make, prepare, one warm-up render, the GPU waited for) while the current one
@@ -160,3 +160,51 @@ style (the default); HEVC Main 10 at `-cq 18` (the default quality); AAC 320 kb/
 14-16 minutes on this machine. `--codec hevc_nvenc` is spelled out so a machine without NVENC
 fails loudly rather than silently falling back to `libx264`;
 there `--codec libx265` (10-bit measured 8.6 px, about 4x slower) is the substitute.
+
+## DS15: a run hears its song on its parts' calibration (review fix)
+
+A pre-rolled `Start` plays its pre-roll's pending samples before effect tick 0's poll; that is the
+part's own `--part` opening and stays. In a run, every run's effect tick 0's poll is now heard at
+its first part's begin sample, the clock every later part of its stretch was calibrated on:
+
+- A stretch head reached mid-run (only U2E is pre-rolled) is led in: its song starts its lead
+  (6,849 frames, 10 polls) early, under JPLOGO's last ticks, which are silent in MUSIC1 (tested),
+  and MUSIC1 is cut that much earlier. This is the original's order too: `restartmus` runs before
+  U2E loads. U2E's own first 10 polls are therefore heard before its first frame, as in the
+  original, not after it as under `--part u2e`.
+- The run's first song, when pre-rolled (a `--start`/menu choice at TECHNO, MNTSCRL, LNS&ZOOM,
+  PLZPART, MINVBALL, RAYSCRL, 3DSINFLD, JPLOGO or U2E), drops its lead. Chosen over delaying the
+  first picture by the lead: the lead is not a whole number of ticks when the ring caps it
+  (TECHNO's is about 14.4 polls), and a black lead-in before the chosen part would be a new
+  screen the original never shows. Cost: that part's first p polls of song are not heard (at
+  most the ring's worth, a fifth of a second); every later part is in step.
+- Order-started parts after an order-started head (PANICEND under `--start techno`) are a
+  separate `play_song` from the stretch's chain (DS3): they line up within a poll, as measured.
+
+## DS16: the exit fade is the run's
+
+`Sequence::from_start` moves `ENDSCRL_START.fade_from` onto the run's last song at ENDSCRL's
+place in it (U2E's effect tick 35,098 in the default demo). Every run that reaches ENDSCRL (all
+but DDSTARS alone) fades and falls silent as `--part endscrl` does, over the same ticks.
+
+## DS17: the preload follows the size
+
+The fullscreen window is created at the monitor's physical size; and a ready or pending preload
+whose size is not the picture's is asked again at the picture's (the stale one dropped on the
+worker), each frame. A resize mid-part therefore costs one preload more, made off the render
+thread. The part on screen still remakes its own target on the render thread at a resize, as
+before.
+
+## DS18: held keys
+
+ESC and Enter act on the press, not on the OS's key repeat, so a long ESC shows the menu and does
+not go on to quit; held arrows still repeat in the menu.
+
+## DS19: review findings, as known
+
+- Fixed: the run's audio offset after a pre-rolled head (DS15), the exit fade (DS16), the
+  preload's size (DS17), held keys (DS18), and a test of the live part-change machine
+  (`app::tests::the_demo_steps_through_its_parts`: swap, hold while late, an older run's result
+  dropped, a jump past a ready part, a size change for a ready and a pending part, the end).
+- Still known: the end of a demo run returning to the menu has not been watched live (the flow's
+  unit tests and the step test's `Ended` cover it).

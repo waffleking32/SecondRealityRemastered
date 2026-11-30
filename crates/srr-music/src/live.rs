@@ -455,6 +455,7 @@ mod tests {
                 module: MUSIC1,
                 start,
                 frames,
+                drop_lead: false,
             })
             .collect();
         render_runs(&wav, &path).unwrap();

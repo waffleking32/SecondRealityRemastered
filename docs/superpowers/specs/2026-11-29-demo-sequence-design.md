@@ -42,9 +42,11 @@ themselves (`bins/remastered/src/sequence.rs` tests, `the_order_started_parts_la
 
 - A part with its stretch head's song and order (U2A, PAM, BEGLOGO; TUNNELI, PANICEND; ENDLOGO,
   CRED, ENDSCRL) lands at stretch tick `(skip + tick_offset) - (head.skip + head.tick_offset)`.
-  Its own `--part` music is the stretch's song continued, sample for sample (tests
-  `the_skipped_music_is_glenz_continued`, `block_ones_skips_chain`, `block_fours_skips_chain`,
-  and the export test of §5).
+  Its own `--part` music is the stretch's song continued, sample for sample, within the two
+  frames the ticks' sample rounding allows (tests `the_skipped_music_is_glenz_continued`,
+  `block_ones_skips_chain`, `block_fours_skips_chain`, the export test of §5, and for stretch 3,
+  whose head is pre-rolled, only since the lead-in of §8.1:
+  `stretch_three_hears_its_parts_on_their_ticks_and_fades_out`).
 - A part started at its own order (TECHNO, MNTSCRL, LNS&ZOOM, PLZPART, MINVBALL, RAYSCRL,
   3DSINFLD, JPLOGO, all in stretch 2) lands at the stretch tick where the stretch's song publishes
   the same `(order, row)` sequence as the part's own song: the best of all shifts, matching
@@ -167,7 +169,8 @@ before this change), `libx264` 8.4 GB for techno; it levels off rather than grow
 
 The run's music is one `Live` stream over a playlist (`srr_music::Live::start_runs`): the runs of
 `Sequence::music` back to back, run `k` for exactly the stereo frames the export gives it
-(`Sequence::music_frames`, moved from `export::run_frames`), the last one playing on. The audio
+(`Sequence::music_frames`, moved from `export::run_frames`; since §8.1 `Sequence::audio` via
+`export::music_runs`), the last one playing on. The audio
 thread switches songs at that sample, inside its ring, so the stream never stops and the song
 is never restarted inside a stretch: no click, no skip. Its samples are `render_runs`'s, sample
 for sample (test), so live and export hear the same demo. Every run's `Music` is made before the
@@ -356,3 +359,51 @@ Without `-shortest` the 25 s stretches ran 8-18% faster, so expect about 14-16 m
 encode settings are unchanged, so the sizes hold. A contact sheet of each (one frame a minute)
 showed the parts in order, in their shapes. The commands are in the README and ruling DS14.
 
+
+## 8. Review fixes (the run's sound against its pictures, the preload's size)
+
+### 8.1 Every run hears its song on its parts' calibration
+
+A part's `Start` is calibrated so that, in its own export, the song's sample 0 is its first
+poll's: for a `pre_roll` of 0 (`tick_offset` 1) that poll is effect tick 0's, so the song is heard
+on the effect clock. A pre-rolled `Start` (`pre_roll` p, `tick_offset` p + 1) leaves its p polls'
+samples pending in the player (fewer when they overflow its ring: TECHNO, MINVBALL, ...), and its
+own export plays them first, so it hears its song p polls behind its clock. That is the part's own
+opening and stays so under `--part`. But in a run every later part of the stretch was calibrated
+on the clock (the skip-chained ones' `pre_roll` 0, the order-started ones placed by measurement on
+the head's effect ticks), so a pre-rolled head put the whole rest of its stretch that far behind
+(ENDLOGO, CRED and ENDSCRL 6,849 frames, 10 polls, in the default demo; PANICEND about 9,840 under
+`--start techno`). Now every run's audio has its effect tick 0's poll at its first part's begin
+sample:
+
+- A stretch head reached mid-run (U2E, the only pre-rolled one; GLENZ has none) starts its song's
+  samples its lead earlier, under the old stretch's last part, as the original's `restartmus`
+  runs before U2E loads; the old song is cut that much earlier. The lead is the pending samples
+  `Music::new` leaves (`srr_music::lead_frames`; U2E 6,849 frames).
+- The run's first song, when its `Start` is pre-rolled (a `--start` or menu choice at TECHNO,
+  MNTSCRL, LNS&ZOOM, PLZPART, MINVBALL, RAYSCRL, 3DSINFLD, JPLOGO or U2E), drops those pending
+  samples (`wav::Run::drop_lead`, `Music::discard_pending`): there is nothing before its first
+  picture to play them under. Only that part's first p polls of song are not heard.
+
+`Sequence::audio` gives each run its frames and whether it drops its lead; the export
+(`render_runs`) and the live playlist play exactly that (tests: the run's audio holds each
+skip-chained part's own `--part` audio at the part's begin sample, ENDLOGO and CRED from JPLOGO,
+PANICEND under `--start techno`; live equals export).
+
+### 8.2 The exit fade in every run
+
+The exit stage's fade (`MAIN/U2.ASM:935-942`) lives in `ENDSCRL_START.fade_from` (22,968). A run
+reaching ENDSCRL plays it on stretch 3's head's song, so `Sequence::from_start` moves the fade onto
+that song: `fade_from = endscrl.begin - run.begin + 22,968` in the run's effect ticks (U2E's: 35,098).
+The run ends as `--part endscrl` does: fading over ENDSCRL's ticks 22,968-23,031, silent over its
+last 20.
+
+### 8.3 The preload follows the picture's size
+
+Under X11 a borderless fullscreen window takes the monitor's size only after it is mapped, so the
+first part was made, and the second asked, at the window's pre-fullscreen size (1536x864 on a
+1920x1080 screen). The fullscreen window is now created with the monitor's physical size as its
+inner size. And `step_demo` checks the ready part's size and the request in flight against the
+picture's size every frame: a mismatch (a resize, or fullscreen arriving late) throws the stale
+one away and asks again at the new size, so no part swaps in with a target to remake on the
+render thread. Tested (`app::tests::the_demo_steps_through_its_parts`, with a real preloader).

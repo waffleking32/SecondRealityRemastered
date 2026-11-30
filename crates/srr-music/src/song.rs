@@ -299,6 +299,17 @@ pub const ENDSCRL_START: Start = Start {
     fade_from: Some(22968),
 };
 
+/// The frames a pre-rolled `start` leaves pending in [`Music::new`] (0 without a pre-roll, so
+/// nothing is decoded): what its own export plays before effect tick 0's poll. A run that starts
+/// this song mid-way plays them that much before the song's first part (spec
+/// `2026-11-29-demo-sequence-design.md` §8.1).
+pub fn lead_frames(module_bytes: &[u8], start: &Start) -> Result<u64> {
+    if start.pre_roll == 0 {
+        return Ok(0);
+    }
+    Ok(Music::new(module_bytes, start)?.pending_frames())
+}
+
 /// A player plus the poll count the effect clock derives from.
 pub struct Music {
     player: Player,
@@ -389,6 +400,18 @@ impl Music {
                 break;
             }
         }
+    }
+
+    /// Stereo frames waiting to be taken: right after [`Music::new`], the pre-roll's (its lead).
+    pub fn pending_frames(&self) -> u64 {
+        self.player.pending_samples() as u64 / 2
+    }
+
+    /// Throws away what is pending: right after [`Music::new`], the pre-roll's samples, so the
+    /// next samples are effect tick 0's poll's (spec `2026-11-29-demo-sequence-design.md` §8.1).
+    pub fn discard_pending(&mut self) {
+        let mut scratch = Vec::new();
+        self.drain(&mut scratch);
     }
 
     /// Append every pending sample (interleaved stereo) to `out`.
@@ -1503,5 +1526,38 @@ mod tests {
             assert_eq!(s.fade_from, None, "{} order {}", s.song, s.order);
         }
         assert_eq!(ENDSCRL_START.fade_from, Some(22968));
+    }
+
+    /// A pre-rolled start's lead is what its pre-roll left pending, the frames of its polls
+    /// (capped by the player's ring); without a pre-roll there is none. Discarding it leaves the
+    /// song on its effect tick 0's poll: what follows is the opening's samples after the lead.
+    #[test]
+    fn the_lead_is_the_pre_rolls_pending_frames() {
+        assert_eq!(lead_frames(MUSIC0, &ENDLOGO_START).unwrap(), 0);
+        assert_eq!(lead_frames(MUSIC0, &ALKU_START).unwrap(), 0);
+        let u2e = lead_frames(MUSIC0, &U2E_START).unwrap();
+        // Ten polls at 48,000 / 70.086 frames each.
+        assert!((6840..=6860).contains(&u2e), "{u2e}");
+        let techno = lead_frames(MUSIC1, &TECHNO_START).unwrap();
+        assert!(
+            techno > 0 && techno < 255 * 684,
+            "{techno}: the ring caps it"
+        );
+        for (module, start, lead) in [(MUSIC0, U2E_START, u2e), (MUSIC1, TECHNO_START, techno)] {
+            let mut whole = Vec::new();
+            Music::new(module, &start)
+                .unwrap()
+                .opening(&mut whole, 2 * lead as usize + 20_000);
+            let mut m = Music::new(module, &start).unwrap();
+            assert_eq!(m.pending_frames(), lead);
+            m.discard_pending();
+            assert_eq!(m.pending_frames(), 0);
+            assert_eq!(m.effect_tick(), -1);
+            let mut rest = Vec::new();
+            m.opening(&mut rest, 20_000);
+            let n = rest.len().min(whole.len() - 2 * lead as usize);
+            assert!(n >= 20_000);
+            assert_eq!(&rest[..n], &whole[2 * lead as usize..][..n]);
+        }
     }
 }

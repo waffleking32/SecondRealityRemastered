@@ -404,24 +404,44 @@ pub fn run_sequence_with_path(
     write_output(job, path, codec, &gpu, frames, &mut render, &wav)
 }
 
-/// The sequence's music runs back to back for `seconds`, each from its own sample 0 for its
-/// [`Sequence::music_frames`].
+/// The sequence's music runs for `seconds` of audio, as `render_runs` writes them and the live
+/// playlist plays them: each run's module, `Start` (the exit fade moved onto it) and share
+/// ([`Sequence::audio`], given each run's lead, so every run's effect tick 0 is heard at its first
+/// part's begin sample; spec §8.1).
+pub fn music_runs(
+    seq: &Sequence,
+    seconds: f64,
+) -> anyhow::Result<Vec<srr_music::wav::Run<'static>>> {
+    let mut modules = Vec::with_capacity(seq.music.len());
+    let mut leads = Vec::with_capacity(seq.music.len());
+    for m in &seq.music {
+        let module = assets::module(m.start.song)
+            .with_context(|| format!("no embedded module {}", m.start.song))?;
+        leads.push(srr_music::lead_frames(module, &m.start)?);
+        modules.push(module);
+    }
+    Ok(seq
+        .music
+        .iter()
+        .zip(modules)
+        .zip(seq.audio(seconds, &leads))
+        .map(|((m, module), a)| srr_music::wav::Run {
+            module,
+            start: m.start,
+            frames: a.frames,
+            drop_lead: a.drop_lead,
+        })
+        .collect())
+}
+
+/// The sequence's music runs ([`music_runs`]) back to back for `seconds`, as one WAV.
 fn sequence_wav(seq: &Sequence, seconds: f64, to: &Path) -> anyhow::Result<()> {
     let rate = f64::from(srr_music::SAMPLE_RATE);
     let total = (seconds * rate).round() as u64;
-    let mut runs = Vec::new();
-    for (m, frames) in seq.music.iter().zip(seq.music_frames(seconds)) {
-        if frames == 0 {
-            continue;
-        }
-        let module = assets::module(m.start.song)
-            .with_context(|| format!("no embedded module {}", m.start.song))?;
-        runs.push(srr_music::wav::Run {
-            module,
-            start: m.start,
-            frames,
-        });
-    }
+    let runs: Vec<_> = music_runs(seq, seconds)?
+        .into_iter()
+        .filter(|r| r.frames > 0)
+        .collect();
     let written = srr_music::wav::render_runs(&runs, to)
         .with_context(|| format!("write {}", to.display()))?;
     ensure!(
@@ -1119,7 +1139,8 @@ mod tests {
 
     /// The runs' audio lengths add up to the export's audio for any frame rate and limit: the
     /// last frame ends after the demo's last tick (985.5 s at 30 fps against 985.475 s), and the
-    /// last song plays on under it; a limit cuts the runs; each boundary is its tick's sample.
+    /// last song plays on under it; a limit cuts the runs; each boundary is its tick's sample,
+    /// less the new song's lead (U2E's pre-roll), and only the first run drops its lead.
     #[test]
     fn the_runs_audio_fills_the_export() {
         use crate::sequence::{FIRST, Sequence};
@@ -1130,17 +1151,159 @@ mod tests {
                     let duration = limit.map_or(seq.seconds(), |l: f64| l.min(seq.seconds()));
                     let seconds = frame_count(duration, fps) as f64 / f64::from(fps);
                     let total = (seconds * 48_000.0).round() as u64;
-                    let frames = seq.music_frames(seconds);
-                    assert_eq!(frames.len(), seq.music.len());
-                    assert_eq!(frames.iter().sum::<u64>(), total, "{start} {fps} {limit:?}");
-                    let mut sum = 0;
-                    for (k, m) in seq.music.iter().enumerate() {
+                    let runs = music_runs(&seq, seconds).unwrap();
+                    assert_eq!(runs.len(), seq.music.len());
+                    let sum: u64 = runs.iter().map(|r| r.frames).sum();
+                    assert_eq!(sum, total, "{start} {fps} {limit:?}");
+                    let mut at = 0;
+                    for (k, (m, r)) in seq.music.iter().zip(&runs).enumerate() {
+                        assert_eq!(r.drop_lead, k == 0);
+                        let lead = match k {
+                            0 => 0,
+                            _ => srr_music::lead_frames(r.module, &m.start).unwrap(),
+                        };
                         let b = (crate::sequence::tick_seconds(m.begin) * 48_000.0).round() as u64;
-                        assert_eq!(sum, b.min(total), "{start} run {k} starts at its sample");
-                        sum += frames[k];
+                        assert_eq!(
+                            at,
+                            (b - lead).min(total),
+                            "{start} run {k} starts at its sample"
+                        );
+                        at += r.frames;
                     }
                 }
             }
         }
+    }
+
+    fn left_samples(path: &Path) -> Vec<i16> {
+        std::fs::read(path).unwrap()[44..]
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|c| i16::from_le_bytes([c[0], c[1]]))
+            .collect()
+    }
+
+    /// Where, within `slack` frames of `near`, `own` (a part's `--part` audio) sits in `run`
+    /// sample for sample.
+    fn sits_at(run: &[i16], own: &[i16], near: usize, slack: usize) -> Option<usize> {
+        (near - slack..=near + slack).find(|&o| run.get(o..o + own.len()) == Some(own))
+    }
+
+    fn own_audio(name: &str, seconds: f64, dir: &Path) -> Vec<i16> {
+        let entry = registry::find(name).unwrap();
+        let path = dir.join(format!("{name}.wav"));
+        let module = assets::module(entry.music.song).unwrap();
+        srr_music::render_wav(module, &entry.music, seconds, &path).unwrap();
+        left_samples(&path)
+    }
+
+    fn begin_sample(seq: &crate::sequence::Sequence, name: &str) -> usize {
+        let s = seq.segments.iter().find(|s| s.name == name).unwrap();
+        (tick_seconds(s.begin as u64) * 48_000.0).round() as usize
+    }
+
+    /// The run from JPLOGO: U2E's song is led in under JPLOGO's last ticks, so ENDLOGO's and
+    /// CRED's own `--part` audio sit at their begin samples in the run's (not 6,849 frames
+    /// late); and the run ends as `--part endscrl` does, fading over ENDSCRL's ticks
+    /// 22,968-23,031 and silent over its last 20.
+    #[test]
+    fn stretch_three_hears_its_parts_on_their_ticks_and_fades_out() {
+        use crate::sequence::Sequence;
+        let dir = std::env::temp_dir().join(format!("srr-export-s3-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let seq = Sequence::from_start("jplogo").unwrap();
+        let path = dir.join("run.wav");
+        sequence_wav(&seq, seq.seconds(), &path).unwrap();
+        let run = left_samples(&path);
+        assert_eq!(run.len() as u64, (seq.seconds() * 48_000.0).round() as u64);
+        for name in ["endlogo", "cred"] {
+            let own = own_audio(name, 0.5, &dir);
+            let b = begin_sample(&seq, name);
+            // Within two frames: the song's polls are 684 or 685 frames, the ticks' samples
+            // rounded (U2A sits 2 frames off ALKU's begin the same way).
+            let lag = sits_at(&run, &own, b, 6).map(|o| o as i64 - b as i64);
+            assert!(lag.is_some_and(|l| l.abs() <= 2), "{name}: {lag:?}");
+        }
+        // The lead replaced the last frames of JPLOGO's song, which are silent.
+        let u2e = begin_sample(&seq, "u2e");
+        let lead = srr_music::lead_frames(assets::MUSIC0, &seq.music[1].start).unwrap() as usize;
+        assert_eq!(lead, 6849);
+        let mut jplogo = music_runs(&seq, 20.0).unwrap()[0];
+        jplogo.frames = u2e as u64;
+        let alone = dir.join("jplogo-alone.wav");
+        srr_music::wav::render_runs(&[jplogo], &alone).unwrap();
+        let alone = left_samples(&alone);
+        assert!(
+            alone[u2e - lead..].iter().all(|&v| v == 0),
+            "JPLOGO's last frames"
+        );
+        assert_eq!(&alone[..u2e - lead], &run[..u2e - lead]);
+        let rms = |from: usize, to: usize| {
+            let n = (to - from) as f64;
+            (run[from..to]
+                .iter()
+                .map(|&v| f64::from(v).powi(2))
+                .sum::<f64>()
+                / n)
+                .sqrt()
+        };
+        let endscrl = seq.segments.last().unwrap().begin;
+        let at = |tick: i64| (tick_seconds((endscrl + tick) as u64) * 48_000.0).round() as usize;
+        let loud = rms(at(22_900), at(22_968));
+        let (early, late) = (rms(at(22_968), at(22_984)), rms(at(23_016), at(23_031)));
+        assert!(loud > 3_000.0, "{loud}");
+        assert!(early > late && late > 0.0, "{loud} {early} {late}");
+        assert!(late < loud / 4.0, "{loud} {late}");
+        assert!(
+            run[at(23_032)..].iter().all(|&v| v == 0),
+            "the last 20 ticks are silent"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The lag, within `slack` frames, at which `own` best matches `run` around `near` (least
+    /// squared difference over `own`).
+    fn best_lag(run: &[i16], own: &[i16], near: usize, slack: usize) -> i64 {
+        let err = |o: usize| -> i64 {
+            own.iter()
+                .zip(&run[o..])
+                .map(|(&a, &b)| (i64::from(a) - i64::from(b)).pow(2))
+                .sum()
+        };
+        (near - slack..=near + slack)
+            .min_by_key(|&o| err(o))
+            .unwrap() as i64
+            - near as i64
+    }
+
+    /// A start at a pre-rolled part (TECHNO, its lead capped by the ring) drops the lead, so the
+    /// part after it hears the song on its ticks: PANICEND's own audio (GLENZ's song continued,
+    /// so not TECHNO's samples, ruling DS3) lines up best at its begin sample.
+    #[test]
+    fn a_start_at_a_pre_rolled_part_keeps_the_next_parts_in_step() {
+        use crate::sequence::Sequence;
+        let dir = std::env::temp_dir().join(format!("srr-export-techno-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let seq = Sequence::from_start("techno").unwrap();
+        let b = begin_sample(&seq, "panicend");
+        let path = dir.join("run.wav");
+        sequence_wav(&seq, b as f64 / 48_000.0 + 3.0, &path).unwrap();
+        let run = left_samples(&path);
+        let own = own_audio("panicend", 2.6, &dir);
+        // Tenths of a second over its first 2.5 s line up within a poll (684-685 frames): the
+        // songs are separate `play_song`s, so TECHNO's rows may change a poll before GLENZ's
+        // continued (measured: 0-2 frames for 5 windows, one poll early for 5, a repeat of the
+        // pattern for 1). Before the lead was dropped they sat about 9,840 frames late.
+        let lags: Vec<i64> = (0..11)
+            .map(|k| best_lag(&run, &own[k * 12_000..][..4_800], b + k * 12_000, 11_000))
+            .collect();
+        let near = lags.iter().filter(|l| l.abs() <= 690).count();
+        let exact = lags.iter().filter(|l| l.abs() <= 2).count();
+        assert!(
+            near >= 9 && exact >= 4,
+            "PANICEND's song is off its ticks: lags {lags:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

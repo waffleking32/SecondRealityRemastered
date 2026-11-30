@@ -89,6 +89,15 @@ pub struct MusicRun {
     pub end: i64,
 }
 
+/// One music run's audio ([`Sequence::audio`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RunAudio {
+    /// Stereo frames at 48 kHz.
+    pub frames: u64,
+    /// Whether the run drops its pre-roll's lead (`srr_music::wav::Run::drop_lead`).
+    pub drop_lead: bool,
+}
+
 /// What is on screen and in the speakers at one time.
 #[derive(Debug, Clone, Copy)]
 pub struct Moment {
@@ -208,8 +217,14 @@ impl Sequence {
                 music: music.len() - 1,
             });
         }
-        let end = segments.last().expect("at least one part").end;
-        music.last_mut().expect("at least one music run").end = end;
+        let last = *segments.last().expect("at least one part");
+        let run = music.last_mut().expect("at least one music run");
+        run.end = last.end;
+        // The exit stage's fade is ENDSCRL's (`ENDSCRL_START.fade_from`), but its song is the
+        // stretch head's: the fade moves onto that song at ENDSCRL's place in it (spec §8.2).
+        if let Some(from) = entry(last.name).music.fade_from {
+            run.start.fade_from = Some(last.begin - run.begin + from);
+        }
         Ok(Sequence { segments, music })
     }
 
@@ -223,22 +238,33 @@ impl Sequence {
         tick_seconds(self.ticks())
     }
 
-    /// The stereo frames (48 kHz) of each music run in `seconds` of audio: run `k` from
-    /// `round(tick_seconds(begin) * 48000)` to the next run's, all cut at the total, and the last
-    /// one playing on to the total (an export's last video frame ends up to a frame after the
-    /// demo's last tick, and the song goes on under it as a part's own export's does). The
-    /// export writes these and the live player plays them (spec §5, §6.2).
-    pub fn music_frames(&self, seconds: f64) -> Vec<u64> {
+    /// Each music run's share of `seconds` of audio (48 kHz stereo frames), given each run's
+    /// lead (`srr_music::lead_frames` of its `start`): the samples its pre-roll leaves before its
+    /// effect tick 0's poll. Every run's effect tick 0's poll lands on its first part's begin
+    /// sample, `round(tick_seconds(begin) * 48000)` (spec §8.1): the first run drops its lead
+    /// (nothing comes before it), a later one starts its lead early, cutting the run before it
+    /// that much short. All are cut at the total, and the last plays on to it (an export's last
+    /// video frame ends up to a frame after the demo's last tick, and the song goes on under it
+    /// as a part's own export's does). The export writes these and the live player plays them
+    /// (spec §5, §6.2).
+    pub fn audio(&self, seconds: f64, leads: &[u64]) -> Vec<RunAudio> {
+        assert_eq!(leads.len(), self.music.len(), "one lead a run");
         let rate = f64::from(srr_music::SAMPLE_RATE);
         let total = (seconds * rate).round() as u64;
-        let at = |tick: i64| ((tick_seconds(tick) * rate).round() as u64).min(total);
-        let last = self.music.len().saturating_sub(1);
-        self.music
-            .iter()
-            .enumerate()
-            .map(|(k, m)| {
-                let end = if k == last { total } else { at(m.end) };
-                end - at(m.begin)
+        let at = |tick: i64| (tick_seconds(tick) * rate).round() as u64;
+        // Where each run's first sample goes.
+        let mut starts: Vec<u64> = Vec::with_capacity(self.music.len());
+        for (k, m) in self.music.iter().enumerate() {
+            let s = match k {
+                0 => 0,
+                _ => at(m.begin).saturating_sub(leads[k]).max(starts[k - 1]),
+            };
+            starts.push(s.min(total));
+        }
+        (0..self.music.len())
+            .map(|k| RunAudio {
+                frames: starts.get(k + 1).copied().unwrap_or(total) - starts[k],
+                drop_lead: k == 0,
             })
             .collect()
     }
@@ -492,6 +518,80 @@ mod tests {
             let stretches = 3 - s.stretch as usize;
             assert_eq!(seq.music.len(), stretches, "{}", s.name);
             assert_eq!(seq.ticks() + offset, full.ticks());
+        }
+    }
+
+    /// Every run that reaches ENDSCRL fades where `--part endscrl` does: the fade moves onto
+    /// stretch 3's song at ENDSCRL's place in it; nothing else fades.
+    #[test]
+    fn the_exit_fade_moves_onto_stretch_threes_song() {
+        let own = entry("endscrl").music.fade_from.unwrap();
+        assert_eq!(own, 22968);
+        for s in RUN {
+            let seq = Sequence::from_start(s.name).unwrap();
+            let (last, runs) = (seq.segments.last().unwrap(), &seq.music);
+            assert_eq!(last.name, "endscrl");
+            let run = &runs[last.music];
+            assert_eq!(
+                run.start.fade_from,
+                Some(last.begin - run.begin + own),
+                "{}",
+                s.name
+            );
+            assert!(
+                runs[..last.music]
+                    .iter()
+                    .all(|m| m.start.fade_from.is_none())
+            );
+        }
+        let full = Sequence::from_start(FIRST).unwrap();
+        assert_eq!(full.music[2].start.song, "MUSIC0");
+        assert_eq!(full.music[2].start.fade_from, Some(12130 + 22968));
+        let alone = Sequence::from_start("ddstars").unwrap();
+        assert_eq!(alone.music[0].start.fade_from, None);
+    }
+
+    /// Each run's effect tick 0's poll is at its first part's begin sample: the first run drops
+    /// its lead, a later one starts that many frames early, the one before it cut as much; the
+    /// shares fill the total, and a total cut short cuts them.
+    #[test]
+    fn each_run_starts_its_lead_before_its_first_part() {
+        let seq = Sequence::from_start(FIRST).unwrap();
+        let sample = |tick: i64| (tick_seconds(tick) * 48_000.0).round() as u64;
+        let leads = [0, 0, 6849];
+        let audio = seq.audio(seq.seconds(), &leads);
+        let total = (seq.seconds() * 48_000.0).round() as u64;
+        assert_eq!(audio.iter().map(|a| a.frames).sum::<u64>(), total);
+        assert_eq!(
+            audio.iter().map(|a| a.drop_lead).collect::<Vec<_>>(),
+            [true, false, false]
+        );
+        assert_eq!(audio[0].frames, sample(7653));
+        assert_eq!(audio[0].frames + audio[1].frames, sample(33886) - 6849);
+        // From JPLOGO (pre-rolled, dropped) to U2E (led in).
+        let seq = Sequence::from_start("jplogo").unwrap();
+        let audio = seq.audio(20.0, &[9_000, 6849]);
+        assert_eq!(
+            audio[0],
+            RunAudio {
+                frames: sample(785) - 6849,
+                drop_lead: true
+            }
+        );
+        assert_eq!(audio[1].frames, 960_000 - audio[0].frames);
+        // Cut before the lead (11.06 s), inside it, and after the change (11.20 s).
+        for (seconds, first) in [
+            (5.0, 240_000),
+            (11.0, 528_000),
+            (11.1, sample(785) - 6849),
+            (11.3, sample(785) - 6849),
+        ] {
+            let audio = seq.audio(seconds, &[9_000, 6849]);
+            assert_eq!(audio[0].frames, first, "{seconds}");
+            assert_eq!(
+                audio[0].frames + audio[1].frames,
+                (seconds * 48_000.0) as u64
+            );
         }
     }
 

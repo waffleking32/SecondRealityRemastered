@@ -52,7 +52,7 @@ original runs it (see Exporting for the order); at the end the menu shows.
 - `--dither off|static|temporal`: noise of one display step against banding (default in the window: `temporal` in smooth, `off` in classic). Exports are not dithered unless the option is given; an export's temporal pattern follows the frame number, so the same export gives the same frames on every run.
 - `--bit-depth auto|8|10`: the window's bits per channel. `auto` (default) takes a 10-bit surface where there is one, else 8; a surface can be 10-bit on a display that shows 8, so the dither stays one 8-bit step (1/255) unless the display reports 10 bits (Windows only). `10` is for a display you know shows 10 bits: the dither drops to 1/1023, and if bands appear the display is not showing 10 bits. `8` is for a driver that shows 10-bit wrongly. Exported frames are 8-bit (`--pix-fmt yuv420p10le` makes a 10-bit video of them).
 - `--no-audio`: play without sound, timed by the system clock.
-- ENDSCRL ends the way the demo does: the music fades from tick 22,968 and is audible through tick 23,030 (0.899 s), then is silent from 23,031 to the end at 23,052 (0.300 s).
+- ENDSCRL ends the way the demo does: the music fades from tick 22,968 and is audible through tick 23,030 (0.899 s), then is silent from 23,031 to the end at 23,052 (0.300 s). The whole demo, and every run from a chosen part, ends the same way.
 
 Keys:
 

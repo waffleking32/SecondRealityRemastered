@@ -806,18 +806,20 @@ impl App {
 }
 
 /// The music of a demo run as one playlist: its runs back to back, each for the frames the
-/// export gives it, the last playing on (spec §6.2).
+/// export gives it and dropping its lead where the export does, the last playing on (spec §6.2,
+/// §8.1).
 fn demo_playlist(seq: &Sequence) -> anyhow::Result<Playlist> {
-    let frames = seq.music_frames(seq.seconds());
-    let last = seq.music.len().saturating_sub(1);
-    let mut runs = Vec::new();
-    for (k, (m, frames)) in seq.music.iter().zip(frames).enumerate() {
-        let bytes =
-            assets::module(m.start.song).with_context(|| format!("no module {}", m.start.song))?;
-        let music = Music::new(bytes, &m.start)?;
-        runs.push((music, (k != last).then_some(frames)));
+    let runs = remastered::export::music_runs(seq, seq.seconds())?;
+    let last = runs.len().saturating_sub(1);
+    let mut playlist = Vec::with_capacity(runs.len());
+    for (k, run) in runs.into_iter().enumerate() {
+        let mut music = Music::new(run.module, &run.start)?;
+        if run.drop_lead {
+            music.discard_pending();
+        }
+        playlist.push((music, (k != last).then_some(run.frames)));
     }
-    Ok(Playlist::new(runs))
+    Ok(Playlist::new(playlist))
 }
 
 /// What a demo run shows this frame.
@@ -1475,7 +1477,8 @@ mod tests {
     }
 
     /// A demo run's live music is the export's audio, sample for sample: from BEGLOGO (MUSIC0
-    /// to MUSIC1 after 172 ticks) and from JPLOGO (MUSIC1 to MUSIC0 order 18 after 785), the
+    /// to MUSIC1 after 172 ticks) and from JPLOGO (its pre-roll's lead dropped; MUSIC1 to MUSIC0
+    /// order 18 after 785, U2E's lead under JPLOGO's last ticks), the
     /// playlist's first seconds equal `render_runs` of the sequence's runs, so the song changes on the same
     /// sample and nothing restarts inside a stretch.
     #[test]
@@ -1486,16 +1489,7 @@ mod tests {
         for (start, seconds) in [("beglogo", 5.0), ("jplogo", 13.0)] {
             let seq = Sequence::from_start(start).unwrap();
             let path = dir.join(format!("{start}.wav"));
-            let runs: Vec<_> = seq
-                .music
-                .iter()
-                .zip(seq.music_frames(seconds))
-                .map(|(m, frames)| srr_music::wav::Run {
-                    module: assets::module(m.start.song).unwrap(),
-                    start: m.start,
-                    frames,
-                })
-                .collect();
+            let runs = remastered::export::music_runs(&seq, seconds).unwrap();
             assert!(runs.len() >= 2 && runs[0].frames > 0 && runs[1].frames > 0);
             srr_music::wav::render_runs(&runs, &path).unwrap();
             let bytes = std::fs::read(&path).unwrap();
