@@ -231,8 +231,7 @@ pub fn edge_black(frame: &Image, close: usize) -> Vec<f32> {
         let density: Vec<f32> = art.iter().map(|&a| f32::from(u8::from(a))).collect();
         let soft = soft_blur(&density, w, h, close);
         for (m, d) in mask.iter_mut().zip(soft) {
-            let t = ((d - DENSITY.0) / (DENSITY.1 - DENSITY.0)).clamp(0.0, 1.0);
-            *m = m.max(t * t * (3.0 - 2.0 * t));
+            *m = m.max(smoothstep(DENSITY.0, DENSITY.1, d));
         }
     }
     mask
@@ -337,28 +336,22 @@ pub fn rect(w: usize, h: usize, x0: f64, x1: f64, y0: f64, y1: f64) -> Vec<f32> 
 
 /// The still of `slot` from its rendered 4:3 `frame` ([`RENDER`]): masked, reduced to [`STILL`].
 pub fn still(slot: &Slot, frame: &Image) -> Image {
-    let mask = match slot.mask {
-        Mask::Opaque => None,
-        Mask::EdgeBlack { close } => Some(edge_black(frame, close)),
-        Mask::Rect { x0, x1, y0, y1 } => Some(rect(frame.w, frame.h, x0, x1, y0, y1)),
-        Mask::Glow { lo, hi } => Some(glow(frame, lo, hi)),
-        Mask::Sky { .. } => None,
-    };
-    let masked = match (&mask, slot.mask) {
-        (Some(m), _) => frame.masked(m),
-        (None, Mask::Sky { lo, hi }) => sky(frame, lo, hi),
-        (None, _) => frame.clone(),
+    let masked = match slot.mask {
+        Mask::Opaque => frame.clone(),
+        Mask::EdgeBlack { close } => frame.masked(&edge_black(frame, close)),
+        Mask::Rect { x0, x1, y0, y1 } => frame.masked(&rect(frame.w, frame.h, x0, x1, y0, y1)),
+        Mask::Glow { lo, hi } => frame.masked(&glow(frame, lo, hi)),
+        Mask::Sky { lo, hi } => sky(frame, lo, hi),
     };
     masked.reduce(STILL.0, STILL.1)
 }
 
 /// Checks a cut-out's transparent share against `original` (the original picture's
-/// edge-connected black share) within [`SHARE_TOLERANCE`]. The recursive slot is exempt: it
-/// shows the remaster's own credits screen, whose composition is not the original's.
+/// edge-connected black share) within [`SHARE_TOLERANCE`]. Only [`Mask::EdgeBlack`] slots are
+/// checked: the other masks are not meant to follow the original's background.
 pub fn check_share(slot: &Slot, still: &Image, original: f64) -> anyhow::Result<f64> {
     let share = still.transparent_share();
-    // The recursive slot's composition is the remaster's own screen, not the original's.
-    if matches!(slot.mask, Mask::EdgeBlack { .. }) && slot.screen != table::RECURSIVE {
+    if matches!(slot.mask, Mask::EdgeBlack { .. }) {
         ensure!(
             (share - original).abs() <= SHARE_TOLERANCE,
             "cred-{:02}: {:.0}% transparent, the original's background is {:.0}%",
@@ -462,8 +455,8 @@ mod tests {
         assert_eq!(m[2], 1.0);
     }
 
-    /// A 40 × 30 frame: a sky darkening upward to a band brighter than the old glow's
-    /// opaque end (blue 40/255) at the horizon, a bright field below a slanted ridge, a dark
+    /// A 40 × 30 frame: a sky darkening upward to a band at the horizon (blue 40/255) bright
+    /// enough that a brightness threshold would keep it, a bright field below a slanted ridge, a dark
     /// purple crest on the field touching the sky, and a sky-coloured pool inside the field.
     fn sky_scene() -> Image {
         let lin = |c: [f32; 3]| c.map(|v| srgb::decode(v / 255.0));
