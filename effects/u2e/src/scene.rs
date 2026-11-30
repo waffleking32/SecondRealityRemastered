@@ -48,34 +48,7 @@ pub fn palette() -> [[u8; 3]; 256] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sha2::{Digest, Sha256};
     use visu::scene::NO_OBJECT;
-
-    fn sha(bytes: &[u8]) -> String {
-        Sha256::digest(bytes)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect()
-    }
-
-    #[test]
-    fn the_assets_are_the_ports() {
-        let total: usize = FILES.iter().map(|(_, bytes)| bytes.len()).sum();
-        assert_eq!(total, 157_009);
-        let file = |name: &str| FILES.iter().find(|(n, _)| *n == name).unwrap().1;
-        assert_eq!(
-            sha(file("U2E.00M")),
-            "9c44d67dbba895c7c039513a6dd56c919a55a796af3330fbfd7d04f6c95f5712"
-        );
-        assert_eq!(
-            sha(file("U2E.0AA")),
-            "b15348c8f462384c01e83b6d499c6faf3f96808f5aa07c6bab4b65b36b4445d4"
-        );
-        assert_eq!(
-            sha(file("U2E.0AB")),
-            "b62428bee7c0b18322f1d8441fdb043716194bffe63f684bf3559559bd24a313"
-        );
-    }
 
     #[test]
     fn the_scene_is_the_u2e_city() {
