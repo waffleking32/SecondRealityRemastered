@@ -1781,7 +1781,6 @@ dependencies = [
  "landscape",
  "sha2",
  "sr-assets",
- "sr-engine",
  "srr-core",
  "srr-gpu",
  "srr-picture",
