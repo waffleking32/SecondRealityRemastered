@@ -9,64 +9,16 @@ use anyhow::Result;
 use sr_assets::visu::read_master;
 use visu::scene::{Scene, file};
 
-macro_rules! scene_file {
-    ($name:literal) => {
-        (
-            $name,
-            include_bytes!(concat!("../../../assets/VISU/C/SCENE/", $name)) as &[u8],
-        )
-    };
-}
-
 /// The 45 scene files, byte for byte the port's `assets/VISU/C/SCENE/U2E.*`
 /// (spec §2; SHA-256 in `assets/PROVENANCE.md`).
-pub static FILES: [(&str, &[u8]); 45] = [
-    scene_file!("U2E.00M"),
-    scene_file!("U2E.0AA"),
-    scene_file!("U2E.0AB"),
-    scene_file!("U2E.001"),
-    scene_file!("U2E.002"),
-    scene_file!("U2E.003"),
-    scene_file!("U2E.004"),
-    scene_file!("U2E.005"),
-    scene_file!("U2E.006"),
-    scene_file!("U2E.007"),
-    scene_file!("U2E.008"),
-    scene_file!("U2E.009"),
-    scene_file!("U2E.010"),
-    scene_file!("U2E.011"),
-    scene_file!("U2E.012"),
-    scene_file!("U2E.013"),
-    scene_file!("U2E.014"),
-    scene_file!("U2E.015"),
-    scene_file!("U2E.016"),
-    scene_file!("U2E.017"),
-    scene_file!("U2E.018"),
-    scene_file!("U2E.019"),
-    scene_file!("U2E.020"),
-    scene_file!("U2E.021"),
-    scene_file!("U2E.022"),
-    scene_file!("U2E.023"),
-    scene_file!("U2E.024"),
-    scene_file!("U2E.025"),
-    scene_file!("U2E.026"),
-    scene_file!("U2E.027"),
-    scene_file!("U2E.028"),
-    scene_file!("U2E.029"),
-    scene_file!("U2E.030"),
-    scene_file!("U2E.031"),
-    scene_file!("U2E.032"),
-    scene_file!("U2E.033"),
-    scene_file!("U2E.034"),
-    scene_file!("U2E.035"),
-    scene_file!("U2E.036"),
-    scene_file!("U2E.037"),
-    scene_file!("U2E.038"),
-    scene_file!("U2E.039"),
-    scene_file!("U2E.040"),
-    scene_file!("U2E.041"),
-    scene_file!("U2E.042"),
-];
+pub static FILES: [(&str, &[u8]); 45] = visu::scene_files!(
+    "U2E.00M", "U2E.0AA", "U2E.0AB", "U2E.001", "U2E.002", "U2E.003", "U2E.004", "U2E.005",
+    "U2E.006", "U2E.007", "U2E.008", "U2E.009", "U2E.010", "U2E.011", "U2E.012", "U2E.013",
+    "U2E.014", "U2E.015", "U2E.016", "U2E.017", "U2E.018", "U2E.019", "U2E.020", "U2E.021",
+    "U2E.022", "U2E.023", "U2E.024", "U2E.025", "U2E.026", "U2E.027", "U2E.028", "U2E.029",
+    "U2E.030", "U2E.031", "U2E.032", "U2E.033", "U2E.034", "U2E.035", "U2E.036", "U2E.037",
+    "U2E.038", "U2E.039", "U2E.040", "U2E.041", "U2E.042",
+);
 
 /// The packed scene's name (`U2E.C:208`).
 pub const NAME: &str = "U2E";
