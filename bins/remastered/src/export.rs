@@ -356,16 +356,7 @@ pub fn run_sequence_with_path(
         "--at needs --part (it is a tick of one part)"
     );
     let codec = check_job(job, path)?;
-    let mut duration = seq.seconds();
-    if let Some(limit) = job.limit_seconds {
-        duration = duration.min(limit);
-    }
-    ensure!(
-        duration > 0.0,
-        "nothing to export: the duration is {duration} s"
-    );
-    let frames = frame_count(duration, job.fps);
-    let audio_seconds = frames as f64 / f64::from(job.fps);
+    let (frames, audio_seconds) = plan(job, seq.seconds())?;
     let (w, h) = job.size;
     let gpu = Gpu::headless()?;
     gpu.check_size(job.size)?;
@@ -452,6 +443,23 @@ fn sequence_wav(seq: &Sequence, seconds: f64, to: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// The frames of an export `full` seconds long, cut to `--limit`, and the audio's length, which is
+/// exactly the frames'.
+fn plan(job: &Job, full: f64) -> anyhow::Result<(u64, f64)> {
+    let duration = job.limit_seconds.map_or(full, |limit| full.min(limit));
+    ensure!(
+        duration > 0.0,
+        "nothing to export: the duration is {duration} s"
+    );
+    let frames = frame_count(duration, job.fps);
+    ensure!(
+        frames > 0,
+        "nothing to export: {duration} s is less than one frame at {} fps",
+        job.fps
+    );
+    Ok((frames, frames as f64 / f64::from(job.fps)))
+}
+
 /// Refuses what can be refused before any rendering; the codec for a video.
 fn check_job(job: &Job, path: Option<&OsStr>) -> anyhow::Result<Option<Codec>> {
     let (w, h) = job.size;
@@ -525,24 +533,15 @@ pub fn run_with_path(job: &Job, entry: &EffectEntry, path: Option<&OsStr>) -> an
     let (w, h) = job.size;
     let mut effect = (entry.make)(job.style);
     let start = frame_seconds(job, 0);
-    let mut duration = effect.duration().seconds - start;
+    let rest = effect.duration().seconds - start;
     ensure!(
-        duration > 0.0,
+        rest > 0.0,
         "--at {} is at or past the end of {} ({:.0} ticks)",
         job.at_tick.unwrap_or(0),
         entry.name,
         effect.duration().ticks()
     );
-    if let Some(limit) = job.limit_seconds {
-        duration = duration.min(limit);
-    }
-    ensure!(
-        duration > 0.0,
-        "nothing to export: the duration is {duration} s"
-    );
-    let frames = frame_count(duration, job.fps);
-    // The audio is exactly as long as the frames.
-    let audio_seconds = frames as f64 / f64::from(job.fps);
+    let (frames, audio_seconds) = plan(job, rest)?;
     let module = assets::module(entry.music.song)
         .with_context(|| format!("no embedded module {}", entry.music.song))?;
 

@@ -653,3 +653,23 @@ fn a_size_beyond_the_gpus_textures_is_refused_before_anything_is_written() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A limit shorter than one frame is refused before anything is written, for a part and for the
+/// demo, instead of an export of 0 frames that reports success.
+#[test]
+fn a_limit_shorter_than_a_frame_is_refused() {
+    let entry = registry::find("glenz").unwrap();
+    let dir = scratch("tiny");
+    let j = job((16, 10), 10, 1e-10, Output::Frames(dir.clone()));
+    let msg = format!("{:#}", export::run(&j, entry).unwrap_err());
+    assert!(msg.contains("less than one frame"), "{msg}");
+    let seq = Sequence::from_start(remastered::sequence::FIRST).unwrap();
+    let msg = format!("{:#}", export::run_sequence(&j, &seq).unwrap_err());
+    assert!(msg.contains("less than one frame"), "{msg}");
+    assert_eq!(
+        std::fs::read_dir(&dir).unwrap().count(),
+        0,
+        "nothing written"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
