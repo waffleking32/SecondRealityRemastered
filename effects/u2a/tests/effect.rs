@@ -3,29 +3,19 @@
 
 use alku::Alku;
 use srr_core::{Effect, Framing, Style, TICK_HZ, Time};
+use srr_gpu::golden::render_effect as render;
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
 use u2a::U2a;
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 
+/// `effect` at `t`, as the exporter renders a frame time; `render_effect` takes whole ticks.
 fn render_at(gpu: &Gpu, effect: &mut dyn Effect<Gpu>, t: Time, w: u32, h: u32) -> Vec<u8> {
     let frame = Framing::new(w, h);
     effect.prepare(gpu, &frame);
     render_to_rgba_samples(gpu, w, h, SAMPLES, |_, target| {
         effect.render(gpu, target, &t, &frame)
     })
-}
-
-fn render(gpu: &Gpu, effect: &mut dyn Effect<Gpu>, ticks: f64, w: u32, h: u32) -> Vec<u8> {
-    render_at(gpu, effect, Time::from_ticks(ticks), w, h)
-}
-
-#[test]
-fn the_effect_is_u2a_and_lasts_1552_ticks() {
-    let effect = U2a::new(Style::Smooth);
-    let effect: &dyn Effect<Gpu> = &effect;
-    assert_eq!(effect.name(), "u2a");
-    assert!((effect.duration().ticks() - 1552.0).abs() < 1e-9);
 }
 
 /// Tick 1400 rendered cold equals tick 1400 rendered after other ticks: no

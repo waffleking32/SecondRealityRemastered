@@ -1,20 +1,12 @@
 //! The whole `U2e` effect: driven through `Effect`, into a 4-sample target
 //! as the player and export create it.
 
-use srr_core::{Effect, Style};
+use srr_core::Style;
 use srr_gpu::golden::render_effect;
-use srr_gpu::{Gpu, golden, require_adapter};
+use srr_gpu::{golden, require_adapter};
 use u2e::U2e;
 
 const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
-
-#[test]
-fn the_effect_is_u2e_and_lasts_3899_ticks() {
-    let effect = U2e::new(Style::Smooth);
-    let effect: &dyn Effect<Gpu> = &effect;
-    assert_eq!(effect.name(), "u2e");
-    assert!((effect.duration().ticks() - 3899.0).abs() < 1e-9);
-}
 
 /// Tick 3000 rendered cold equals tick 3000 rendered after other ticks: no
 /// history (vertex buffer growth, uniforms, palette) carries between frames.

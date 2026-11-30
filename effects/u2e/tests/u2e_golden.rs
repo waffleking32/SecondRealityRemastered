@@ -20,14 +20,6 @@ const SHAPES: [(u32, u32); 2] = [(320, 180), (180, 320)];
 /// ship, `s01`'s forced distance, the logo, fade step 8.
 const GOLDEN_TICKS: [u32; 6] = [85, 284, 1400, 2300, 3700, 3890];
 
-/// A 6-bit DAC entry as the 8-bit sRGB value the readback gives.
-fn display8(c: [u8; 3]) -> [u8; 3] {
-    c.map(|v| {
-        let lin = srgb::decode6(v);
-        (srgb::encode(lin) * 255.0).round() as u8
-    })
-}
-
 fn draw(
     gpu: &Gpu,
     pass: &mut U2ePass,
@@ -92,12 +84,7 @@ struct Share {
 
 fn shares(gpu: &Gpu, pass: &mut U2ePass, tl: &Timeline) -> Vec<Share> {
     let pal = palette();
-    // 8-bit value → nearest 6-bit value, for the index palette's readback.
-    let inverse: [u8; 256] = std::array::from_fn(|v| {
-        (0..64u8)
-            .min_by_key(|&c| display8([c, 0, 0])[0].abs_diff(v as u8))
-            .unwrap()
-    });
+    let inverse = golden::nearest6();
     ORACLE_STATES
         .iter()
         .map(|&s| {
@@ -115,7 +102,7 @@ fn shares(gpu: &Gpu, pass: &mut U2ePass, tl: &Timeline) -> Vec<Share> {
                 for x in 0..320 {
                     let reference = page[(row + 25) * 320 + x];
                     let at = (row * 320 + x) * 4;
-                    let want = display8(pal[usize::from(reference)]);
+                    let want = golden::display8(pal[usize::from(reference)]);
                     if want
                         .iter()
                         .zip(&rgba[at..at + 3])
@@ -235,7 +222,7 @@ fn the_first_wall_fills_the_view() {
     let tl = Timeline::new();
     let mut pass = U2ePass::new(&gpu);
     let rgba = render(&gpu, &mut pass, &tl, 284.0, 320, 180);
-    let wall = display8(palette()[26]);
+    let wall = golden::display8(palette()[26]);
     let count = rgba.chunks(4).filter(|p| p[..3] == wall).count();
     assert!(
         count * 100 >= 95 * 320 * 180,
@@ -314,7 +301,7 @@ fn smooth_fades_the_column_in() {
     let rgba = render_style(&gpu, &mut pass, &tl, 16.0, 320, 180, Style::Smooth);
     let at = |x: usize, y: usize| &rgba[(y * w + x) * 4..(y * w + x) * 4 + 3];
     // Tick 16: the column is min(63, 2t) = 32 in 6-bit units.
-    let (lo, hi) = (display8([31; 3])[0], display8([33; 3])[0]);
+    let (lo, hi) = (golden::display8([31; 3])[0], golden::display8([33; 3])[0]);
     let centre = at(160, 90);
     assert!(
         centre.iter().all(|&c| (lo..=hi).contains(&c)),
@@ -341,7 +328,7 @@ fn the_portrait_intro_is_a_band_across_the_frame() {
     for (w, h) in [(180u32, 320u32), (240, 320)] {
         for (tick, sides) in [(40.0, 0u8), (85.0, 36), (99.0, 63), (200.0, 63)] {
             let rgba = render_style(&gpu, &mut pass, &tl, tick, w, h, Style::Smooth);
-            let sides = display8([sides; 3]);
+            let sides = golden::display8([sides; 3]);
             for y in 0..h {
                 let want = if (68..253).contains(&y) {
                     [255; 3]

@@ -138,6 +138,21 @@ pub fn display6(v: f32) -> f32 {
     (255.0 * srgb::encode(srgb::decode(v / 63.0))).round()
 }
 
+/// A 6-bit DAC entry as the display bytes the readback gives ([`display6`] per channel).
+pub fn display8(c: [u8; 3]) -> [u8; 3] {
+    c.map(|v| display6(f32::from(v)) as u8)
+}
+
+/// Each display byte's nearest 6-bit value, the inverse of [`display6`]: for reading an index
+/// palette back.
+pub fn nearest6() -> [u8; 256] {
+    std::array::from_fn(|byte| {
+        (0..64u8)
+            .min_by_key(|&v| (display6(f32::from(v)) as u8).abs_diff(byte as u8))
+            .unwrap()
+    })
+}
+
 /// Asserts that each channel of `got` is within 1 of the display byte of the 6-bit `want`.
 pub fn assert_colour(got: [u8; 3], want: [u8; 3], what: &str) {
     for c in 0..3 {

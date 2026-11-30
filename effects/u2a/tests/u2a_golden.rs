@@ -8,7 +8,7 @@
 use std::sync::OnceLock;
 
 use srr_core::{Framing, Style};
-use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
+use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
 use u2a::pass::{FULL_GRID, Frame, ORIGINAL_GRID, U2aPass};
 use u2a::scene::{background, palette};
 use u2a::timeline::{Phase, Timeline, U2aState};
@@ -28,14 +28,6 @@ fn setup() -> Option<(Gpu, Timeline, U2aPass)> {
     let tl = Timeline::new();
     let pass = U2aPass::new(&gpu, &tl);
     Some((gpu, tl, pass))
-}
-
-/// A 6-bit DAC entry as the 8-bit sRGB value the readback gives.
-fn display8(c: [u8; 3]) -> [u8; 3] {
-    c.map(|v| {
-        let lin = srgb::decode6(v);
-        (srgb::encode(lin) * 255.0).round() as u8
-    })
 }
 
 /// Classic whole state `s` in Flight, built directly: states 503 and 504
@@ -182,12 +174,7 @@ struct OracleFrame {
 /// keeps both clears is background.
 fn oracle_frames(gpu: &Gpu, tl: &Timeline, pass: &mut U2aPass) -> Vec<OracleFrame> {
     let pal = palette();
-    // 8-bit value → nearest 6-bit value, for the index palette's readback.
-    let inverse: [u8; 256] = std::array::from_fn(|v| {
-        (0..64u8)
-            .min_by_key(|&c| display8([c, 0, 0])[0].abs_diff(v as u8))
-            .unwrap()
-    });
+    let inverse = golden::nearest6();
     let picture = background();
     let stream = Stream(tl.replay());
     let window = |page: Vec<u8>| page[25 * 320..175 * 320].to_vec();
@@ -263,7 +250,7 @@ fn classic_matches_the_reference_on_the_original_grid() {
         let (mut colour, mut index) = (0, 0);
         for i in 0..48_000 {
             let reference = f.theirs[i];
-            let want = display8(pal[usize::from(reference)]);
+            let want = golden::display8(pal[usize::from(reference)]);
             if want
                 .iter()
                 .zip(&f.rgba[i * 4..i * 4 + 3])
