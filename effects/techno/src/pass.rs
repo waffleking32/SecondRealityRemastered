@@ -4,8 +4,8 @@
 //! frame's [`StripLayout`]: on its side in a portrait frame.
 //!
 //! Its resources: a uniform block written per draw; a storage buffer with
-//! `SIN1024` (i32) and the troll's 6-bit palette; the classic rings' 512×512
-//! `R8Uint` d² lookup ([`rings::lut`]) and `TROLL.UP`'s 320×400 `R8Uint`
+//! `SIN1024` (i32) and the troll's 6-bit palette; the classic rings'
+//! 1024×1024 `R8Uint` d² lookup ([`rings::lut`]) and `TROLL.UP`'s 320×400 `R8Uint`
 //! indices; for smooth, the troll decoded with its border filled
 //! ([`troll::painted_indices`]) and its stage ([`troll::stage`]).
 
@@ -220,7 +220,11 @@ impl TechnoPass {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("techno"),
             source: wgpu::ShaderSource::Wgsl(
-                srgb::with_wgsl(&srr_picture::with_wgsl(include_str!("techno.wgsl"))).into(),
+                srgb::with_wgsl(&srr_picture::with_wgsl(&format!(
+                    "const LUT_SIDE: i32 = {LUT_SIDE};\n{}",
+                    include_str!("techno.wgsl")
+                )))
+                .into(),
             ),
         });
         let params = device.create_buffer(&wgpu::BufferDescriptor {

@@ -61,7 +61,6 @@ struct Tables {
 @group(0) @binding(7) var stage_sampler: sampler;
 
 const TAU: f32 = 6.283185307179586;
-const LUT_SIDE: i32 = 512;
 // Some output pixel centres land exactly on a cell boundary (180×320 is
 // 40/27 rows a pixel), where f32 rounding would pick the cell differently per
 // GPU. Classic nudges its cell lookups off such ties.
@@ -113,6 +112,8 @@ fn isqrt(d2: i32) -> i32 {
     return r;
 }
 
+// Beyond the lookup (frames narrower than about 1:6 or wider than 7:1) the
+// phase is f32 `pow`, which can land a cell in the next band.
 fn classic_phase(d2: i32) -> i32 {
     if (d2 < LUT_SIDE * LUT_SIDE) {
         return i32(textureLoad(lut, vec2<i32>(d2 % LUT_SIDE, d2 / LUT_SIDE), 0).r & 7u);

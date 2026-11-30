@@ -7,7 +7,7 @@
 
 use srr_core::{Framing, Style};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter, srgb};
-use techno::pass::{TechnoPass, troll_transform};
+use techno::pass::{TechnoPass, troll_transform, view_transform};
 use techno::rings;
 use techno::timeline::{Scene, Timeline};
 
@@ -146,6 +146,38 @@ fn classic_rings_are_the_cpu_model() {
                 assert_colour(got, want, &format!("tick {tick} cell ({x}, {y})"));
             }
         }
+    }
+}
+
+/// In a 1:5 frame classic reaches virtual pixels about 850 from the mirror's
+/// centre, far past 512; every cell is still the CPU model's colour. Pixels whose centre lies within 0.05 of a cell edge are
+/// left out (the shader nudges ties, the test does not).
+#[test]
+fn classic_rings_in_a_tall_frame_are_the_cpu_model() {
+    let Some(mut rig) = Rig::new() else { return };
+    let (w, h) = (240u32, 1200u32);
+    let k = view_transform(&Framing {
+        width: w,
+        height: h,
+    });
+    for tick in [300i64, 600, 800, 1000, 1100, 1200] {
+        let rgba = rig.render(tick as f64, Style::Classic, w, h);
+        let mut checked = 0;
+        for py in 0..h as usize {
+            let row = ((py as f32 + 0.5) * k[1] + k[3]) / 1.2;
+            for px in 0..w as usize {
+                let x = (px as f32 + 0.5) * k[0] + k[2];
+                let inside = |v: f32| (0.05..0.95).contains(&(v - v.floor()));
+                if !inside(x) || !inside(row) {
+                    continue;
+                }
+                let want = rings::classic_colour(tick, x.floor() as i64, row.floor() as i64);
+                let got = pixel(&rgba, w, px, py);
+                assert_colour(got, want, &format!("tick {tick} pixel ({px}, {py})"));
+                checked += 1;
+            }
+        }
+        assert!(checked > 150_000, "tick {tick}: {checked} pixels checked");
     }
 }
 

@@ -57,8 +57,9 @@ pub const END_TICK: i64 = 1250;
 /// The second pass's last k, held through the flash.
 pub const K_LAST: i64 = FLASH_TICK - 1 - SECOND_TICK;
 
-/// The lookup texture's side: entries cover d² in `0..LUT_SIDE²`.
-pub const LUT_SIDE: u32 = 512;
+/// The lookup texture's side: entries cover d² in `0..LUT_SIDE²`, every
+/// virtual pixel of a classic frame from about 1:6 to 7:1.
+pub const LUT_SIDE: u32 = 1024;
 
 /// A virtual pixel's squared distance from the centre of the original's
 /// 640×400 mirrored screen. Outside it the formula simply continues.
