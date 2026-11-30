@@ -1,4 +1,23 @@
-//! Second Reality Remastered: the live player (window, menu, CLI).
+//! Second Reality Remastered: the player. It plays the 1993 demo in a window, one part or the
+//! whole run with its music, or exports it as a video or PNG frames.
+//!
+//! The binary's modules, from the command line to the screen:
+//!
+//! - `cli`: the options (clap).
+//! - `app`: the winit window, the surface and each redraw.
+//! - `flow`: what the player is doing (a run, the menu, quitting), as a pure state machine.
+//! - `menu`: the part menu, drawn into a CPU image and blitted.
+//!
+//! The library half (`remastered`), which the integration tests and `tools/cred-stills` use too:
+//!
+//! - `registry`: every part by name, and how to make its effect.
+//! - `sequence`: the demo's timeline: which part shows when, and the music under it.
+//! - `preload`: makes the next part ready on a worker thread.
+//! - `export`: offline rendering to ffmpeg or PNGs.
+//! - `assets`: the original songs, embedded.
+//!
+//! The run, the menu and the preload are designed in
+//! `docs/superpowers/specs/2026-11-29-demo-sequence-design.md`.
 
 mod app;
 mod cli;
