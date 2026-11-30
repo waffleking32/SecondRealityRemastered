@@ -18,7 +18,6 @@ use std::borrow::Cow;
 use std::ops::Range;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver};
-use std::time::Instant;
 
 use bytemuck::{Pod, Zeroable};
 use srr_core::{Framing, Style};
@@ -753,7 +752,8 @@ struct Prepared {
     gain: f32,
 }
 
-/// Prepares screen `s` of `shared`. Bundled art that does not decode is a build defect.
+/// Prepares screen `s` of `shared`. Art that does not decode is a defect of whoever supplied
+/// it (the build, for the bundled art).
 fn prepare(shared: &Shared, s: usize) -> Prepared {
     let (art, backdrop) = match &shared.art[s] {
         Some(png) => {
@@ -761,7 +761,7 @@ fn prepare(shared: &Shared, s: usize) -> Prepared {
             let size = (PICTURE_WIDTH as u32, PICTURE_HEIGHT as u32);
             let image = srr_picture::validate_art(png, size, true, art::allowed_scales(&name))
                 .unwrap_or_else(|e| {
-                    panic!("assets/art/{name}.png (replacement art) is unusable: {e:#}")
+                    panic!("screen {s}'s replacement art ({name}) is unusable: {e:#}")
                 });
             (Some(image.levels()), backdrop::build_from_art(&image))
         }
@@ -805,18 +805,8 @@ pub struct CredPass {
     pending: Option<(usize, Receiver<Prepared>)>,
     /// Group 0 with a 1 × 1 stand-in picture, for classic and for black frames.
     stand_in: wgpu::BindGroup,
-    loads: Loads,
-}
-
-/// What [`CredPass`] has loaded, for tests and measurements.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Loads {
-    /// Pictures uploaded (each screen's load counts once).
-    pub uploads: u32,
-    /// Of those, the ones prepared on the render thread (a seek, or a prefetch not ready).
-    pub on_the_spot: u32,
-    /// The longest upload (the GPU half only), in seconds.
-    pub longest_upload: f64,
+    /// Pictures uploaded so far (each screen's load counts once).
+    uploads: u32,
 }
 
 /// Classic's recomposed offset: `x` in whole original pixels or rows, rounded away from the
@@ -950,7 +940,7 @@ impl CredPass {
             resident: Vec::new(),
             pending: None,
             stand_in,
-            loads: Loads::default(),
+            uploads: 0,
         }
     }
 
@@ -964,9 +954,9 @@ impl CredPass {
         self.resident.iter().map(|r| r.picture.bytes()).sum()
     }
 
-    /// What has been loaded so far.
-    pub fn loads(&self) -> Loads {
-        self.loads
+    /// How many pictures have been uploaded so far (each screen's load counts once).
+    pub fn uploads(&self) -> u32 {
+        self.uploads
     }
 
     /// Loads screen `s`'s picture now (and starts the next one's prefetch), as smooth's first
@@ -994,7 +984,6 @@ impl CredPass {
                 }
             }
             .unwrap_or_else(|| prepare(&self.shared, s));
-            self.loads.on_the_spot += 1;
             self.upload(gpu, prepared);
         }
         let next = s + 1;
@@ -1011,6 +1000,7 @@ impl CredPass {
             _ => {
                 let (tx, rx) = mpsc::channel();
                 let shared = Arc::clone(&self.shared);
+                // Detached: after a seek its result is simply not received.
                 let spawned = std::thread::Builder::new()
                     .name("cred prefetch".into())
                     .spawn(move || {
@@ -1026,7 +1016,6 @@ impl CredPass {
     /// Puts `p` on the GPU: its backdrop layer and gain, and its picture (the art, or the
     /// index picture decoded through its palette).
     fn upload(&mut self, gpu: &Gpu, p: Prepared) {
-        let started = Instant::now();
         let s = p.screen;
         gpu.queue.write_texture(
             wgpu::TexelCopyTextureInfo {
@@ -1062,11 +1051,7 @@ impl CredPass {
             picture,
             bind,
         });
-        self.loads.uploads += 1;
-        self.loads.longest_upload = self
-            .loads
-            .longest_upload
-            .max(started.elapsed().as_secs_f64());
+        self.uploads += 1;
     }
 
     /// Screen `s`'s picture decoded at its own size (sharp-pixels spec §4.5). The enhancer's

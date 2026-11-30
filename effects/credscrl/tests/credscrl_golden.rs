@@ -197,8 +197,9 @@ fn ink_rows(rgba: &[u8], w: u32, h: u32, floor: u8) -> Vec<usize> {
         .collect()
 }
 
-/// Smooth CRED's backdrop (ruling CR-M1) is at most 0.2 of full display brightness, 51/255:
-/// above it is the picture and the caption.
+/// Brighter than smooth CRED's backdrop at screen 0's hold: the backdrop is the screen's gain
+/// (up to `backdrop::MAX_GAIN`, 0.5, which this dark night scene gets) times its desaturated
+/// blurred picture, which stays below this; above it is the picture and the caption.
 const BACKDROP_CEILING: u8 = 52;
 
 #[test]
@@ -487,7 +488,7 @@ fn smooth_keeps_two_screens_resident() {
             "screen 20 alone, k = 8"
         );
     }
-    assert!(rig.cred.loads().uploads >= 6);
+    assert!(rig.cred.uploads() >= 6);
 }
 
 /// Classic reads only the index pictures: a pass whose art is not even a PNG draws every
@@ -512,7 +513,7 @@ fn classic_never_reads_art() {
         }
     }
     assert!(junk.cred.resident_screens().is_empty());
-    assert_eq!(junk.cred.loads().uploads, 0);
+    assert_eq!(junk.cred.uploads(), 0);
 }
 
 /// Lazy loading changes nothing on screen: frames drawn in sequence across screen changes
