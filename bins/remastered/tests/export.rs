@@ -621,3 +621,35 @@ fn a_demo_export_refuses_at() {
     let e = export::run_sequence(&j, &seq).unwrap_err().to_string();
     assert!(e.contains("--at needs --part"), "{e}");
 }
+
+/// A size larger than the GPU's textures is refused before anything is written, for a part and
+/// for the demo, instead of a wgpu validation panic after `audio.wav`.
+#[test]
+fn a_size_beyond_the_gpus_textures_is_refused_before_anything_is_written() {
+    let Some(gpu) = require_adapter() else { return };
+    let side = gpu.device.limits().max_texture_dimension_2d + 1;
+    let entry = registry::find("plzpart").unwrap();
+    let dir = scratch("too-large");
+    let err = export::run(
+        &job((side, 64), 10, 0.1, Output::Frames(dir.clone())),
+        entry,
+    )
+    .unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(msg.contains("larger than"), "{msg}");
+    assert_eq!(
+        std::fs::read_dir(&dir).unwrap().count(),
+        0,
+        "nothing written"
+    );
+    let seq = Sequence::from_start(remastered::sequence::FIRST).unwrap();
+    let j = job((64, side), 10, 0.1, Output::Frames(dir.clone()));
+    let msg = format!("{:#}", export::run_sequence(&j, &seq).unwrap_err());
+    assert!(msg.contains("larger than"), "{msg}");
+    assert_eq!(
+        std::fs::read_dir(&dir).unwrap().count(),
+        0,
+        "nothing written"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

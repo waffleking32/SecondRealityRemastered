@@ -368,6 +368,7 @@ pub fn run_sequence_with_path(
     let audio_seconds = frames as f64 / f64::from(job.fps);
     let (w, h) = job.size;
     let gpu = Gpu::headless()?;
+    gpu.check_size(job.size)?;
     let i = &gpu.adapter_info;
     let first = seq.segments.first().map_or("?", |s| s.name);
     eprintln!(
@@ -546,6 +547,7 @@ pub fn run_with_path(job: &Job, entry: &EffectEntry, path: Option<&OsStr>) -> an
         .with_context(|| format!("no embedded module {}", entry.music.song))?;
 
     let gpu = Gpu::headless()?;
+    gpu.check_size(job.size)?;
     let i = &gpu.adapter_info;
     eprintln!(
         "export: {} ({:?}); {} {w}x{h} at {} fps, {frames} frames ({audio_seconds:.3} s)",
