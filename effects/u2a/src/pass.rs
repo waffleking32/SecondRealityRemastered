@@ -54,11 +54,6 @@ use crate::timeline::{Phase, Timeline, U2aState};
 
 pub use visu::objects::ORIGINAL_GRID;
 
-/// Maps the original's whole screen, u ∈ [0, 320) and v ∈ [−30, 210)
-/// (rows 0–199, v = 1.2·(row − 25)), onto a 320 × 200 target: one target
-/// pixel per original pixel.
-pub const FULL_GRID: [f32; 4] = [2.0 / 320.0, -2.0 / 240.0, -1.0, 0.75];
-
 /// The uniform block (`u2a.wgsl`'s `U`): xform, then width, height, the
 /// canvas's level of detail and one unused float.
 const PARAMS_BYTES: u64 = 2 * 16;
@@ -71,7 +66,7 @@ pub struct Frame<'a> {
     pub poses: &'a dyn PoseSource,
     pub state: &'a U2aState,
     /// Reference units to NDC: [`landscape::band_transform`],
-    /// [`ORIGINAL_GRID`] or [`FULL_GRID`].
+    /// [`ORIGINAL_GRID`] or [`landscape::FULL_GRID`].
     pub xform: [f32; 4],
 }
 
@@ -209,7 +204,7 @@ impl U2aPass {
     }
 
     /// Draws `state` into `target` through `xform` (reference units to NDC:
-    /// [`landscape::band_transform`], [`ORIGINAL_GRID`] or [`FULL_GRID`]),
+    /// [`landscape::band_transform`], [`ORIGINAL_GRID`] or [`landscape::FULL_GRID`]),
     /// with `tl`'s poses (the stream and the lead-ins). The target may have 1
     /// or [`SAMPLES`] samples; classic draws into its 1-sample `view`, smooth
     /// into `msaa_view` (resolved into `view`) or `view`. A target with no
@@ -414,13 +409,11 @@ impl U2aPass {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     /// On the full grid every pixel centre is its page pixel's centre:
     /// u = x + ½, and v/1.2 = (row − 25) + ½, so band row = page row − 25.
     #[test]
     fn the_full_grid_is_the_page() {
-        let [sx, sy, ox, oy] = FULL_GRID;
+        let [sx, sy, ox, oy] = landscape::FULL_GRID;
         for r in 0..200 {
             let ndc_y = 1.0 - (r as f32 + 0.5) / 200.0 * 2.0;
             let y = (ndc_y - oy) / sy / 1.2;

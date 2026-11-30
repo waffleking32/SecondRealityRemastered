@@ -82,6 +82,12 @@ pub fn band_transform(frame: &Framing) -> [f32; 4] {
     frame.reference_to_ndc(BAND_W, BAND_H)
 }
 
+/// Scale and offset `[sx, sy, ox, oy]` that map the original's whole screen, u ∈ [0, 320) and
+/// v ∈ [−30, 210) (v = 1.2·(row − 25) on a 200-row page, or 0.6·(line − 50) on 400 lines), onto
+/// a whole target: on a 320 × 400 or 320 × 200 target, one target pixel per original pixel. ALKU
+/// and U2A draw their classic frames on it; U2A's page holds band row 0 in its row 25.
+pub const FULL_GRID: [f32; 4] = [2.0 / 320.0, -2.0 / 240.0, -1.0, 0.75];
+
 /// `landscape_smooth`'s level of detail for a view `xform` (as
 /// [`band_transform`]'s) on a target `width` pixels wide: log2 of the
 /// reference units an output pixel covers, which is the 1× canvas's columns a

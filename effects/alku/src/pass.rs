@@ -25,12 +25,6 @@ use crate::Data;
 use crate::text::{BAND_TOP_LINE, Block, HEIGHT, LINE_UNITS, TEXT_LEVELS, WIDTH};
 use crate::timeline::AlkuState;
 
-/// Maps the original screen, u ∈ [0, 320) and v ∈ [−30, 210) (lines 0–399),
-/// onto a whole 320 × 400 target: one target pixel per original pixel. On a
-/// 320 × 200 target one pixel is one row of U2A's page, which holds band row 0
-/// in its row 25.
-pub const ORIGINAL_GRID: [f32; 4] = [2.0 / 320.0, -2.0 / 240.0, -1.0, 0.75];
-
 /// The coverage target's format.
 const COVERAGE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
 
@@ -373,7 +367,7 @@ impl AlkuPass {
 
     /// Draws `state` over the whole of `target.view` (single-sample), with
     /// `xform` from reference units to NDC ([`landscape::band_transform`] or
-    /// [`ORIGINAL_GRID`]). A target with no pixels records
+    /// [`landscape::FULL_GRID`]). A target with no pixels records
     /// nothing.
     ///
     /// The uniforms are written with the queue, so draw at most once per
@@ -525,13 +519,14 @@ fn glyph_pipeline(
 mod tests {
     use super::*;
     use crate::timeline;
+    use landscape::FULL_GRID;
 
     /// On the original grid every pixel centre lands inside its own line and
     /// column, with the margins the shader's floors need: l
     /// is the target row + ½, Y the band row + ¼ or ¾, u the column + ½.
     #[test]
     fn the_original_grid_lands_on_whole_lines() {
-        let [sx, sy, ox, oy] = ORIGINAL_GRID;
+        let [sx, sy, ox, oy] = FULL_GRID;
         let (w, h) = (WIDTH as f32, HEIGHT as f32);
         for r in 0..HEIGHT {
             let ndc_y = 1.0 - (r as f32 + 0.5) / h * 2.0;
@@ -567,7 +562,7 @@ mod tests {
             let xform = landscape::band_transform(&srr_core::Framing::new(w, h));
             assert!(isotropic(xform, (w, h)), "{w}x{h}");
         }
-        assert!(!isotropic(ORIGINAL_GRID, (320, 400)));
+        assert!(!isotropic(FULL_GRID, (320, 400)));
     }
 
     /// Each glyph's quad is its padded atlas cell about its ink: the ink
@@ -606,21 +601,21 @@ mod tests {
     fn the_params_carry_classics_whole_values() {
         let card = Params::new(
             &timeline::at(1500.0, Style::Classic),
-            ORIGINAL_GRID,
+            FULL_GRID,
             (320, 400),
             Style::Classic,
         );
         assert_eq!(card.state, [CARD, 0, 64, 0]);
         let held = Params::new(
             &timeline::at(1300.0, Style::Classic),
-            ORIGINAL_GRID,
+            FULL_GRID,
             (320, 400),
             Style::Classic,
         );
         assert_eq!(held.state, [CARD, 0, 63, 0]);
         let land = Params::new(
             &timeline::at(3426.0, Style::Classic),
-            ORIGINAL_GRID,
+            FULL_GRID,
             (320, 400),
             Style::Classic,
         );
@@ -629,7 +624,7 @@ mod tests {
         // misc.z is smooth's canvas lod (classic does not read it): a unit a
         // pixel is level 0 of the 1× canvas.
         assert_eq!(land.misc, [320.0, 400.0, 0.0, 0.0]);
-        let black = Params::new(&AlkuState::Black, ORIGINAL_GRID, (320, 400), Style::Smooth);
+        let black = Params::new(&AlkuState::Black, FULL_GRID, (320, 400), Style::Smooth);
         assert_eq!((black.state[0], black.misc[3]), (BLACK, 1.0));
     }
 }

@@ -8,9 +8,10 @@
 //! single-sample into the resolved `view`).
 
 use alku::Data;
-use alku::pass::{AlkuPass, ORIGINAL_GRID};
+use alku::pass::AlkuPass;
 use alku::reference;
 use alku::timeline;
+use landscape::FULL_GRID;
 use landscape::panorama::to_8bit;
 use srr_core::{Framing, Style};
 use srr_gpu::golden::SHAPES;
@@ -93,7 +94,7 @@ fn classic_is_the_reference_on_the_original_grid() {
             t as f64,
             Style::Classic,
             (320, 400),
-            ORIGINAL_GRID,
+            FULL_GRID,
         );
         let (count, first) = mismatches(&rgba, &reference::rgb(&data, t), 1);
         assert_eq!(count, 0, "tick {t}: {count} pixels differ, first {first:?}");
@@ -113,7 +114,7 @@ fn classic_ends_on_u2as_page() {
         5551.0,
         Style::Classic,
         (320, 200),
-        ORIGINAL_GRID,
+        FULL_GRID,
     );
     let page = landscape::panorama::page_rgb(&data.panorama, 320);
     let (count, first) = mismatches(&rgba, &page, 1);

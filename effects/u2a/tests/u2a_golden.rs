@@ -7,10 +7,11 @@
 
 use std::sync::OnceLock;
 
+use landscape::FULL_GRID;
 use srr_core::{Framing, Style};
 use srr_gpu::golden::SHAPES;
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
-use u2a::pass::{FULL_GRID, Frame, ORIGINAL_GRID, U2aPass};
+use u2a::pass::{Frame, ORIGINAL_GRID, U2aPass};
 use u2a::scene::{background, palette};
 use u2a::timeline::{Phase, Timeline, U2aState};
 use visu::fixed::{DrawConfig, OrderHacks};
