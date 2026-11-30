@@ -13,6 +13,7 @@
 use srr_core::{Framing, Style};
 use srr_gpu::{COLOR_FORMAT, DEPTH_FORMAT, Gpu, SAMPLES, Target};
 
+use crate::fixed::light::{F_GOURAUD, F_SHADE32, NEWLIGHT};
 use crate::fixed::math::Projection;
 use crate::mesh::Vertex;
 
@@ -23,12 +24,19 @@ pub const NEAR: f64 = 512.0;
 /// layer L has depth `NEAR·(1 + L·LAYER_NUDGE)/Z`.
 pub const LAYER_NUDGE: f64 = 1.0 / 1_048_576.0;
 
-/// `shader` with what both VISU shaders share prepended: `srgb.wgsl`,
-/// [`NEAR`] and [`LAYER_NUDGE`] as WGSL constants, the window's `TOP_ROW`
-/// and `ROW`, and `decode6` (a 6-bit colour to linear light).
+/// `shader` with what both VISU shaders share prepended: `srgb.wgsl`;
+/// [`NEAR`], [`LAYER_NUDGE`], the light ([`NEWLIGHT`]) and the flags
+/// [`F_GOURAUD`] and [`F_SHADE32`] as WGSL constants; and `prelude.wgsl`
+/// (the window's `TOP_ROW` and `ROW`, `decode6` and `add6`).
 pub fn with_wgsl(shader: &str) -> String {
+    let [lx, ly, lz] = NEWLIGHT.map(|c| c as f32);
     srr_gpu::with_wgsl(&format!(
-        "const NEAR: f32 = {NEAR:?};\nconst LAYER_NUDGE: f32 = {LAYER_NUDGE:?};\n{}\n{shader}",
+        "const NEAR: f32 = {NEAR:?};\n\
+         const LAYER_NUDGE: f32 = {LAYER_NUDGE:?};\n\
+         const LIGHT: vec3<f32> = vec3<f32>({lx:?}, {ly:?}, {lz:?});\n\
+         const F_GOURAUD: u32 = {F_GOURAUD}u;\n\
+         const F_SHADE32: u32 = {F_SHADE32}u;\n\
+         {}\n{shader}",
         include_str!("prelude.wgsl")
     ))
 }

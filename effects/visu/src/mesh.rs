@@ -6,13 +6,10 @@
 use sr_assets::visu::ObjectData;
 
 use crate::coplanar::Layers;
-use crate::fixed::light::{F_2SIDE, F_SHADE8, F_SHADE16, F_SHADE32, poly_flags};
+use crate::fixed::light::{F_2SIDE, F_SHADE8, F_SHADE16, F_SHADE32, NEWLIGHT, poly_flags};
 use crate::fixed::{DrawConfig, F_DEFAULT, draw_list};
 use crate::poses::{CameraPose, Pose, PoseSource};
 use crate::scene::Scene;
-
-/// `newlight` (`ADRAW.ASM:46-72`) in 1.14 units, fixed in camera space.
-pub const LIGHT: [f64; 3] = [12118.0, 10603.0, 3030.0];
 
 /// One corner of a drawn triangle.
 #[repr(C)]
@@ -55,7 +52,7 @@ pub fn shade(n: [f64; 3], flags: u16) -> f64 {
     if bits == 0 {
         return 1.0;
     }
-    let dot: f64 = (0..3).map(|i| n[i] * LIGHT[i]).sum();
+    let dot: f64 = (0..3).map(|i| n[i] * f64::from(NEWLIGHT[i])).sum();
     let b = (128.0 + dot / 2_097_152.0).clamp(0.0, 255.0);
     let shift = 6 - i32::from(bits >> 10);
     (b / 2f64.powi(shift)).clamp(1.0, 30.0)

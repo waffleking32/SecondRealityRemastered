@@ -19,6 +19,9 @@ pub const F_SHADE32: u16 = 0x0C00;
 /// `F_GOURAUD` (`AD.INC:73`).
 pub const F_GOURAUD: u16 = 0x1000;
 
+/// `newlight` (`ADRAW.ASM:46-72`) in 1.14 units, fixed in camera space.
+pub const NEWLIGHT: [i32; 3] = [12118, 10603, 3030];
+
 /// `MAXPOLYSIDES` (`AD.INC:51`): the original's fixed vertex buffers.
 pub const MAX_FACE_SIDES: usize = 16;
 
@@ -108,16 +111,16 @@ pub fn light(normal: &RotatedNormal, face_flags: u16) -> u8 {
 }
 
 /// `normallight` (`ADRAW.ASM:46-72`): the dot of the rotated normal with
-/// `newlight` `(12118,10603,3030)`, taken from the high word and shifted
+/// [`NEWLIGHT`], taken from the high word and shifted
 /// right five more, plus 128, clamped to 0..=255.
 fn normallight(normal: &RotatedNormal) -> u8 {
     // Three `imul` products accumulated in 16-bit `bp:cx` (`add`/`adc`); the
     // 32-bit sum is exact for the signed-word inputs, so i32 wrapping is the
     // same bits.
     let dot = i32::from(normal.x)
-        .wrapping_mul(12118)
-        .wrapping_add(i32::from(normal.y).wrapping_mul(10603))
-        .wrapping_add(i32::from(normal.z).wrapping_mul(3030));
+        .wrapping_mul(NEWLIGHT[0])
+        .wrapping_add(i32::from(normal.y).wrapping_mul(NEWLIGHT[1]))
+        .wrapping_add(i32::from(normal.z).wrapping_mul(NEWLIGHT[2]));
     // `mov ax,dx ; sar ax,5 ; add ax,128` (`:61-63`).
     let high = (dot >> 16) as i16;
     let value = i32::from(high >> 5) + 128;
