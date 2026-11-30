@@ -13,8 +13,10 @@ pub fn decode(s: f32) -> f32 {
     }
 }
 
-/// A 6-bit DAC value (0–63) to linear.
+/// A 6-bit DAC value (0–63) to linear. Unlike WGSL's `srgb_decode6` it does not clamp, so a
+/// value above 63 is a caller's error (debug builds assert it).
 pub fn decode6(v: u8) -> f32 {
+    debug_assert!(v <= 63, "6-bit value {v}");
     decode(f32::from(v) / 63.0)
 }
 
