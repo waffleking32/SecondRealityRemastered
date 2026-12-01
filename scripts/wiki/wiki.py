@@ -151,6 +151,13 @@ techno-bars-pair.png         techno   2750  pair    3840x2160  crop=2600,1150,43
 techno-troll-pair.jpg        techno   3748  pair    3840x2160  crop=1700,120,430,360 q=2
 techno-wipe-9x16-pair.png    techno   1320  pair    1080x1920  width=300
 techno-troll-9x16-pair.jpg   techno   3748  pair    1080x1920  width=300
+
+# PANICEND
+panicend-frame-pair.jpg      panicend 4     pair    1920x1080  width=430
+panicend-band-pair.jpg       panicend 4     pair    3840x2160  crop=1550,900,430,360 q=2
+panicend-line-pair.jpg       panicend 30    pair    1920x1080  width=430
+panicend-dot-pair.png        panicend 61    pair    3840x2160  crop=1830,990,215,180 nn=2
+panicend-9x16-pair.jpg       panicend 4     pair    1080x1920  width=300
 """
 
 
