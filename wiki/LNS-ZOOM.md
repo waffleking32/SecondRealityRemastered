@@ -45,7 +45,7 @@ so the seam opens smoothly with the original's jogs between its speed bands.
 
 ## The glass ball
 
-![The ball at 4K, scaled down: on the left the original's lens, the face magnified in square pixels, a blue crescent on its right and a stepped rim; on the right a round glass sphere, the face refracted inside it, a white highlight at upper right and a thin light rim](images/lnszoom-ball-pair.jpg)
+![The ball at 4K, scaled down: on the left the original's lens, the face magnified in coarse pixels, a blue crescent on its right and a stepped rim; on the right a round glass sphere, the face refracted inside it, a white highlight at upper right and a thin light rim](images/lnszoom-ball-pair.jpg)
 
 Tick 700 at 3840x2160, a 1240x1240 region scaled to 430.
 

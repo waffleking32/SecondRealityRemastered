@@ -40,11 +40,11 @@ z(d)    = 16384 / (7d + 95) + 10   // its ellipse's radius (classic: integer div
 ```
 
 At whole ticks `d` is the original's ring number, so classic draws the original's frame there and
-smooth the same rings without the original's rounding; between ticks every record moves toward the viewer and grows. A record's own place on the path,
-`H(j)`, is a fixed point and is never interpolated. The camera is the chain point `s − 95`:
-classic moves it linearly between records, smooth on a Catmull-Rom curve through them
-(`camera` in `chain.rs`), so the bends turn without a kink at every tick. Both pass through the
-original's points at whole ticks.
+smooth the same rings without the original's rounding; between ticks every record moves toward the
+viewer and grows. A record's own place on the path, `H(j)`, is a fixed point and is never
+interpolated. The camera is the chain point `s − 95`: classic moves it linearly between records,
+smooth on a Catmull-Rom curve through them (`camera` in `chain.rs`), so the bends turn without a
+kink at every tick. Both pass through the original's points at whole ticks.
 
 Where classic reads the ellipse from the original's table of whole pixels, smooth evaluates it:
 

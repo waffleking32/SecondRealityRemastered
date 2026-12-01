@@ -106,7 +106,7 @@ recipes): `hillback-leaves`, the leaves cut out with an alpha channel and enlarg
 with xBRZ, which keeps their edges sharp, over `hillback-sky`, the sky filled in under the
 leaves and enlarged four times with a learned upscaler.
 
-![The leaves and the sky at 4K, real pixels: on the left the original's square pixels, leaves, a branch and a dark shadow in the sky all in steps; on the right leaves with smooth sharp outlines, the branch clean, the shadow soft](images/mntscrl-leaves-pair.jpg)
+![The leaves and the sky at 4K, real pixels: on the left the original's pixels as blocks, leaves, a branch and a dark shadow in the sky all in steps; on the right leaves with smooth sharp outlines, the branch clean, the shadow soft](images/mntscrl-leaves-pair.jpg)
 
 Tick 700 at 3840x2160, a crop at real pixels.
 

@@ -79,15 +79,14 @@ into the resolved picture; it records and submits its own GPU work.
 **4. The output pass** turns the target into the display's format
 ([`crates/srr-gpu/src/tonemap.rs`](https://github.com/waffleking32/SecondRealityRemastered/blob/main/crates/srr-gpu/src/tonemap.rs),
 [`tonemap.wgsl`](https://github.com/waffleking32/SecondRealityRemastered/blob/main/crates/srr-gpu/src/tonemap.wgsl)).
-It is called the tonemap, but there is no tone curve: it clamps each value to 0-1 and encodes it
-to sRGB in the shader. Doing the encode in the shader rather
-than in the driver's sRGB hardware means the window, the export and the golden tests produce the
-same bytes. It can add a dither first: noise of plus or minus one output step, triangular (the
-sum of two interleaved-gradient-noise samples less one), the same on red, green and blue, which
-shrinks toward pure black and white so that those stay exact. On an 8-bit output that turns a
-slow gradient's bands into fine noise the eye averages away ([Smooth gradients](Smooth-gradients)).
-In the window the dither is on for smooth and moves every frame (`--dither temporal`); exports
-are not dithered unless `--dither` asks.
+It is called the tonemap, but there is no tone curve: it clamps each value to 0-1 and encodes it to
+sRGB in the shader. Doing the encode in the shader rather than in the driver's sRGB hardware means
+the window, the export and the golden tests produce the same bytes. It can add a dither first: noise
+of plus or minus one output step, triangular (the sum of two interleaved-gradient-noise samples less
+one), the same on red, green and blue, which shrinks toward pure black and white so that those stay
+exact. On an 8-bit output that turns a slow gradient's bands into fine noise the eye averages away
+([Smooth gradients](Smooth-gradients)). In the window the dither is on for smooth and moves every
+frame (`--dither temporal`); exports are not dithered unless `--dither` asks.
 
 **5. Out to the screen or a file.** The player presents to a swapchain in `Fifo` mode, so
 presenting waits for the display's vertical blank and the loop never spins. It prefers a 10-bit
