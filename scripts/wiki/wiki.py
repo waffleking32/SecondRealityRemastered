@@ -1,0 +1,338 @@
+#!/usr/bin/env python3
+"""The wiki's pictures and its consistency check. Python 3.8+, standard library only.
+
+The wiki is the Markdown under wiki/; .github/workflows/wiki.yml mirrors it to the GitHub wiki.
+Every picture in wiki/images is made by a row of the STILLS table below, so it can be made again
+after a change of look.
+
+    python3 scripts/wiki/wiki.py stills [NAME...] [--player PATH]
+        Renders the named rows (all rows without names) into wiki/images/. Needs ffmpeg on PATH
+        and the release player (default target/release/remastered; build it with
+        `cargo build --release -p remastered`). Frames go to a temporary directory that is
+        removed afterwards. For a given player and adapter the output is the same on every run:
+        exports are not dithered, and ffmpeg is run with bit-exact flags and no metadata.
+
+    python3 scripts/wiki/wiki.py check [--complete]
+        Checks the wiki and fails with a list of problems:
+        - a row whose file is missing from wiki/images, or an image there with no row;
+        - an image that no page uses, or a page's image reference with no file;
+        - a link ](Page-Name) with no wiki/Page-Name.md (a page of the fixed list that is not
+          written yet is reported as such, not as an error);
+        - a link to this repository's files (github.com/.../SecondRealityRemastered/blob/main/...)
+          whose file does not exist, or to a port wiki page that the port's wiki does not have;
+        - a page that _Sidebar.md does not link.
+        Pages of the fixed list (PAGES) that are not written yet are listed as "not written yet";
+        with --complete they are errors too (the publishing workflow uses --complete). It ends
+        with the total size of wiki/images.
+
+THE STILLS TABLE. One row a picture, whitespace-separated, grouped by the page that shows it:
+
+    NAME  PART  TICK  STYLE  SIZE  [box=X,Y,W,H] [crop=X,Y,W,H] [scale=F | width=W] [nn=N]
+                                   [gap=G] [q=Q]
+
+    NAME   the output file in wiki/images: page-what.png or .jpg (the extension picks the format).
+    PART   a --part name (alku, ..., ddstars), or `asset` for a still taken from a file.
+    TICK   the part's tick (--at; 70.086 a second). For `asset`: the file, relative to the
+           repository root (for example assets/art/troll.png).
+    STYLE  smooth, classic, or pair: classic on the left and smooth on the right, the same tick
+           and the same crop, side by side with a thin dark gap. For `asset` write `-`.
+    SIZE   the export size WxH (for example 3840x2160, or 1080x1920 for a portrait frame). For
+           `asset` write `-`.
+    box    an outline drawn on the export before anything else, in its own pixels: x,y,w,h, for
+           example where the original's 4:3 frame lies in a wider frame (yellow, 4 px inside).
+    crop   a region of the export (or of the asset) in its own pixels: x,y,w,h. Default: all.
+    scale  a factor for each side after the crop (Lanczos), or width=W: a final width of each
+           side in pixels (the height follows). Default: as cropped, real pixels.
+    nn     a nearest-neighbour enlargement by N after the crop and scale, to show pixels.
+    gap    a pair's gap in pixels (default 6, colour #101010).
+    q      JPEG quality as ffmpeg's -q:v (2 best ... 31; default 3, about quality 88).
+
+The wiki's text column is about 880 px wide: a pair is two halves of about 430 px; portrait
+frames are shown with <img width="270">.
+"""
+
+import argparse
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+WIKI = ROOT / "wiki"
+IMAGES = WIKI / "images"
+
+# The wiki's pages, by file name without .md. Every one must exist when the wiki is complete and
+# be linked from _Sidebar.md.
+PAGES = [
+    "Home", "Smooth-and-classic", "Any-screen-shape",
+    "Sharp-pixels", "Replacement-art", "Smooth-gradients",
+    "ALKU", "U2A", "PAM", "BEGLOGO", "GLENZ", "TUNNELI", "TECHNO", "PANICEND", "MNTSCRL",
+    "LNS-ZOOM", "PLZPART", "MINVBALL", "RAYSCRL", "3DSINFLD", "JPLOGO", "U2E", "ENDLOGO",
+    "CRED", "ENDSCRL", "DDSTARS",
+    "How-the-remaster-works", "How-it-is-verified",
+]
+SPECIAL = ["_Sidebar", "_Footer"]
+
+# The port's wiki pages (https://github.com/waffleking32/SecondRealityRust/wiki).
+PORT_PAGES = {
+    "Home", "Hardware-primer", "Demo-structure", "Music", "How-the-port-works",
+    "How-it-is-verified", "The-Vault", "ALKU", "U2A", "PAM", "BEGLOGO", "GLENZ", "TUNNELI",
+    "TECHNO", "PANICEND", "MNTSCRL", "LNS-ZOOM", "PLZPART", "MINVBALL", "RAYSCRL", "3DSINFLD",
+    "JPLOGO", "U2E", "ENDLOGO", "CRED", "ENDSCRL", "DDSTARS",
+}
+
+PARTS = {
+    "alku", "u2a", "pam", "beglogo", "glenz", "tunneli", "techno", "panicend", "mntscrl",
+    "lnszoom", "plzpart", "minvball", "rayscrl", "3dsinfld", "jplogo", "u2e", "endlogo", "cred",
+    "endscrl", "ddstars",
+}
+
+STILLS = """
+# Home
+home-lnszoom.jpg             lnszoom  1000  smooth  1920x1080  width=880
+home-endlogo-pair.jpg        endlogo  300   pair    1920x1080  width=430
+home-plzpart-pair.png        plzpart  1900  pair    3840x2160  crop=1700,900,430,360
+home-u2e.jpg                 u2e      3750  smooth  1920x1080  width=880
+
+# Smooth-and-classic
+styles-tunneli-pair.png      tunneli  700   pair    3840x2160  crop=1500,700,430,360
+styles-mntscrl-pair.jpg      mntscrl  1281  pair    1920x1080  width=430
+
+# Any-screen-shape
+shape-rayscrl-21x9.jpg       rayscrl  1500  smooth  2520x1080  box=540,0,1440,1080 width=880
+shape-alku-9x16.jpg          alku     3500  smooth  1080x1920  width=405
+shape-techno-troll-9x16.jpg  techno   3600  smooth  1080x1920  width=405
+shape-techno-wipe-9x16.jpg   techno   1320  smooth  1080x1920  width=405
+shape-mntscrl-9x16.jpg       mntscrl  1281  smooth  1080x1920  width=405
+shape-rayscrl-9x16.jpg       rayscrl  1500  smooth  1080x1920  width=405
+shape-tunneli-9x16.jpg       tunneli  700   smooth  1080x1920  width=405
+"""
+
+
+class Row:
+    def __init__(self, line, lineno):
+        f = shlex.split(line)
+        if len(f) < 5:
+            raise ValueError(f"STILLS line {lineno}: needs NAME PART TICK STYLE SIZE: {line}")
+        self.name, self.part, self.tick, self.style, self.size = f[:5]
+        self.opts = {}
+        for o in f[5:]:
+            k, _, v = o.partition("=")
+            if k not in ("box", "crop", "scale", "width", "nn", "gap", "q") or not v:
+                raise ValueError(f"STILLS line {lineno}: unknown option {o}")
+            self.opts[k] = v
+        ext = Path(self.name).suffix
+        if ext not in (".png", ".jpg") or self.name != self.name.lower():
+            raise ValueError(f"STILLS line {lineno}: {self.name}: lower case, .png or .jpg")
+        if self.part == "asset":
+            if self.style != "-" or self.size != "-":
+                raise ValueError(f"STILLS line {lineno}: an asset row has STYLE and SIZE `-`")
+        else:
+            if self.part not in PARTS:
+                raise ValueError(f"STILLS line {lineno}: unknown part {self.part}")
+            if self.style not in ("smooth", "classic", "pair"):
+                raise ValueError(f"STILLS line {lineno}: STYLE is smooth, classic or pair")
+            if not re.fullmatch(r"\d+x\d+", self.size) or not self.tick.isdigit():
+                raise ValueError(f"STILLS line {lineno}: TICK is a number, SIZE is WxH")
+        if "scale" in self.opts and "width" in self.opts:
+            raise ValueError(f"STILLS line {lineno}: scale or width, not both")
+
+    def side_filter(self):
+        """The ffmpeg filter for one side: crop, scale, nearest-neighbour enlargement."""
+        steps = []
+        if "box" in self.opts:
+            x, y, w, h = self.opts["box"].split(",")
+            steps.append(f"drawbox=x={x}:y={y}:w={w}:h={h}:color=0xffd23f:t=4")
+        if "crop" in self.opts:
+            x, y, w, h = self.opts["crop"].split(",")
+            steps.append(f"crop={w}:{h}:{x}:{y}")
+        if "scale" in self.opts:
+            s = self.opts["scale"]
+            steps.append(f"scale=trunc(iw*{s}/2)*2:-2:flags=lanczos")
+        elif "width" in self.opts:
+            steps.append(f"scale={self.opts['width']}:-2:flags=lanczos")
+        if "nn" in self.opts:
+            n = self.opts["nn"]
+            steps.append(f"scale=iw*{n}:ih*{n}:flags=neighbor")
+        steps.append("format=rgb24")
+        return ",".join(steps)
+
+
+def rows():
+    out, seen = [], set()
+    for i, line in enumerate(STILLS.splitlines(), 1):
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        r = Row(line, i)
+        if r.name in seen:
+            raise ValueError(f"STILLS: {r.name} twice")
+        seen.add(r.name)
+        out.append(r)
+    return out
+
+
+def run(cmd):
+    p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if p.returncode != 0:
+        sys.exit(f"failed: {' '.join(map(str, cmd))}\n{p.stdout[-3000:]}")
+
+
+def export(player, row, style, tmp):
+    d = Path(tmp) / f"{row.name}-{style}"
+    w, h = row.size.split("x")
+    cmd = [player, "--part", row.part, "--at", row.tick, "--frames", str(d), "--size",
+           f"{w}x{h}", "--fps", "1", "--limit", "1", "--style", style]
+    run(cmd)
+    return d / "000000.png"
+
+
+def render(player, row, tmp):
+    if row.part == "asset":
+        inputs = [ROOT / row.tick]
+        if not inputs[0].is_file():
+            sys.exit(f"{row.name}: no file {row.tick}")
+    elif row.style == "pair":
+        inputs = [export(player, row, "classic", tmp), export(player, row, "smooth", tmp)]
+    else:
+        inputs = [export(player, row, row.style, tmp)]
+    side = row.side_filter()
+    if len(inputs) == 1:
+        graph = f"[0:v]{side}[out]"
+    else:
+        gap = row.opts.get("gap", "6")
+        graph = (f"[0:v]{side},pad=iw+{gap}:ih:0:0:color=0x101010[a];"
+                 f"[1:v]{side}[b];[a][b]hstack=inputs=2[out]")
+    out = IMAGES / row.name
+    cmd = ["ffmpeg", "-v", "error", "-y"]
+    for i in inputs:
+        cmd += ["-i", str(i)]
+    cmd += ["-filter_complex", graph, "-map", "[out]", "-frames:v", "1", "-map_metadata", "-1",
+            "-fflags", "+bitexact", "-flags:v", "+bitexact"]
+    if out.suffix == ".jpg":
+        cmd += ["-q:v", row.opts.get("q", "3"), "-pix_fmt", "yuvj444p"]
+    cmd.append(str(out))
+    run(cmd)
+    return out
+
+
+def stills(args):
+    all_rows = rows()
+    names = set(args.names)
+    unknown = names - {r.name for r in all_rows}
+    if unknown:
+        sys.exit("no such row: " + ", ".join(sorted(unknown)))
+    chosen = [r for r in all_rows if not names or r.name in names]
+    player = str(Path(args.player).resolve()) if args.player else str(
+        ROOT / "target" / "release" / "remastered")
+    if any(r.part != "asset" for r in chosen) and not Path(player).is_file():
+        sys.exit(f"no player at {player}: cargo build --release -p remastered, or --player")
+    if not shutil.which("ffmpeg"):
+        sys.exit("ffmpeg is not on PATH")
+    IMAGES.mkdir(parents=True, exist_ok=True)
+    tmp = tempfile.mkdtemp(prefix="srr-wiki-")
+    try:
+        for r in chosen:
+            out = render(player, r, tmp)
+            print(f"{out.relative_to(ROOT)}  {out.stat().st_size // 1024} KiB")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+IMAGE_REF = re.compile(r"!\[[^\]]*\]\((images/[^)\s]+)\)|<img\s[^>]*src=\"(images/[^\"]+)\"")
+PAGE_LINK = re.compile(r"\]\(([A-Za-z0-9_][A-Za-z0-9_-]*)(#[^)]*)?\)")
+REPO_LINK = re.compile(
+    r"https://github\.com/waffleking32/SecondRealityRemastered/(?:blob|tree)/main/([^)\s#>\"]+)")
+PORT_LINK = re.compile(r"https://github\.com/waffleking32/SecondRealityRust/wiki/([^)\s#>\"]+)")
+
+
+def check(args):
+    errors, unwritten = [], []
+    try:
+        all_rows = rows()
+    except ValueError as e:
+        sys.exit(str(e))
+    row_names = {r.name for r in all_rows}
+    files = {p.name for p in IMAGES.iterdir() if p.is_file()} if IMAGES.is_dir() else set()
+    for n in sorted(row_names - files):
+        errors.append(f"row {n}: no file wiki/images/{n} (run: stills {n})")
+    for n in sorted(files - row_names):
+        errors.append(f"wiki/images/{n}: no row in the STILLS table")
+
+    pages = {p.stem: p.read_text(encoding="utf-8") for p in sorted(WIKI.glob("*.md"))}
+    for name in pages:
+        if name not in PAGES and name not in SPECIAL:
+            errors.append(f"wiki/{name}.md: not in the page list (PAGES in scripts/wiki/wiki.py)")
+    for name in PAGES:
+        if name not in pages:
+            unwritten.append(name)
+    for name in SPECIAL:
+        if name not in pages:
+            errors.append(f"wiki/{name}.md is missing")
+
+    used = set()
+    for name, text in pages.items():
+        for m in IMAGE_REF.finditer(text):
+            ref = m.group(1) or m.group(2)
+            used.add(ref[len("images/"):])
+            if not (WIKI / ref).is_file():
+                errors.append(f"{name}.md: image {ref} has no file")
+        for m in PAGE_LINK.finditer(text):
+            target = m.group(1)
+            if target in pages:
+                continue
+            if target in PAGES:
+                continue  # listed below as not written yet
+            errors.append(f"{name}.md: link ]({target}) has no wiki/{target}.md")
+        for m in REPO_LINK.finditer(text):
+            path = m.group(1).rstrip(".,;:")
+            if not (ROOT / path).exists():
+                errors.append(f"{name}.md: repository link to {path}, which does not exist")
+        for m in PORT_LINK.finditer(text):
+            if m.group(1) not in PORT_PAGES:
+                errors.append(f"{name}.md: the port's wiki has no page {m.group(1)}")
+    for n in sorted(files - used):
+        errors.append(f"wiki/images/{n}: not used by any page")
+
+    sidebar = pages.get("_Sidebar", "")
+    linked = {m.group(1) for m in PAGE_LINK.finditer(sidebar)}
+    for name in PAGES:
+        if name not in linked:
+            errors.append(f"_Sidebar.md does not link {name}")
+
+    size = sum((IMAGES / n).stat().st_size for n in files)
+    written = len(PAGES) - len(unwritten)
+    print(f"pages: {written} of {len(PAGES)} written; images: {len(files)}, "
+          f"{size / 1e6:.2f} MB in wiki/images")
+    if unwritten:
+        print("not written yet: " + ", ".join(unwritten))
+        if args.complete:
+            errors += [f"wiki/{n}.md is not written yet" for n in unwritten]
+    if errors:
+        print(f"{len(errors)} problem(s):")
+        for e in errors:
+            print("  " + e)
+        sys.exit(1)
+    print("ok")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("stills", help="render rows of the STILLS table into wiki/images")
+    s.add_argument("names", nargs="*", help="rows to render (default: all)")
+    s.add_argument("--player", help="the player (default: target/release/remastered)")
+    c = sub.add_parser("check", help="check the wiki's pages, links and pictures")
+    c.add_argument("--complete", action="store_true",
+                   help="also fail when a page of the fixed list is not written yet")
+    args = ap.parse_args()
+    os.chdir(ROOT)
+    {"stills": stills, "check": check}[args.cmd](args)
+
+
+if __name__ == "__main__":
+    main()
