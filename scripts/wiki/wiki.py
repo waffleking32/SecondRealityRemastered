@@ -109,7 +109,7 @@ shape-techno-troll-9x16.jpg  techno   3600  smooth  1080x1920  width=405
 shape-techno-wipe-9x16.jpg   techno   1320  smooth  1080x1920  width=405
 shape-mntscrl-9x16.jpg       mntscrl  1281  smooth  1080x1920  width=405
 shape-rayscrl-9x16.jpg       rayscrl  1500  smooth  1080x1920  width=405
-shape-tunneli-9x16.jpg       tunneli  700   smooth  1080x1920  width=405
+shape-tunneli-9x16-pair.jpg  tunneli  700   pair    1080x1920  width=300
 """
 
 
