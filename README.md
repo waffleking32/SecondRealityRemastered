@@ -124,7 +124,11 @@ the music as `audio.wav` instead of a video.
 
 ## How it was done
 
-Each part has a design document in [`docs/superpowers/specs`](docs/superpowers/specs), and
+The [wiki](https://github.com/waffleking32/SecondRealityRemastered/wiki) explains it with
+pictures: for each part, what smooth changes, how and why, with classic and smooth side by side;
+and the techniques the parts share (sharp pixels, the upscaled pictures, gradients without
+bands). Each part also has a design document in
+[`docs/superpowers/specs`](docs/superpowers/specs), and
 [`docs/README.md`](docs/README.md) explains how they and the recorded decisions are organised.
 In short, smooth changes these things:
 
