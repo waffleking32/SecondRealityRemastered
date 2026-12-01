@@ -124,6 +124,6 @@ filtered, rather than an upscale. Each part's page says what was kept and why.
   each part's crate under
   [`effects/`](https://github.com/waffleking32/SecondRealityRemastered/tree/main/effects)
   branches on it.
-- Each part's design document ends its design section with a table, "The styles, side by
-  side", that lists what each style does
+- The design documents of the parts (all but PLZPART's, which describes its styles inline) have
+  a table, "The styles, side by side", that lists what each style does
   ([`docs/superpowers/specs/`](https://github.com/waffleking32/SecondRealityRemastered/tree/main/docs/superpowers/specs)).
