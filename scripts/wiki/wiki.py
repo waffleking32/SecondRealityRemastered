@@ -230,6 +230,12 @@ cred-9x16-pair.jpg           cred     3830  pair    1080x1920  width=300
 endscrl-frame-pair.jpg       endscrl  1000  pair    1920x1080  width=430
 endscrl-text-pair.png        endscrl  1000  pair    3840x2160  crop=1380,1560,430,200
 endscrl-9x16-pair.jpg        endscrl  1000  pair    1080x1920  width=300
+
+# DDSTARS
+ddstars-frame-pair.jpg       ddstars  1600  pair    1920x1080  width=430 q=2
+ddstars-stars-pair.png       ddstars  1000  pair    3840x2160  crop=2200,300,430,300
+ddstars-text-pair.jpg        ddstars  1600  pair    3840x2160  crop=880,1330,430,300 q=2
+ddstars-9x16-pair.jpg        ddstars  1600  pair    1080x1920  width=300 q=2
 """
 
 
