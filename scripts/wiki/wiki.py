@@ -117,6 +117,13 @@ alku-text-pair.png           alku     3596  pair    3840x2160  crop=1230,640,430
 alku-dolby-pair.png          alku     2296  pair    3840x2160  crop=620,780,430,300
 alku-ridge-pair.jpg          alku     3596  pair    3840x2160  crop=700,1330,430,300 q=2
 alku-9x16-pair.jpg           alku     3596  pair    1080x1920  width=300
+
+# U2A
+u2a-frame-pair.jpg           u2a      1320  pair    1920x1080  width=430
+u2a-hull-pair.jpg            u2a      1320  pair    3840x2160  crop=380,240,430,360 q=2
+u2a-engine-pair.jpg          u2a      1320  pair    3840x2160  crop=1900,700,430,360 q=2
+u2a-sippi-pair.jpg           u2a      1150  pair    1920x1080  width=430
+u2a-9x16-pair.jpg            u2a      1080  pair    1080x1920  width=300
 """
 
 
