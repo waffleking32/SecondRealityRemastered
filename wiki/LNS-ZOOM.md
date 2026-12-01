@@ -23,7 +23,7 @@ What the remaster changes:
 - The picture keeps its black border, on black, in every shape; the rotozoomer fills the whole
   screen.
 
-![LNS&ZOOM at 16:9 at tick 700, classic on the left and smooth on the right: the face with the glass ball on its cheek; classic's ball is a flat blue disc with a stepped edge, and grey bars stretch from the picture's stones to the frame's sides; smooth's ball is a round glass sphere with a highlight, the face on plain black](images/lnszoom-frame-pair.jpg)
+![LNS&ZOOM at 16:9 at tick 700, classic on the left and smooth on the right: the face with the glass ball over one eye and cheek; classic's ball is a flat blue disc with a stepped edge, and grey bars stretch from the picture's stones to the frame's sides; smooth's ball is a round glass sphere with a highlight, the face on plain black](images/lnszoom-frame-pair.jpg)
 
 Tick 700, the ball bouncing on the face, classic and smooth.
 
@@ -107,7 +107,7 @@ and the seam are left out.
 
 ![The rotozoomer at 16:9 at tick 2448, classic on the left and smooth on the right: classic's tiled faces lie flat on the screen; smooth's tile is a floor that recedes to a dark horizon near the top, the near faces large, the far ones small and fading into black](images/lnszoom-floor-pair.jpg)
 
-Tick 2448, the floor at its steepest, classic and smooth.
+Tick 2448, the floor near its steepest (57 of its 58 degrees), classic and smooth.
 
 For most of its run smooth's rotozoomer tilts its plane back into a floor (`tilt.rs`,
 `rotozoom_tilt`). The plane turns about the frame's centre row, which keeps the flat scale; below
@@ -149,10 +149,10 @@ Both styles keep the original's 4:3 frame in the middle of every shape at the sa
 all phases, so the face keeps its size across the hand-over to the rotozoomer. In the face phases
 smooth shows the picture whole, with its black border, on the same black. Extending the painted
 edge outward instead was tried and decided against: it smeared the stones at the picture's sides
-into pipes, and the neck into two bars down a portrait frame. Smooth draws the ball whole even
-where it leaves the picture, which shows only in a tall frame, above the face as it falls in. Its
-effect fades in over its first 16 ticks, so there it does not appear whole above the picture. The
-rotozoomer fills the whole output in both styles.
+into pipes, and the neck into two bars down a portrait frame. Smooth does not clip the ball to
+the picture, which matters only in a tall frame, where the ball is visible above the face as it
+falls in; its effect fades in over its first 16 ticks, so it appears there gradually rather than
+popping in whole. The rotozoomer fills the whole output in both styles.
 
 ![LNS&ZOOM at 9:16 at tick 2448, classic on the left and smooth on the right: classic's flat tile fills the tall frame; smooth's floor has its horizon about a quarter of the way down, a long floor of faces below it and black above](images/lnszoom-9x16-pair.jpg)
 

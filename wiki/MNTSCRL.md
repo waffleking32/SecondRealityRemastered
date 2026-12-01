@@ -3,8 +3,9 @@
 MNTSCRL, the mountain scroller, is the view up through a tree: dark oak leaves on the right, a
 cloudy night sky behind them, and a band of pale lilac lettering that sweeps across the sky on a
 wavy, receding surface and passes behind the leaves. It starts at 3:54 in the remaster's run and
-is on screen for 29.0 seconds; its own run is 2,044 ticks, and the whole run cuts it 13 ticks into
-its fade-out, where [LNS&ZOOM](LNS-ZOOM) begins on its song position. The original draws the
+is on screen for 29.0 seconds; its own run is 2,044 ticks, and the whole run cuts it 13 ticks
+before its end, 52 ticks into its fade-out, where [LNS&ZOOM](LNS-ZOOM) begins on its song
+position. The original draws the
 lettering with three baked lists of screen pixels and one 8-bit add per pixel; how that works is
 on the port's [MNTSCRL page](https://github.com/waffleking32/SecondRealityRust/wiki/MNTSCRL).
 

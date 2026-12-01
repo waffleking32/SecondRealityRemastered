@@ -2,12 +2,17 @@
 # pages are edited here, in the same commits as the code they describe. The check
 # (scripts/wiki/wiki.py) runs first, so a page with a broken link or a missing picture is not
 # published. Adapted from SecondRealityRust's .github/workflows/wiki.yml (same author, MIT).
+#
+# Before the first run, enable the wiki in the repository's settings and create any first page in
+# the web UI, so the wiki repository exists; this workflow then replaces it. The check also runs
+# when the tool or this workflow changes; a code commit that renames a file a page links to is
+# caught by the next run (or locally: python3 scripts/wiki/wiki.py check --complete).
 name: Wiki
 
 on:
   push:
     branches: [main]
-    paths: ['wiki/**']
+    paths: ['wiki/**', 'scripts/wiki/**', '.github/workflows/wiki.yml']
   workflow_dispatch:
 
 permissions:
@@ -21,6 +26,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Check the wiki
         run: python3 scripts/wiki/wiki.py check --complete

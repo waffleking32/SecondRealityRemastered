@@ -56,9 +56,9 @@ near one. At 4K a sprite is a cross of pixel blocks about 36 output pixels wide.
 
 Smooth draws a sphere (`smooth.rs`, `minvball.wgsl`):
 
-- it has a radius of `BALL_RADIUS = 250` world units, the sprite's width at the scene's centre,
-  and projects through the original's camera, so it is 0.6 to 2.8 times that size over the depths
-  of the run;
+- it has a radius of `BALL_RADIUS = 250` world units, so at the scene's centre it is as wide as
+  the 4-pixel sprite, and projects through the original's camera, so it is 0.6 to 2.8 times that
+  size over the depths of the run;
 - its colour is the original's two shades with the depth group made continuous,
   `g = 15 − clamp((w/1024 − 31)·0.75 + 8, 0, 15)`; the sphere's normal mixes the sprite's edge
   shade into its middle shade by `max(n·L, 0)` for a light at the upper left, and adds a highlight
@@ -72,7 +72,7 @@ run.
 
 ## The shadows
 
-![Shadows at 4K, real pixels: on the left a floor of grey bands with small dark pixel pairs and one cyan sprite; on the right a smooth floor with soft dark ellipses under the balls](images/minvball-shadows-pair.jpg)
+![Shadows at 4K, real pixels: on the left a floor of grey bands with small dark pixel pairs and a few cyan sprites; on the right a smooth floor with soft dark ellipses under the balls](images/minvball-shadows-pair.jpg)
 
 Tick 1432 at 3840x2160, a crop at real pixels.
 

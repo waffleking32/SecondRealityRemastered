@@ -18,10 +18,13 @@ after a change of look.
         - a row whose file is missing from wiki/images, or an image there with no row;
         - an image that no page uses, or a page's image reference with no file;
         - a link ](Page-Name) with no wiki/Page-Name.md (a page of the fixed list that is not
-          written yet is reported as such, not as an error);
+          written yet is reported as such, not as an error), or a link ](Page-Name#anchor) whose
+          page has no heading with that anchor (GitHub's slug of the heading);
         - a link to this repository's files (github.com/.../SecondRealityRemastered/blob/main/...)
           whose file does not exist, or to a port wiki page that the port's wiki does not have;
-        - a page that _Sidebar.md does not link.
+        - a page that _Sidebar.md does not link;
+        - a .md file in wiki/ that is not on the page list, or a missing _Sidebar.md or
+          _Footer.md.
         Pages of the fixed list (PAGES) that are not written yet are listed as "not written yet";
         with --complete they are errors too (the publishing workflow uses --complete). It ends
         with the total size of wiki/images.
@@ -29,7 +32,8 @@ after a change of look.
 THE STILLS TABLE. One row a picture, whitespace-separated, grouped by the page that shows it:
 
     NAME  PART  TICK  STYLE  SIZE  [box=X,Y,W,H] [crop=X,Y,W,H] [scale=F | width=W] [nn=N]
-                                   [gap=G] [q=Q]
+                                   [levels=LO,HI] [gap=G] [q=Q]
+                                   (STYLE `panels` also takes panels=, src=, orig= and place=)
 
     NAME   the output file in wiki/images: page-what.png or .jpg (the extension picks the format).
     PART   a --part name (alku, ..., ddstars), or `asset` for a still taken from a file.
@@ -63,8 +67,8 @@ STYLE `panels` puts several renderings side by side, left to right, each with th
     place=X,Y,W,H  where the picture lies in an export of SIZE: the scaler enlarges the picture
               to W x H and puts it there on black, so the panel lines up with the others.
 
-The wiki's text column is about 880 px wide: a pair is two halves of about 430 px; portrait
-frames are shown with <img width="270">.
+The wiki's text column is about 880 px wide: a pair is two halves of about 430 px; a single
+portrait frame is shown with <img width="270">, a portrait pair with <img width="300">.
 """
 
 import argparse
@@ -456,6 +460,24 @@ REPO_LINK = re.compile(
 PORT_LINK = re.compile(r"https://github\.com/waffleking32/SecondRealityRust/wiki/([^)\s#>\"]+)")
 
 
+def anchors(text):
+    """The anchors GitHub gives a page's headings: lower case, punctuation other than `-` and
+    `_` dropped, spaces to `-`; a repeated slug gets -1, -2, ..."""
+    out, seen = set(), {}
+    fence = False
+    for line in text.splitlines():
+        if line.lstrip().startswith("```"):
+            fence = not fence
+        m = None if fence else re.match(r"#{1,6}\s+(.*?)\s*#*\s*$", line)
+        if not m:
+            continue
+        slug = re.sub(r"[^\w\- ]", "", m.group(1).lower()).replace(" ", "-")
+        n = seen.get(slug, 0)
+        seen[slug] = n + 1
+        out.add(slug if n == 0 else f"{slug}-{n}")
+    return out
+
+
 def check(args):
     errors, unwritten = [], []
     try:
@@ -490,6 +512,9 @@ def check(args):
         for m in PAGE_LINK.finditer(text):
             target = m.group(1)
             if target in pages:
+                anchor = (m.group(2) or "")[1:]
+                if anchor and anchor not in anchors(pages[target]):
+                    errors.append(f"{name}.md: link ]({target}#{anchor}): no such heading")
                 continue
             if target in PAGES:
                 continue  # listed below as not written yet

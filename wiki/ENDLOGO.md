@@ -23,8 +23,8 @@ Tick 358, the painting's pose, classic and smooth, scaled down.
 
 ## Why geometry, not the painting
 
-At 3840x2160 the painting's 294 painted columns fill the screen's height, so one of its pixels
-covers 9 columns and 5.4 rows. Shown as [sharp pixels](Sharp-pixels), as BEGLOGO's title is, it
+At 3840x2160 the painting fills the screen's height, so one of its pixels covers 9 output pixels
+across and 5.4 down. Shown as [sharp pixels](Sharp-pixels), as BEGLOGO's title is, it
 would be a mosaic of hand-placed blocks; filtered, a soft painting. The logo is a picture of
 machined metal, so the remaster builds the metal: smooth's ENDLOGO is a small 3D scene that
 looks like the painting at its own size and holds detail at 4K. Classic keeps the painting.
@@ -170,11 +170,11 @@ Tick 358 at 9:16, classic and smooth.
 
 ## Classic
 
-Classic draws the painting nearest-neighbour under the original's integer palette of each
-tick, including the fade-out's first step at 63. Rendered over the picture, its palettes at
-ticks 48, 96, 175, 543, 576 and 605 hash to the port's frames, and a GPU test checks every
-cell's centre at 1600x1200 at tick 576 against the CPU model. The ten white ticks before the
-fade in, which the original's source does not explain, are kept in both styles.
+Classic draws the painting nearest-neighbour under the original's integer palette of each tick,
+including the fade-out's first step at 63. Rendered over the picture, its palettes at ticks 48, 96,
+175, 543, 576 and 605 hash to the port's frames, and a GPU test checks every cell's centre at
+1600x1200 at tick 576 against the CPU model. The ten white ticks 37 to 46 before the fade in, which
+the original's source does not explain, are kept in both styles.
 
 ## In the code
 

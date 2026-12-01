@@ -29,10 +29,10 @@ Tick 4, early in the collapse, classic and smooth.
 ## The collapse
 
 The original's collapse is 11 frames: the band's half-height `a` goes 32, 26, 21, 17, 14, 11, 9, 7,
-5, 4, 3 rows (`a = a·5/6`), with the palette one step of a fade table closer to white each frame,
-and the band picks every so many of the picture's rows. On a fast display each step holds for
-whole frames, and at 4K the band is a stack of whole picture rows, with some rows dropped and
-others doubled.
+5, 4, 3 rows (`a = a·5/6`), with the palette switched each frame to fade table `63 − a`, closer to
+white, and the band picks every so many of the picture's rows. On a fast display each step holds for
+whole frames, and at 4K the band is a stack of whole picture rows, with some rows dropped and others
+doubled.
 
 Smooth makes each of the original's shapes a continuous function of time (`timeline.rs`):
 

@@ -23,7 +23,8 @@ What the remaster changes:
 ![PLZPART at 16:9 at tick 1500, the green and yellow plasma, classic on the left and smooth on the right: the same pattern; classic looks darker and finely striped, smooth is clean](images/plzpart-frame-pair.jpg)
 
 Tick 1500, classic and smooth, scaled down. Classic's checkerboard (below) is averaged here in
-display values, which makes it look darker than it does on a screen.
+display values, which makes it look darker and shifts its hues; on a screen its two plasmas are
+seen as separate cells.
 
 ## The plasma's formula, per pixel
 
@@ -144,7 +145,8 @@ side at 16:9.
 Tick 1500 at 9:16, classic and smooth.
 
 The cube's 4:3 frame is fitted inside the output: a wide screen gains space at the sides, a tall
-one above and below, and the cube keeps its size relative to the width. See
+one above and below, and the cube keeps its size relative to the 4:3 frame: to the height in a
+wide screen, to the width in a tall one. See
 [Any screen shape](Any-screen-shape).
 
 ## Classic

@@ -20,7 +20,7 @@ What the remaster changes:
 - Every motion is anchored to the output's edges, so a picture enters from the right edge of
   any frame.
 
-![CRED at 16:9, screen 10 held, classic on the left and smooth on the right: the bald head with a glass ball over one eye, the caption SKETCH - SKAVEN, GRAPHICS - PIXEL, MUSIC - PURPLE MOTION, CODE - PSI below; classic on black, smooth on a dark brown backdrop](images/cred-frame-pair.jpg)
+![CRED at 16:9, screen 10 held, classic on the left and smooth on the right: the bald head with a glass ball on its forehead, the caption SKETCH - SKAVEN, GRAPHICS - PIXEL, MUSIC - PURPLE MOTION, CODE - PSI below; classic on black, smooth on a dark brown backdrop](images/cred-frame-pair.jpg)
 
 Screen 10 at tick 3830, held, classic and smooth, scaled down.
 
@@ -59,8 +59,9 @@ leaves out the pentagram that the original credit picture has painted into the b
 
 ## The backdrop
 
-A 160 x 100 picture in a 16:9 frame sits in a lot of black: 6.4% of the rows above and below
-it at 16:9, and about a quarter of the height above and below in 9:16. Smooth puts the same
+A 160 x 100 picture and its caption sit in a lot of black: wide black sides at 16:9, where
+full-width black bands also take 6.4% of the rows, and about a quarter of the height above and
+below in 9:16. Smooth puts the same
 kind of ambient backdrop behind it as [JPLOGO](JPLOGO)'s (`backdrop.rs`):
 
 - the screen's picture in linear light, blurred with a Gaussian of 14 units (`SIGMA_UNITS`),

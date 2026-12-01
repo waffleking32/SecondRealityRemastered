@@ -161,10 +161,10 @@ Tick 1450 at 9:16, classic and smooth.
 ## Classic
 
 Inside the 320x200 frame classic is the original exactly: the picture, the three lists and the
-window's shifts reduced to a closed form for any tick, and the palette's fades with their
-quirks. Its 64,000-byte index frame hashes to the port's dumps at 19 ticks from 0 to 2,052, and
-on the GPU a test checks every cell's centre at 1600x1200 against the CPU frame at ticks 1000 and
-1500.
+window's shifts reduced to a closed form for any tick, and the palette's fades with their quirks.
+Its 64,000-byte index frame hashes to the port's dumps at 18 ticks from 0 to 2,052, and once more
+past the end to check that the last frame holds; on the GPU a test checks every cell's centre at
+1600x1200 against the CPU frame at ticks 1000 and 1500.
 
 Outside the frame there is no picture to show, so classic continues the scene on the original's
 grid, one cell a reference pixel, from the same model smooth traces:
