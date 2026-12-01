@@ -3,7 +3,8 @@
 The reviewer's decision: in the smooth style the hand-drawn pictures are shown as their original
 pixels, crisp blocks whose edges are anti-aliased over about one screen pixel at any window size,
 handing over to the mip-mapped filtered sampling when minified. No bicubic, no xBR. Replacement
-art is dropped for now; its slot stays and behaves as before. Spec:
+art is dropped for now; its slot stays and behaves as before (superseded: art ships again, spec
+§2.6). Spec:
 `docs/superpowers/specs/2026-11-13-sharp-pixels-design.md`. It was built in four tasks: the
 sampler and the scale-1 decode (Task 1); LOGOS, TECHNO, PANICEND and CRED (Task 2); LNS&ZOOM,
 MNTSCRL, the landscape and PAM (Task 3); the shrink of the enhancer's code (Task 4).

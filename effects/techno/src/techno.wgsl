@@ -307,8 +307,10 @@ fn troll_colour(c: vec2<i32>) -> vec3<f32> {
 //   frame, and the stage's light comes up as the painting enters
 //   (`troll.z`). It takes the flash as the original's border does: the
 //   6-bit offset on its display value.
-// - The painting is its own pixels, sharp (sharp-pixels spec §4.3). The view
-//   is affine, so an output pixel's footprint in troll pixels is known, and
+// - The painting is the bundled `troll` art, which `picture_pixels` draws
+//   filtered (it is larger than the picture); without it, its own pixels,
+//   sharp (sharp-pixels spec §4.3). The view is affine, so an output
+//   pixel's footprint in troll pixels is known, and
 //   so is its overlap with the painting's box (`picture_cover`): the edge is
 //   a ramp one output pixel wide at any size. The texture's border holds
 //   each row's edge texels (`troll::painted_indices`) and its rows clamp, so

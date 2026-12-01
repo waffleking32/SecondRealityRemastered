@@ -41,7 +41,7 @@ The binding decisions of the foundation apply unchanged:
   own margin colour (index 0 through the tick's palette): black in normal colours, white in the
   flashes.
 - **Smooth separates the explosion from the landscape** (ruling PM4). The animation's background
-  is U2A's picture re-graded through a 51-entry index map (frame 0 equals it but for a 20-pixel
+  is U2A's picture re-graded through a 53-entry index map (frame 0 equals it but for a 20-pixel
   spark, §4.2). Smooth draws the shared landscape canvas through that grade, and adds each
   frame's difference from the background, in linear light. Inside the band this is the original
   frame, Catmull–Rom filtered; above and below it is the canvas's sky and ground with the cloud
@@ -221,8 +221,9 @@ The animation was rendered over the landscape, re-graded:
   f = 30), because copy 1 shows as copy 0 (§3). So: pure white 196–200, 32 at 201, halving every 4
   ticks to 2 at 217, 0 from 221 to 317, then 2 (321), 4, 6, 9, 14, 20, 28, 37, 46, 56 (357) and 63
   at 361.
-- **Smooth delta:** D_k = lin(PAL[F_k]) − lin(PAL[B]) per pixel, RGB, linear light, signed
-  (`Rgba16Float`). D_0 is the spark only.
+- **Smooth delta:** D_k = lin(PAL[F_k]) − lin(PAL[B]) per pixel, RGB, linear light, signed.
+  D_0 is the spark only. It is not stored: `pam.wgsl`'s `pam_delta` forms it where it is drawn
+  (§4.5 "Sampling D", §4.8).
 
 ### 4.4 classic
 
@@ -286,16 +287,20 @@ The CPU reference and the GPU pass compute the same thing:
   0.01992, crossfade 0.01502, warp 0.00922 (0.614× the crossfade; the Rust test's threshold is
   0.7142×); held out (S fitted on k, k + 2 only) warp 0.00941 (0.627×), best on 35, tied (S = 1)
   on frames 6 and 7.
-- **Sampling D.** Catmull–Rom over 4 × 4 texels (the 9-tap bilinear form on a `texture_2d_array`),
-  then clamped per channel to the min/max of the 2 × 2 nearest taps (LOGOS ruling SR1), so the
-  ring's edges do not ring at 12× magnification. Address mode clamp-to-edge in both axes (D is 0
+- **Sampling D.** *Replaced (sharp-pixels spec §4.10, and its ruling of 2026-11-19): D is not a
+  precomputed texture. Two slots hold frames k and k + 1, each decoded through `srr-picture`
+  (linear, α the mask F_k ≠ B), and B is decoded once; `pam_delta` samples the frame and B with
+  `picture_sample` (de-ringed Catmull–Rom with mips) at the same position and level and returns
+  D = α·(frame − B).* Address mode clamp-to-edge in both axes (D is 0
   at rows 0 and 199 in every frame, and horizontally the edge column extends the ring sideways,
   only wider than 16:9).
 - **Where B and the canvas differ** (above and below the band, rows 175–179, columns past the
   frame), the delta is laid over the canvas: the cloud of frames 37–39 in rows 14–24 and 175–185
   (rendered over black) brightens the canvas's sky and ground. Inside rows 25–174 the canvas is the
   Catmull–Rom of the grade page, so base + D is the Catmull–Rom of the original frame (linear
-  filtering commutes with the sum).
+  filtering commutes with the sum). With the `hoi-pam` art (2026-11-28, `assets/art/README.md`)
+  the canvas is the art; under the cloud `pam_cover` blends it toward the grade's canvas without
+  art, so the dense cloud still sits on the picture the frames were drawn on.
 - **The stars under the explosion** (2026-11-19). The canvas draws the
   landscape's stars as sharp points (`landscape_stars_at`), and the background page B the delta
   subtracts has them taken out (`starless_page`). The frames are taken out the same way before
@@ -348,7 +353,8 @@ uses them.
 - `grade`: `LUT`, `grade_panorama(&Panorama) -> anyhow::Result<Panorama>`, `background() -> [u8; 64_000]` (B);
 - `timeline`: the constants of §3, `classic_frame(tick)`, `phi(t)`;
 - `warp`: `SCALES: [(f32, f32); 39]`, the CPU warp sampler (for tests);
-- `delta`: the 40 `D_k` (linear `[f32; 4]` per pixel);
+- `delta`: the 40 `D_k` (linear `[f32; 4]` per pixel) (not kept: D is formed in the shader,
+  §4.5);
 - `reference`: the classic CPU page at a tick (indices and RGB);
 - `pass` and `pam.wgsl`: one full-screen pass with both styles;
 - `effect`: `Pam`.
@@ -356,10 +362,14 @@ uses them.
 ### 4.8 Rendering
 
 Per frame, one encoder, one full-screen pass into `view` (1 sample). Bindings: one
-`LandscapeGpu` set (HOI's before 196, the grade's from 196); frames as `R8Uint` 320 × 200 × 40 (2.56 MB); D as `Rgba16Float`
-320 × 200 × 40 (20.5 MB); the tick's classic copy (256 entries) and smooth's uniforms (φ, α, k,
-S_k, w, phase) written with `queue.write_buffer`. Smooth costs about 27 texture fetches a pixel
-(two 9-tap deltas, one 9-tap canvas): about 0.22 G fetches a 4K frame, well inside 120 fps.
+`LandscapeGpu` set (HOI's before 196, the grade's from 196); frames as `Rg8Uint` 320 × 200 × 40
+(r the index, g the mask F_k ≠ B); the tick's classic copy (256 entries) and smooth's uniforms (φ, α, k,
+S_k, w, phase) written with `queue.write_buffer`. *Smooth's D textures were replaced (§4.5
+"Sampling D"): smooth binds two decoded frame slots and B (`Rgba16Float` 320 × 200 with mips),
+the star visibility (`R8Unorm` 320 × 200 × 40) and the grade's canvas without art
+(`pam_cover`), and decodes a frame into a slot when a draw first wants it (`pass.rs`).* The
+fetch count of the original plan (about 27 a pixel: two 9-tap deltas, one 9-tap canvas) no
+longer holds.
 
 ### 4.9 Out of scope
 
@@ -433,6 +443,8 @@ S_k, w, phase) written with `queue.write_buffer`. Smooth costs about 27 texture 
 - **PM7 — smooth keeps the cloud growing past frame 39** (S_38 extrapolation, 357–361). Cost if
   wrong: none visible (under 56/63–63/63 white).
 - **PM8 — D sampled Catmull–Rom with the SR1 de-ringing clamp**, clamp-to-edge. Cost: look only.
+  *Since 2026-11-19 the frame and B are each sampled with `picture_sample` (the same de-ringed
+  Catmull–Rom, with mips) and D is formed from the two (§4.5 "Sampling D").*
 
 ## Appendix A. Oracle hashes (port, block 1, measured 2026-11-02)
 

@@ -20,7 +20,7 @@ says where and why. Six are made by `scripts/art/make.sh`:
 | `hillback-sky.png`    | 1280x800 RGB  | MNTSCRL's sky, filled under the leaves: pixels made square, then Real-ESRGAN `realesr-animevideov3` 4x, flat top restored (learned upscaler) |
 | `troll.png`           | 1280x1600 RGB | TECHNO's and PANICEND's troll: light de-dither, then Real-CUGAN 4x (learned upscaler) |
 | `lens.png`            | 1280x800 RGB  | LNS&ZOOM's face: pixels made square, then Real-ESRGAN `realesr-animevideov3` 4x (learned upscaler) |
-| `hoi.png`             | 1280x300 RGB  | the landscape band (ALKU, U2A, PAM's hold), without its stars: pixels made square, Real-ESRGAN `realesrgan-x4plus` 4x, lanczos to 2x, sky restored (learned upscaler) |
+| `hoi.png`             | 1280x300 RGB  | the landscape band (ALKU, U2A, PAM's hold), without its stars: rows stretched, Real-ESRGAN `realesrgan-x4plus` 4x, lanczos to 2x, sky restored (learned upscaler) |
 | `hoi-pam.png`         | 1280x300 RGB  | the same band in PAM's grade, the same recipe: PAM's landscape from the gate |
 
 RAYSCRL has no slot: its sword is drawn as its own sharp pixels (RAYSCRL spec §4.7). An xBRZ
@@ -155,9 +155,9 @@ filter differently.
 6. `hoi` and `hoi-pam` (the same optional stage; also python3, standard library only). The
    sources are `DIR/art-src/hoi.png` and `DIR/art-src/hoi-pam.png` (640x150, the band without its
    stars).
-   1. Aspect correction (a band texel is 1:2.4 on screen, 6 x 14.4 at 4K): ffmpeg
-      `scale=iw:ih*12:flags=neighbor,format=gbrp,scale=640:360:flags=area+accurate_rnd,format=rgb24`
-      (nearest neighbour to 640x1800, then an area reduction to square pixels, 640x360).
+   1. Rows stretched 2.4 times (on screen a band texel is 1 x 1.2 units, 12 x 14.4 px at 4K):
+      ffmpeg `scale=iw:ih*12:flags=neighbor,format=gbrp,scale=640:360:flags=area+accurate_rnd,format=rgb24`
+      (nearest neighbour to 640x1800, then an area reduction to 640x360).
    2. Real-ESRGAN `realesrgan-ncnn-vulkan.exe -n realesrgan-x4plus -s 4` (2560x1440).
    3. ffmpeg `format=gbrp,scale=1280:300:flags=lanczos+accurate_rnd:param0=3,format=rgb24`
       (lanczos3 to the 2x level the canvas reads).

@@ -43,12 +43,13 @@ The foundation's binding decisions apply unchanged:
   time machine is modelled exactly as a schedule: which past stripe sits in each of the four
   planes (§4.4).
 - **The troll is the original picture** (`TROLL.UP`), used as a texture: nearest in `classic`,
-  bicubic in `smooth`. Artwork parts are skipped for now, but this picture belongs to an
+  bicubic in `smooth` (since 2026-11-28 smooth draws the bundled `troll` art, filtered; without
+  it, its own pixels, sharp: §4.6). Artwork parts are skipped for now, but this picture belongs to an
   algorithmic part, so it is used rather than dropped.
 - **Classic is the faithful look; smooth is the remaster.** Classic uses the original's integer
   maths, tables and per-tick steps on the 320×200 grid, one sample a pixel. Smooth uses the same
   model in floating point: continuous motion, continuous fades and pulses, 4 samples a pixel, and
-  bicubic filtering for the troll.
+  bicubic filtering for the troll (now its art's filter, §4.6).
 
 ### Success criteria
 
@@ -242,7 +243,8 @@ d² = dX² + dY²
 
 Both match all 64,000 quarter pixels: 0 mismatches over the 27,873 distinct d². Some values of
 `(d²)^0.7/16` lie within 1.2·10⁻⁴ of an integer. So `classic` does not use f32 `pow` on the GPU.
-It reads a CPU-built `R8Uint` lookup texture: `phase | ring << 3` for d² < 512², built in f64.
+It reads a CPU-built `R8Uint` lookup texture: `phase | ring << 3` for d² < 1024²
+(`rings::LUT_SIDE` = 1024), built in f64.
 Smooth evaluates `φ = r^1.4 / 16` and `ρ = r / 12` in f32, with r the continuous distance.
 
 **First pass** (T 3–258, n = T − 2). The window is fixed: X = 160 + x, Y = 100 + y. There is
@@ -500,8 +502,12 @@ four columns in every shape. U2E's intro uses the same layout (its spec §4.2).
 
 Classic uses integer `xpos` and nearest texels on the original's 320×400 grid. Smooth
 interpolates `xpos` linearly between ticks (the ripple's ~11 Hz shake stays) and makes f
-continuous. It samples the picture bicubically (Catmull-Rom). Each of the 16 taps is a palette
-lookup plus the fade in 6-bit units, decoded to linear before weighting.
+continuous. *Replaced:* it sampled the picture bicubically (Catmull-Rom), each of the 16 taps a
+palette lookup plus the fade in 6-bit units, decoded to linear before weighting. Since 2026-11-13
+it draws the decoded picture with `picture_pixels` (sharp-pixels spec §4.3), and since
+2026-11-28 the bundled `troll` art (`assets/art/README.md`), which is larger than the picture,
+so `picture_pixels` draws it filtered (`picture_sample`, de-ringed Catmull-Rom over its mips);
+the fade's 6-bit offset goes on the art's display value. Without the art it is sharp pixels.
 
 ### 4.7 Rendering
 
@@ -519,12 +525,13 @@ the target's `view` with a per-phase branch. Its resources:
   - the troll's σ, scale and fade, and the stage's share of light;
 - a storage buffer: `SIN1024` (i32) and the troll palette;
 - textures:
-  - the d² lookup, `R8Uint` 512×512;
+  - the d² lookup, `R8Uint` 1024×1024 (`rings::LUT_SIDE`);
   - `TROLL.UP`'s indices, `R8Uint` 320×400;
-  - for smooth, the troll decoded by `srr-picture` and its stage, `Rgba8Unorm` 117×200.
+  - for smooth, the troll decoded by `srr-picture` (or the bundled `troll` art) and its stage,
+    `Rgba8Unorm` 117×200.
 
 Classic evaluates one sample a pixel, at the reference cell its centre falls in. Smooth takes
-4 rotated-grid samples a pixel for rings, wipes and bars; the troll's bicubic filter is
+4 rotated-grid samples a pixel for rings, wipes and bars; the troll's filter (§4.6) is
 already smooth. The heaviest case is classic bars: 44 quad tests a pixel. At 4K and 120 fps
 that is well within the RTX 3090.
 
@@ -540,14 +547,15 @@ that is well within the RTX 3090.
 | bars | integer corners, cell-centre test | analytic strips, 4× AA, interpolated motion |
 | beat pulse | 16 whole blocks | continuous decay, interpolated colour |
 | doit3 scroll | integer, with the CRTC lag jitter | interpolated, no jitter |
-| troll | nearest, integer `xpos`, 16 fade steps; the picture's black border, its edge rows repeated in 9:16 | its own pixels, sharp; interpolated `xpos`, continuous fade; the painting on its stage (§4.6) |
+| troll | nearest, integer `xpos`, 16 fade steps; the picture's black border, its edge rows repeated in 9:16 | the `troll` art, filtered (without it, its own pixels, sharp); interpolated `xpos`, continuous fade; the painting on its stage (§4.6) |
 
 ### 4.9 Out of scope
 
 - The port's frame 259 (TC1). The clipper's column-319 artefacts and the DDA's edge pixels.
   The original's 320×200 clip of the boxes, which recomposition replaces.
 - The block-2 start (the 17-tick gate wait at 18:55), and continuing TUNNELI's music. There is
-  no demo timeline yet.
+  no demo timeline yet. (Since 2026-11-29 there is: the whole demo plays TECHNO's own run where
+  stretch 2's continuing song matches TECHNO's: demo-sequence spec §2.)
 - The dead paths in `docs/fidelity/techno.md` §7, and ESC inside the part (the player handles
   ESC).
 - HDR, bloom and other post effects.

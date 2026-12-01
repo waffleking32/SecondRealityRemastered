@@ -17,7 +17,8 @@ What the reviewer said:
   straight higher-resolution, higher-frame-rate version is also fine.
 - Answers in brainstorming:
   - **Purpose:** a real-time program and an offline video export, from the same renderer.
-  - **Structure:** an effect player (menu or `--part`), not the full demo timeline yet.
+  - **Structure:** an effect player (menu or `--part`), not the full demo timeline yet. (The
+    whole demo plays since 2026-11-29: the demo-sequence spec.)
   - **Look:** decided per effect, through named styles.
   - **Aspect:** each effect recomposes natively for the target shape; no bars, no crop.
   - **First effect:** PLZPART.
@@ -124,7 +125,7 @@ pub trait Effect {
 
 ### Cues
 
-- The original's cues are tick numbers at 70.086 Hz (`srr-core::cue::TICK_HZ = 70.086`), kept
+- The original's cues are tick numbers at 70.086 Hz (`srr_core::time::TICK_HZ = 70.086`), kept
   as integers and converted to seconds where they are used.
 - Per-tick motion in the original becomes a rate times the fractional tick count.
 
@@ -154,7 +155,8 @@ pub trait Effect {
   - live, the window's physical pixel size;
   - on export, `--size W×H`.
 - A final pass tonemaps to the sRGB swapchain or readback format. In the live window the `smooth`
-  style adds temporal noise dither there (`--dither`); `classic`, export and goldens are undithered.
+  style adds temporal noise dither there (`--dither`); `classic`, export and goldens are undithered
+  (an export since 2026-11-29 dithers when `--dither` is given: ruling DS11).
 - **Export:**
   - It runs headless: no window, `request_adapter` without a surface.
   - Frames copy into a ring of 3–4 `MAP_READ` buffers, mapped asynchronously.
@@ -303,7 +305,9 @@ Reference: the port's `bins/secondreality/src/parts/plzpart/`, `wiki/PLZPART.md`
   - Ripple: `dist1 = sini[8·row] / 3`, added to the texel x, where row = texture y +
     ((f + 1) mod 64). The original adds it as an unsigned byte, so negative values also step one
     texel row.
-  - Both are evaluated per pixel in texture space, perspective-correct, at full resolution.
+  - Both are evaluated per pixel, perspective-correct, at full resolution: `classic` at the
+    nearest texel, `smooth` at the four surrounding lattice points (whole texture positions),
+    filtered bilinearly between them (`cube.wgsl`).
   - A face's corners map to the port's texture points (`raster.rs` `TEXTURE_POINTS`): x 64–190,
     y 4–60, not 0–64.
 - **Shading.**

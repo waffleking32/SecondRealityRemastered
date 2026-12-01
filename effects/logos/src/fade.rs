@@ -62,7 +62,7 @@ pub fn apply(kind: Kind, c: f64, v: f64) -> f64 {
     }
 }
 
-/// The fade as an affine map of a display value in linear light: `(k, t)`
+/// The fade as an affine map of a display (sRGB-encoded) value: `(k, t)`
 /// with `out = mix(k, v, t)`, `k` the colour faded toward (0 black, 1 white)
 /// and `t` how much of the picture shows. For a palette entry `v` (6-bit)
 /// this is [`apply`]: `mix(k, v/63, t) = apply(kind, c, v)/63`. Replacement

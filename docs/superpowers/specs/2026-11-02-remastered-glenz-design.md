@@ -22,12 +22,12 @@ and the effect a pure function of time.
 - **The run being remastered is the port's `--part glenz` run**: MUSIC1 from order 0, a fresh
   player, nothing inherited. Its timing is measured from the port (§3). In the full demo, block 1
   restarts MUSIC1 while MUSIC0's channel volumes linger, which shortens order 0 to 4 rows and opens
-  the music gate 239 ticks earlier; the player has no demo timeline yet, so that variant is out of
-  scope.
+  the music gate 239 ticks earlier; that variant is out of scope. (Since 2026-11-29 the player
+  runs the whole demo, and it keeps GLENZ as this `--part` run there too: ruling DS4.)
 - **No BEGLOGO picture.** In the demo the wipe closes over BEGLOGO's title picture; a fresh run
   has nothing there. The remaster shows what the port's `--part glenz` run shows: black during the
-  music wait, then a field that fades from black to grey while the black bands close. BEGLOGO is
-  artwork and comes later.
+  music wait, then a field that fades from black to grey while the black bands close. (The whole
+  demo, too, starts GLENZ on that black after BEGLOGO: ruling DS4.)
 - **Classic is the faithful look; smooth is the remaster.** Both share one model, the original's
   palette-index arithmetic (§4.5), so the translucency looks the same in both. Classic evaluates
   it with the original's 6-bit integer maths, its palette quirks and one sample a pixel; smooth

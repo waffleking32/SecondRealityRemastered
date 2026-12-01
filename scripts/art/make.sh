@@ -119,9 +119,9 @@ report lens.png
 
 # The landscape band, in HOI's colours (hoi) and in PAM's grade (hoi-pam: the grade recolours by
 # palette index, so the graded band is its own file, made the same way). The source is
-# picture-review's art-src band without its stars (the smooth style draws them itself). 1: aspect
-# correction (a band texel is 1:2.4 on screen): nearest neighbour to 640x1800, then an area
-# reduction to square pixels, 640x360. 2: Real-ESRGAN realesrgan-x4plus 4x (2560x1440). 3: lanczos3
+# picture-review's art-src band without its stars (the smooth style draws them itself). 1: rows
+# stretched 2.4 times (on screen a band texel is 1 x 1.2 units): nearest neighbour to 640x1800,
+# then an area reduction to 640x360. 2: Real-ESRGAN realesrgan-x4plus 4x (2560x1440). 3: lanczos3
 # to the 2x level the canvas reads, 1280x300. 4: the sky put right (scripts/art/hoi_sky.py: the
 # model lifts the flat sky from (0,0,12) toward (0,3,17), which would show as a seam under the
 # canvas's sky, so the flat sky is the source's; it lifts the horizon glow's colours too, so the

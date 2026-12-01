@@ -20,7 +20,8 @@ called C+ instead:
 - the rotozoomer's picture in LNS&ZOOM (`rotpic`) gets the same sharp pixels;
 - offline replacement art is **dropped for now**: `assets/art/` stays empty, the art slot keeps
   working exactly as it does, and it is not extended. Art, if ever present, keeps the filtered
-  `picture_sample`.
+  `picture_sample`. *(Superseded: art ships again, 27 files, drawn filtered as said here: §2.6,
+  `assets/art/README.md`.)*
 
 ### 1.1 Decisions
 
@@ -696,7 +697,7 @@ the rest, so the default is the 4K 16:9 geometry of the logos. `--tuning` and `e
 
 Unchanged in behaviour and not extended:
 
-- `assets/art/` stays empty; `build.rs`, `art::lookup`, `art::names`, `art::expected_size`,
+- `assets/art/` stays empty (superseded: it holds the shipped art, §2.6); `build.rs`, `art::lookup`, `art::names`, `art::expected_size`,
   `art::allowed_scales`, `validate_art`, `Enhanced::from_art` and the folder test are untouched.
 - An effect with art present makes the same texture it makes today, computes the same `lod` from
   its `scale()`, applies the same art fade or flash, and `picture_pixels` returns `picture_sample`
@@ -869,8 +870,8 @@ What stands of its design, and is relied on here and in the code:
 - **Replacement art** is embedded at build time (`build.rs`, `include_bytes!` from
   `assets/art/`), never read from disk at run time, so the executable stays self-contained; a file
   is the whole picture at a whole multiple, validated by `cargo test -p srr-picture`
-  (`assets/art/README.md`). Art has no palette, so it fades as `mix(k, sample, t)` in linear
-  light (`logos::fade::art_fade`): white k = 1, t = 0; fading in k = 1, t = c/128; held t = 1;
+  (`assets/art/README.md`). Art has no palette, so it fades as `mix(k, sample, t)` on the
+  sample's display (sRGB-encoded) value, decoded after (`logos::fade::art_fade`): white k = 1, t = 0; fading in k = 1, t = c/128; held t = 1;
   fading out k = 0, t = c/64; black k = 0, t = 0. That is exact for the DAC fade of any colour.
 - `tools/picture-review` stays, repurposed (§4.12).
 
@@ -921,7 +922,7 @@ TC4, TC6, BL3, LZ8, LZ9.
 
 ## 10. Out of scope
 
-Replacement art (dropped for now; the slot stays). Any change to classic. Sharp pixels for things
+Replacement art (dropped for now; the slot stays; superseded: art ships, §2.6). Any change to classic. Sharp pixels for things
 that are not hand-drawn pictures (the plasma, glyphs, vector parts). A per-effect option to choose
 between filtered and sharp. Integer-only scaling or letterboxing to integer multiples. HDR.
 
