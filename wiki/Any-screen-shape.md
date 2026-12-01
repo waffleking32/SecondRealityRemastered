@@ -114,7 +114,8 @@ MNTSCRL, RAYSCRL and TECHNO's troll at 9:16.
   }
   ```
 
-  Classic ENDLOGO's picture follows the same rule; PANICEND collapses the troll from where TECHNO left it.
+  Classic ENDLOGO's picture follows the same rule; PANICEND collapses the troll from where
+  TECHNO left it.
 - **JPLOGO** in smooth centres the settled picture, so the floor it lands on is mid-frame with as
   much stage below it as above, and at 9:16 the jelly's flight above row 0 stays on screen. Classic
   stands the picture on the frame's bottom edge, as the original stands it on the screen's floor
