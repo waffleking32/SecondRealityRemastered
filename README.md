@@ -20,14 +20,15 @@ player and the data and is the reference every part is checked against.
 
 ## Gallery
 
-Classic on the left, smooth on the right. The first three are crops of 1920x1080 frames at full
-size; ENDLOGO shows the whole frames.
+The first four pictures compare the styles, classic on the left and smooth on the right: the
+first three are crops of 1920x1080 frames at full size, ENDLOGO the whole frames. The rest are
+smooth.
 
 ![PLZPART's plasma: the original's checkered two-plasma pattern on the left, smooth's continuous gradient on the right](docs/images/plasma-classic-smooth.png)
 
 ![TUNNELI's dot tunnel: square original pixels on the left, fine anti-aliased points on the right](docs/images/tunnel-classic-smooth.png)
 
-![ALKU's opening credits over the stars: blocky original text and stars on the left, sharp text and round stars on the right](docs/images/alku-classic-smooth.png)
+![ALKU's opening credits over the stars: blocky original text and stars on the left, sharp text and round stars on the right (smooth draws its own star field, so the stars sit elsewhere)](docs/images/alku-classic-smooth.png)
 
 ![ENDLOGO: the original painting of two hex nuts on the left, the nuts rebuilt as ray-marched 3D geometry on the right](docs/images/endlogo-classic-smooth.jpg)
 
@@ -37,7 +38,7 @@ size; ENDLOGO shows the whole frames.
 
 <img src="docs/images/alku-portrait.jpg" width="270" alt="ALKU in 9:16: the credits under a tall starry sky over the landscape">
 
-ALKU at 9:16: the extra height becomes sky.
+ALKU at 9:16: the extra height becomes starry sky above the band and ice plain below it.
 
 ## Getting it
 
@@ -51,7 +52,7 @@ To build from source, you need:
 
 - Rust from [rustup](https://rustup.rs). `rust-toolchain.toml` pins the version (1.99); `rustup toolchain install` in the repository installs it.
 - A GPU and driver with Vulkan, Direct3D 12 or Metal.
-- On Linux: `pkg-config`, the ALSA headers and a Vulkan driver. On Debian and Ubuntu that is `libasound2-dev` and `mesa-vulkan-drivers` (or your GPU vendor's driver), as CI installs.
+- On Linux: `pkg-config`, the ALSA headers and a Vulkan driver. On Debian and Ubuntu that is `libasound2-dev` and `mesa-vulkan-drivers` (or your GPU vendor's driver).
 - `ffmpeg` on `PATH`, only to export video.
 
 ```sh
@@ -64,6 +65,10 @@ The player is `target/release/remastered` (`remastered.exe` on Windows). The dat
 the art are compiled into it, so it runs from anywhere.
 
 ## Using it
+
+From an unpacked package run `./remastered` (`remastered.exe` on Windows); from a source
+checkout, `target/release/remastered` or `cargo run --release -p remastered -- ARGS`. The
+examples below write it as `remastered`.
 
 ```sh
 remastered                              # the whole demo, fullscreen
@@ -155,20 +160,24 @@ In short, smooth changes these things:
   ([demo sequence](docs/superpowers/specs/2026-11-29-demo-sequence-design.md)). Motion is
   continuous between the original's 70 Hz ticks.
 
-Classic draws the original's 320x200 frames, continued into the margins of wider or taller
-shapes. Inside the original frame, tests check them byte for byte against the port's frames at
-sampled ticks.
+Classic draws the original's frames (320x200, or 320x400 in the parts that used that mode),
+continued into the margins of wider or taller shapes. Inside the original frame, tests check most
+parts against the port's frames at sampled ticks, byte for byte or within 1/255; GLENZ and
+PLZPART reuse the port's geometry and data and are checked against golden images.
 
 ## For developers
 
 ```
 bins/remastered   the player: menu, window, command line, sequence, video export
 crates/           shared pieces: srr-core (time, effect trait), srr-gpu, srr-music, srr-picture, srr-text
-effects/          one crate per part (landscape and visu are shared by several parts)
-assets/           the original data and music; assets/art holds the upscaled pictures
+effects/          one crate per part or group of parts (logos: BEGLOGO, JPLOGO, ENDLOGO;
+                  credscrl: CRED, ENDSCRL; sinfld: 3DSINFLD); landscape and visu are shared
+assets/           the original data and music; assets/art holds the replacement pictures
+                  (upscales and the credit stills)
 tools/            cred-stills and picture-review, helpers for the pictures
+scripts/          the art recipes (scripts/art) and the package's licence collector
 tests/golden      golden images for the GPU tests
-docs/             design documents and recorded decisions
+docs/             design documents, recorded decisions, and this README's pictures (docs/images)
 ```
 
 Run the tests with `cargo test --workspace`. The GPU tests need an adapter and skip without one;
@@ -178,7 +187,9 @@ CI runs them on Mesa's software Vulkan driver (lavapipe), and so can you:
 VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json SRR_REQUIRE_GPU=1 cargo test --workspace --no-fail-fast
 ```
 
-(the paths are Debian's and Ubuntu's). A rendered frame passes when at most 0.5% of its pixels
+(the paths are Debian's and Ubuntu's). The goldens match Mesa 26, which CI installs from the
+kisak-mesa PPA (`sudo add-apt-repository ppa:kisak/kisak-mesa`); Ubuntu 24.04's own Mesa 25.2
+fails one MNTSCRL golden. A rendered frame passes when at most 0.5% of its pixels
 differ from its golden image in `tests/golden` by more than 3/255. After an intended change of
 look, `SRR_BLESS=1 cargo test -p CRATE` rewrites that crate's goldens. [`CLAUDE.md`](CLAUDE.md)
 holds the working rules the project's tooling follows: pinned dependencies, the gate before a

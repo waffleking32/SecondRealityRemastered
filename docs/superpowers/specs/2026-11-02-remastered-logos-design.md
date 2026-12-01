@@ -691,7 +691,7 @@ has its own resources, §4.4.1).
   chain (11 ticks later). Cost if wrong: the jelly lands 11 ticks earlier relative to the music
   than in the port's block 3.
 - **JL2 — JPLOGO is floor-anchored**, `fit_inside(240, 240)`; 9:16 shows 311 rows above the screen.
-  Cost: look only. **Classic only since 2026-11-19** (2026-11-19): smooth centres the
+  Cost: look only. **Classic only since 2026-11-19**: smooth centres the
   settled picture in a portrait frame (§4.1).
 - **JL3 — the entry is scaled to the output height** in 9:16 (k = H_rows/400 ≈ 1.78), so the fall
   is faster there. Cost: look only. Since 2026-11-19 the scale is the rows from the top

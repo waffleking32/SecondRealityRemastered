@@ -610,7 +610,7 @@ draws). It branches on a phase uniform.
   display, as the original does.
 - **LZ7**. No bars in the face phases either. The picture's own border is black
   (index 0), so the extended area must come from the picture, not from a black clamp. Cost if
-  wrong: none beyond LZ8's look. **Withdrawn for smooth 2026-11-19** (2026-11-19): the
+  wrong: none beyond LZ8's look. **Withdrawn for smooth on 2026-11-19**: the
   user asked for the black border to be left on every static picture.
 - **LZ8**. Smooth clamps the picture to its painted bounds (x 47–282, y 6–189)
   everywhere in the face phases and draws the whole ball over it. Classic's extension is LZ9
@@ -618,7 +618,7 @@ draws). It branches on a phase uniform.
   Cost if wrong: smooth streaks the edge pixels across the extended area: the stones on column
   47 (rows 11–19, 173–181) and 282 (rows 11–18, 172–179) leftward and rightward, row 6's stone
   (x 266–276) upward, row 189's chin and stones downward. The 4:3 margins change in smooth as well.
-  **Withdrawn 2026-11-19** (2026-11-19): the cost was paid. Smooth shows the picture
+  **Withdrawn on 2026-11-19**: the cost was paid. Smooth shows the picture
   whole, with its black border, on black (§4.7); the ball is still drawn whole.
 - **LZ9** (the binding no-bars rule). Classic also extends the painted edge outside
   the original 320×200 frame: a cell outside 0–319 × 0–199 shows the cell clamped to x 47–282,
