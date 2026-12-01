@@ -8,7 +8,7 @@
 //!    same way (a "U": the flat side of a stroke, a serif's face) is a piece of its own and
 //!    stays exactly where the pixels put it. The runs between are staircases; each is cut
 //!    into the fewest regular steps (one axis's runs all 1 long, the other's within 1 of each
-//!    other), least-squares error breaking ties.
+//!    other), least-squares error breaking ties, and the evener split breaking equal errors.
 //! 4. [`fit`]: each piece is the line through its runs' midpoints, so a staircase's line
 //!    runs through the middle of its steps and keeps its area.
 //! 5. [`outline`]: neighbouring lines meet at their intersection (or, nearly parallel, at the
@@ -183,23 +183,49 @@ fn step_pixels(r: &Run) -> impl Iterator<Item = ([i32; 2], [i32; 2])> + '_ {
     })
 }
 
-/// A straight piece: a point on its line, its unit direction along travel, and the
-/// squared error of its runs' midpoints.
+/// A straight piece: a point on its line and its unit direction along travel.
 #[derive(Clone, Copy, Debug)]
 pub struct Line {
     pub at: P,
     pub dir: P,
-    pub error: f64,
 }
 
-/// The line through `rs`'s midpoints, oriented along travel (the grouping's measure).
+/// The line through `rs`'s midpoints, oriented along travel.
 pub fn fit(rs: &[Run]) -> Line {
     let ms: Vec<P> = rs.iter().map(midpoint).collect();
     principal(&ms, [f64::from(rs[0].dir[0]), f64::from(rs[0].dir[1])])
 }
 
-/// The principal axis of `ms`, oriented along travel (first to last point), with the
-/// squared error of the points; for a single point, the line along `along`.
+/// The squared error of `rs`'s run midpoints about their best line (the smaller eigenvalue
+/// of their scatter): the grouping's measure. The midpoints are half-integers, so the
+/// scatter is summed in integers and only a square root touches floating point: the value
+/// has the same bits on every platform and is exactly 0 for collinear midpoints. (Measured
+/// through `atan2`, `cos` and `sin`, two exact fits tied on rounding noise, and the C
+/// library decided the grouping: Windows drew other outlines than Linux and macOS.)
+fn midpoint_error(rs: &[Run]) -> f64 {
+    let n = rs.len() as i128;
+    let (mut sx, mut sy, mut sxx, mut sxy, mut syy) = (0i128, 0i128, 0i128, 0i128, 0i128);
+    for r in rs {
+        // The midpoint, doubled.
+        let x = i128::from(2 * r.start[0] + r.dir[0] * r.len);
+        let y = i128::from(2 * r.start[1] + r.dir[1] * r.len);
+        sx += x;
+        sy += y;
+        sxx += x * x;
+        sxy += x * y;
+        syy += y * y;
+    }
+    // 4n times the midpoints' scatter matrix [a b; b c].
+    let (a, b, c) = (n * sxx - sx * sx, n * sxy - sx * sy, n * syy - sy * sy);
+    if a * c == b * b {
+        return 0.0;
+    }
+    let root = (((a - c) * (a - c) + 4 * b * b) as f64).sqrt();
+    ((a + c) as f64 - root) / (8 * n) as f64
+}
+
+/// The principal axis of `ms`, oriented along travel (first to last point); for a single
+/// point, the line along `along`.
 fn principal(ms: &[P], along: P) -> Line {
     let n = ms.len() as f64;
     let c = [
@@ -207,11 +233,7 @@ fn principal(ms: &[P], along: P) -> Line {
         ms.iter().map(|p| p[1]).sum::<f64>() / n,
     ];
     if ms.len() == 1 {
-        return Line {
-            at: c,
-            dir: along,
-            error: 0.0,
-        };
+        return Line { at: c, dir: along };
     }
     let (mut sxx, mut syy, mut sxy) = (0.0, 0.0, 0.0);
     for p in ms {
@@ -232,11 +254,7 @@ fn principal(ms: &[P], along: P) -> Line {
     if dir[0] * travel[0] + dir[1] * travel[1] < 0.0 {
         dir = [-dir[0], -dir[1]];
     }
-    let error = ms
-        .iter()
-        .map(|p| cross([p[0] - c[0], p[1] - c[1]], dir).powi(2))
-        .sum();
-    Line { at: c, dir, error }
+    Line { at: c, dir }
 }
 
 /// The runs partitioned into straight pieces, as index lists in loop order.
@@ -252,22 +270,29 @@ pub fn groups(runs: &[Run]) -> Vec<Vec<usize>> {
             return;
         }
         let m = chain.len();
-        // best[k]: (pieces, error, cut) of the first k runs.
-        let mut best: Vec<Option<(usize, f64, usize)>> = vec![None; m + 1];
-        best[0] = Some((0, 0.0, 0));
+        // best[k]: (pieces, error, spread, cut) of the first k runs. The spread, Σ runs² over
+        // the pieces, settles equal errors for the evener split: where two exact lines
+        // meet in a run that fits both, a shape and its mirror image group alike.
+        let mut best: Vec<Option<(usize, f64, usize, usize)>> = vec![None; m + 1];
+        best[0] = Some((0, 0.0, 0, 0));
         for k in 1..=m {
             for j in 0..k {
-                let Some((count, err, _)) = best[j] else {
+                let Some((count, err, spread, _)) = best[j] else {
                     continue;
                 };
                 let rs: Vec<Run> = chain[j..k].iter().map(|&i| runs[i]).collect();
                 if !regular(&rs) {
                     continue;
                 }
-                let cand = (count + 1, err + fit(&rs).error, j);
+                let cand = (
+                    count + 1,
+                    err + midpoint_error(&rs),
+                    spread + (k - j) * (k - j),
+                    j,
+                );
                 let better = match best[k] {
                     None => true,
-                    Some((c, e, _)) => (cand.0, cand.1) < (c, e),
+                    Some((c, e, s, _)) => (cand.0, cand.1, cand.2) < (c, e, s),
                 };
                 if better {
                     best[k] = Some(cand);
@@ -277,7 +302,7 @@ pub fn groups(runs: &[Run]) -> Vec<Vec<usize>> {
         let mut cuts = Vec::new();
         let mut k = m;
         while k > 0 {
-            let j = best[k].expect("single runs are regular").2;
+            let j = best[k].expect("single runs are regular").3;
             cuts.push((j, k));
             k = j;
         }
@@ -595,6 +620,55 @@ mod tests {
     fn cover_of<'a>(rows: &'a [&'a str]) -> impl Fn(i32, i32) -> f64 + 'a {
         let ink = ink_of(rows);
         move |x, y| if ink(x, y) { 1.0 } else { 0.0 }
+    }
+
+    /// The run lengths of each piece of `rows`' one loop that holds more than one run.
+    fn staircases(rows: &[&str]) -> Vec<Vec<i32>> {
+        let ls = loops(&ink_of(rows), rows[0].len() as i32, rows.len() as i32);
+        assert_eq!(ls.len(), 1);
+        let rs = runs(&ls[0]);
+        groups(&rs)
+            .iter()
+            .filter(|g| g.len() > 1)
+            .map(|g| g.iter().map(|&i| rs[i].len).collect())
+            .collect()
+    }
+
+    #[test]
+    fn a_run_two_exact_lines_share_goes_to_the_evener_split() {
+        // A 45° staircase meets a 1:2 one: steps 1 1 1 1 2 1, and the fourth fits both
+        // lines exactly. A shape and its mirror image cut it alike, three runs a side.
+        let shape = ["#...", "##..", "###.", "###.", "####"];
+        let mirror: Vec<String> = shape.iter().map(|r| r.chars().rev().collect()).collect();
+        let mirror: Vec<&str> = mirror.iter().map(String::as_str).collect();
+        assert_eq!(staircases(&shape), [vec![1, 1, 1], vec![1, 2, 1]]);
+        assert_eq!(staircases(&mirror), [vec![1, 2, 1], vec![1, 1, 1]]);
+    }
+
+    #[test]
+    fn the_grouping_error_is_exact() {
+        let run = |start, dir, len| Run { start, dir, len };
+        // Midpoints (0.5, 0), (1, 1), (1.5, 2): one line.
+        let line = [
+            run([0, 0], [1, 0], 1),
+            run([1, 0], [0, 1], 2),
+            run([1, 2], [1, 0], 1),
+        ];
+        assert_eq!(midpoint_error(&line), 0.0);
+        // Steps 1 1 1 2 1 bend: the value is the principal-axis fit's, and its mirror
+        // image's to the bit.
+        let bent = |sx: i32| {
+            [
+                run([0, 0], [0, 1], 1),
+                run([0, 1], [sx, 0], 1),
+                run([sx, 1], [0, 1], 1),
+                run([sx, 2], [sx, 0], 2),
+                run([3 * sx, 2], [0, 1], 1),
+            ]
+        };
+        let e = midpoint_error(&bent(1));
+        assert!((e - 0.05304991487570111).abs() < 1e-12, "{e}");
+        assert_eq!(e.to_bits(), midpoint_error(&bent(-1)).to_bits());
     }
 
     #[test]

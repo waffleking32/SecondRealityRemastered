@@ -405,7 +405,9 @@ coverage bitmaps into one signed-distance atlas:
   2. the ink (coverage ≥ `INK` = 0.4) traced to outlines (`srr_text::outline`, ruling AK-T1):
      boundary loops of unit steps (diagonal neighbours joined), cut into straight pieces (a run
      whose two turns bend the same way is a flat side of its own; the rest are regular
-     staircases, the fewest pieces); each piece's line fitted through its steps, each step
+     staircases, the fewest pieces, then the least squared error of the run midpoints about
+     each piece's line, then the evener split: the error is summed in integers, so the choice
+     is the same on every platform); each piece's line fitted through its steps, each step
      moved out along the piece's normal by its pixels' shares of the grey excess (coverage − 1
      for ink, coverage for outside, shared between the steps a pixel borders; `a + b − 1` on a
      straight anti-aliased edge) so the lines keep the area; neighbouring lines meet at their
