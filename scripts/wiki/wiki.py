@@ -218,6 +218,13 @@ endlogo-frame-pair.jpg       endlogo  358   pair    1920x1080  width=430
 endlogo-letter-pair.jpg      endlogo  358   pair    3840x2160  crop=1750,1380,430,360 q=2
 endlogo-bore-pair.jpg        endlogo  358   pair    3840x2160  crop=1500,1000,430,300 q=2
 endlogo-9x16-pair.jpg        endlogo  358   pair    1080x1920  width=300
+
+# CRED
+cred-frame-pair.jpg          cred     3830  pair    1920x1080  width=430
+cred-slide-pair.jpg          cred     3642  pair    1920x1080  width=430
+cred-picture-pair.jpg        cred     3830  pair    3840x2160  crop=1700,250,430,360 q=2
+cred-caption-pair.png        cred     3830  pair    3840x2160  crop=1150,1360,430,240
+cred-9x16-pair.jpg           cred     3830  pair    1080x1920  width=300
 """
 
 
