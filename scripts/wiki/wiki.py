@@ -192,6 +192,13 @@ rayscrl-sword-pair.png       rayscrl  1450  pair    3840x2160  crop=1450,560,430
 rayscrl-sphere-pair.jpg      rayscrl  1450  pair    3840x2160  crop=2500,1480,430,360 q=2
 rayscrl-water-pair.jpg       rayscrl  1450  pair    3840x2160  crop=1660,1460,430,360 q=2
 rayscrl-9x16-pair.jpg        rayscrl  1450  pair    1080x1920  width=300
+
+# 3DSINFLD
+sinfld-frame-pair.jpg        3dsinfld 1000  pair    1920x1080  width=430
+sinfld-hill-pair.png         3dsinfld 1000  pair    3840x2160  crop=1200,1300,430,360
+sinfld-edge-pair.png         3dsinfld 1000  pair    3840x2160  crop=1700,880,430,360
+sinfld-wrap-pair.png         3dsinfld 1046  pair    3840x2160  crop=2400,1800,430,360
+sinfld-9x16-pair.jpg         3dsinfld 1000  pair    1080x1920  width=300
 """
 
 
