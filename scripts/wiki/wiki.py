@@ -212,6 +212,12 @@ u2e-tree-pair.png            u2e      1182  pair    3840x2160  crop=1100,900,430
 u2e-logo-pair.jpg            u2e      3700  pair    1920x1080  width=430
 u2e-intro-9x16-pair.png      u2e      85    pair    1080x1920  width=300
 u2e-9x16-pair.jpg            u2e      1051  pair    1080x1920  width=300
+
+# ENDLOGO
+endlogo-frame-pair.jpg       endlogo  358   pair    1920x1080  width=430
+endlogo-letter-pair.jpg      endlogo  358   pair    3840x2160  crop=1750,1380,430,360 q=2
+endlogo-bore-pair.jpg        endlogo  358   pair    3840x2160  crop=1500,1000,430,300 q=2
+endlogo-9x16-pair.jpg        endlogo  358   pair    1080x1920  width=300
 """
 
 
