@@ -172,6 +172,13 @@ lnszoom-ball-pair.jpg        lnszoom  700   pair    3840x2160  crop=1900,620,124
 lnszoom-zoom-pair.jpg        lnszoom  1400  pair    3840x2160  crop=2600,700,430,360 q=2
 lnszoom-floor-pair.jpg       lnszoom  2448  pair    1920x1080  width=430
 lnszoom-9x16-pair.jpg        lnszoom  2448  pair    1080x1920  width=300
+
+# PLZPART
+plzpart-frame-pair.jpg       plzpart  1500  pair    1920x1080  width=430
+plzpart-checker-pair.png     plzpart  1500  pair    3840x2160  crop=1800,900,215,180 nn=2
+plzpart-cube-pair.jpg        plzpart  2900  pair    1920x1080  width=430
+plzpart-texture-pair.jpg     plzpart  2900  pair    3840x2160  crop=1150,620,430,360 q=2
+plzpart-9x16-pair.jpg        plzpart  1500  pair    1080x1920  width=300
 """
 
 
