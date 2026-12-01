@@ -3,19 +3,19 @@
 GLENZ is the "glenz vector" part: a faceted glass solid drops onto a checkered plate, bounces and
 wobbles like jelly, and spins; then the plate goes, and a second, red glass solid grows around the
 first. It starts at 1:49 in the remaster's run, opens the second stretch of music, and lasts 47.3
-seconds, the first 10 of them black while the music starts. (The original holds BEGLOGO's
-picture there and closes its wipe over it; the remaster plays GLENZ as its own run, so the black
-bands close over a field fading from black to grey.) How the original makes glass without blending a single pixel, by XORing palette indices
-and letting a palette of tinted groups do the mixing, is on the port's
-[GLENZ page](https://github.com/waffleking32/SecondRealityRust/wiki/GLENZ).
+seconds, the first 10 of them black while the music starts. (The original holds BEGLOGO's picture
+there and closes its wipe over it; the remaster plays GLENZ as its own run, so the black bands close
+over a field fading from black to grey.) How the original makes glass without blending a single
+pixel, by XORing palette indices and letting a palette of tinted groups do the mixing, is on the
+port's [GLENZ page](https://github.com/waffleking32/SecondRealityRust/wiki/GLENZ).
 
 What the remaster changes:
 
 - The palette-index model is kept and evaluated per sample: four samples a pixel in smooth, each
   with its own XOR index and colour, averaged in linear light. The glass looks as the original's,
   with anti-aliased edges.
-- The wipe, the plate's bounce and the animation run between the original's frames: positions, scales and angles are
-  interpolated, the shades are real numbers, and the fades are continuous.
+- The wipe, the plate's bounce and the animation run between the original's frames: positions,
+  scales and angles are interpolated, the shades are real numbers, and the fades are continuous.
 - The checkered plate is drawn as an exact perspective checkerboard instead of the hatched picture.
 - In a frame taller than 4:3, the first solid falls in from above the top edge instead of
   appearing in mid-air.
@@ -72,12 +72,12 @@ the viewer. Because the area is measured in original pixels, a face is as bright
 
 The original's main loop runs once per tick, in 16-bit integers whose overflow the motion depends
 on: the third landing's spring wraps. The remaster replays that loop once on the CPU, frame for
-frame in the same 16-bit arithmetic (`physics.rs`), and keeps each frame's state. Smooth then reads
-the part at any time between ticks: positions, scales and the jelly squash are interpolated between
-neighbouring frames, and the angles are closed forms, `rx = 32F` and `ry = 7F` tenths of a degree
-for frame `F`, and `3600 − rx/3` and `3600 − ry/3` for the red solid, taken without the
-original's integer division. The transform and the projection, `sx = 160 + 256·X/Z` and `row = 130 + 213·Y/Z`, are
-the original's in floating point.
+frame in the same 16-bit arithmetic (`physics.rs`), and keeps each frame's state. Both styles then
+read the part at any time between ticks: positions, scales and the jelly squash are interpolated
+between neighbouring frames, and the angles are closed forms, `rx = 32F` and `ry = 7F` tenths of a
+degree for frame `F`, and `3600 − rx/3` and `3600 − ry/3` for the red solid, which smooth takes
+without the original's integer division. The transform and the projection, `sx = 160 + 256·X/Z` and `row = 130 + 213·Y/Z`,
+are the original's in floating point.
 
 The palette phases follow the same frames. The plate's colours fade out over 64 frames, and the
 whole picture over the last 64; smooth's fade factors, `clamp(765 − F, 0, 64)/64` and
