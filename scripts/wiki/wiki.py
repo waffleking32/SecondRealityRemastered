@@ -185,6 +185,13 @@ minvball-frame-pair.jpg      minvball 1432  pair    1920x1080  width=430
 minvball-balls-pair.png      minvball 1432  pair    3840x2160  crop=1800,900,430,360
 minvball-shadows-pair.jpg    minvball 1432  pair    3840x2160  crop=1450,1700,430,360 q=2
 minvball-9x16-pair.jpg       minvball 2200  pair    1080x1920  width=300
+
+# RAYSCRL
+rayscrl-frame-pair.jpg       rayscrl  1450  pair    1920x1080  width=430
+rayscrl-sword-pair.png       rayscrl  1450  pair    3840x2160  crop=1450,560,430,360
+rayscrl-sphere-pair.jpg      rayscrl  1450  pair    3840x2160  crop=2500,1480,430,360 q=2
+rayscrl-water-pair.jpg       rayscrl  1450  pair    3840x2160  crop=1660,1460,430,360 q=2
+rayscrl-9x16-pair.jpg        rayscrl  1450  pair    1080x1920  width=300
 """
 
 
