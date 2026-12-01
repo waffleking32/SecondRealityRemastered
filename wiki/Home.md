@@ -80,26 +80,26 @@ JPLOGO, and MUSIC0 again from U2E to the end.
 
 | # | Part | Starts | What the remaster changes |
 |---|---|---|---|
-| 1 | [ALKU](ALKU) | 0:00 | credits as distance-field glyphs built from the original font; a continuous pan over the upscaled landscape, its stars drawn as points; sky and ice continue in taller frames |
-| 2 | [U2A](U2A) | 1:19 | the ships keep their models and motion, drawn with a depth buffer, 4x multisampling and the original's light in floating point; they fade into the landscape at the end |
-| 3 | [PAM](PAM) | 1:41 | motion-compensated in-betweens for the explosion's 40 frames, continuous washes, the landscape upscaled in PAM's grade |
-| 4 | [BEGLOGO](BEGLOGO) | 1:46 | the title picture as crisp pixels at any size, fading in from white without 6-bit steps |
-| 5 | [GLENZ](GLENZ) | 1:49 | continuous angles and shades, 4x multisampled edges, a procedural checkered plate; in tall frames the first solid falls in from above the top edge |
-| 6 | [TUNNELI](TUNNELI) | 2:36 | round anti-aliased dots at sub-pixel positions, from continuous ring sizes and exact sines; a smooth camera between ticks |
-| 7 | [TECHNO](TECHNO) | 2:51 | rings and bars as analytic shapes with 4x anti-aliasing and continuous motion; the troll upscaled offline, on a stage; the wipes turned in a portrait frame |
-| 8 | [PANICEND](PANICEND) | 3:48 | the collapse to a line and a dot as continuous curves across the whole width, with a glow |
-| 9 | [MNTSCRL](MNTSCRL) | 3:54 | the lettering from a surface fitted to the original's position lists, at full resolution; leaves and sky upscaled offline; a mirrored, blurred continuation outside the frame |
-| 10 | [LNS&ZOOM](LNS-ZOOM) | 4:23 | a ray-traced glass ball; the face upscaled offline; the rotozoomer continuous, tilting into a floor that recedes to a horizon |
-| 11 | [PLZPART](PLZPART) | 5:10 | the plasma evaluated at every output pixel with interpolated palettes, its two plasmas blended; the cube's rippling texture computed per pixel at full resolution |
-| 12 | [MINVBALL](MINVBALL) | 6:16 | the balls as lit perspective spheres with soft shadows that darken the floor, drawn back to front |
-| 13 | [RAYSCRL](RAYSCRL) | 6:53 | the 1993 POV-Ray scene rebuilt and ray-traced per pixel, with rippling water; the sword as crisp pixels |
-| 14 | [3DSINFLD](3DSINFLD) | 7:23 | the column march becomes a depth-tested 3D mesh with relief light, a faded far edge and a night sky |
-| 15 | [JPLOGO](JPLOGO) | 7:52 | the jelly as a continuous spring with an anti-aliased outline and an ambient backdrop; centred in a portrait frame |
-| 16 | [U2E](U2E) | 8:03 | depth buffer, per-pixel light and 4x multisampling; a road plane and a night sky beyond the original's city |
-| 17 | [ENDLOGO](ENDLOGO) | 8:59 | the painted nuts rebuilt as ray-marched 3D geometry at the painting's pose |
-| 18 | [CRED](CRED) | 9:07 | each credit picture is a still of the remaster's own part; captions as distance-field text; eased motion |
-| 19 | [ENDSCRL](ENDSCRL) | 10:56 | distance-field text and a continuous scroll, at a rate fitted to the frame's height |
-| - | [DDSTARS](DDSTARS) | alone | anti-aliased stars with comet tails, no scanlines, the field tiled to fill any shape |
+| 1 | [ALKU](ALKU) | 0:00 | credits and the Dolby logo as outlines traced from the original font, anti-aliased at any size; a continuous pan over the upscaled landscape; the stars drawn as round points that twinkle; more sky and ice in taller frames |
+| 2 | [U2A](U2A) | 1:19 | the ships keep their models, motion and light, drawn with a depth buffer, 4x multisampling and per-pixel light in floating point; one state a tick, interpolated between; the last ships fade into the landscape |
+| 3 | [PAM](PAM) | 1:41 | the explosion's frames filtered and added to the landscape, upscaled in PAM's colours; in-betweens that grow the cloud between its 40 frames; washes that reach pure white |
+| 4 | [BEGLOGO](BEGLOGO) | 1:46 | the title picture as [sharp pixels](Sharp-pixels) at any size, fading in from white without 6-bit steps; the white continues to the frame's edges |
+| 5 | [GLENZ](GLENZ) | 1:49 | the palette-index glass evaluated at four samples a pixel; motion, shades and fades between the original's frames; an exact perspective checkerboard plate; in tall frames the first solid falls in from above |
+| 6 | [TUNNELI](TUNNELI) | 2:36 | rings at a continuous depth with ellipses from exact sines; round anti-aliased dots at sub-pixel positions; continuous fog; the camera on a smooth curve between ticks |
+| 7 | [TECHNO](TECHNO) | 2:51 | rings and bars as exact formulas, 4 samples a pixel, moving between ticks; colour tables read as ramps; the troll a learned upscale on a stage of its own light; the wipes turned in a portrait frame |
+| 8 | [PANICEND](PANICEND) | 3:48 | the collapse to a line and a dot as continuous curves across the whole width, the squeeze averaged over the rows, with a glow |
+| 9 | [MNTSCRL](MNTSCRL) | 3:54 | the lettering on a surface fitted to the original's position lists, scrolling continuously at full resolution; tree and sky upscaled offline; a blurred mirror outside the frame |
+| 10 | [LNS&ZOOM](LNS-ZOOM) | 4:23 | a ray-traced glass ball; the face upscaled offline; the original's simulations without rounding; the rotozoomer continuous, tilting into a floor that recedes to a horizon |
+| 11 | [PLZPART](PLZPART) | 5:10 | the plasma evaluated at every output pixel, its two plasmas blended, its palettes real-valued; the cube's textures computed per pixel, with 4x multisampling |
+| 12 | [MINVBALL](MINVBALL) | 6:16 | the balls as lit perspective spheres with soft shadows, from the original's simulation interpolated between frames; more floor and sky in wide and tall frames |
+| 13 | [RAYSCRL](RAYSCRL) | 6:53 | the 1993 POV-Ray scene ray-traced again at every pixel, with real reflections and rippling water; the sword as crisp square pixels |
+| 14 | [3DSINFLD](3DSINFLD) | 7:23 | the column march becomes a depth-tested 3D mesh with smoothed heights, relief light and a real-valued palette; a faded far edge and a night sky |
+| 15 | [JPLOGO](JPLOGO) | 7:52 | the jelly as a continuous spring with anti-aliased sides and the painting as sharp pixels; a blurred backdrop made from the painting; centred in a portrait frame |
+| 16 | [U2E](U2E) | 8:03 | depth buffer, per-pixel light and 4x multisampling, in continuous time; no letterbox; a road plane and a night sky beyond the original's city |
+| 17 | [ENDLOGO](ENDLOGO) | 8:59 | the painted nuts rebuilt as ray-marched 3D geometry, with a slow camera that passes through the painting's pose |
+| 18 | [CRED](CRED) | 9:07 | each credit picture a still of the remaster's own part; captions as outlines, crisp at any size; continuous motion; a blurred backdrop |
+| 19 | [ENDSCRL](ENDSCRL) | 10:56 | the text as anti-aliased outlines and a continuous scroll, at a rate fitted to the frame's height |
+| - | [DDSTARS](DDSTARS) | alone | anti-aliased stars with comet tails, tiled to fill any shape; the text on a dimmed panel instead of scanlines; an end where the music loops |
 
 DDSTARS is the hidden part, which the original plays only when started as `SECOND U`. The
 remaster plays it from the menu's last item or with `--start ddstars`, on its own music.
