@@ -205,6 +205,13 @@ jplogo-frame-pair.jpg        jplogo   100   pair    1920x1080  width=430
 jplogo-edge-pair.png         jplogo   100   pair    3840x2160  crop=2700,1000,430,360
 jplogo-face-pair.jpg         jplogo   100   pair    3840x2160  crop=1250,560,430,360 q=2
 jplogo-9x16-pair.jpg         jplogo   600   pair    1080x1920  width=300
+
+# U2E
+u2e-frame-pair.jpg           u2e      1682  pair    1920x1080  width=430
+u2e-tree-pair.png            u2e      1182  pair    3840x2160  crop=1100,900,430,360
+u2e-logo-pair.jpg            u2e      3700  pair    1920x1080  width=430
+u2e-intro-9x16-pair.png      u2e      85    pair    1080x1920  width=300
+u2e-9x16-pair.jpg            u2e      1051  pair    1080x1920  width=300
 """
 
 
