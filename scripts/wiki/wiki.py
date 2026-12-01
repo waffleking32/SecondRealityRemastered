@@ -133,6 +133,12 @@ pam-9x16-pair.jpg            pam      335   pair    1080x1920  width=300
 # BEGLOGO
 beglogo-fade-pair.jpg        beglogo  100   pair    1920x1080  width=430
 beglogo-face-pair.png        beglogo  171   pair    3840x2160  crop=1740,560,215,180 nn=2
+
+# GLENZ
+glenz-frame-pair.jpg         glenz    1300  pair    1920x1080  width=430
+glenz-plate-pair.png         glenz    1300  pair    3840x2160  crop=1400,1680,430,360
+glenz-edge-pair.png          glenz    2700  pair    3840x2160  crop=2620,1440,215,180 nn=2
+glenz-9x16-pair.jpg          glenz    1155  pair    1080x1920  width=300
 """
 
 
