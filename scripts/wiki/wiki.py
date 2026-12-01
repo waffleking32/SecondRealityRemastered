@@ -10,7 +10,8 @@ after a change of look.
         and the release player (default target/release/remastered; build it with
         `cargo build --release -p remastered`). Frames go to a temporary directory that is
         removed afterwards. For a given player and adapter the output is the same on every run:
-        exports are not dithered, and ffmpeg is run with bit-exact flags and no metadata.
+        exports are not dithered (except a `smooth:static` panel, whose pattern is fixed), and
+        ffmpeg is run with bit-exact flags and no metadata.
 
     python3 scripts/wiki/wiki.py check [--complete]
         Checks the wiki and fails with a list of problems:
@@ -46,6 +47,21 @@ THE STILLS TABLE. One row a picture, whitespace-separated, grouped by the page t
     nn     a nearest-neighbour enlargement by N after the crop and scale, to show pixels.
     gap    a pair's gap in pixels (default 6, colour #101010).
     q      JPEG quality as ffmpeg's -q:v (2 best ... 31; default 3, about quality 88).
+    levels a contrast stretch after the crop, for showing bands: LO,HI in 0-255 codes become 0
+           and 255 on every channel (ffmpeg colorlevels). Say so in the picture's caption.
+
+STYLE `panels` puts several renderings side by side, left to right, each with the same crop:
+
+    panels=P,P,...  each P is `classic` or `smooth` (the player's export at SIZE), `smooth:static`
+           (the same with --dither static), or an ffmpeg scaler (`nearest`, `bilinear`,
+           `bicubic`, `lanczos`) applied to the original picture, for methods the player does not
+           have. Those need:
+    src=WxH   a classic export size at which the picture fills the whole frame in whole cells
+              (1600x1200 for a 320x200 or 320x400 picture: 5x6 or 5x3 output pixels a pixel);
+    orig=WxH  the picture's own size; the export is reduced to it by nearest neighbour, which
+              recovers the original pixels exactly;
+    place=X,Y,W,H  where the picture lies in an export of SIZE: the scaler enlarges the picture
+              to W x H and puts it there on black, so the panel lines up with the others.
 
 The wiki's text column is about 880 px wide: a pair is two halves of about 430 px; portrait
 frames are shown with <img width="270">.
@@ -91,6 +107,11 @@ PARTS = {
     "endscrl", "ddstars",
 }
 
+# The panels of STYLE `panels`: the player's own, and ffmpeg scalers by their flag.
+PLAYER_PANELS = {"classic", "smooth", "classic:static", "smooth:static"}
+SCALERS = {"nearest": "neighbor", "bilinear": "bilinear", "bicubic": "bicubic",
+           "lanczos": "lanczos"}
+
 STILLS = """
 # Home
 home-lnszoom.jpg             lnszoom  1000  smooth  1920x1080  width=880
@@ -110,6 +131,19 @@ shape-techno-wipe-9x16.jpg   techno   1320  smooth  1080x1920  width=405
 shape-mntscrl-9x16.jpg       mntscrl  1281  smooth  1080x1920  width=405
 shape-rayscrl-9x16.jpg       rayscrl  1500  smooth  1080x1920  width=405
 shape-tunneli-9x16-pair.jpg  tunneli  700   pair    1080x1920  width=300
+
+# Sharp-pixels
+sharp-methods.png            beglogo  171   panels  3840x2160  panels=classic,bilinear,bicubic,smooth src=1600x1200 orig=320x400 place=480,0,2880,2160 crop=1480,200,212,260
+sharp-edge-pair.png          beglogo  171   pair    1920x1080  crop=745,195,107,90 nn=4
+sharp-small-pair.png         beglogo  171   pair    320x240    crop=60,0,215,180 nn=2
+
+# Replacement-art
+art-lens-methods.jpg         lnszoom  300   panels  3840x2160  panels=classic,bicubic,smooth src=1600x1200 orig=320x200 place=480,0,2880,2160 crop=1540,1000,286,330 q=2
+
+art-leaves-methods.jpg       mntscrl  130   panels  3840x2160  panels=classic,bicubic,smooth src=1600x1200 orig=320x200 place=480,0,2880,2160 crop=1500,940,286,330 q=2
+
+# Smooth-gradients
+gradients-dither-pair.png    plzpart  2120  panels  3840x2160  panels=smooth,smooth:static crop=2800,100,430,360 levels=70,95
 
 # ALKU
 alku-frame-pair.jpg          alku     3596  pair    1920x1080  width=430
@@ -248,9 +282,21 @@ class Row:
         self.opts = {}
         for o in f[5:]:
             k, _, v = o.partition("=")
-            if k not in ("box", "crop", "scale", "width", "nn", "gap", "q") or not v:
+            if k not in ("box", "crop", "scale", "width", "nn", "gap", "q", "levels", "panels",
+                         "src", "orig", "place") or not v:
                 raise ValueError(f"STILLS line {lineno}: unknown option {o}")
             self.opts[k] = v
+        self.panels = []
+        if self.style == "panels":
+            self.panels = self.opts.get("panels", "").split(",")
+            if len(self.panels) < 2:
+                raise ValueError(f"STILLS line {lineno}: panels needs panels=P,P,...")
+            for p in self.panels:
+                if p in SCALERS:
+                    if not all(k in self.opts for k in ("src", "orig", "place")):
+                        raise ValueError(f"STILLS line {lineno}: {p} needs src, orig and place")
+                elif p not in PLAYER_PANELS:
+                    raise ValueError(f"STILLS line {lineno}: unknown panel {p}")
         ext = Path(self.name).suffix
         if ext not in (".png", ".jpg") or self.name != self.name.lower():
             raise ValueError(f"STILLS line {lineno}: {self.name}: lower case, .png or .jpg")
@@ -260,8 +306,8 @@ class Row:
         else:
             if self.part not in PARTS:
                 raise ValueError(f"STILLS line {lineno}: unknown part {self.part}")
-            if self.style not in ("smooth", "classic", "pair"):
-                raise ValueError(f"STILLS line {lineno}: STYLE is smooth, classic or pair")
+            if self.style not in ("smooth", "classic", "pair", "panels"):
+                raise ValueError(f"STILLS line {lineno}: STYLE is smooth, classic, pair or panels")
             if not re.fullmatch(r"\d+x\d+", self.size) or not self.tick.isdigit():
                 raise ValueError(f"STILLS line {lineno}: TICK is a number, SIZE is WxH")
         if "scale" in self.opts and "width" in self.opts:
@@ -281,6 +327,10 @@ class Row:
             steps.append(f"scale=trunc(iw*{s}/2)*2:-2:flags=lanczos")
         elif "width" in self.opts:
             steps.append(f"scale={self.opts['width']}:-2:flags=lanczos")
+        if "levels" in self.opts:
+            lo, hi = (int(v) / 255 for v in self.opts["levels"].split(","))
+            steps.append("format=rgb24,colorlevels=" + ":".join(
+                f"{c}imin={lo:.6f}:{c}imax={hi:.6f}" for c in "rgb"))
         if "nn" in self.opts:
             n = self.opts["nn"]
             steps.append(f"scale=iw*{n}:ih*{n}:flags=neighbor")
@@ -308,13 +358,38 @@ def run(cmd):
         sys.exit(f"failed: {' '.join(map(str, cmd))}\n{p.stdout[-3000:]}")
 
 
-def export(player, row, style, tmp):
-    d = Path(tmp) / f"{row.name}-{style}"
-    w, h = row.size.split("x")
+def export(player, row, style, tmp, size=None, dither=None):
+    d = Path(tmp) / f"{row.name}-{style}-{size or row.size}-{dither or 'plain'}"
+    if (d / "000000.png").is_file():
+        return d / "000000.png"  # already exported for another panel of this row
+    w, h = (size or row.size).split("x")
     cmd = [player, "--part", row.part, "--at", row.tick, "--frames", str(d), "--size",
            f"{w}x{h}", "--fps", "1", "--limit", "1", "--style", style]
+    if dither:
+        cmd += ["--dither", dither]
     run(cmd)
     return d / "000000.png"
+
+
+def scaled_original(player, row, scaler, tmp):
+    """The original picture, recovered from a classic export at `src` and enlarged by an ffmpeg
+    scaler to `place`, on black at the row's export size."""
+    src = export(player, row, "classic", tmp, size=row.opts["src"])
+    ow, oh = row.opts["orig"].split("x")
+    x, y, w, h = row.opts["place"].split(",")
+    sw, sh = row.size.split("x")
+    out = Path(tmp) / f"{row.name}-{scaler}.png"
+    run(["ffmpeg", "-v", "error", "-y", "-i", str(src), "-vf",
+         f"format=rgb24,scale={ow}:{oh}:flags=neighbor,scale={w}:{h}:flags={SCALERS[scaler]},"
+         f"pad={sw}:{sh}:{x}:{y}:black,format=rgb24", "-frames:v", "1", str(out)])
+    return out
+
+
+def panel_input(player, row, panel, tmp):
+    if panel in SCALERS:
+        return scaled_original(player, row, panel, tmp)
+    style, _, dither = panel.partition(":")
+    return export(player, row, style, tmp, dither=dither or None)
 
 
 def render(player, row, tmp):
@@ -324,6 +399,8 @@ def render(player, row, tmp):
             sys.exit(f"{row.name}: no file {row.tick}")
     elif row.style == "pair":
         inputs = [export(player, row, "classic", tmp), export(player, row, "smooth", tmp)]
+    elif row.style == "panels":
+        inputs = [panel_input(player, row, p, tmp) for p in row.panels]
     else:
         inputs = [export(player, row, row.style, tmp)]
     side = row.side_filter()
@@ -331,8 +408,11 @@ def render(player, row, tmp):
         graph = f"[0:v]{side}[out]"
     else:
         gap = row.opts.get("gap", "6")
-        graph = (f"[0:v]{side},pad=iw+{gap}:ih:0:0:color=0x101010[a];"
-                 f"[1:v]{side}[b];[a][b]hstack=inputs=2[out]")
+        n = len(inputs)
+        parts = [f"[{i}:v]{side},pad=iw+{gap}:ih:0:0:color=0x101010[p{i}]" for i in range(n - 1)]
+        parts.append(f"[{n - 1}:v]{side}[p{n - 1}]")
+        graph = ";".join(parts) + ";" + "".join(f"[p{i}]" for i in range(n)) + \
+            f"hstack=inputs={n}[out]"
     out = IMAGES / row.name
     cmd = ["ffmpeg", "-v", "error", "-y"]
     for i in inputs:
