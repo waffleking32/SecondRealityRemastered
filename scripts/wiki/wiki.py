@@ -143,6 +143,14 @@ glenz-9x16-pair.jpg          glenz    1155  pair    1080x1920  width=300
 # TUNNELI
 tunneli-frame-pair.jpg       tunneli  700   pair    1920x1080  width=430
 tunneli-mouth-pair.png       tunneli  300   pair    3840x2160  crop=1080,1000,430,360
+
+# TECHNO
+techno-frame-pair.jpg        techno   3748  pair    1920x1080  width=430
+techno-rings-pair.jpg        techno   1000  pair    3840x2160  crop=1700,900,430,360 q=2
+techno-bars-pair.png         techno   2750  pair    3840x2160  crop=2600,1150,430,360
+techno-troll-pair.jpg        techno   3748  pair    3840x2160  crop=1700,120,430,360 q=2
+techno-wipe-9x16-pair.png    techno   1320  pair    1080x1920  width=300
+techno-troll-9x16-pair.jpg   techno   3748  pair    1080x1920  width=300
 """
 
 
