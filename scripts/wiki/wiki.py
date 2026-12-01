@@ -225,6 +225,11 @@ cred-slide-pair.jpg          cred     3642  pair    1920x1080  width=430
 cred-picture-pair.jpg        cred     3830  pair    3840x2160  crop=1700,250,430,360 q=2
 cred-caption-pair.png        cred     3830  pair    3840x2160  crop=1150,1360,430,240
 cred-9x16-pair.jpg           cred     3830  pair    1080x1920  width=300
+
+# ENDSCRL
+endscrl-frame-pair.jpg       endscrl  1000  pair    1920x1080  width=430
+endscrl-text-pair.png        endscrl  1000  pair    3840x2160  crop=1380,1560,430,200
+endscrl-9x16-pair.jpg        endscrl  1000  pair    1080x1920  width=300
 """
 
 
