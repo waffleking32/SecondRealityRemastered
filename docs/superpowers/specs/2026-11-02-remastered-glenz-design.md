@@ -278,7 +278,7 @@ alternate frames (it steps by 16 toward −2800 and never lands). `smooth` holds
 (the value it keeps from F 800 on);
 `classic` keeps the hunt.
 
-**Smooth's fall-in in a tall frame** (review round 5, ruling R5-G1; `entry.rs`). The source drops
+**Smooth's fall-in in a tall frame** (2026-11-26, at the reviewer's note on tall frames; `entry.rs`). The source drops
 the first solid from rest at `ypos = −9000`, which projects just above row 0: hidden in 4:3 and
 wider, but inside the view of a frame narrower than 4:3, whose top edge is at row
 `(240 − eh)/2.4` (−137.0 at 9:16, −33.3 at 1:1; `eh` from `fit_inside(320, 240)`). In such a
@@ -447,4 +447,20 @@ The cost is two cheap passes; 4K at ≥ 120 fps has ample headroom on the RTX 30
   Every blessed PNG is looked at and compared by eye with the port's frame at the same tick (the
   port dumps ticks 709–756 at 320×400 and the rest at 320×200).
 - **Export:** the registry entry exports like any other; no new export test is needed.
+- **One device at a time** (`tests/common/mod.rs`, `one_device_at_a_time`). The golden binary's
+  GPU tests, and `tests/effect.rs`'s, take one process-wide lock, so no other device in the
+  binary allocates while one renders. Without it,
+  `glenz_golden::the_coverage_texture_follows_the_target` failed now and then on Dozen (RTX 3090,
+  WSL2): 10 of 250 runs of the binary, always the smooth third render (320×180 after 180×320) at
+  tick 2700 with 6 pixels of row 141, x 144–149, `[51, 17, 34]` for `[60, 38, 46]`: one wrong
+  coverage sample in one 8-pixel run. The fault is in the driver stack, not in this code: an
+  in-process probe rendering the same frame 300 times differed 36–42 times, in a fixed cycle,
+  whenever a depth texture (which GLENZ never binds; every `Target` makes one) was created
+  elsewhere in the process, on this device or another, and 0 times otherwise; every pass clears
+  what it reads, all is one submit, and the readback waits for it; lavapipe gave 0 of 300. With
+  the lock: 0 of 150 under load from other test binaries. The assertion stays exact (no retry, no
+  tolerance). It is a workaround in the tests, not a fix: a player or export that creates a depth
+  texture while GLENZ's coverage texture lives could in principle show one wrong sample for one
+  frame; never seen. DDSTARS's 4-sample comets met the same class of fault and are drawn in star
+  order for it (DDSTARS spec §4.8).
 - **By hand:** live smoothness at 120 Hz and above, on a native desktop.

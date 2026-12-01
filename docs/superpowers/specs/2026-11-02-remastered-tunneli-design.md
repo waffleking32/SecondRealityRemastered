@@ -1,7 +1,7 @@
 # Second Reality Remastered: TUNNELI
 
 Date: 2026-11-02. Status: implemented (merged 2026-11-02); the smooth dot's size and gain (§4.5)
-revised 2026-11-19, review round 3. Builds on the foundation spec
+revised 2026-11-19 at the reviewer's note "Dots are too big.". Builds on the foundation spec
 `docs/superpowers/specs/2026-11-01-remastered-plzpart-design.md` (§1 intent and decisions, §2 the
 `Effect` interface, §3 time, music and output, §5 testing, §6 rules). The one change outside the
 new effect is a field added to `srr_music::Start` (§3.2).
@@ -42,7 +42,7 @@ The foundation's binding decisions apply unchanged:
 - **The rings keep one shape in every frame shape (smooth).** The original's rings are 1.7 : 1.2
   on its 4:3 display, 1.417 times wider than tall. Smooth shows them so at every output aspect:
   a portrait frame is upright with one scale for both axes and shows the square frame's height of
-  tunnel, cropping the sides (§4.4, review round 5, ruling R5-T1). Classic portrait keeps the
+  tunnel, cropping the sides (§4.4; 2026-11-26). Classic portrait keeps the
   earlier quarter turn: the tunnel's geometry rotated 90° clockwise, reference x running down the
   screen and reference y right to left, its rings 1.417 times taller than wide.
 - **The two styles.** `classic` draws each dot as one original pixel, a hard-edged cell on the
@@ -267,7 +267,7 @@ The bands are per record, so a ring's grey never blends with its neighbour's ban
   centred. A 16:9 screen gains 53 units at each side. The near rings fill it, because their
   ellipses run up to ±243 pixels wide (ring 6: ±219 + offset), and they show dots that the
   original clipped at x 0..319. The vertical extent is the original's.
-- **Portrait, smooth** (review round 5, ruling R5-T1): upright, one scale for both axes, so a ring
+- **Portrait, smooth** (2026-11-26, so the rings keep one shape in every frame shape): upright, one scale for both axes, so a ring
   is 1.417 times wider than tall on screen, as on the original's 4:3 display and in every other
   frame shape. The extent is `320·w/h × 320` units, centred: the square frame's height, so the
   framing meets the landscape one at 1:1. At 9:16 that is 180 × 320 units (12 output pixels a
@@ -288,7 +288,7 @@ The bands are per record, so a ring's grey never blends with its neighbour's ban
   The ellipses' long axis is vertical. The path's y wander is the larger one (standard deviation
   57 units, against 20 for x, over the run). It crosses the screen's narrow axis, the width,
   just as in landscape it crosses the narrow axis, the height. (Smooth used this too until
-  review round 5.)
+  2026-11-26.)
 - The mapping is an affine map from reference units to NDC (scale, offset, and a rotate flag), in
   `view_transform(frame, style)`. Dot sizes are in reference units, so they scale with the frame.
 
@@ -307,9 +307,9 @@ the port's painter's order: a near ring's dot covers a far ring's dot.
     `smooth_diameter`): 0.6 at the far end, 1.16 at d = 6 and 1.18 at the camera, a mild
     perspective cue: half the original pixel's width far away, about its width at the camera
     (the original pixel is 1 × 1.2 units). At 3840×2160 and 2160×3840 that is 5.4 to 10.6 output
-    pixels, at 1920×1080 2.7 to 5.3. (Until review round 3 the factor was 1.2: discs of 10.8 to
-    20.8 pixels at 4K, larger than the original's pixel. The request: "Dots are too big." Round 3
-    first set 0.3, which left the tunnel a quarter of classic's light, its far wall lost in black
+    pixels, at 1920×1080 2.7 to 5.3. (Until 2026-11-19 the factor was 1.2: discs of 10.8 to
+    20.8 pixels at 4K, larger than the original's pixel. The request: "Dots are too big." The first
+    answer, on 2026-11-19, set 0.3, which left the tunnel a quarter of classic's light, its far wall lost in black
     at viewing size; the review raised it to 0.6. Light goes with the factor's square.)
   - **Gain.** A point this fine is seen by its light, colour × area, and the dot shrinks with
     depth. Its linear colour is therefore multiplied by `G(d) = (D(5) / D(d))² = z(5) / z(d)`
@@ -394,8 +394,8 @@ negligible at 4K and ≥ 120 fps.
     the reference x range 0..320 maps inside ±0.75; in classic 9:16 (rotated) reference x 0
     maps to NDC y +0.75 (top) and reference y 0 to NDC x +1.0 (right edge). Landscape and square
     frames are the same in both styles. Smooth portrait is unrotated, one scale for both axes,
-    and 320 units tall (review round 5).
-  - ring aspect (review round 5, `tests/ring_aspect.rs`): a lone smooth ring's width:height,
+    and 320 units tall (2026-11-26).
+  - ring aspect (2026-11-26, `tests/ring_aspect.rs`): a lone smooth ring's width:height,
     from the second moments of its 64 dots, is 1.7/1.2 within 1% at 3840×2160, 2160×3840,
     1440×1080, 1080×1080 and 2560×1080, projected (d = 6, 20, 80) and drawn on the GPU at half
     of those sizes (d = 50, 80, unclipped; each dot's centre is the centroid of its pixels, and
@@ -413,7 +413,7 @@ negligible at 4K and ≥ 120 fps.
   - (GPU) a smooth dot's gain multiplies its linear light and leaves it opaque; classic ignores
     it.
   - (GPU) the full smooth tunnel at tick 300 lights fewer than three quarters of the output
-    pixels classic lights at 1600×1200 (before round 3 it lit nearly twice as many).
+    pixels classic lights at 1600×1200 (before 2026-11-19 it lit nearly twice as many).
   - (GPU) smooth keeps about classic's light: at 1600×1200 and ticks 300, 490 and 800 the
     frame's summed linear light is within 0.7 to 1.3 of classic's (0.95 measured).
 - **Music** (`srr-music`):
@@ -425,7 +425,7 @@ negligible at 4K and ≥ 120 fps.
     samples are dropped.
 - **Golden images:** ticks 60 (forming), 300 (full), 700 (bent, mouth low right) and 1000
   (emptying), at 320×180 and 180×320, in both styles: 16 PNGs. Smooth at 320×240 at ticks 300
-  and 700 (review round 5): 2 PNGs, blessed before the smooth portrait change so it provably
+  and 700 (2026-11-26): 2 PNGs, blessed before the smooth portrait change so it provably
   leaves 4:3 alone.
   - Golden-free assertions:
     - the frame is black at ticks 10, 1055 and 1100;

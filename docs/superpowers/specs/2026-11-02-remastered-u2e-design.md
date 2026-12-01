@@ -232,7 +232,7 @@ Colours, in 6-bit display units:
   centres.
 - `smooth` evaluates at continuous t and antialiases the column's edges by exact coverage.
 - In a portrait frame (height > width) `smooth` lays the intro out on the frame's side
-  (`srr_core::StripLayout`, review round 3, rulings of 2026-11-19; TECHNO's spec §4.5): the
+  (`srr_core::StripLayout`, 2026-11-19; TECHNO's spec §4.5): the
   layout is the frame `height × width` under the same `fit_inside(320, 180)`, shown turned a
   quarter turn clockwise, so u runs down the output from its top edge. The column is then a
   band across the frame and the sides are the strips above and below it. In 9:16 the band is

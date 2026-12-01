@@ -6,9 +6,13 @@ from its original pixels. Classic never reads them.
 
 ## What ships
 
-Twenty-seven files (the choices are recorded in `docs/superpowers/rulings/2026-11-20-review-round4.md`
-and, for the troll, the lens face, the landscape band and MNTSCRL's sky,
-`docs/superpowers/rulings/2026-11-28-learned-art.md`). Six are made by `scripts/art/make.sh`:
+Twenty-seven files. The reviewer chose every recipe by eye: the xBRZ leaves on 2026-11-20, and on
+2026-11-28, from comparison sheets of two learned upscalers (Real-CUGAN and Real-ESRGAN), the
+troll ("light de-dither > CUGAN se 4x no-den"), the lens face and MNTSCRL's sky (aspect
+correction, then Real-ESRGAN `realesr-animevideov3` 4x) and the landscape band (aspect
+correction, Real-ESRGAN `realesrgan-x4plus`, kept at 2x); PAM's explosion keeps its filter, as
+asked. Where a shipped file differs from the chosen trial file, "Making the shipped files" below
+says where and why. Six are made by `scripts/art/make.sh`:
 
 | file                  | size        | what                                                       |
 |-----------------------|-------------|------------------------------------------------------------|
@@ -19,10 +23,10 @@ and, for the troll, the lens face, the landscape band and MNTSCRL's sky,
 | `hoi.png`             | 1280x300 RGB  | the landscape band (ALKU, U2A, PAM's hold), without its stars: pixels made square, Real-ESRGAN `realesrgan-x4plus` 4x, lanczos to 2x, sky restored (learned upscaler) |
 | `hoi-pam.png`         | 1280x300 RGB  | the same band in PAM's grade, the same recipe: PAM's landscape from the gate |
 
-RAYSCRL has no slot: its sword is drawn as its own sharp pixels (ruling R5-R1,
-`docs/superpowers/rulings/2026-11-26-review-round5.md`). ENDLOGO has none either (ruling R7-E1,
-`docs/superpowers/rulings/2026-11-27-review-round6.md`): smooth ENDLOGO draws its two nuts as
-geometry, and classic never reads art.
+RAYSCRL has no slot: its sword is drawn as its own sharp pixels (RAYSCRL spec §4.7). An xBRZ
+`sword` file shipped from 2026-11-20 and was removed on 2026-11-26, when the reviewer asked for
+the sword's sharp square pixels back. ENDLOGO has none either (LOGOS spec §4.4.1):
+since 2026-11-28 smooth ENDLOGO draws its two nuts as geometry, and classic never reads art.
 
 The two `hillback-*` files go together (one without the other is refused). MNTSCRL fades each
 layer in the shader as the palette fades its group, so the art needs no palette.
@@ -216,15 +220,15 @@ writes the PNG: RGB when opaque, else RGBA with straight alpha (premultiplied on
 | 08 | techno | 3748 | rectangle x 44-277 of 320 | the troll painting without its stage; the learned `troll` (2026-11-28) |
 | 09 | mntscrl | 409 | opaque | the learned `hillback-sky` (2026-11-28) behind the leaves |
 | 10 | lnszoom | 597 | edge black | no pentagram (edited into the original); the learned `lens` face (2026-11-28) |
-| 11 | lnszoom | 2667 | edge black | the tilted floor (R5-L1): faces upright in rows to the horizon, tiled from the learned `lens` |
+| 11 | lnszoom | 2667 | edge black | the tilted floor (LNS&ZOOM spec §4.5): faces upright in rows to the horizon, tiled from the learned `lens` |
 | 12 | plzpart | 719 | opaque | the full 4:3 frame (the original is letterboxed) |
 | 13 | plzpart | 3084 | edge black | |
 | 14 | minvball | 1487 | edge black | the ring out on the floor |
-| 15 | rayscrl | 1020 | opaque | the sword as sharp pixels (R5-R1) |
+| 15 | rayscrl | 1020 | opaque | the sword as sharp pixels (RAYSCRL spec §4.7) |
 | 16 | 3dsinfld | 549 | sky | the night sky cut out down to the ridge; CRED's backdrop behind it |
 | 17 | jplogo | 262 | opaque | the jelly with its stage |
 | 18 | u2e | 1138 | opaque | the full 4:3 frame (the original is letterboxed) |
-| 19 | endlogo | 358 | edge black | smooth's 3D nuts (R7-E1) at the painting's pose, in the hold |
+| 19 | endlogo | 358 | edge black | smooth's 3D nuts (LOGOS spec §4.4.1) at the painting's pose, in the hold |
 | 20 | cred | 7429 (screen 20, tau 169) | glow | CRED's own screen, rendered 6 times, each showing the last |
 
 Masks: *edge black* makes the near-black (every channel at most 6/255) connected to the frame's

@@ -1,6 +1,6 @@
 # Second Reality Remastered: 3DSINFLD
 
-Date: 2026-11-02. Status: implemented (branch `remaster-3dsinfld`, 2026-11-02); smooth's palette (§4.7) and the light's slope (§4.6) revised 2026-11-19, review round 3. Builds on the foundation spec
+Date: 2026-11-02. Status: implemented (branch `remaster-3dsinfld`, 2026-11-02); smooth's palette (§4.7) and the light's slope (§4.6) revised 2026-11-19 at the reviewer's note on colour banding. Builds on the foundation spec
 `docs/superpowers/specs/2026-11-01-remastered-plzpart-design.md` (§1 intent and decisions, §2 the
 `Effect` interface, §3 time, music and output, §5 testing, §6 rules). Nothing here changes the
 foundation. The only change outside the new effect is a new constant, `srr_music::SINFLD_START`.
@@ -322,10 +322,10 @@ continuous, not `>> 3`), the cursors and `sr`.
   scaled by 15.36). L points toward a light up, to the left and behind the viewer:
   `normalize(−0.4·right + 0.8·up − 0.45·forward)`. The colour is multiplied by
   `0.6 + 0.4·max(0, n·L)/L_up`, so flat ground keeps the palette's value; clamped at 63.
-- **The light's slope** (review round 3). `W1'` and `W2'` at word i are the averaged table's mean
+- **The light's slope** (2026-11-19). `W1'` and `W2'` at word i are the averaged table's mean
   slope over the 256 words around it, `(Ws[i + 128] − Ws[i − 128])/256`, interpolated linearly
   between words like the heights (`world::slopes`; the shader reads a (height, slope) pair a
-  word). Until round 3 the slope was the difference of the two words a point lies between: one
+  word). Until 2026-11-19 the slope was the difference of the two words a point lies between: one
   value a word, and as rough as the raw table, because neighbouring words of an averaged table
   differ by `(W[i + 128] − W[i − 128])/256`. It jumped by up to 8/256 from one word to the next in
   W1 and 2/256 in W2, 5% of the light (8 codes at display value 160), which showed as streaks
@@ -366,7 +366,7 @@ bar writes 255..232 with `((a − 4).max(0)/2, 0, 0)` for a = 0..23; entry 0 is 
 1000).
 
 **Smooth's palette is the same construction in real arithmetic** (`palette::smooth_palette`,
-entries 0–127; review round 3). The integer formula has five truncating divisions, and they leave
+entries 0–127; 2026-11-19). The integer formula has five truncating divisions, and they leave
 its ramps as stairs: over entries 14–127, 91, 84 and 73 of the 113 neighbouring pairs (R, G, B)
 are equal, and the others step by up to 2, 3 and 2. Smooth interpolates between entries, so a
 stair is drawn as a flat band and then a steep one: the contour bands of the first smooth build
@@ -466,7 +466,7 @@ The cost is small at 4K and ≥ 120 fps: 2,048 triangles a patch (32 × 32 quads
   - smooth's sky (SF8), 180×320 at tick 500: the top rows are not all black but stay within 6-bit 3
     a channel; the rows just above the horizon are brighter than the top rows; classic's top rows
     are black.
-  - smooth has no bands (review round 3): at tick 700.86, 1280×720, down column 800 (rows
+  - smooth has no bands (2026-11-19): at tick 700.86, 1280×720, down column 800 (rows
     400–559) and along row 480 (columns 720–1019), all on one hillside, green and blue each cross
     39 to 104 8-bit codes with no step back and no step of more than one code, so every code
     between the ends appears. (Before: 18 to 68 steps back a line, steps of up to 6 codes.)

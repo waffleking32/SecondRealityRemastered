@@ -1,8 +1,7 @@
-//! PAM's landscapes with the bundled art bands
-//! (`docs/superpowers/rulings/2026-11-28-learned-art.md`): the hold draws HOI's `hoi` art, and
-//! from the gate the graded landscape draws `hoi-pam`, the same band made by the same recipe
-//! from the picture in PAM's grade (the grade recolours by palette index, so one RGB file cannot
-//! serve both). The explosion's frames stay the filtered original frames, added as their
+//! PAM's landscapes with the bundled art bands (`assets/art/README.md`): the hold draws HOI's
+//! `hoi` art, and from the gate the graded landscape draws `hoi-pam`, the same band made by the
+//! same recipe from the picture in PAM's grade (the grade recolours by palette index, so one RGB
+//! file cannot serve both). The explosion's frames stay the filtered original frames, added as their
 //! difference from the filtered background page, which still cancels outside the explosion.
 
 use landscape::panorama::{WIDTH, to_8bit};

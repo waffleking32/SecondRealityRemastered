@@ -1,148 +1,211 @@
 # Second Reality Remastered
 
-A GPU remaster of the 1993 Future Crew demo *Second Reality*. Each effect is re-rendered with wgpu
-at any resolution, aspect ratio and refresh rate, keeping the original timing and music. The parts
-are ALKU (the opening credits and the panning landscape), PLZPART (the plasma and cube),
-GLENZ (the glass polyhedra), TUNNELI (the dot tunnel), TECHNO (the interference rings, the bars and
-the troll), PANICEND (the fake ending), MINVBALL (the mini vector balls), 3DSINFLD (the sinus field
-flight), DDSTARS (the hidden starfield, which the original plays only when started as `SECOND U`),
-LNS&ZOOM (the glass ball over the demon face, and the rotozoomer; in smooth its plane tilts into
-a floor that recedes to a horizon over the middle of the rotozoom), U2E (the city flight), U2A (the
-ships over the landscape), PAM (the explosion over the landscape), MNTSCRL (the tree and the sky
-scroller), RAYSCRL (the mirror-ball scroller), BEGLOGO (the title picture), JPLOGO (the jelly
-picture), ENDLOGO (the Future Crew logo; in smooth its two hex nuts are real 3D geometry,
-ray-marched at the painting's pose and framing, with the CREW nut's threaded bore and
-countersink, the engraved letters and the painting's highlights, seen by a camera that slowly
-orbits them, under the picture's fades; classic shows the original picture), CRED (the credits) and ENDSCRL (the end scroller). U2E and U2A share the VISU engine (`effects/visu`), and
-ALKU, U2A and PAM share the landscape (`effects/landscape`). U2A, PAM and BEGLOGO follow one another
-on block 1's music (MUSIC0), with no gap between them. The original data and music in `assets/` were copied from the
-[faithful Rust port](https://github.com/waffleking32/SecondRealityRust), which took them from Future
-Crew's public-domain release (`assets/PROVENANCE.md`).
+*Second Reality* by Future Crew (1993), remastered for today's GPUs. Every part of the demo is
+re-rendered with wgpu at any resolution, at your display's refresh rate, and in any picture
+shape: 16:9, ultrawide or a 9:16 phone screen. It keeps the original's timing and music. The
+original look is kept too, as a second style. The remaster is built on a faithful Rust port of
+the demo by the same author,
+[SecondRealityRust](https://github.com/waffleking32/SecondRealityRust), which supplies the music
+player and the data and is the reference every part is checked against.
 
-## Building
+![The LNS&ZOOM rotozoomer in the smooth style: the demon face tiled across a floor that tilts away to a horizon](docs/images/hero.jpg)
 
-Rust 1.99 (pinned by `rust-toolchain.toml`).
+## What you get
 
-    cargo build --workspace --release
+- The whole demo, fullscreen, with its music: the parts in the original order, 16 minutes 25 seconds, ending in the menu.
+- Two styles: `smooth` (the default), the remaster; `classic`, the original's pixels.
+- Any picture shape. Each part lays itself out for the shape it is given, so `--aspect 9:16` is a portrait demo, not a squeezed landscape one.
+- A menu to start the demo at any part, or to play the hidden part (DDSTARS) that the original shows only when started as `SECOND U`.
+- Video export at any size and frame rate, with the music, through ffmpeg.
 
-On Linux, install `pkg-config` and the ALSA headers (`libasound2-dev` on Debian and Ubuntu) and a Vulkan driver
-(`mesa-vulkan-drivers`, or your GPU's). Tests need a GPU adapter; CI uses Mesa's software
-Vulkan (lavapipe). `SRR_REQUIRE_GPU=1` makes the GPU tests fail instead of skip when there is no
-adapter.
+## Gallery
 
-## Running
+The first four pictures compare the styles, classic on the left and smooth on the right: the
+first three are crops of 1920x1080 frames at full size, ENDLOGO the whole frames. The rest are
+smooth.
 
-    cargo run --release -p remastered
+![PLZPART's plasma: the original's checkered two-plasma pattern on the left, smooth's continuous gradient on the right](docs/images/plasma-classic-smooth.png)
 
-plays the whole demo, fullscreen, from its first part to its last (16:25), the music as the
-original runs it (see Exporting for the order); at the end the menu shows.
+![TUNNELI's dot tunnel: square original pixels on the left, fine anti-aliased points on the right](docs/images/tunnel-classic-smooth.png)
 
-- `--windowed`: play in a window instead of borderless fullscreen on the current monitor.
-- `--start NAME`: start the demo at this part and play on to the end, the music starting at that
-  part's place in its song; choosing a part in the menu does the same. `ddstars` plays the hidden
-  part alone. Not with `--part`.
-- `--part NAME`: play (or export) this part only, over its own music; its last frame holds at its
-  end. The parts, in the demo's order: `alku`, `u2a`, `pam`, `beglogo`, `glenz`, `tunneli`,
-  `techno`, `panicend`, `mntscrl`, `lnszoom`, `plzpart`, `minvball`, `rayscrl`, `3dsinfld`,
-  `jplogo`, `u2e`, `endlogo`, `cred`, `endscrl`, then `ddstars`, the hidden part, which the demo's
-  run leaves out (`alku` to `beglogo` and `u2e` to `endscrl` play to MUSIC0, `glenz` to `jplogo` to
-  MUSIC1, `ddstars` to MUSIC0 from order 70).
-- `--aspect W:H`: picture shape: `16:9`, `9:16`, `4:3` or any W:H. In fullscreen the picture is the largest W:H rectangle that fits the display, centred, with black bars around it, and every part lays itself out for that shape: `--aspect 9:16` on a landscape monitor is the portrait demo, pixel for pixel, not a squeezed landscape one. Without it the picture fills the display in the display's own shape. With `--windowed` it is the window's shape (`16:9` without it).
-- `--style smooth|classic`: smooth (default) or the original look.
-- `--dither off|static|temporal`: noise of one display step against banding (default in the window: `temporal` in smooth, `off` in classic). Exports are not dithered unless the option is given; an export's temporal pattern follows the frame number, so the same export gives the same frames on every run.
-- `--bit-depth auto|8|10`: the window's bits per channel. `auto` (default) takes a 10-bit surface where there is one, else 8; a surface can be 10-bit on a display that shows 8, so the dither stays one 8-bit step (1/255) unless the display reports 10 bits (Windows only). `10` is for a display you know shows 10 bits: the dither drops to 1/1023, and if bands appear the display is not showing 10 bits. `8` is for a driver that shows 10-bit wrongly. Exported frames are 8-bit (`--pix-fmt yuv420p10le` makes a 10-bit video of them).
-- `--no-audio`: play without sound, timed by the system clock.
-- ENDSCRL ends the way the demo does: the music fades from tick 22,968 and is audible through tick 23,030 (0.899 s), then is silent from 23,031 to the end at 23,052 (0.300 s). The whole demo, and every run from a chosen part, ends the same way.
+![ALKU's opening credits over the stars: blocky original text and stars on the left, sharp text and round stars on the right (smooth draws its own star field, so the stars sit elsewhere)](docs/images/alku-classic-smooth.png)
 
-Keys:
+![ENDLOGO: the original painting of two hex nuts on the left, the nuts rebuilt as ray-marched 3D geometry on the right](docs/images/endlogo-classic-smooth.jpg)
 
-- ESC while the demo or a part plays: stop and show the menu, with the part that was playing
-  selected. ESC in the menu quits, so ESC twice quits from anywhere.
-- In the menu (the parts in the demo's order, the hidden part last, sized to show every entry in
-  any window shape): Up and Down move, Left and Right move between columns, Enter plays the demo
-  from the selected part on through the parts after it (the hidden part plays alone).
-- Closing the window quits.
+![RAYSCRL: the sword scrolls over a pool of rippled water, reflected in two ray-traced mirror spheres](docs/images/rayscrl.jpg)
 
-While the demo plays, the next part is prepared in the background, so the picture changes parts
-without a pause and the music never stops or restarts inside a song. The player prints a line on
-stderr as each part comes on, and one with the frame count and the longest frame at the end.
+![U2E: the camera ends its city flight on the 3D Future Crew lettering](docs/images/u2e.jpg)
 
-## Exporting
+<img src="docs/images/alku-portrait.jpg" width="270" alt="ALKU in 9:16: the credits under a tall starry sky over the landscape">
 
-    remastered --export demo.mp4 --size 3840x2160 --fps 120
-    remastered --export demo-portrait.mp4 --size 2160x3840 --fps 120
-    remastered --part plzpart --export plz.mp4
+ALKU at 9:16: the extra height becomes starry sky above the band and ice plain below it.
 
-For an upload (YouTube shows at most 60 fps), the whole demo in both shapes:
+## Getting it
 
-    remastered --export second-reality-16x9.mp4 --size 3840x2160 --fps 60 --codec hevc_nvenc --pix-fmt yuv420p10le --dither static
-    remastered --export second-reality-9x16.mp4 --size 2160x3840 --fps 60 --codec hevc_nvenc --pix-fmt yuv420p10le --dither static
+Packaged builds (Linux x64, Windows x64, macOS arm64) are made by the repository's GitHub Actions
+workflow on every push to `main`: open a run of the *Build* workflow on the Actions tab and
+download its artifacts (kept for 30 days). A tag `v*` publishes the same packages as a GitHub
+Release. Each package holds the `remastered` executable, with the data, the music and the art
+compiled in, plus this README, `LICENSE`, `PROVENANCE.md` and `THIRD-PARTY-LICENSES.txt`.
 
-Each is 59,129 frames, 16:25.5 (985.483 s), HEVC Main 10 with AAC 320 kb/s stereo, about 1.7 GB
-(16:9) and 2.1 GB (9:16), and took about 15 minutes on an RTX 3090 (62-72 frames a second). The
-dither and 10 bits are what keep slow gradients such as the grey plasma free of bands after
-encoding: undithered they band in any encoder, and an 8-bit encode smooths the dither away again
-(`docs/superpowers/specs/2026-11-29-demo-sequence-design.md` §7 has the measurements). Without
-NVENC, `--codec libx265` does the same, about four times slower.
+To build from source, you need:
 
-Exports run without a window and need `ffmpeg` (and `ffprobe` for the tests) on `PATH`.
+- Rust from [rustup](https://rustup.rs). `rust-toolchain.toml` pins the version (1.99); `rustup toolchain install` in the repository installs it.
+- A GPU and driver with Vulkan, Direct3D 12 or Metal.
+- On Linux: `pkg-config`, the ALSA headers and a Vulkan driver. On Debian and Ubuntu that is `libasound2-dev` and `mesa-vulkan-drivers` (or your GPU vendor's driver).
+- `ffmpeg` on `PATH`, only to export video.
 
-Without `--part` an export is the whole demo, 16:25 (69,068 ticks), the parts in the order the
-original runs them and the music as it runs it: three songs (MUSIC0 from ALKU to BEGLOGO, MUSIC1
-from GLENZ to JPLOGO, MUSIC0 again from U2E to ENDSCRL), each played on without a break while the
-parts change at the song positions they start at on their own. Where a part is shorter than the
-time to the next one its last frame holds, as in the original; where it is longer it is cut
-(`docs/superpowers/specs/2026-11-29-demo-sequence-design.md` has the table).
+```sh
+git clone https://github.com/waffleking32/SecondRealityRemastered
+cd SecondRealityRemastered
+cargo build --release -p remastered
+```
 
-- `--start NAME`: export the demo from this part to the end, the music starting at that part's
-  place in its song (`ddstars` exports the hidden part alone). Not with `--part`.
-- `--part NAME`: export this part only, over its own music.
+The player is `target/release/remastered` (`remastered.exe` on Windows). The data, the music and
+the art are compiled into it, so it runs from anywhere.
 
-- `--export FILE`: write a video with the music.
-- `--frames DIR`: write PNG frames (`000000.png` …) and the music as `audio.wav` into DIR instead
-  of a video.
-- `--size WxH` (default 3840x2160), `--fps N` (default 120).
-- `--codec NAME`: `hevc_nvenc` is chosen when ffmpeg lists it and a one-frame probe opens it,
-  else `libx264`. Pass `--codec libx264` if the GPU encoder still fails.
-- `--crf N`: constant rate factor (`-cq` for NVENC); default 18.
-- `--pix-fmt yuv420p|yuv420p10le`: 8-bit (default) or 10-bit video. 10-bit with `--dither` keeps
-  gradients smooth through the encoder.
-- `--dither static|temporal`: dither the exported frames (default off); see above.
-- `--limit SECONDS`: export only the first seconds.
-- `--at TICK`: with `--part`, start at this tick of the part (70.086 a second) instead of its
-  start; the music starts there too.
+## Using it
 
-## Notes
+From an unpacked package run `./remastered` (`remastered.exe` on Windows); from a source
+checkout, `target/release/remastered` or `cargo run --release -p remastered -- ARGS`. The
+examples below write it as `remastered`.
 
-- On WSL the window runs through X11 by default. Unset `DISPLAY` to use Wayland. WSLg does not
-  throttle vsync, so the frame rate there is not meaningful.
-- Pictures: in smooth, the hand-drawn pictures (logos, credits, the troll, the lens face and the
-  rotozoomer's picture, the landscape, the scrolling mountains, the PAM frames) are shown as
-  their original pixels: crisp blocks whose edges are anti-aliased over one screen pixel, at any
-  window size (`crates/srr-picture`, `picture_pixels`). A picture drawn smaller than its pixels
-  blends into mip-mapped filtering. `--style classic` is untouched. Replacement art can be
-  dropped into `assets/art/` (see its README) and is compiled into the executable; art is drawn
-  filtered, not as blocks. Four pictures ship with art (made by `scripts/art/make.sh`):
-  MNTSCRL's tree (xBRZ 4x) and sky (its pixels made square, then the learned upscaler
-  Real-ESRGAN `realesr-animevideov3` 4x, its flat top restored so it meets the night sky above it
-  in portrait without a seam); TECHNO's troll, which
-  PANICEND squeezes (lightly de-dithered, then the learned upscaler Real-CUGAN 4x); and the
-  LNS&ZOOM face (its pixels made square, then the learned upscaler Real-ESRGAN
-  `realesr-animevideov3` 4x), which the lens shows, through the glass ball too, and from which
-  the rotozoomer's tile is built, so the tilted floor shows the same face; and the landscape
-  band behind ALKU, U2A and PAM (its pixels made square, then Real-ESRGAN `realesrgan-x4plus`
-  4x, kept at 2x, its flat sky and horizon glow restored from the original so it meets the
-  sky above without a seam), with a second copy in PAM's colours for the landscape behind the
-  explosion; the explosion's own frames stay the filtered original frames, and under its dense
-  cloud the landscape is the original one, as the frames were drawn on it. Only the upscalers'
-  output images ship. Without those files they too are drawn as their pixels. The RAYSCRL sword is always its own sharp pixels. The 21 credit
-  pictures ship as 1280x800 stills of the remaster itself, each taken from its part at the
-  moment the original picture shows (`cargo run -p cred-stills --release`; they are snapshots,
-  to be made again when a part's smooth look changes). `cargo run -p picture-review --release -- DIR`
-  dumps each picture into `DIR`: at 1× (`src/`, and `art-src/` for the art recipe), filtered
-  (`bicubic/`), as smooth draws it (`sharp/`), and the two side by side (`pairs/`, `crops/`);
-  `--mag M` sets the output pixels per source column.
+```sh
+remastered                              # the whole demo, fullscreen
+remastered --part rayscrl --windowed    # one part, in a window
+remastered --windowed --aspect 9:16     # the portrait demo in a tall window
+remastered --style classic --start glenz  # the original look, from GLENZ on
+```
 
-## Licence
+Keys: **Esc** stops the demo and shows the menu; Esc in the menu quits. In the menu the arrow
+keys move and **Enter** plays the demo from the selected part. Closing the window quits.
 
-MIT; see `LICENSE`.
+| option | what it does |
+|---|---|
+| `--part NAME` | play or export one part only, over its own music |
+| `--start NAME` | start the demo at this part and play on to the end (default `alku`) |
+| `--windowed` | a window instead of borderless fullscreen on the current monitor |
+| `--aspect W:H` | picture shape, such as `16:9`, `9:16` or `4:3`; fullscreen without it fills the display in its own shape, a window is 16:9 |
+| `--style smooth\|classic` | the remaster or the original look (default `smooth`) |
+| `--dither off\|static\|temporal` | noise against banding; in the window `temporal` for smooth, `off` for classic |
+| `--bit-depth auto\|8\|10` | the window's bits per channel (default `auto`) |
+| `--no-audio` | play without sound |
+
+Part names, in the demo's order: `alku`, `u2a`, `pam`, `beglogo`, `glenz`, `tunneli`, `techno`,
+`panicend`, `mntscrl`, `lnszoom`, `plzpart`, `minvball`, `rayscrl`, `3dsinfld`, `jplogo`, `u2e`,
+`endlogo`, `cred`, `endscrl`, and the hidden `ddstars`. `remastered --help` lists everything.
+
+## Exporting video
+
+`--export FILE` renders to a video file instead of a window, without showing anything:
+`--size WxH` (default `3840x2160`), `--fps N` (default `120`), `--limit SECONDS` for a first
+stretch only, and `--part NAME --at TICK` to start inside a part (70.086 ticks a second). For an
+upload, the whole demo in both shapes:
+
+```sh
+remastered --export second-reality-16x9.mp4 --size 3840x2160 --fps 60 --codec hevc_nvenc --pix-fmt yuv420p10le --dither static
+remastered --export second-reality-9x16.mp4 --size 2160x3840 --fps 60 --codec hevc_nvenc --pix-fmt yuv420p10le --dither static
+```
+
+The dither and the 10 bits together keep slow gradients, such as the grey plasma, free of bands
+after encoding; either alone does not. Each file is 59,129 frames; on an RTX 3090 each took
+about 16 minutes and came to 1.72 GB (16:9) and 2.06 GB (9:16)
+([demo sequence spec §7](docs/superpowers/specs/2026-11-29-demo-sequence-design.md) has the
+measurements). Without an NVIDIA encoder, use `--codec libx265` in those commands (slower), or
+make a plain 8-bit H.264 file:
+
+```sh
+remastered --export demo.mp4 --size 1920x1080 --fps 60 --codec libx264
+```
+
+`--codec` defaults to `hevc_nvenc` when ffmpeg has it and it opens, else `libx264`; `--crf N`
+sets the quality (default 18). `--frames DIR` writes numbered PNG frames (`000000.png`, ...) and
+the music as `audio.wav` instead of a video.
+
+## How it was done
+
+Each part has a design document in [`docs/superpowers/specs`](docs/superpowers/specs), and
+[`docs/README.md`](docs/README.md) explains how they and the recorded decisions are organised.
+In short, smooth changes these things:
+
+- **Pictures.** Hand-drawn pictures are shown as their original pixels, crisp blocks with
+  anti-aliased edges at any size ([sharp pixels](docs/superpowers/specs/2026-11-13-sharp-pixels-design.md)).
+  Where it helped, a picture was upscaled offline instead: the tree's leaves with xBRZ, and the
+  troll, the demon face, the landscape and the mountain sky with the learned upscalers Real-CUGAN
+  and Real-ESRGAN. Only the images ship; [`assets/art/README.md`](assets/art/README.md) gives
+  each recipe.
+- **Gradients.** Palettes, tables and fades are computed in real numbers instead of the
+  original's 6-bit steps, and a one-step dither is added at the output
+  ([PLZPART](docs/superpowers/specs/2026-11-01-remastered-plzpart-design.md),
+  [3DSINFLD](docs/superpowers/specs/2026-11-02-remastered-3dsinfld-design.md)).
+- **Points and text.** Dots, stars and lettering are drawn as anti-aliased shapes from the
+  continuous formulas, at any resolution, with sub-pixel motion
+  ([TUNNELI](docs/superpowers/specs/2026-11-02-remastered-tunneli-design.md),
+  [ALKU](docs/superpowers/specs/2026-11-02-remastered-alku-design.md),
+  [CRED and ENDSCRL](docs/superpowers/specs/2026-11-02-remastered-credscrl-design.md)).
+- **3D.** RAYSCRL's scene was rendered offline with POV-Ray in 1993; smooth rebuilds it from the
+  original scene files and ray-traces it at every output pixel
+  ([RAYSCRL](docs/superpowers/specs/2026-11-02-remastered-rayscrl-design.md)). ENDLOGO's
+  painted nuts become ray-marched geometry at the painting's pose
+  ([logos](docs/superpowers/specs/2026-11-02-remastered-logos-design.md)). LNS&ZOOM's lens is a
+  ray-traced glass sphere, and its rotozoomer tilts into a floor that recedes to a horizon
+  ([LNS&ZOOM](docs/superpowers/specs/2026-11-02-remastered-lnszoom-design.md)). The city flight
+  and the ships keep the original's models and motion, drawn with a depth buffer and per-pixel
+  lighting ([U2E](docs/superpowers/specs/2026-11-02-remastered-u2e-design.md),
+  [U2A](docs/superpowers/specs/2026-11-02-remastered-u2a-design.md)).
+- **Layout.** Every part is composed for wide and tall frames, with no stretching: each spec says
+  what a part shows outside the original's 4:3 frame.
+- **Timing and music.** Every event lands on the original's music cue, and the parts follow one
+  another on the songs as the original runs them, taken from the original source and the port
+  ([demo sequence](docs/superpowers/specs/2026-11-29-demo-sequence-design.md)). Motion is
+  continuous between the original's 70 Hz ticks.
+
+Classic draws the original's frames (320x200, or 320x400 in the parts that used that mode),
+continued into the margins of wider or taller shapes. Inside the original frame, tests check most
+parts against the port's frames at sampled ticks, byte for byte or within 1/255; GLENZ and
+PLZPART reuse the port's geometry and data and are checked against golden images.
+
+## For developers
+
+```
+bins/remastered   the player: menu, window, command line, sequence, video export
+crates/           shared pieces: srr-core (time, effect trait), srr-gpu, srr-music, srr-picture, srr-text
+effects/          one crate per part or group of parts (logos: BEGLOGO, JPLOGO, ENDLOGO;
+                  credscrl: CRED, ENDSCRL; sinfld: 3DSINFLD); landscape and visu are shared
+assets/           the original data and music; assets/art holds the replacement pictures
+                  (upscales and the credit stills)
+tools/            cred-stills and picture-review, helpers for the pictures
+scripts/          the art recipes (scripts/art) and the package's licence collector
+tests/golden      golden images for the GPU tests
+docs/             design documents, recorded decisions, and this README's pictures (docs/images)
+```
+
+Run the tests with `cargo test --workspace`. The GPU tests need an adapter and skip without one;
+CI runs them on Mesa's software Vulkan driver (lavapipe), and so can you:
+
+```sh
+VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json SRR_REQUIRE_GPU=1 cargo test --workspace --no-fail-fast
+```
+
+(the paths are Debian's and Ubuntu's). The goldens match Mesa 26, which CI installs from the
+kisak-mesa PPA (`sudo add-apt-repository ppa:kisak/kisak-mesa`); Ubuntu 24.04's own Mesa 25.2
+fails one MNTSCRL golden. A rendered frame passes when at most 0.5% of its pixels
+differ from its golden image in `tests/golden` by more than 3/255. After an intended change of
+look, `SRR_BLESS=1 cargo test -p CRATE` rewrites that crate's goldens. [`CLAUDE.md`](CLAUDE.md)
+holds the working rules the project's tooling follows: pinned dependencies, the gate before a
+commit, and which reference wins when two disagree.
+
+## Credits and licences
+
+*Second Reality* is by Future Crew, first presented at Assembly 1993. Future Crew released its
+source and data at [mtuomi/SecondReality](https://github.com/mtuomi/SecondReality) into the
+public domain under the Unlicense; the data and music in `assets/` come from that release by way
+of the port ([`assets/PROVENANCE.md`](assets/PROVENANCE.md) lists every file with its hash).
+
+The code in this repository (Rust, WGSL and scripts) is under the MIT licence, as are the
+pictures in `assets/art/`, which are derived from the original ones; see
+[`LICENSE`](LICENSE). Those pictures were made offline with tools that are not part of the
+program: xbrz-cli 0.3.0 (GPL-3.0-only), realcugan-ncnn-vulkan with the Real-CUGAN models (both
+MIT) and realesrgan-ncnn-vulkan with the Real-ESRGAN models (BSD-3-Clause).
+
+This project is not affiliated with or endorsed by Future Crew.

@@ -420,7 +420,7 @@ In classic, the vertex shader evaluates it and a culled point (no pass, a respaw
   - The palette at ticks 0, 31 and 33, and its final entries (§4.6).
   - **The port oracle.** The CPU classic frame (4:3, with text) has the SHA-256 of the port's
     `ddstars_TTTTTT.idx` at ticks 0, 1, 600, 1199, 1459, 1469, 1486, 1500, 1600, 2696, 2697,
-    2900, 3999, 4698 and 5169 (hashes in the plan).
+    2900, 3999, 4698 and 5169 (the hashes are pinned in `frame.rs`'s tests).
   - The grids and tiles for 320×180, 180×320, 320×240 and 1600×1200 (§4.3).
 - **Music** (`srr-music`): the §3.1 anchors.
 - **GPU** (golden-free):

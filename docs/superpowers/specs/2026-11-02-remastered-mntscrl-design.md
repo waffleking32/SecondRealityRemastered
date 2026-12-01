@@ -190,9 +190,9 @@ The remaster reads no music at run time. These tests tie its fixed ticks to the 
   and the frame is **320 × 240 units**. Everything uses `Framing::fit_inside(320.0, 240.0)`,
   centred on reference (160, row 100), as TECHNO.
   - 16:9 gains 53.3 units at each side (x from −53.3 to 373.3).
-  - 9:16 gains space above and below: rows −137 to 337 (classic, and smooth before review
-    round 4).
-  - **Smooth in portrait** (review round 4, ruling MS-P1): the frame moves down by a share
+  - 9:16 gains space above and below: rows −137 to 337 (classic, and smooth before
+    2026-11-20).
+  - **Smooth in portrait** (2026-11-20, ruling MS-P1): the frame moves down by a share
     a of the extra height, `cy = 120 − eh/2 − a·(eh − 240)/2` (`pass::view_transform`), with
     the anchor `a = smoothstep` of the height-to-width ratio from 1 (1:1, a = 0) to 4/3
     (3:4, a = 1) (`pass::portrait_anchor`). From 3:4 on the frame stands on the bottom of the
@@ -392,17 +392,23 @@ out = mix(B, R(b̃ + max(f̃, 1)), α · (1 − L) · far_weight · covered)
 with `covered` 0 outside the mesh. The letters are drawn sharp in the extension too: they are
 on the far surface, behind the blurred leaves.
 
-**Update (review round 4, ruling R4-A2).** When `assets/art/` holds `hillback-leaves` and
-`hillback-sky` (both bundled since round 4), smooth draws them in place of the decoded picture:
+**Update (2026-11-20, the reviewer's choice of upscaled art for the tree and the sky).** When
+`assets/art/` holds `hillback-leaves` and `hillback-sky` (both bundled since then; recipes in
+`assets/art/README.md`), smooth draws them in place of the decoded picture:
 B is the leaves layer (premultiplied, filtered on its own texels) over the sky layer, each faded
 in the shader as its palette group fades (`smooth::group_fade`: the leaves capped at τ − 1, the
 sky at (τ − 137)/2, then the common fade-out), and L is the leaves' alpha. The fringe is
 transparent in the leaves layer, so it shows the sky and the lettering behind it; ruling MS-F1's
 fringe entries apply only without art. b̃, the surface, the lettering and the extension are
 unchanged (the extension maps its blur level into the art's texels, `art_lod`). Without the two
-files the decoded path above stands.
+files the decoded path above stands; one without the other is refused (`MntscrlPass::new`
+panics). The art is filtered at its own level, not drawn as sharp art texels: drawn sharp, a 4×
+file showed its own staircase on every diagonal at 4K. The fade is applied per sample after
+filtering, not per texel before it as the palette path does; mid-fade a filtered texel near a
+strong edge is capped after mixing, within 10/255 of the palette path at 1×
+(`the_group_fade_is_the_palette` checks the fade itself for every index every 0.75 tick).
 
-**Update (review round 4, ruling MS-P1): the night sky above a portrait frame.** In smooth with
+**Update (2026-11-20, ruling MS-P1): the night sky above a portrait frame.** In smooth with
 anchor a > 0 (§4.1), above the frame (y < 0) the composite's B, L, b̃ are
 `mix(extension, sky, a)`, where the sky at distance d (reference units) is
 
@@ -559,13 +565,20 @@ At 4K the composite is 16 taps of two textures plus 16 taps of the strip a pixel
   lettering, instead of TC4's clamp to edge, whose streaks covered about 40 % of a 9:16 frame.
   Inside the frame classic is byte-identical. Cost if wrong: classic's margins are less literal,
   and it differs from the TC4/LZ9 clamp precedent (a consistency question for maintenance).
-- **MS-P1.** (Review round 4, the reviewer's choice of round 3's proposal P1.) Smooth in portrait
-  stands the 4:3 frame on the bottom of the screen and continues the night sky above it
-  (§4.1, §4.6), fully from 3:4 on, mixed between 1:1 and 3:4, unchanged up to 1:1. Cost if
-  wrong: 58 % of a 9:16 screen is near-empty dark sky.
+- **MS-P1.** (2026-11-20.) Smooth in portrait stands the 4:3 frame on the bottom of the screen
+  and continues the night sky above it (§4.1, §4.6), fully from 3:4 on, mixed between 1:1 and
+  3:4, unchanged up to 1:1. The reviewer's note on 9:16 was "Kind of odd at 9:16. Not sure what
+  would be better.": the centred frame was 42 % of the height between two blurred mirror images,
+  an upside-down second horizon above and an upside-down forest below with a seam where crisp
+  leaves met their own mirror, and the crisp letters running on over the soft mirror world. Of
+  two proposals the reviewer chose this one over filling the height with the picture cropped at
+  the sides (58 % of the picture off screen, pixels 2.4 times larger, a pan the original does
+  not have). Rebuilding the scene in 3D was not proposed: the picture has no depth data, so it
+  would be new artwork. Cost if wrong: 58 % of a 9:16 screen is near-empty dark sky.
 - **MS4.** Smooth's leaves always hide the letters (the picture's own leaf mask); the 646
   letter-on-leaf pixels of the original are not reproduced. Classic keeps them.
-- **MS-F1.** (Review round 3.) Smooth fades the leaves' blue fringe with the sky, not with the
+- **MS-F1.** (2026-11-19, the reviewer's note "Before the background fades in, the tree image
+  has blue fringes.") Smooth fades the leaves' blue fringe with the sky, not with the
   leaves (§4.7): before τ 137 the original shows these sky-blended edge pixels as blue rims on
   a black sky. Cost if wrong: before the sky, smooth's leaf edges lose a ring of dark blue
   pixels the original shows; the 54 blue pixels inside the leaves keep the leaves' fade.

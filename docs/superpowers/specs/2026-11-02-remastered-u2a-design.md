@@ -5,10 +5,9 @@ Date: 2026-11-02. Status: implemented. Builds on the foundation spec
 `Effect` interface as amended, §3 time, music and output, §5 testing, §6 rules). Nothing here
 changes the foundation.
 
-U2A is the second effect built on Psi's VISU vector engine. It **reuses the engine that the U2E
-plan (`.superpowers/drafts/2026-11-02-remastered-u2e{-design,}.md`) builds**, and U2E is
+U2A is the second effect built on Psi's VISU vector engine. It **reuses the engine U2E builds**, and U2E is
 implemented first. §4.8 states exactly which U2E interfaces U2A consumes, the one refactor that
-makes them shareable (U2A's Task 1), and what U2A adds. Its **landscape is ALKU's**: ALKU, also
+makes them shareable (U2A's first step), and what U2A adds. Its **landscape is ALKU's**: ALKU, also
 implemented first, builds the shared crate `effects/landscape` (package `landscape`; ALKU spec
 `docs/superpowers/specs/2026-11-02-remastered-alku-design.md` §4.2 and §4.9), and U2A samples it
 (§4.2) instead of drawing `U2ABG.UH`.
@@ -342,11 +341,10 @@ original's light in float, per-pixel for Gouraud, ramp interpolation in display 
 
 ### 4.8 Reuse of the VISU engine
 
-The U2E plan puts the whole engine inside `effects/u2e`. U2A needs most of it, so **U2A's Task 1
-moves the scene-independent parts into a new crate `effects/visu`** (package `visu`) and leaves U2E
+U2E was built with the whole engine inside `effects/u2e`. U2A needs most of it, so **U2A's first
+step moves the scene-independent parts into a new crate `effects/visu`** (package `visu`) and leaves U2E
 depending on it. The move is mechanical: U2E's behaviour, tests, oracle hashes and goldens do not
-change, and no golden is re-blessed. (If the U2E plan has not been executed when this spec is
-approved, fold Task 1 into U2E's plan instead and create `effects/visu` from the start.)
+change, and no golden is re-blessed.
 
 **Moved to `visu`, and consumed by U2A** (names as they landed in `effects/u2e/src`; the U2E
 final review's hand-off, recorded in `.superpowers/drafts/rulings-pending.md`, is folded in):
@@ -524,7 +522,7 @@ About 220 faces at most (the Sippi and three ships): the cost is negligible at 4
   1551 as the original. Cost if wrong: look only.
 - **UA7 — smooth is U2E's object renderer over the landscape**, with no world pass and no haze.
   Cost if wrong: look only.
-- **UA8 — the engine moves to `effects/visu`** as U2A's Task 1, with the U2E final review's
+- **UA8 — the engine moves to `effects/visu`** as U2A's first step, with the U2E final review's
   hand-off (a pose source, the fov per state, the object pass split from U2E's intro and world,
   U2E's scene table left behind). Cost if wrong: a refactor of U2E's freshly built code; U2E's
   tests guard it.

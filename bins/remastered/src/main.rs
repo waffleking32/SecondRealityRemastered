@@ -79,11 +79,29 @@ fn run_export(cli: &cli::Cli) -> ExitCode {
                 export::Output::Video(p) | export::Output::Frames(p) => p.display(),
             };
             eprintln!("remastered: wrote {frames} frames to {to}");
-            ExitCode::SUCCESS
+            end_finished_export()
         }
         Err(e) => {
             eprintln!("remastered: {e:#}");
             ExitCode::FAILURE
         }
     }
+}
+
+/// Ends a finished export without the process's exit handlers. Every frame file is closed,
+/// ffmpeg has been waited for and every thread of ours joined by now; stderr is unbuffered.
+#[cfg(target_os = "linux")]
+fn end_finished_export() -> ExitCode {
+    use std::io::Write;
+    let _ = std::io::stdout().flush();
+    // On Dozen over D3D12 (WSL2) some exports died after this point: an exit-time destructor
+    // unmaps libd3d12core.so while a thread of the NVIDIA driver still runs in it (SIGSEGV
+    // there, or a corrupted heap and abort). `_exit` skips those handlers; `process::exit` runs them.
+    // SAFETY: `_exit` only ends the process; nothing of ours is left to flush or close.
+    unsafe { libc::_exit(0) }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn end_finished_export() -> ExitCode {
+    ExitCode::SUCCESS
 }

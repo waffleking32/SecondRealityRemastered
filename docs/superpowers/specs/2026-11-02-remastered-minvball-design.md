@@ -132,12 +132,12 @@ row minvball: original 26,673, port 26,670, −3). So the `--part` run is the or
 and the port's block chain is the one that is off. Unlike TUNNELI, no `skip` is needed.
 
 - `MINVBALL_START = Start { song: "MUSIC1", order: 75, skip: 0, pre_roll: 256, tick_offset: <found> }`.
-  This plan starts from `main` after TUNNELI and TECHNO have merged, so `Start::skip` exists.
+  MINVBALL was built on `main` after TUNNELI and TECHNO had merged, so `Start::skip` exists.
 - Order 75 is the port's `music_for_part("minvball")`; 256 is the port's `MUSIC_PRE_ROLL`, which
   `Minvball::init` polls on a fresh start, before the engine's tick-0 poll.
 - `tick_offset` is found the PLZPART way: search 250..=265 for the one value under which every
   anchor holds. Expect 257 (pre-roll + 1, as PLZPART's 8 → 9 and GLENZ's 0 → 1).
-- The pre-roll exceeds the player's 0.2 s ring (about 14 polls), as TECHNO's does. The plan adds
+- The pre-roll exceeds the player's 0.2 s ring (about 14 polls), as TECHNO's does. A test adds
   its own check that draining right after `Music::new` yields `ring_capacity()` samples.
 
 Anchors: effect tick, then the published (order, row). Each pair is the last tick of one row and

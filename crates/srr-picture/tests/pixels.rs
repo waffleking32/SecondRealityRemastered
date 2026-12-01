@@ -327,7 +327,7 @@ fn an_edge_ramps_over_one_pixel() {
     println!("vertical edge: largest error {worst:e} (C/128 = {:e})", tol);
     for row in got.chunks(43) {
         let reds: Vec<f32> = row.iter().map(|p| p[0]).collect();
-        // The plan's closed form: pixel j covers [j, j + 1] / 5.4 and the edge is at 4.
+        // The closed form: pixel j covers [j, j + 1] / 5.4 and the edge is at 4.
         for (j, &r) in reds.iter().enumerate() {
             let share = (((j + 1) as f64) / 5.4 - 4.0).clamp(0.0, 1.0 / 5.4) * 5.4;
             let want = a + (b - a) * share;

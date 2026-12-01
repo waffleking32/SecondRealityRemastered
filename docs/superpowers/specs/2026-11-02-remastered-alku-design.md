@@ -259,7 +259,7 @@ with the pan, the near ground slides faster than the band, a gentle parallax.
 The star field is in panorama coordinates, so it pans with the band and U2A's sky continues it
 exactly.
 
-**Smooth's stars (review round 3, 2026-11-19).** The canvas no longer carries the stars as
+**Smooth's stars (2026-11-19).** The canvas no longer carries the stars as
 pixels. `landscape::stars::find` detects them once at load in the star field and the band (a
 near-grey, not dark texel, clustered 8-connected, at most 4 texels, surrounded only by sky; the
 field's two larger clusters split into their texels): 1131 stars in the band, 5452 in the field.
@@ -271,9 +271,14 @@ hue kept), 0.38 of a source pixel across at half maximum (4.6 px at 4K; 1.8-6 px
 by brightness, up to 1.45 for clusters), 11 bright ones with a four-point glint, twinkling 20-40 %
 about 1 at 0.5-3 Hz on one landscape clock (ALKU t, U2A 5549 + t, PAM 7100 + t). One near-map
 lookup a pixel finds the stars that can reach it (`stars::near`). Classic keeps the picture's
-stars. (The first batch's 2.8 px points in the source colour left the sky nearly empty at
-viewing distance; the second pass, "After review: a rich star field", sized and lifted them.) Ruling record:
-`docs/superpowers/rulings/2026-11-19-review-round3.md`, "ALKU: Stars are too blocky".
+stars. (The reviewer's note: "Stars are too blocky. Maybe we can generate nice sharp twinkling
+stars?". The stars had been the canvas's own pixels, 12 × 14.4 px blocks at 4K. A first set of
+2.8 px points in the source colour kept about a tenth of the blocks' light and left the sky nearly
+empty at viewing distance, so the points were sized and lifted until, seen boxed down 4×, the sky
+keeps about two thirds of the blocks' lit pixels and 40-46 % of their light; 835 white stars
+carry most of it, and no fine point can carry a 168 px white block's light. Pinned by
+`the_sky_is_a_rich_star_field_at_a_distance`: 0.6-1.3 of classic's lit sky pixels, at least 0.4
+of its light. Cost at 4K on the RTX 3090: 0.36 ms a frame for ALKU smooth.)
 
 ### 4.3 The font and the texts
 
@@ -354,8 +359,7 @@ One full-screen pass and integer maths, on the reference's own rules:
 - **Text** (ruling AK6), from a signed distance field per glyph:
   1. **Coverage.** Each glyph's level k becomes the brightness weight c = T_k/63 (0.159, 0.476,
      1).
-  2. **Outline** (round 3, ruling R3-T1 of `docs/superpowers/rulings/2026-11-19-review-round3.md`,
-     superseding the Catmull–Rom upsampling cut at 0.5). The pixels of c ≥ 0.4 (levels 2 and 3)
+  2. **Outline** (ruling AK-T1, 2026-11-19, superseding the Catmull–Rom upsampling cut at 0.5). The pixels of c ≥ 0.4 (levels 2 and 3)
      are traced to closed outlines of straight lines and quadratic fillets: flat sides stay on
      the pixel edges, staircases become the lines through their steps' middles, and each line
      is placed by the grey levels of the pixels along it so the area is kept. Bends of 70° or
@@ -375,7 +379,7 @@ One full-screen pass and integer maths, on the reference's own rules:
      Smooth's view is always `band_transform`, which is isotropic, so s is exact for a
      distance field, and it is the same on every GPU (ruling AK-S1; `fwidth(d)` gave a 0.635%
      Dozen↔lavapipe difference on a golden).
-     - d is one bilinear sample of the field (R3-T1, superseding AK-S2's 0.3-unit disc
+     - d is one bilinear sample of the field (AK-T1, superseding AK-S2's 0.3-unit disc
        average, which the traced outline no longer needs: the field is a true distance to a
        smooth outline, linear within a texel of a straight edge). The edge is a one-pixel
        ramp at any size, and corners stay as sharp as the outline draws them.
@@ -398,7 +402,7 @@ coverage bitmaps into one signed-distance atlas:
 - `srr_text::build(&Font) -> Atlas`. Per glyph:
   1. **pad rule:** the bitmap is padded with zero coverage by `pad = (⌈2/pixel.x⌉ + 1, ⌈2/pixel.y⌉ + 1)`
      source pixels a side (ALKU: 3 × 5), so at least 2 units of field surround the ink;
-  2. the ink (coverage ≥ `INK` = 0.4) traced to outlines (`srr_text::outline`, ruling R3-T1):
+  2. the ink (coverage ≥ `INK` = 0.4) traced to outlines (`srr_text::outline`, ruling AK-T1):
      boundary loops of unit steps (diagonal neighbours joined), cut into straight pieces (a run
      whose two turns bend the same way is a flat side of its own; the rest are regular
      staircases, the fewest pieces); each piece's line fitted through its steps, each step
@@ -449,8 +453,8 @@ coverage bitmaps into one signed-distance atlas:
 | the WGSL | `landscape::WGSL`: `landscape_classic_at(u: f32, v: f32, o: i32) -> u32` (the index at column ⌊u⌋ + o, clamped, and row ⌊v/1.2⌋, both floors nudged off cell ties by `LANDSCAPE_TIE_BIAS` = 1/256; `LANDSCAPE_BLACK` off the band), `landscape_classic_index(col: i32, row: i32) -> u32`, `landscape_palette(v: u32) -> vec3<u32>` (6-bit), `landscape_view(u: f32, v: f32, o: f32, lod: f32) -> vec3<f32>` (`landscape_smooth(u + o, v/1.2, lod, 160 + o)`), `landscape_smooth(X: f32, Y: f32, lod: f32, centre: f32) -> vec3<f32>` (linear; `centre` is the panorama column at the view's centre: ALKU 160 + o, U2A 480) | its classic and smooth landscape fragments: `landscape_classic_at(u, v, 320)` and `landscape_view(u, v, 320.0, lod)`, the rules ALKU's pass uses, so the hand-over breaks ties the same way (about 14% of 180 × 320's pixel centres sit on cell boundaries) |
 | the view | `band_transform(frame: &Framing) -> [f32; 4]`: fit_inside(320, 180) about (160, 90), output pixel to (u, v); `canvas_lod(xform, width) -> f32`: log2 of canvas texels per output pixel, at least 0 | the same view and level of detail, so ALKU's end and U2A's start line up pixel for pixel |
 
-The amendments to the U2A draft follow. If U2A's plan has not been executed, they are edits to
-its spec and plan. If it has been, ALKU's plan migrates U2A (plan Task 8).
+The amendments to the U2A draft follow. ALKU was built before U2A, so they were made to U2A's
+drafts.
 
 - **§4.2.** Classic samples the panorama at column ⌊u⌋ + 320, clamped to 0–639. In 16:9 and
   narrower shapes this is identical to the current rule. In wider shapes, U2A's left margin then
@@ -461,9 +465,9 @@ its spec and plan. If it has been, ALKU's plan migrates U2A (plan Task 8).
   ±0.4-point test still passes either way. The ground below the band is AK-M2's (§4.2), not the
   blurred per-column mean, and U2A passes `centre` = 480. Past column 639
   (U2A's right margin in shapes wider than 16:9), the canvas mirrors instead of clamping.
-- **§4.8 and Tasks 5–6.** `effects/u2a/src/canvas.rs` and the `U2ABG.UH` decode for drawing go
+- **§4.8.** `effects/u2a/src/canvas.rs` and the `U2ABG.UH` decode for drawing go
   away. `U2ABG.UH` stays as a test asset that pins `page(…, 320)`.
-- **Plan Task 7.** Adds `the_handover_is_seamless`: ALKU at tick 5551 equals U2A at tick 0, at
+- **The hand-over test.** `the_handover_is_seamless`: ALKU at tick 5551 equals U2A at tick 0, at
   320×180, 180×320 and 420×180, in both styles.
 - ALKU is implemented before U2A, so these are edits to U2A's drafts.
 
@@ -599,7 +603,7 @@ At most 4 text lines of about 17 glyphs each: the cost is negligible at 4K and �
 - **AK5 — smooth drops the cards' one-frame flash** at each fade-out's start and the 63/64 dimming
   of the `>> 6` blend. Classic keeps both. Cost if wrong: look only.
 - **AK6 — smooth text from signed distance fields** built from the original bitmaps. The
-  bitmaps are weighted by the text palette's brightness and (since round 3, R3-T1) traced to
+  bitmaps are weighted by the text palette's brightness and (since 2026-11-19, AK-T1) traced to
   vector outlines: area 99.9%, 99.1% of cells within 1/3 (it was: upsampled 8× with Catmull–Rom
   and cut at 0.5, area 98.6%, every cell within 1/3, but the edges waved). The font keeps the original's proportions (a pixel is
   1 × 0.6). The builder is the shared `crates/srr-text` (ruling, superseding
@@ -613,8 +617,8 @@ At most 4 text lines of about 17 glyphs each: the cost is negligible at 4K and �
 - **AK8 — the text stays at its original screen position**, centred on u = 160 at its original
   lines, in every shape, with no rescaling for 9:16. Cost if wrong: look only.
 - **AK-M1 — the mirror test uses 1280 − X** (Task 5). X is a position (column c spans
-  [c, c + 1)), so mirroring past column 640 takes X to 1280 − X; the plan's 1279 − X was off by
-  one. Cost if wrong: none (a test's formula).
+  [c, c + 1)), so mirroring past column 640 takes X to 1280 − X; the test's first 1279 − X was off
+  by one. Cost if wrong: none (a test's formula).
 - **AK-M2 — the ground below the band (ruling, Task 6).** Smooth continues the painted
   ice toward the viewer in perspective (§4.2), at the band's last row's brightness, blurring
   with nearness, instead of a per-column constant. Shared, so U2A gets it. Cost if wrong: look
@@ -635,8 +639,18 @@ At most 4 text lines of about 17 glyphs each: the cost is negligible at 4K and �
   and lavapipe, over the 0.5% rule. Cost if wrong: none for smooth's isotropic view.
 - **AK-S2 — the glyph field is averaged over a 0.3-unit disc** (9 taps, Task 6), removing the
   0.28-unit row notches that read as stair-steps at 4K. Cost if wrong: corners round slightly
-  (by up to 0.3 units). *Superseded in round 3 by R3-T1: the traced outline has no notches, and
+  (by up to 0.3 units). *Superseded on 2026-11-19 by AK-T1: the traced outline has no notches, and
   the field is sampled once.*
 - **AK-S3 — `landscape_smooth` de-rings its Catmull–Rom** (Task 6): each level's result is
   clamped to the range of the 2 × 2 texels it interpolates, as CRED's CR4. Without it,
   undershoot around stars clamped to black. Shared, so U2A gets it. Cost if wrong: look only.
+- **AK-T1 — the glyphs are traced outlines** (2026-11-19, the reviewer's note on ALKU: "Fonts have
+  sharp edges but are wave and look a bit odd."). The shared glyph builder (`srr_text`, §4.7.1)
+  traces each glyph's ink to a vector outline of straight lines and fillets and stores the exact
+  distance to it; the parts sample the field once (§4.7 step 4). The 0.5 cut of a Catmull–Rom
+  upsampling it replaces overshot about 7 % past a step, so stroke ends and serifs swelled into
+  knobs, and followed the pixel art's staircases and hand-placed grey levels, so bowls waved
+  (`a_bowl_turns_one_way` pins the cure: the o's outer edge turns one way only). CRED and
+  ENDSCRL use the same builder; at the ink threshold 0.4 CRED's 4/9 pixels stay ink. Cost if wrong: the glyph
+  shapes are reinterpretations at their edges; the round-trip test bounds them (area 99.9 %,
+  99.1 % of cells within 1/3).

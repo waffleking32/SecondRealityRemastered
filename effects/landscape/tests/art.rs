@@ -1,9 +1,8 @@
-//! The landscape band's bundled replacement art, `hoi`
-//! (`docs/superpowers/rulings/2026-11-28-learned-art.md`): a Real-ESRGAN band at the 2x level the
-//! canvas reads, its flat sky restored from the source so it meets the canvas's sky
-//! above it without a seam, its horizon glow the model's smooth gradient in the source's colours
-//! (`docs/superpowers/rulings/2026-11-29-hoi-glow.md`), and the three ridge texels the
-//! star remover keeps kept. ALKU, U2A and PAM's hold draw it through `LandscapeGpu::new`.
+//! The landscape band's bundled replacement art, `hoi` (its recipe in `assets/art/README.md`):
+//! a Real-ESRGAN band at the 2x level the canvas reads, its flat sky restored from the source so
+//! it meets the canvas's sky above it without a seam, its horizon glow the model's smooth gradient
+//! in the source's colours (`docs/superpowers/rulings/2026-11-29-hoi-glow.md`), and the three
+//! ridge texels the star remover keeps kept. ALKU, U2A and PAM's hold draw it through `LandscapeGpu::new`.
 
 use landscape::panorama::{BAND_ROWS, WIDTH, to_8bit};
 use landscape::{LandscapeGpu, Panorama, canvas};
