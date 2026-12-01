@@ -124,6 +124,11 @@ u2a-hull-pair.jpg            u2a      1320  pair    3840x2160  crop=380,240,430,
 u2a-engine-pair.jpg          u2a      1320  pair    3840x2160  crop=1900,700,430,360 q=2
 u2a-sippi-pair.jpg           u2a      1150  pair    1920x1080  width=430
 u2a-9x16-pair.jpg            u2a      1080  pair    1080x1920  width=300
+
+# PAM
+pam-frame-pair.jpg           pam      300   pair    1920x1080  width=430
+pam-core-pair.jpg            pam      262   pair    3840x2160  crop=1705,880,430,360 q=2
+pam-9x16-pair.jpg            pam      335   pair    1080x1920  width=300
 """
 
 
