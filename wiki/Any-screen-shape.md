@@ -4,8 +4,9 @@ The original demo has one screen: 320x200 pixels, or 320x400 in some parts, show
 monitor, so its pixels are not square. The remaster renders at whatever size it is given, from a
 4:3 window to a 21:9 ultrawide or a 9:16 phone held upright. It never stretches or squeezes the
 picture, and in every shape it shows all that the original frame shows, at most less a black
-border, with one exception explained below (TUNNELI's smooth portrait). Each part is laid out for the shape it is given. This page explains
-the rules all parts share and the layouts some parts were given for tall frames.
+border, with one exception explained below (TUNNELI's smooth portrait). Each part is laid out for
+the shape it is given. This page explains the rules all parts share and the layouts some parts
+were given for tall frames.
 
 ![RAYSCRL at 21:9 in smooth, a yellow outline marking where the original's 4:3 frame lies: the ray-traced pool and spheres continue on both sides](images/shape-rayscrl-21x9.jpg)
 
@@ -44,8 +45,9 @@ the original frame is always wholly on screen, as large as it can be, and the ou
 | 9:16 | 320 x 568.9 | 164.4 units above and below: rows -137 to 337 of the 200-row screen |
 
 Some parts fit something else. ALKU, U2A, PAM and U2E draw a band of the screen, rows 25-174
-of 200 (lines 50-349 of ALKU's 400), which is 320 x 180 units, exactly 16:9; they call `fit_inside(320.0, 180.0)`, so 16:9 shows exactly the band, 4:3 the original's whole screen,
-and 9:16 adds 194.4 units above and below it
+of 200 (lines 50-349 of ALKU's 400), which is 320 x 180 units, exactly 16:9; they call
+`fit_inside(320.0, 180.0)`, so 16:9 shows exactly the band, 4:3 the original's whole screen, and
+9:16 adds 194.4 units above and below it
 ([`effects/landscape/src/lib.rs`](https://github.com/waffleking32/SecondRealityRemastered/blob/main/effects/landscape/src/lib.rs)
 `band_transform`). A part that shows one picture with a black border fits the painted area only:
 TECHNO's troll fits its painted columns 44-276 (233 units) and ENDLOGO its columns 12-305, and
@@ -57,8 +59,11 @@ In smooth, nothing in the margins is stretched from the original frame. Each par
 from its own model of what lies there:
 
 - **Formulas that are defined everywhere** simply continue: PLZPART's plasma, TECHNO's rings and
-  bars, LNS&ZOOM's rotozoomer and the tunnel's rings are evaluated at every output pixel, so a
-  wider frame shows more of the same field.
+  bars and LNS&ZOOM's rotozoomer are evaluated at every output pixel, so a wider frame shows more
+  of the same field.
+- **Dots the original clipped** come back: TUNNELI's near rings reach up to about 243 units
+  either side of the centre, so a wide frame shows their dots past the 4:3 screen's edge
+  ([TUNNELI](TUNNELI)).
 - **3D scenes** widen the field of view of the original camera: U2A and U2E keep the original's
   projection and simply see more of the scene, U2E with a road plane and a night sky where the
   original's city ends; RAYSCRL's ray tracer and 3DSINFLD's terrain do the same.
@@ -139,17 +144,16 @@ MNTSCRL, RAYSCRL and TECHNO's troll at 9:16.
 
 ![TUNNELI at 9:16, classic on the left and smooth on the right: classic's tunnel is turned a quarter turn, its rings taller than wide; smooth's rings are upright and wider than tall](images/shape-tunneli-9x16-pair.jpg)
 
-TUNNELI at 9:16, classic and smooth. The original's rings are ellipses 1.417 times wider than
-tall. Classic turns the whole tunnel a quarter turn clockwise in a portrait frame; the path's
-larger wander, the vertical one, then crosses the screen's narrow axis, as it does in landscape. Smooth keeps the
-tunnel upright, with one scale for both axes, so the rings have the same shape in every frame:
-its portrait extent is the square frame's height, `SMOOTH_PORTRAIT_H = 320` units, and
+TUNNELI at 9:16, classic and smooth. The original's rings are ellipses 1.417 times wider than tall.
+Classic turns the whole tunnel a quarter turn clockwise in a portrait frame; the path's larger
+wander, the vertical one, then crosses the screen's narrow axis, as it does in landscape. Smooth
+keeps the tunnel upright, with one scale for both axes, so the rings have the same shape in every
+frame: its portrait extent is the square frame's height, `SMOOTH_PORTRAIT_H = 320` units, and
 `320 * w / h` wide, so the framing meets the landscape one at 1:1 (`view_transform` in
 [`effects/tunneli/src/pass.rs`](https://github.com/waffleking32/SecondRealityRemastered/blob/main/effects/tunneli/src/pass.rs)).
 So at 9:16 smooth shows less than the original's width, 180 x 320 units: when the path bends far,
 the tunnel's mouth runs off the side. Showing the area of the 16:9 frame instead, 240 x 427 units,
-would cut fewer of the far dots but leave about 13% of the height unlit at the top and at the
-bottom
+would cut fewer of the far dots but leave about 13% of the height unlit at the top and at the bottom
 ([TUNNELI spec §4.4](https://github.com/waffleking32/SecondRealityRemastered/blob/main/docs/superpowers/specs/2026-11-02-remastered-tunneli-design.md)).
 
 ### Transitions turned on their side

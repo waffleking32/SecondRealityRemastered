@@ -48,7 +48,7 @@ Smooth makes each of the original's shapes a continuous function of time (`timel
   `200 + (y − c)·R/H` of TECHNO's whole resting frame, where `R` is the frame's half-height: the
   painting, and the stage where the original shows black.
 
-![The band's left part at 4K, real pixels: on the left blocks of the picture's rows with black lines between some of them; on the right the squeezed painting, smooth, and to its left the grey stage](images/panicend-band-pair.jpg)
+![The band's left end at 4K, real pixels: on the left blocks of the picture's rows with black lines between some of them; on the right the squeezed painting, smooth, and to its left the grey stage](images/panicend-band-pair.jpg)
 
 Tick 4 at 3840x2160, a crop at real pixels. The left edge of the painting runs through both halves;
 classic's band begins at the painting's edge, smooth's continues across the stage.

@@ -121,7 +121,7 @@ home-u2e.jpg                 u2e      3750  smooth  1920x1080  width=880
 
 # Smooth-and-classic
 styles-tunneli-pair.png      tunneli  700   pair    3840x2160  crop=1500,700,430,360
-styles-mntscrl-pair.jpg      mntscrl  1281  pair    1920x1080  width=430
+styles-mntscrl-pair.jpg      mntscrl  1281  pair    1920x1080  box=240,0,1440,1080 width=430
 
 # Any-screen-shape
 shape-rayscrl-21x9.jpg       rayscrl  1500  smooth  2520x1080  box=540,0,1440,1080 width=880
@@ -154,7 +154,7 @@ alku-9x16-pair.jpg           alku     3596  pair    1080x1920  width=300
 
 # U2A
 u2a-frame-pair.jpg           u2a      1320  pair    1920x1080  width=430
-u2a-hull-pair.jpg            u2a      1320  pair    3840x2160  crop=380,240,430,360 q=2
+u2a-hull-pair.jpg            u2a      1320  pair    3840x2160  crop=380,240,430,360 levels=120,230 q=2
 u2a-engine-pair.jpg          u2a      1320  pair    3840x2160  crop=1900,700,430,360 q=2
 u2a-sippi-pair.jpg           u2a      1150  pair    1920x1080  width=430
 u2a-9x16-pair.jpg            u2a      1080  pair    1080x1920  width=300
@@ -166,12 +166,12 @@ pam-9x16-pair.jpg            pam      335   pair    1080x1920  width=300
 
 # BEGLOGO
 beglogo-fade-pair.jpg        beglogo  100   pair    1920x1080  width=430
-beglogo-face-pair.png        beglogo  171   pair    3840x2160  crop=1740,560,215,180 nn=2
+beglogo-face-pair.png        beglogo  171   pair    1920x1080  crop=870,280,107,90 nn=4
 
 # GLENZ
 glenz-frame-pair.jpg         glenz    1300  pair    1920x1080  width=430
 glenz-plate-pair.png         glenz    1300  pair    3840x2160  crop=1400,1680,430,360
-glenz-edge-pair.png          glenz    2700  pair    3840x2160  crop=2620,1440,215,180 nn=2
+glenz-edge-pair.png          glenz    2700  pair    1920x1080  crop=1350,720,54,45 nn=8
 glenz-9x16-pair.jpg          glenz    1155  pair    1080x1920  width=300
 
 # TUNNELI
@@ -188,13 +188,13 @@ techno-troll-9x16-pair.jpg   techno   3748  pair    1080x1920  width=300
 
 # PANICEND
 panicend-frame-pair.jpg      panicend 4     pair    1920x1080  width=430
-panicend-band-pair.jpg       panicend 4     pair    3840x2160  crop=1550,900,430,360 q=2
+panicend-band-pair.jpg       panicend 4     pair    3840x2160  crop=650,900,430,360 q=2
 panicend-line-pair.jpg       panicend 30    pair    1920x1080  width=430
 panicend-dot-pair.png        panicend 61    pair    3840x2160  crop=1830,990,215,180 nn=2
 panicend-9x16-pair.jpg       panicend 4     pair    1080x1920  width=300
 
 # MNTSCRL
-mntscrl-frame-pair.jpg       mntscrl  700   pair    1920x1080  width=430
+mntscrl-frame-pair.jpg       mntscrl  700   pair    1920x1080  box=240,0,1440,1080 width=430
 mntscrl-letters-pair.jpg     mntscrl  700   pair    3840x2160  crop=1020,820,430,360 q=2
 mntscrl-leaves-pair.jpg      mntscrl  700   pair    3840x2160  crop=1500,1500,430,360 q=2
 mntscrl-fringe-pair.jpg      mntscrl  100   pair    3840x2160  crop=1440,880,430,360 q=2
@@ -257,7 +257,7 @@ endlogo-9x16-pair.jpg        endlogo  358   pair    1080x1920  width=300
 cred-frame-pair.jpg          cred     3830  pair    1920x1080  width=430
 cred-slide-pair.jpg          cred     3642  pair    1920x1080  width=430
 cred-picture-pair.jpg        cred     3830  pair    3840x2160  crop=1700,250,430,360 q=2
-cred-caption-pair.png        cred     3830  pair    3840x2160  crop=1150,1360,430,240
+cred-caption-pair.png        cred     3830  pair    3840x2160  crop=1210,1360,430,240
 cred-9x16-pair.jpg           cred     3830  pair    1080x1920  width=300
 
 # ENDSCRL

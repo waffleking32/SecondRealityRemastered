@@ -11,11 +11,11 @@ each ring from a precomputed ellipse table is on the port's
 What the remaster changes:
 
 - Each ring is a record at a continuous depth, so the rings glide toward the viewer between ticks;
-  at whole ticks the rings are exactly the original's.
+  at whole ticks the rings are at the original's depths.
 - Smooth computes the ellipses from their formulas, with exact sines, instead of reading a table
   of whole pixels, and moves the camera on a smooth curve between ticks.
 - Smooth's dots are fine round points, anti-aliased, at sub-pixel positions, a little larger near
-  the camera; their light is kept equal to the original pixel's.
+  the camera; their light is kept close to the original pixel's.
 - The fog and the bands are continuous greys, and the rings fade in at the far end and out at the
   camera instead of popping.
 - The original's erase-what-you-drew holes are gone in both styles.
@@ -39,8 +39,8 @@ d(j, s) = j + 100 − s          // the record's depth
 z(d)    = 16384 / (7d + 95) + 10   // its ellipse's radius (classic: integer division)
 ```
 
-At whole ticks `d` is the original's ring number, so both styles draw the original's frame there;
-between ticks every record moves toward the viewer and grows. A record's own place on the path,
+At whole ticks `d` is the original's ring number, so classic draws the original's frame there and
+smooth the same rings without the original's rounding; between ticks every record moves toward the viewer and grows. A record's own place on the path,
 `H(j)`, is a fixed point and is never interpolated. The camera is the chain point `s − 95`:
 classic moves it linearly between records, smooth on a Catmull-Rom curve through them
 (`camera` in `chain.rs`), so the bends turn without a kink at every tick. Both pass through the

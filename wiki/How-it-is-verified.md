@@ -21,9 +21,9 @@ original wins
 
 ## Classic against the port
 
-Each part's classic style has a CPU side: the original's frame as palette indices, computed with
-the original's integer arithmetic, adapted from the port. That CPU frame is checked against the
-port in one of two ways:
+Most parts' classic style has a CPU side: the original's frame as palette indices, computed with
+the original's integer arithmetic, adapted from the port. That CPU frame, or for the rest the
+pieces the frame is made of, is checked against the port in one of two ways:
 
 - **By hash.** Tests compute the frame at sampled ticks and compare its SHA-256 with the hash of
   the port's own dump of that frame (for example
@@ -41,13 +41,17 @@ port in one of two ways:
 Then the GPU's classic is checked against the CPU frame. Typical forms: at an output size where
 each original pixel is a whole block, the colour at each block's centre and corners must be the
 CPU frame's (TUNNELI's `classic_at_4_3_is_the_ports_grid` checks every cell at 1600x1200, where a
-cell is 5x6 output pixels); for ALKU, U2A and PAM, the GPU's frame on the original's own grid must
-match the CPU reference within 1/255 in every pixel.
+cell is 5x6 output pixels); for ALKU and PAM, the GPU's frame on the original's own grid must
+match the CPU reference within 1/255 in every pixel. U2A's landscape hold is held the same way;
+its frames with ships are held to a pinned share of differing pixels (at most 2%), because the
+original truncates vertices and quantises its Gouraud colours in ways a GPU rasteriser does not
+repeat pixel for pixel ([U2A](U2A#classic)).
 
 ## Golden images
 
 Every part is also rendered at chosen ticks, in both styles, in one landscape and one portrait
-frame, `SHAPES = [(320, 180), (180, 320)]`, and compared with a PNG in
+frame, `SHAPES = [(320, 180), (180, 320)]` (TUNNELI adds two smooth frames at 320x240), and
+compared with a PNG in
 [`tests/golden/`](https://github.com/waffleking32/SecondRealityRemastered/tree/main/tests/golden)
 ([`crates/srr-gpu/src/golden.rs`](https://github.com/waffleking32/SecondRealityRemastered/blob/main/crates/srr-gpu/src/golden.rs)).
 A frame passes when at most 0.5% of its pixels (`PIXEL_SHARE_PER_MILLE = 5`) differ from the
@@ -92,16 +96,16 @@ and the whole test suite. The GPU tests need a GPU, and CI runners have none, so
 run on lavapipe, Mesa's software Vulkan driver, and must run (`SRR_REQUIRE_GPU=1` turns a missing
 adapter into a failure). On Windows and macOS a GPU test without an adapter prints
 `skipped: no adapter` and passes. The goldens match lavapipe from Mesa 26, which CI installs from
-a PPA; Ubuntu 24.04's own Mesa 25.2 rasterises MNTSCRL's smooth lettering differently and fails
-one golden.
+a PPA; Ubuntu 24.04's own Mesa 25.2 rasterises MNTSCRL's smooth lettering differently, on 0.8%
+of its pixels, past the goldens' tolerance.
 
 ## What is not covered
 
 - **The look of smooth.** No test can say that a smooth frame is good; the goldens only hold it
   where it was approved. The design documents record what was decided and why.
-- **Most sizes.** Goldens are 320x180 and 180x320. Larger sizes are covered by the
-  property checks and by the fact that every part is a function of the frame size, not by
-  pictures.
+- **Most sizes.** Goldens are 320x180 and 180x320 (TUNNELI adds two at 4:3). Larger sizes are
+  covered by the property checks and by the fact that every part is a function of the frame size,
+  not by pictures.
 - **Classic where there is no hash.** GLENZ, PLZPART and TUNNELI are checked by their pieces and
   their goldens, not against whole frames of the port.
 - **Classic outside the original frame.** The margins of a wide or tall classic frame have no

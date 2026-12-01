@@ -1,8 +1,8 @@
 # Sharp pixels: hand-drawn pictures at any size
 
 Several parts of Second Reality show a picture someone drew pixel by pixel: BEGLOGO's title,
-the jelly in JPLOGO, the sword in RAYSCRL, the troll, the demon face, the tree in MNTSCRL. They
-are 320 x 200 or 320 x 400 pixels. On a 4K screen one of those pixels covers 9 columns and 10.8
+JPLOGO's rider, the sword in RAYSCRL, the troll, the demon face, the tree in MNTSCRL. Most are
+320 x 200 or 320 x 400 pixels. On a 4K screen one of those pixels covers 9 columns and 10.8
 rows (5.4 rows for a 320 x 400 picture), and none of the obvious ways to draw it at that size
 looks right. This page explains what smooth does instead: a sampler that shows the picture as its
 own pixels, crisp square blocks whose edges are anti-aliased over one screen pixel, at any size,
@@ -101,7 +101,8 @@ What this gives:
 The footprint is an argument, per axis, in source pixels per output pixel. Where it comes from
 depends on how the part maps the screen onto the picture:
 
-- **A plain scale** (BEGLOGO, the troll, MNTSCRL, CRED): it is known from the part's uniforms,
+- **A plain scale** (BEGLOGO, MNTSCRL's sky; the troll and CRED's pictures compute it too,
+  although with the shipped art they are drawn filtered): it is known from the part's uniforms,
   for example `fw = vec2(u.view.x, u.view.y / ROW_UNITS)` in `logos.wgsl`, units per output
   pixel across and rows per output pixel down. This is exact, and the same on every GPU.
 - **A rotation** (LNS&ZOOM's rotozoomer computes its footprint this way, although with the
@@ -109,21 +110,21 @@ depends on how the part maps the screen onto the picture:
   `picture_footprint_of(dst_dx, dst_dy)`, also computed from the uniforms. Using the length rather
   than `|d/dx| + |d/dy|` (the shader built-in `fwidth`) keeps the ramp one output pixel wide
   measured across the edge at any angle; `fwidth` would make a 45° ramp about 1.4 pixels wide.
-- **A curved map** (JPLOGO's jelly; LNS&ZOOM's face seen through the glass ball, when it is
-  drawn from its original pixels): the hardware
-  derivatives of the source position, `dpdxFine` and `dpdyFine`, through `picture_footprint`.
-  Derivatives are differences between neighbouring pixels, so the position is computed for every
-  pixel, from the continuous mapping, before any wrap, clamp or branch; otherwise a neighbour on
-  the other side of a seam would make a nonsense footprint. JPLOGO takes 4 samples a pixel on a
-  rotated grid, and each takes a quarter of the pixel's footprint: the grid's offsets are a
-  quarter pixel apart on each axis, so the four quarter boxes add up to the one-pixel box.
+- **A curved map** (JPLOGO's rider as the jelly squashes it; LNS&ZOOM's face seen through the glass
+  ball, when it is drawn from its original pixels): the hardware derivatives of the source position,
+  `dpdxFine` and `dpdyFine`, through `picture_footprint`. Derivatives are differences between
+  neighbouring pixels, so the position is computed for every pixel, from the continuous mapping,
+  before any wrap, clamp or branch; otherwise a neighbour on the other side of a seam would make a
+  nonsense footprint. JPLOGO takes 4 samples a pixel on a rotated grid, and each takes a quarter of
+  the pixel's footprint: the grid's offsets are a quarter pixel apart on each axis, so the four
+  quarter boxes add up to the one-pixel box.
 - **Ray-traced** (RAYSCRL's sword, seen in perspective and in the curved mirrors of the spheres):
   a pixel's samples can follow different reflection paths, so its footprint comes from where its
   4 samples land on the same path. Where the sword is seen at a grazing angle, each sample
   averages `STRIP_TAPS = 3` sharp boxes along the squeezed direction, so the other direction
   stays sharp ([RAYSCRL](RAYSCRL)).
 
-![RAYSCRL's sword at 4K, real pixels: on the left the original's flat picture of the sword; on the right the same pixels as square blocks, the sword lying at an angle in the 3D scene](images/rayscrl-sword-pair.png)
+![RAYSCRL's sword at 4K, real pixels: on the left classic's frame, the sword in coarse blocks; on the right the same pixels as square blocks, the sword lying at an angle in the 3D scene](images/rayscrl-sword-pair.png)
 
 RAYSCRL at 3840x2160, a crop at real pixels: smooth's sword is the original's pixels as sharp
 blocks, at an angle and in perspective.
@@ -151,7 +152,7 @@ nearest mip levels. It is *de-ringed*: each result is clamped, per channel, to t
 averages in linear light, down to one pixel.
 
 The level of detail is one number, the denser axis's. A 320 x 400 picture's rows are 1.67 times
-denser than its columns, so in a window about 200 to 400 pixels tall its columns soften with its
+denser than its columns, so in a window about 240 to 400 pixels tall its columns soften with its
 rows while they are still slightly enlarged. That is continuous and accepted; a per-axis hand-over
 would need a per-axis filter.
 
@@ -194,9 +195,10 @@ keep it:
 
 ## Where it is used, and where not
 
-Every smooth picture goes through the same function, `picture_pixels`. It decides by the
-texture's size: a texture of the picture's own size holds the original pixels and is drawn
-sharp; a larger one can only be replacement art and is drawn filtered.
+Most smooth pictures go through one function, `picture_pixels`. It decides by the texture's
+size: a texture of the picture's own size holds the original pixels and is drawn sharp; a larger
+one can only be replacement art and is drawn filtered. The landscape band and PAM's explosion
+frames call the filtered `picture_sample` directly (below).
 
 | picture | part | in smooth |
 |---|---|---|

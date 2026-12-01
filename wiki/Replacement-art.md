@@ -48,7 +48,7 @@ was compared by eye with the original pixels and with other recipes before it wa
 | the demon face, 320 x 200 | [LNS&ZOOM](LNS-ZOOM) | `lens.png`, 4x | pixels made square, then Real-ESRGAN `realesr-animevideov3` |
 | the tree's leaves, 320 x 200 | [MNTSCRL](MNTSCRL) | `hillback-leaves.png`, 4x, with alpha | xBRZ |
 | the sky behind the tree | [MNTSCRL](MNTSCRL) | `hillback-sky.png`, 4x | pixels made square, then Real-ESRGAN `realesr-animevideov3` |
-| the landscape band, 640 x 150 | [ALKU](ALKU), [U2A](U2A), [PAM](PAM) | `hoi.png`, 2x, without its stars | pixels made square, then Real-ESRGAN `realesrgan-x4plus`, reduced to 2x |
+| the landscape band, 640 x 150 | [ALKU](ALKU), [U2A](U2A), [PAM](PAM) | `hoi.png`, 2x, without its stars | rows stretched, then Real-ESRGAN `realesrgan-x4plus`, reduced to 2x |
 | the band in PAM's colours | [PAM](PAM) | `hoi-pam.png`, 2x | the same recipe |
 | the 21 credit pictures, 160 x 100 | [CRED](CRED) | `cred-00.png` ... `cred-20.png`, 8x | stills of the remaster, `tools/cred-stills` |
 
@@ -89,6 +89,10 @@ the original data. A few steps recur:
   scale=iw*5:ih*6:flags=neighbor, scale=320:240:flags=area      # before the model
   scale=1280:800:flags=lanczos                                   # after it
   ```
+  The landscape band has its own factors: it is stretched 12 times down by nearest neighbour and
+  reduced by area to 640 x 360 before `realesrgan-x4plus`
+  (`scale=iw:ih*12:flags=neighbor, scale=640:360:flags=area`), and the model's 2560 x 1440 is
+  brought to the 2x size the canvas reads, 1280 x 300, with a Lanczos filter.
 - **The model's own changes taken back.** A model changes what it should not: it lifted the
   landscape's flat night sky from (0, 0, 12) toward (0, 3, 17), which would show as a seam under
   the sky the remaster draws above the band, and it erased or tinted three star-coloured texels

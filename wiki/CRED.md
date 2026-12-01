@@ -96,9 +96,9 @@ the traced area is 1.009 times the font's summed coverage. Each output pixel the
 so the outline is anti-aliased over one output pixel at every size. The text is the ramp's
 white, 63, blended in display units over the picture and backdrop.
 
-![The start of GRAPHICS at 4K, real pixels: on the left blocky letters, each row of the font two rows of 5.4 pixels; on the right the same letters as smooth outlines with rounded corners](images/cred-caption-pair.png)
+![Letters of GRAPHICS at 4K, real pixels: on the left blocky letters, each row of the font two rows of 5.4 pixels; on the right the same letters as smooth outlines with rounded corners](images/cred-caption-pair.png)
 
-GRAPHICS on screen 10 at 3840x2160, a crop at real pixels.
+RAPH of GRAPHICS on screen 10 at 3840x2160, a crop at real pixels.
 
 ## The motion
 

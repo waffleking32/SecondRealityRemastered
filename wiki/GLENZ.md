@@ -56,10 +56,12 @@ a mix of the original's colours in proportion to its area. The rasteriser's rule
 gives every sample to exactly one of two triangles that meet, as the original's boundary toggles
 do, so the XOR never shows a seam inside a solid.
 
-![The red solid's edge at 4K, enlarged twice: on the left a stair-stepped edge against black, on the right the same edge with a soft one-pixel ramp](images/glenz-edge-pair.png)
+![The red solid's edge at 1080p, enlarged eight times: on the left a stair-stepped edge against black, on the right the same edge with a soft one-pixel ramp](images/glenz-edge-pair.png)
 
-The red solid's edge at 3840x2160, tick 2700, a 215x180 crop enlarged twice. Classic draws the
-solids at full output resolution too, but with one sample, so its edges step.
+The red solid's edge at 1920x1080, tick 2700, a 54x45 crop enlarged eight times by nearest
+neighbour. Classic draws the solids at full output resolution too, but with one sample, so its
+edges step; the two solids are not at quite the same place, since classic keeps the original's
+integer arithmetic and row grid.
 
 The face colours are the original's too. The shade of a front face is its projected area, the
 original's cross product measured in original pixels, `cross / 128` (`cross / 256 + cross / 512`
@@ -76,8 +78,8 @@ frame in the same 16-bit arithmetic (`physics.rs`), and keeps each frame's state
 read the part at any time between ticks: positions, scales and the jelly squash are interpolated
 between neighbouring frames, and the angles are closed forms, `rx = 32F` and `ry = 7F` tenths of a
 degree for frame `F`, and `3600 − rx/3` and `3600 − ry/3` for the red solid, which smooth takes
-without the original's integer division. The transform and the projection, `sx = 160 + 256·X/Z` and `row = 130 + 213·Y/Z`,
-are the original's in floating point.
+without the original's integer division. The transform and the projection, `sx = 160 + 256·X/Z` and
+`row = 130 + 213·Y/Z`, are the original's in floating point.
 
 The palette phases follow the same frames. The plate's colours fade out over 64 frames, and the
 whole picture over the last 64; smooth's fade factors, `clamp(765 − F, 0, 64)/64` and

@@ -2,9 +2,9 @@
 
 Every part of the remaster is drawn in one of two styles. **Smooth**, the default, is the
 remaster: the original's effects carried to any resolution and frame rate, with the liberties
-this wiki describes. **Classic** is the original look: the frames the 1993 demo drew, pixel for
-pixel, shown on a modern screen. Both play the same demo to the same music; only the pictures
-differ.
+this wiki describes. **Classic** is the original look: the 1993 demo's frames, with its pixels,
+palette and arithmetic, shown on a modern screen. Both play the same demo to the same music; only
+the pictures differ.
 
 ```sh
 remastered                    # smooth
@@ -29,8 +29,12 @@ Classic draws what the original draws. Each part keeps the original's screen, 32
 parts that used it, 320x400, its palette indices and its 6-bit palette, and computes them with the
 original's integer arithmetic, as the [port](https://github.com/waffleking32/SecondRealityRust)
 transcribes it. Most parts step on whole ticks of the original's 70.086 Hz clock, as the original
-did; a few interpolate some motion between ticks (TUNNELI's camera, GLENZ's solids). Each output pixel shows the original pixel under its
-centre, so the picture is the original's pixels enlarged, without filtering.
+did; a few interpolate some motion between ticks (the ships of U2A and U2E, GLENZ's solids,
+TUNNELI's rings and camera). In the pictures and the parts drawn on the original's grid, each
+output pixel shows the original pixel under its centre, so the picture is the original's pixels
+enlarged, without filtering. The polygon parts, U2A, U2E and GLENZ, draw the original's faces,
+colours and painter's order at the output's own resolution with one sample a pixel, so their
+edges are aliased in steps of one output pixel rather than in enlarged blocks.
 
 Inside the original frame that is checked: tests compare most parts' classic frames with the
 port's frames at sampled ticks, byte for byte or within 1/255
@@ -63,9 +67,10 @@ margins continue it in the original's own terms. Each part decides what that mea
   does, mirrored, blurred and darkened, in the tick's integer palette, but keeps the lettering
   inside the frame, where the original's position lists put it.
 
-![MNTSCRL at 16:9, classic on the left and smooth on the right: in both the tree and sky continue past the 4:3 frame as a blurred mirror; in classic the lilac lettering stops at the frame's edge, in smooth it runs on](images/styles-mntscrl-pair.jpg)
+![MNTSCRL at 16:9, classic on the left and smooth on the right, a yellow outline marking the 4:3 frame: in both the tree and sky continue past the 4:3 frame as a blurred mirror; in classic the lilac lettering stops at the frame's edge, in smooth it runs on](images/styles-mntscrl-pair.jpg)
 
-MNTSCRL at 16:9. Classic's lettering ends at the original frame's left edge; smooth's continues.
+MNTSCRL at 16:9; the outline is the original's 4:3 frame. Classic's lettering ends at the frame's
+left edge; smooth's continues.
 
 Some parts lay classic out differently from smooth in a portrait frame. Classic TUNNELI turns the
 tunnel a quarter turn, so its ellipses' long axis runs down the tall screen; classic JPLOGO

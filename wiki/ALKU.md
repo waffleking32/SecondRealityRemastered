@@ -50,10 +50,10 @@ Smooth keeps the font, its proportions and its placement, and redraws each lette
    moved 0.635% of the pixels between two Vulkan drivers (ruling AK-S1).
 
 Measured over every glyph the texts use, the traced shapes hold 99.9% of the original's ink, and
-26,576 of the 26,825 font cells, box-filtered back to the original grid, are within a third of
-their original coverage (the misses are where a diagonal meets a serif and the line takes the
-corner pixel); a test keeps both within bounds. The dark grey level-1 pixels fall under the threshold: they are not drawn as faint dots
-but shift the outline they border.
+26,576 of the 26,825 font cells, box-filtered back to the original grid, are within a third of their
+original coverage (the misses are where a diagonal meets a serif and the line takes the corner
+pixel); a test keeps both within bounds. The dark grey level-1 pixels fall under the threshold: they
+are not drawn as faint dots but shift the outline they border.
 
 ![The word "Gr" at 4K, real pixels: classic's letters are blocks of white and grey; smooth's are clean serif shapes with sharp corners](images/alku-text-pair.png)
 
@@ -65,11 +65,11 @@ differently too (below).
 The Dolby logo on the third card, at 3840x2160. The logo is part of the font strip, so it is
 traced the same way; the small notch on each D's curve is in the pixel art.
 
-The tracing replaced an earlier field, the bitmap upsampled 8 times with Catmull-Rom and cut at
-0.5. That overshot about 7% past each step, so stroke ends and serifs swelled into knobs, and it
-followed the hand-placed grey levels, so round letters waved (ruling AK-T1). The traced outline
-needs no smoothing of its own; a test (`a_bowl_turns_one_way`) checks that the o's outer edge
-turns one way only. The same builder, `crates/srr-text`, draws CRED's and ENDSCRL's text.
+The tracing replaced an earlier field, the bitmap upsampled 8 times with Catmull-Rom and cut at 0.5.
+That overshot about 7% past each step, so stroke ends and serifs swelled into knobs, and it followed
+the hand-placed grey levels, so round letters waved (ruling AK-T1, in the ALKU spec §4.7). The
+traced outline needs no smoothing of its own; a test (`a_bowl_turns_one_way`) checks that the o's
+outer edge turns one way only. The same builder, `crates/srr-text`, draws CRED's and ENDSCRL's text.
 
 Cards are drawn as the coverage times the fade; over the landscape the text is the original's
 blend, `T + P·(1 − T/63)`, evaluated in real numbers:
@@ -82,13 +82,13 @@ The original's `>> 6` dims that blend by 63/64; smooth leaves the dimming out (r
 
 ## The landscape
 
-The painted band is 640 x 150 pixels, each pixel 1 x 1.2 reference units, so at 4K one pixel
-covers 12 x 14.4 output pixels. Smooth draws it from `assets/art/hoi.png`, an upscale made
-offline with Real-ESRGAN after the pixels were made square, shipped at twice the band's size,
-1280 x 300, without its stars. Its flat sky was put back to the original's colour so it meets the
-sky above it without a seam, and its horizon glow keeps the model's smooth gradient in the
-original's colours; [Replacement art](Replacement-art) has the recipe. The art is sampled with a
-de-ringed Catmull-Rom filter in linear light, which never shows blocks at any magnification.
+The painted band is 640 x 150 pixels, each pixel 1 x 1.2 reference units, so at 4K one pixel covers
+12 x 14.4 output pixels. Smooth draws it from `assets/art/hoi.png`, an upscale made offline with
+Real-ESRGAN, shipped at twice the band's size, 1280 x 300, without its stars. Its flat sky was put
+back to the original's colour so it meets the sky above it without a seam, and its horizon glow
+keeps the model's smooth gradient in the original's colours; [Replacement art](Replacement-art) has
+the recipe. The art is sampled with a de-ringed Catmull-Rom filter in linear light, which never
+shows blocks at any magnification.
 
 ![The mountain ridge against the magenta horizon glow at 4K, real pixels: on the left blocks of blue and violet, on the right smooth rock with soft shading](images/alku-ridge-pair.jpg)
 
@@ -173,7 +173,8 @@ one-frame flash at the start of each fade-out (255 against 251 in the hold). A C
 `effects/alku/src/reference.rs`, reproduces the port's frames byte for byte at 19 ticks (their
 SHA-256 values are in the test), and a GPU test draws classic on the original grid and requires
 every pixel to be within 1/255 of that reference. ALKU's last frame and U2A's first are compared
-in both styles at 16:9, 9:16 and a wider shape; classic must match exactly.
+in both styles at 16:9, 9:16 and a wider shape; in classic no pixel may differ by more than
+3/255.
 
 ## In the code
 

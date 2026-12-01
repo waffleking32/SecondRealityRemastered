@@ -47,9 +47,10 @@ three things that were invisible at 320x200: stair-stepped edges, Gouraud shadin
 bands of palette entries, and the painter's algorithm's mistakes, where a face drawn later by
 list order covers one that is nearer.
 
-![A ship's hull at 4K, real pixels: on the left the light-blue hull shows stepped bands of shade; on the right the shade is a continuous gradient](images/u2a-hull-pair.jpg)
+![A ship's hull at 4K, real pixels, contrast stretched: on the left the blue hull shows stepped bands of shade; on the right the shade is a continuous gradient](images/u2a-hull-pair.jpg)
 
-A ship's hull at 3840x2160, a crop at real pixels.
+A ship's hull at 3840x2160, a crop at real pixels, its contrast stretched (codes 120-230 to 0-255)
+in both halves alike, so the palette's steps show clearly.
 
 Smooth uses the original's renderer as far as what is drawn and changes how it is drawn
 (`effects/visu`):
@@ -138,13 +139,13 @@ below the band, and the ships fly over it.
 Classic draws the original's frame: the landscape's palette indices nearest-neighbour, then the
 ships in the painter's order with the original's integer flat and Gouraud colour indices, one
 sample, no depth. A CPU reference built from the port's VISU code reproduces the port's frames
-exactly, SHA-256 for SHA-256, at twelve states of the stream. On the GPU, classic is compared
-with that reference on the original grid: the landscape is exact, and the differing pixels lie
-on object edges, where the original truncates vertices to whole pixels, and in Gouraud faces,
-where its block filler quantises the colours. They are at most 1.5% of the frame (with the
-Sippi overhead), and each state is held to its measured share plus half a point, and to 2%. Two more tests catch a one-pixel shift of the projection and a bias in the
-Gouraud indices. The one thing classic changes is the cadence: it plays one state a tick, as
-smooth does, rather than the ring's held pages.
+exactly, SHA-256 for SHA-256, at twelve states of the stream. On the GPU, classic is compared with
+that reference on the original grid: the landscape is exact, and the differing pixels lie on object
+edges, where the original truncates vertices to whole pixels, and in Gouraud faces, where its block
+filler quantises the colours. They are at most 1.5% of the frame (with the Sippi overhead), and each
+state is held to its measured share plus half a point, and to 2%. Two more tests catch a one-pixel
+shift of the projection and a bias in the Gouraud indices. The one thing classic changes is the
+cadence: it plays one state a tick, as smooth does, rather than the ring's held pages.
 
 ## In the code
 

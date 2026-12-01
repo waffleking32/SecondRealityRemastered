@@ -39,15 +39,15 @@ does not depend on the GPU's screen derivatives. In a small window, where the pi
 the sampler hands over to a filtered, mip-mapped picture. [Sharp pixels](Sharp-pixels) explains
 the rule and where else it is used.
 
-![The creature's face at 4K, enlarged twice: on the left blocks of blue and white with uneven rows; on the right the same blocks, their edge rows mixed by coverage](images/beglogo-face-pair.png)
+![The creature's face at 1080p, enlarged four times: on the left blocks of blue and white, alternately two and three pixels high; on the right the same blocks at their true size, the output row they share mixed by coverage](images/beglogo-face-pair.png)
 
-The creature's face at 3840x2160, a 215x180 crop enlarged twice to show the pixels: classic's
-nearest neighbour and smooth's sharp pixels.
+The creature's face at 1920x1080, where a row of the picture is 2.7 output rows, a 107x90 crop
+enlarged four times by nearest neighbour to show the output pixels: classic's nearest neighbour
+and smooth's sharp pixels.
 
-The title was once drawn through a picture enhancer, edge-directed upscaling with de-banded
-Catmull-Rom filtering. It was dropped for every hand-drawn picture in favour of the original
-pixels: blocky pixels suit the original's style, and the pictures that were later replaced by an
-upscale made offline do not include this one ([Replacement art](Replacement-art)).
+An edge-directed picture enhancer was tried on the title and dropped in favour of the original
+pixels ([Sharp pixels](Sharp-pixels#decided-against) tells why); the title is also not among the
+pictures replaced by an upscale made offline ([Replacement art](Replacement-art)).
 
 ## The fade
 

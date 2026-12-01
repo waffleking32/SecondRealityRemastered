@@ -21,9 +21,9 @@ What the remaster changes:
 - Outside the 4:3 frame the picture continues as a blurred, darkened mirror image; in a tall frame
   the picture stands on the bottom of the screen and the night sky goes on above it.
 
-![MNTSCRL at 16:9 at tick 700, classic on the left and smooth on the right: the lettering curves across the sky behind the tree; in classic its near end stops at the 4:3 frame's left edge, in smooth it runs on into the blurred margin](images/mntscrl-frame-pair.jpg)
+![MNTSCRL at 16:9 at tick 700, classic on the left and smooth on the right: the lettering curves across the sky behind the tree; a yellow outline marks the 4:3 frame; in classic the lettering's near end stops at the frame's left edge, in smooth it runs on into the blurred margin](images/mntscrl-frame-pair.jpg)
 
-Tick 700, ten seconds in, classic and smooth.
+Tick 700, ten seconds in, classic and smooth. The outline is the original's 4:3 frame.
 
 ## The lettering's surface
 
