@@ -50,7 +50,7 @@ Smooth keeps the font, its proportions and its placement, and redraws each lette
    moved 0.635% of the pixels between two Vulkan drivers (ruling AK-S1).
 
 Measured over every glyph the texts use, the traced shapes hold 99.9% of the original's ink, and
-26,576 of the 26,825 font cells, box-filtered back to the original grid, are within a third of their
+26,574 of the 26,825 font cells, box-filtered back to the original grid, are within a third of their
 original coverage (the misses are where a diagonal meets a serif and the line takes the corner
 pixel); a test keeps both within bounds. The dark grey level-1 pixels fall under the threshold: they
 are not drawn as faint dots but shift the outline they border.
