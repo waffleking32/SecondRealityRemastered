@@ -199,6 +199,12 @@ sinfld-hill-pair.png         3dsinfld 1000  pair    3840x2160  crop=1200,1300,43
 sinfld-edge-pair.png         3dsinfld 1000  pair    3840x2160  crop=1700,880,430,360
 sinfld-wrap-pair.png         3dsinfld 1046  pair    3840x2160  crop=2400,1800,430,360
 sinfld-9x16-pair.jpg         3dsinfld 1000  pair    1080x1920  width=300
+
+# JPLOGO
+jplogo-frame-pair.jpg        jplogo   100   pair    1920x1080  width=430
+jplogo-edge-pair.png         jplogo   100   pair    3840x2160  crop=2700,1000,430,360
+jplogo-face-pair.jpg         jplogo   100   pair    3840x2160  crop=1250,560,430,360 q=2
+jplogo-9x16-pair.jpg         jplogo   600   pair    1080x1920  width=300
 """
 
 
