@@ -110,6 +110,13 @@ shape-techno-wipe-9x16.jpg   techno   1320  smooth  1080x1920  width=405
 shape-mntscrl-9x16.jpg       mntscrl  1281  smooth  1080x1920  width=405
 shape-rayscrl-9x16.jpg       rayscrl  1500  smooth  1080x1920  width=405
 shape-tunneli-9x16-pair.jpg  tunneli  700   pair    1080x1920  width=300
+
+# ALKU
+alku-frame-pair.jpg          alku     3596  pair    1920x1080  width=430
+alku-text-pair.png           alku     3596  pair    3840x2160  crop=1230,640,430,280
+alku-dolby-pair.png          alku     2296  pair    3840x2160  crop=620,780,430,300
+alku-ridge-pair.jpg          alku     3596  pair    3840x2160  crop=700,1330,430,300 q=2
+alku-9x16-pair.jpg           alku     3596  pair    1080x1920  width=300
 """
 
 
