@@ -165,6 +165,13 @@ mntscrl-letters-pair.jpg     mntscrl  700   pair    3840x2160  crop=1020,820,430
 mntscrl-leaves-pair.jpg      mntscrl  700   pair    3840x2160  crop=1500,1500,430,360 q=2
 mntscrl-fringe-pair.jpg      mntscrl  100   pair    3840x2160  crop=1440,880,430,360 q=2
 mntscrl-9x16-pair.jpg        mntscrl  700   pair    1080x1920  width=300
+
+# LNS-ZOOM
+lnszoom-frame-pair.jpg       lnszoom  700   pair    1920x1080  width=430
+lnszoom-ball-pair.jpg        lnszoom  700   pair    3840x2160  crop=1900,620,1240,1240 width=430
+lnszoom-zoom-pair.jpg        lnszoom  1400  pair    3840x2160  crop=2600,700,430,360 q=2
+lnszoom-floor-pair.jpg       lnszoom  2448  pair    1920x1080  width=430
+lnszoom-9x16-pair.jpg        lnszoom  2448  pair    1080x1920  width=300
 """
 
 
