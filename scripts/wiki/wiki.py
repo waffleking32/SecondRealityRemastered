@@ -158,6 +158,13 @@ panicend-band-pair.jpg       panicend 4     pair    3840x2160  crop=1550,900,430
 panicend-line-pair.jpg       panicend 30    pair    1920x1080  width=430
 panicend-dot-pair.png        panicend 61    pair    3840x2160  crop=1830,990,215,180 nn=2
 panicend-9x16-pair.jpg       panicend 4     pair    1080x1920  width=300
+
+# MNTSCRL
+mntscrl-frame-pair.jpg       mntscrl  700   pair    1920x1080  width=430
+mntscrl-letters-pair.jpg     mntscrl  700   pair    3840x2160  crop=1020,820,430,360 q=2
+mntscrl-leaves-pair.jpg      mntscrl  700   pair    3840x2160  crop=1500,1500,430,360 q=2
+mntscrl-fringe-pair.jpg      mntscrl  100   pair    3840x2160  crop=1440,880,430,360 q=2
+mntscrl-9x16-pair.jpg        mntscrl  700   pair    1080x1920  width=300
 """
 
 
