@@ -2,7 +2,9 @@
 
 For a readable account of what the remaster does, with pictures, see the
 [wiki](https://github.com/waffleking32/SecondRealityRemastered/wiki); the documents here are the
-working record it is drawn from.
+working record it is drawn from. The specs are the designs as they were decided and amended:
+where one disagrees with the code, the code is right, and the wiki is the account of what each
+part does now.
 
 - `superpowers/specs/`: the design of each part and of the shared pieces, one document each: the
   foundation (`2026-11-01-remastered-plzpart-design.md`, also PLZPART's), one per part, sharp

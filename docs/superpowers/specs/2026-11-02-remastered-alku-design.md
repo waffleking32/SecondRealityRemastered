@@ -366,7 +366,7 @@ One full-screen pass and integer maths, on the reference's own rules:
      more with a full corner pixel stay corners, as do bends of 110° or more; gentler ones are
      fillets. Measured over every glyph the texts use:
      - the shape's area is 99.9% of Σc (per glyph 98.1–106.2%, v the heaviest);
-     - box-filtered back to the original grid, 26,576 of 26,825 cells are within 1/3 of their c
+     - box-filtered back to the original grid, 26,574 of 26,825 cells are within 1/3 of their c
        (where a diagonal meets a serif the line takes the corner pixel: a few cells flip whole).
   3. **The distance field.** The exact signed distance from each 8× sample (a font pixel's
      8 × 8) to that outline, in reference units (a font pixel is 1 × 0.6), clamped to ±2 and

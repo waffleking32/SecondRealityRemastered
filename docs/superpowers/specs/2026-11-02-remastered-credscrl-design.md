@@ -475,8 +475,9 @@ Dozen some entries, such as 6-bit 32 and 53, land 1/255 low).
 - Real `dx = ±y/80` and rise `y/256` (so the caption sits at s = 100 + y/256), with the same k_x
   and k_y.
 - τ < 2 is the parked black, as is any state with nothing on the output.
-- **Picture:** the 160 × 100 texture with the screen's palette, filtered with LOGOS's de-ringed
-  Catmull-Rom (ruling SR1: decoded taps, clamped to the 2×2 nearest; ruling CR3).
+- **Picture:** the 160 × 100 texture with the screen's palette, drawn as sharp pixels
+  (`picture_pixels`; since 2026-11-13, sharp-pixels spec §4.5, which replaced LOGOS's de-ringed
+  Catmull-Rom of ruling CR3 here). With a still (below) the picture is the art, filtered.
   - Taps clamp to the picture's own edge.
   - The rectangle's border is antialiased by analytic coverage against black, so a picture's
     edge stays crisp at 9× magnification instead of being smeared into the background.
@@ -641,7 +642,7 @@ Resources:
 |---|---|---|
 | time | whole ticks | continuous |
 | CRED motion | the integer ramps, whole-pixel/row offsets | normalised exponential ease-out, closed-form ease-in |
-| CRED picture | nearest | de-ringed Catmull-Rom, crisp AA border |
+| CRED picture | nearest | the still, filtered (de-ringed Catmull-Rom); without one, sharp pixels; crisp AA border |
 | CRED caption | the 15 displayed (even) rows, grey ramp | SDF from all 30 rows |
 | ENDSCRL scroll | one row per two ticks | s = (t − 1)/2 |
 | ENDSCRL text | the original's 4-level pixels | SDF from the 21 rows, 60/63 grey |
@@ -777,7 +778,8 @@ Resources:
 - **CR2 — smooth captions use all 30 authored glyph rows** (the original displays the even 15).
   Cost if wrong: smooth captions look fuller and rounder than classic's.
 - **CR3 — smooth pictures:** de-ringed Catmull-Rom, clamp-to-edge inside, AA rectangle border.
-  Cost: look only.
+  Cost: look only. *Since 2026-11-13 the index pictures are sharp pixels (sharp-pixels spec
+  §4.5); the Catmull-Rom stays for the stills (CR-S1).*
 - **CR4 — smooth motion:** the normalised exponential ease-out and the closed-form ease-in, at real
   offsets. Cost: none visible. The ≤ 0.04 px bound is y's (dx); the smooth rise y/256 differs
   from classic's integer split row by up to 0.5 row.

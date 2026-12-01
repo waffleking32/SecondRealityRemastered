@@ -82,6 +82,9 @@ The foundation's binding decisions apply unchanged:
     its own constants, and a test checks them against `decode()`.
   - TECHNO's WGSL `catmull_rom` (11 lines) is copied with a provenance comment. TECHNO's shader
     exposes no module to share.
+  - *Both now shared:* the bounds are `techno::troll::PAINTED` (and `PAINTED_*` in the WGSL,
+    `techno::pass::with_wgsl`), and both shaders use `srr-picture`'s `picture.wgsl`
+    (`picture_pixels`, `picture_catmull_rom`); nothing is copied.
 - No new assets and no new dependencies. `sha2` is already a pinned workspace dev-dependency.
 
 ## 3. Timeline and music
@@ -246,7 +249,10 @@ times are in ticks.
 - **Sampling.** The squeeze can be 200:1, so a pixel covers many source rows.
   - **Catmull-Rom.** While `H/R ≥ 0.5`, smooth samples as TECHNO's smooth troll does: 4×4
     Catmull-Rom taps, each tap a palette lookup with fade and flash in 6-bit units, decoded
-    before weighting. At t = 0 this is TECHNO's formula exactly.
+    before weighting. At t = 0 this is TECHNO's formula exactly. *Replaced with TECHNO's own
+    change (sharp-pixels spec §4.4; TECHNO §4.6): `troll_at` samples through `picture_pixels`
+    at TECHNO's level raised by `log2` of the squeeze, so it draws the bundled `troll` art,
+    filtered, and without the art sharp pixels. It is still TECHNO's sample at t = 0.*
   - **Box.** While `H/R ≤ 0.25`, each column (4 Catmull-Rom columns horizontally) takes the box
     average of the source rows under the pixel's height. The box is at least one row wide. It
     is read from a prefix-sum texture.
@@ -258,6 +264,9 @@ times are in ticks.
   - The prefix sums hold, per painted column 44–276 and row boundary 0–400:
     - the running sum S of non-zero texels' 6-bit RGB;
     - the running count N of non-zero texels.
+
+    With the `troll` art the sums are over the art's own texels instead (`sums::ArtSums`:
+    932 × 1601 at 4×, each texel's 6-bit display value and a count of 1).
 
     A box's faded colour is `(N̄·f·63 + S̄·(64 − f))/64 + (1 − N̄)·w·63`, where S̄ and N̄ are its
     averages. A box is taken over the pixel's source rows inside the painting's 0–400 (at
@@ -309,9 +318,10 @@ target's resolved `view`. It is prepended with `srr_gpu::with_wgsl`, as TECHNO's
   - classic's DAC for the current tick (256 × `vec4<i32>`).
 - **Textures:**
   - the troll's indices, `R8Uint` 320×400, its border filled as TECHNO's
-    (`troll::painted_indices`), decoded by `srr-picture` (smooth);
+    (`troll::painted_indices`), decoded by `srr-picture` (smooth; or the bundled `troll` art);
   - TECHNO's stage of the troll, `Rgba8Unorm` 117×200 (smooth);
-  - the prefix sums, `Rgba32Float` 233×401, read with `textureLoad` (smooth);
+  - the prefix sums, `Rgba32Float` 233×401 (with the art, its own: 932×1601), read with
+    `textureLoad` (smooth);
   - classic's current frame, `R8Uint` 320×400. It is rewritten with `queue.write_texture` only
     when the whole tick changes.
 
@@ -406,7 +416,8 @@ per pixel, at most 16 taps and 8 prefix-sum loads. That is lighter than TECHNO's
   - tick 0's off-centre squash is dropped;
   - the collapse is log-linear from the full output;
   - the flash is a plateau over ticks 1–2 with 0.25-tick ramps (PE-M3);
-  - the vertical squeeze is box-filtered (prefix sums), mixed in from TECHNO's Catmull-Rom;
+  - the vertical squeeze is box-filtered (prefix sums), mixed in from TECHNO's Catmull-Rom (now
+    TECHNO's troll sampling, §4.3);
   - the dot is a round spot;
   - the analytic CRT glow, with tunable constants.
 

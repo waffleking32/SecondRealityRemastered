@@ -624,7 +624,8 @@ TECHNO's), recording and submitting its own encoder.
 - The release's patched `MIEKKA.SCI` (fidelity doc §6).
 - The `pal[768]` alias (it touches `font[0]` only through entry 0's black, so nothing shows).
 - The block-3 start (the gate's 22-tick wait at 86:58), and continuing MINVBALL's music; there is
-  no demo timeline yet.
+  no demo timeline yet. (Since 2026-11-29 there is: the whole demo plays RAYSCRL's own run where
+  stretch 2's continuing song matches RAYSCRL's: demo-sequence spec §2.)
 - Shadows of the strip, soft shadows, HDR, bloom and other post effects.
 
 ## 5. Testing
@@ -683,7 +684,8 @@ Each is a choice this spec makes; the cost if wrong is stated.
   as the direct view; the original's fog-shift (up to about 10 columns) is dropped. Cost if wrong:
   the reflected flame and sword sit a few columns ahead of the original's.
 - **RS4 — the water reflects the strip in smooth** (reflection 0.6, rippled), which the original's
-  row mask left out. `WATER_REFLECTS_STRIP = true`. Cost if wrong: an extra, rippled flame and
+  row mask left out. (There is no switch: the shader composites the strip on every ray
+  segment, the water's reflections included.) Cost if wrong: an extra, rippled flame and
   sword in the pool.
 - **RS5 — moving ripples in smooth**, outward at 5 units/s (`RIPPLE_SPEED = 0.2` wavelengths per
   second; 0 = the original's still water). `SCRIPT` calls the part "vesisinus", water sine.

@@ -43,11 +43,12 @@ pure function of time.
     (`docs/fidelity/jplogo.md` §5). The port's block-3 chain is 11 ticks later. No skip.
     Ruling JL1.
 - **The pictures are the originals,** used as index textures with their 6-bit palettes: nearest
-  in `classic`, a de-ringed Catmull-Rom filter in `smooth` (§4.2).
+  in `classic`, sharp pixels in `smooth` (§4.2; since 2026-11-13, the sharp-pixels spec §4.1,
+  §4.2; smooth ENDLOGO draws the nuts instead, §4.4.1).
 - **Classic is the faithful look; smooth is the remaster.** Classic reproduces the port's indices
   and DAC values tick by tick, including JPLOGO's palimpsest. Smooth uses the same models in
-  floating point: continuous fades, continuous spring motion and bulge, filtered upscaling and
-  antialiased edges.
+  floating point: continuous fades, continuous spring motion and bulge, sharp-pixel upscaling
+  (§4.2) and antialiased edges.
 - **Outside the original screen** each part shows its own background: BEGLOGO's white (index 1),
   ENDLOGO's black (index 0), JPLOGO's black stage. BEGLOGO and ENDLOGO have a uniform background
   at every edge (BEGLOGO all but three pixels), so this *is* the artwork's edge extended (the
@@ -324,7 +325,10 @@ All three originals are 320×400 screens at 4:3, so a row is 0.6 units and the s
   with `srgb_decode` (srr-gpu's snippet). Smooth interpolates before the decode.
 - **Classic** samples one texel per output pixel (the cell its centre falls in) and the exact
   integer palette of the tick.
-- **Smooth's filter** is Catmull-Rom over 4×4 texels, each tap a palette lookup plus the fade in
+- **Smooth's filter** *(superseded on 2026-11-13 by the sharp-pixels spec §4.1 and §4.2: smooth
+  draws BEGLOGO's picture and JPLOGO's strip as sharp pixels, `picture_pixels` over the decoded
+  picture; this filter is now only `picture_sample`'s, for replacement art, of which these parts
+  ship none)* was Catmull-Rom over 4×4 texels, each tap a palette lookup plus the fade in
   6-bit units, decoded to linear before weighting. Its result is then **clamped per channel to
   the min/max of the 2×2 nearest taps** (de-ringing), so the white border, the black stage and the
   lettering's edges do not get dark or bright halos at 5–10× magnification (ruling SR1). Background
@@ -542,7 +546,7 @@ at column x (integer) takes `DOL.C`'s byte: with `a` clamped as `zoom_row` (`min
 - **The rows:** source row `v = (r − y1)·400/(y2 − y1)`, real; width
   `a(v) = 184 + 256·sin(2π·v·32/25/1024)·xsc/64` with `xsc = (400 − (y2 − y1))/8`, real, not
   rounded to even; source column `u = (x − (160.5 − (a + 1)/2))·185/(a + 1)` over the 185 strip
-  bytes. The strip is sampled with §4.2's filter (clamp-to-edge inside the strip).
+  bytes. The strip is sampled as sharp pixels (§4.2; clamp-to-edge inside the strip).
 - **The silhouette:** coverage is `y1 ≤ r < y2` and `|x − 160.5| < (a + 1)/2`, evaluated at 4
   rotated-grid samples a pixel, so the jelly's curved sides and its top and bottom are
   antialiased against the stage. No palimpsest.
@@ -552,9 +556,10 @@ at column x (integer) takes `DOL.C`'s byte: with `a` clamped as `zoom_row` (`min
 - **The ambient backdrop** (ruling JL-M2), every shape, smooth only; it replaces the black stage
   wherever a sample misses the silhouette, and nothing inside the silhouette changes:
   - *The picture:* the strip's colours in linear light (constant in smooth: no fade), box-reduced
-    to mip level `BACKDROP_LEVEL` = 1 (93 × 200), then a separable Gaussian of
-    `BACKDROP_SIGMA` = 16 strip texels (about 9% of the strip's width), clamp-to-edge, stored
-    sRGB-encoded in an `Rgba8Unorm` texture and sampled bilinear (`backdrop.rs`). Built once on
+    to mip level `stage::LEVEL` = 1 (93 × 200), then a separable Gaussian of
+    `stage::SIGMA` = 16 strip texels (about 9% of the strip's width), clamp-to-edge, stored
+    sRGB-encoded in an `Rgba8Unorm` texture and sampled bilinear (`backdrop.rs`, through
+    `srr_picture::stage`). Built once on
     the CPU, because the image is constant; the tracking is in the mapping.
   - *The mapping* (per pixel, `logos.wgsl` `backdrop`): the jelly's current box (rows y1..y2
     about their centre yc; half-width `(a(v) + 1)/2` about x 160.5) is stretched about its
@@ -566,8 +571,8 @@ at column x (integer) takes `DOL.C`'s byte: with `a` clamped as `zoom_row` (`min
   - *The entry:* scaled by the square root of the share of the falling picture already on
     screen, `√clamp(((400 − s·k) − max(−s·k, top))/400, 0, 1)`: 0 at tick 0 (still black), up
     quickly (half brightness with a quarter of the picture in), 1 from the landing.
-  - *The look:* the blurred display value keeps `BACKDROP_SATURATION` = 0.7 of its chroma
-    (mixed toward its Rec. 709 luma) and is scaled to `BACKDROP_GAIN` = 0.2 of its display
+  - *The look:* the blurred display value keeps `stage::SATURATION` = 0.7 of its chroma
+    (mixed toward its Rec. 709 luma) and is scaled to `stage::GAIN` = 0.2 of its display
     brightness, then decoded. The painting's grey sky gives a dark grey field (about 25–45/255),
     with the hair's warm glow above the jelly in 9:16 (and, since 2026-11-19 centred
     smooth's frame, the grey of the painting's lower half below it). Chosen by eye at
@@ -607,7 +612,7 @@ has its own resources, §4.4.1).
 |---|---|---|
 | time | whole ticks | continuous |
 | fades | integer ramps, the port's DAC per tick | real ramps; ENDLOGO's fade-out from c 64 |
-| filter | nearest | Catmull-Rom, de-ringed |
+| filter | nearest | sharp pixels (`picture_pixels`, sharp-pixels spec §4.1, §4.2) |
 | JPLOGO entry | the 83 integer scrolls | the closed-form fall |
 | JPLOGO jelly | `doit` with the guard, integer rows and even widths | the spring at f/4, real rows and widths, AA silhouette |
 | recomposed rows above JPLOGO's screen | marched by the replay | analytic |
@@ -617,6 +622,8 @@ has its own resources, §4.4.1).
 
 - The pictures under the next part (BEGLOGO's title under GLENZ's wipe, JPLOGO's under U2E's
   whitening): there is no demo timeline yet, and GLENZ and U2E show what their `--part` runs show.
+  (Since 2026-11-29 the whole demo plays, and GLENZ and U2E still begin as their `--part` runs:
+  demo-sequence ruling DS4.)
 - `setpalarea`'s short upload and the DAC each part hands on (entries 170–254), invisible here.
 - JPLOGO's Scroll Lock border, the `0x80` RLE wrap, the interpolation overrun (unreachable),
   `frame += c` (A27: one counter step a tick, as the port).
@@ -712,7 +719,8 @@ has its own resources, §4.4.1).
 - **JL-M3 — in 16:9 the jelly's flight above row 0 leaves the output** (§4.1): the original
   frame's own composition, not a crop of it. Cost: look only.
 - **SR1 — smooth's de-ringed Catmull-Rom** (clamp to the 2×2 nearest taps). Cost: slightly softer
-  edges than plain Catmull-Rom.
+  edges than plain Catmull-Rom. *Since 2026-11-13 the filtered path only (`picture_sample`, for
+  replacement art): smooth draws the pictures as sharp pixels (sharp-pixels spec §4.1, §4.2).*
 - **EL-N1 — smooth ENDLOGO is the 3D nuts** (2026-11-28, the reviewer's "Looks good! Let's use
   the new 3d nut scene."; §4.4.1). Smooth ENDLOGO draws the ray-marched nuts under the picture's
   fades and builds no picture, timeline or decode; classic ENDLOGO stays the original picture,

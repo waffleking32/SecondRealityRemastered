@@ -49,7 +49,8 @@ The foundation's binding decisions apply unchanged:
   sampled from the strip at any resolution, scroll continuously, and continue past the
   original's frame edges in 16:9 and 9:16 (ruling MS2).
 - **The picture is the original artwork** (`HILLBACK.CLX`), Catmull-Rom filtered in smooth and
-  nearest in classic. Outside the 4:3 frame both styles continue it as a blurred, darkened
+  nearest in classic (smooth now draws the bundled upscaled art, filtered, and without it sharp
+  pixels: §4.6). Outside the 4:3 frame both styles continue it as a blurred, darkened
   mirror image (rulings MS3, MS-M3); only smooth's lettering continues over it.
 
 ### Success criteria
@@ -369,7 +370,10 @@ Three per-pixel quantities at a reference point:
   dark.) It is used only where a leaf edge partly covers a letter.
 
 Inside the frame each is Catmull-Rom filtered from the 320×200 grid, with each tap's palette
-colour decoded to linear before weighting (as TECHNO's troll). Outside the frame (ruling MS3;
+colour decoded to linear before weighting (as TECHNO's troll). *Since 2026-11-13 smooth reads
+them with `picture_pixels` instead (sharp pixels, handing over to this filter when minified:
+sharp-pixels spec §4.8, ruling SP6); since 2026-11-20 B and L come from the art, filtered (the
+update below), and b̃ stays sharp pixels.* Outside the frame (ruling MS3;
 classic too, ruling MS-M3), with d the distance from the frame rectangle in reference units:
 
 - the same three are sampled mirror-repeated (`AddressMode::MirrorRepeat`) from their mip chains
@@ -495,7 +499,7 @@ At 4K the composite is 16 taps of two textures plus 16 taps of the strip a pixel
 | time | whole ticks | continuous |
 | lettering | the three lists, exact, list by list | fitted surface, full resolution, continuous scroll |
 | letter edges | the 320×200 pixels | the f̃ = 0.5 level, antialiased, crisp at any size |
-| picture | nearest | Catmull-Rom, decoded per tap |
+| picture | nearest | the bundled art, filtered (without it, sharp pixels); the sky level b̃ sharp pixels |
 | leaves over letters | as the lists say (646 letter-on-leaf pixels) | always on top |
 | outside the frame | blurred, darkened mirror, no letters (MS-M3) | blurred, darkened mirror; letters continue; portrait: frame on the bottom, night sky above (MS-P1) |
 | palette | integer steps, the 62 shortfall | continuous steps, full ramp |

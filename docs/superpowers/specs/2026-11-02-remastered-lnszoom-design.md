@@ -471,6 +471,9 @@ draws). It branches on a phase uniform.
   fractional level of detail (18 at level 0): the refracted sample and the face beneath it,
   9 taps a level each. Where the ball covers a pixel fully the shader skips the face beneath it,
   and off the ball it takes 18 (9 at level 0). Well within an RTX 3090 at 4K and ≥ 120 fps.
+  (Since 2026-11-13 the 1× textures are drawn as sharp pixels, `picture_pixels`, handing over to
+  this Catmull–Rom when minified: sharp-pixels spec §4.6, §4.7. The bundled art below is
+  filtered.)
 - The palette effects of §4.6 are uniforms.
 - **With the `lens` art** (bundled since 2026-11-28; recipe in `assets/art/README.md`), smooth's
   picture texture is the art, filtered, and the ball's tint is the original's arithmetic on the
@@ -490,7 +493,7 @@ draws). It branches on a phase uniform.
 |---|---|---|
 | time | whole ticks, held (70 Hz steps) | continuous |
 | wipe | the original's spans per row | continuous edges with the original's per-row speeds, AA |
-| face | the original pixels; its painted edge extended outside the frame | its own pixels, sharp; whole, with its black border, on black |
+| face | the original pixels; its painted edge extended outside the frame | the `lens` art, filtered (§4.8; without it, its own pixels, sharp); whole, with its black border, on black |
 | lens | `LENS.EX1..4` table blits at `pathdata1`'s whole pixels; clipped to the picture | ray-traced sphere (n 1.235) at the unrounded path, tint arithmetic, glint and Fresnel rim, AA edge; drawn whole |
 | lens fade | fade2's 32 integer blocks | continuous φ |
 | rotozoomer | `pathdata2`, integer walk, `rotpic90`, carry seam, 2×2 blocks, extended to the output; flat | the unrounded simulation, continuous mapping, filtered, wraps; the plane tilts into a fogged floor over k 264–1816 (§4.5) |
@@ -604,7 +607,8 @@ draws). It branches on a phase uniform.
   the painted columns 47–282 instead would put the ball's wall bounces off screen.
 - **LZ5.** Smooth drops the `rotpic90` one-texel jumps, the u-carry seam and the 2×2 sample
   blocks. It filters both textures with mip-mapped Catmull–Rom and applies the palette effects
-  after filtering, in display units. Cost if wrong: look only.
+  after filtering, in display units. Cost if wrong: look only. *Since 2026-11-13 the original
+  pixels are sharp (sharp-pixels spec §4.6, §4.7); the filter is the `lens` art's (§4.8).*
 - **LZ6.** Classic holds each whole tick, 70 Hz steps with no interpolation, because the original's
   motion is whole pixels and whole texels a tick. Cost if wrong: classic judders on a 120 Hz
   display, as the original does.
