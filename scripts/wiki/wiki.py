@@ -129,6 +129,10 @@ u2a-9x16-pair.jpg            u2a      1080  pair    1080x1920  width=300
 pam-frame-pair.jpg           pam      300   pair    1920x1080  width=430
 pam-core-pair.jpg            pam      262   pair    3840x2160  crop=1705,880,430,360 q=2
 pam-9x16-pair.jpg            pam      335   pair    1080x1920  width=300
+
+# BEGLOGO
+beglogo-fade-pair.jpg        beglogo  100   pair    1920x1080  width=430
+beglogo-face-pair.png        beglogo  171   pair    3840x2160  crop=1740,560,215,180 nn=2
 """
 
 
