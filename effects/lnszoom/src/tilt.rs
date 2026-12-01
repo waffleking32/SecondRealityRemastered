@@ -37,7 +37,8 @@ const SECOND_DEG: f64 = 8.0;
 pub const PEAK_DEG: f64 = FIRST_DEG + SECOND_DEG;
 
 /// The horizon's distance from the frame's top at [`PEAK_DEG`], as a fraction of the frame's
-/// height: in landscape and 4:3, and from 9:16 on.
+/// height: in landscape and 4:3, and from a 2:3 portrait frame (height 1.5 × width) on, 9:16
+/// included.
 const HORIZON_WIDE: f64 = 0.05;
 const HORIZON_TALL: f64 = 0.28;
 /// The deepest the mapping goes, in multiples of the hinge's depth: the plane stops receding
@@ -59,8 +60,9 @@ pub fn tilt_deg(k: f64) -> f64 {
     up * (1.0 - smoothstep(FALL.0, FALL.1, k))
 }
 
-/// How far down the frame the horizon sits at [`PEAK_DEG`]: `HORIZON_WIDE` up to 4:3,
-/// easing to `HORIZON_TALL` at 3:2 portrait and beyond.
+/// How far down the frame the horizon sits at [`PEAK_DEG`]: `HORIZON_WIDE` up to 4:3 (height
+/// 0.75 × width), easing (smoothstep in height / width) to `HORIZON_TALL` at a 2:3 portrait
+/// frame (height 1.5 × width) and beyond.
 pub fn horizon_fraction(frame: &Framing) -> f64 {
     let tall = f64::from(frame.height.max(1)) / f64::from(frame.width.max(1));
     HORIZON_WIDE + (HORIZON_TALL - HORIZON_WIDE) * smoothstep(0.75, 1.5, tall)

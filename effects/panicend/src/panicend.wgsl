@@ -80,7 +80,8 @@ fn classic(p: vec2<f32>) -> vec3<f32> {
 
 // TECHNO's painting at source (x, row), for an output pixel's footprint
 // `fw` (source pixels) at level `lod`, as `techno.wgsl`'s `troll_smooth`:
-// its own pixels, sharp (sharp-pixels spec §4.4). The position stays half a
+// the bundled `troll` art, filtered; without it, its own pixels, sharp
+// (sharp-pixels spec §4.4). The position stays half a
 // footprint inside the painting's columns; its rows clamp (the sampler).
 // The caller draws the painting's edge. Replacement art has no palette to
 // fade, so the palette's fade goes on the art's own 6-bit display value
