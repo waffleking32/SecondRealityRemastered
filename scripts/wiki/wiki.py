@@ -179,6 +179,12 @@ plzpart-checker-pair.png     plzpart  1500  pair    3840x2160  crop=1800,900,215
 plzpart-cube-pair.jpg        plzpart  2900  pair    1920x1080  width=430
 plzpart-texture-pair.jpg     plzpart  2900  pair    3840x2160  crop=1150,620,430,360 q=2
 plzpart-9x16-pair.jpg        plzpart  1500  pair    1080x1920  width=300
+
+# MINVBALL
+minvball-frame-pair.jpg      minvball 1432  pair    1920x1080  width=430
+minvball-balls-pair.png      minvball 1432  pair    3840x2160  crop=1800,900,430,360
+minvball-shadows-pair.jpg    minvball 1432  pair    3840x2160  crop=1450,1700,430,360 q=2
+minvball-9x16-pair.jpg       minvball 2200  pair    1080x1920  width=300
 """
 
 
