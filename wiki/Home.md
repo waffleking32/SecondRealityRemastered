@@ -48,7 +48,7 @@ Rust from rustup and a GPU with Vulkan, Direct3D 12 or Metal:
 git clone https://github.com/waffleking32/SecondRealityRemastered
 cd SecondRealityRemastered
 cargo build --release -p remastered
-target/release/remastered                          # the whole demo, fullscreen
+target/release/remastered                            # the whole demo, fullscreen
 target/release/remastered --part rayscrl --windowed  # one part, in a window
 target/release/remastered --aspect 9:16 --windowed   # the portrait demo
 target/release/remastered --style classic            # the original look
