@@ -74,7 +74,9 @@ Known difference: on the original's full run the MUSIC1 restart keeps the MUSIC0
 (`restartmus`, the port's D45) and order 0 of MUSIC1 lasts about 30 ticks instead of 268, so GLENZ's
 music gate opens about 242 ticks sooner than in `GLENZ_START` (the port's full run: 2:45 at 466
 ticks after GLENZ starts, against 708). The remaster keeps GLENZ as its `--part` run (its timeline
-is built on `GLENZ_START`); the whole demo is that much longer at GLENZ. Likewise U2E's music is 14
+is built on `GLENZ_START`); the whole demo is that much longer at GLENZ. What GLENZ shows over that
+wait is the demo's, not the `--part` run's black: BEGLOGO's title picture, held, then wiped (GLENZ
+ruling G4, 2026-12-02). Likewise U2E's music is 14
 ticks earlier against the part than on the full run (ruling U1).
 
 ## DS5: `--at` needs `--part`

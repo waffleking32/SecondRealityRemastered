@@ -3,9 +3,9 @@
 GLENZ is the "glenz vector" part: a faceted glass solid drops onto a checkered plate, bounces and
 wobbles like jelly, and spins; then the plate goes, and a second, red glass solid grows around the
 first. It starts at 1:49 in the remaster's run, opens the second stretch of music, and lasts 47.3
-seconds, the first 10 of them black while the music starts. (The original holds BEGLOGO's picture
-there and closes its wipe over it; the remaster plays GLENZ as its own run, so the black bands close
-over a field fading from black to grey.) How the original makes glass without blending a single
+seconds. For its first 10 seconds, while the music starts, it keeps [BEGLOGO](BEGLOGO)'s title
+picture on screen, then closes two black bands over it as the picture greys
+([The opening](#the-opening)). How the original makes glass without blending a single
 pixel, by XORing palette indices and letting a palette of tinted groups do the mixing, is on the
 port's [GLENZ page](https://github.com/waffleking32/SecondRealityRust/wiki/GLENZ).
 
@@ -14,7 +14,7 @@ What the remaster changes:
 - The palette-index model is kept and evaluated per sample: four samples a pixel in smooth, each
   with its own XOR index and colour, averaged in linear light. The glass looks as the original's,
   with anti-aliased edges.
-- The wipe, the plate's bounce and the animation run between the original's frames: positions,
+- The wipe over the title, the plate's bounce and the animation run between the original's frames: positions,
   scales and angles are interpolated, the shades are real numbers, and the fades are continuous.
 - The checkered plate is drawn as an exact perspective checkerboard instead of the hatched picture.
 - In a frame taller than 4:3, the first solid falls in from above the top edge instead of
@@ -23,6 +23,43 @@ What the remaster changes:
 ![GLENZ at 16:9, classic on the left and smooth on the right: the blue and white glass solid resting on the purple checkered plate, the checks visible through its lower faces](images/glenz-frame-pair.jpg)
 
 Tick 1300, the solid on the plate, classic and smooth.
+
+## The opening
+
+GLENZ draws nothing of its own for its first 709 ticks. The original leaves BEGLOGO's screen and
+palette alone while it waits for its music, so the title picture stays up: BEGLOGO's 2.5 seconds of
+fade-in are followed by 10 seconds of the finished picture. Then `zoomer2` (`ZOOMER.C`) runs 47
+frames: a black band grows down from the top and a narrower one up from the bottom, and each frame
+the palette's entries 0 to 127 move toward grey level 30 of 63,
+
+```
+pal2 = (pal1·(32 − c) + 30·c) >> 5          // c = frame, at most 32
+```
+
+The title picture uses entries 1 to 79 only, so all of it greys, and by the last frame the strip
+between the bands is a flat grey. The next frame clears the screen and the plate bounces in.
+
+![GLENZ at 16:9 at tick 300, classic on the left and smooth on the right: BEGLOGO's title picture, the same as BEGLOGO's last frame](images/glenz-title-pair.jpg)
+
+Tick 300, the music wait: BEGLOGO's last frame, unchanged.
+
+![GLENZ at 16:9 at tick 730, classic on the left and smooth on the right: the title picture faded to a grey-blue, between a black band at the top and a thinner one at the bottom](images/glenz-wipe-pair.jpg)
+
+Tick 730, wipe frame 22: the picture two thirds of the way to grey, the bands closing.
+
+The picture is drawn by BEGLOGO's own code (`TitlePicture` in `effects/logos/src/title.rs`), the
+same pass and the same state as BEGLOGO's last frame, so the change of part is invisible, in
+both styles and at any shape, and the picture GLENZ holds is whatever BEGLOGO draws. GLENZ's
+composite then draws only the bands over it. Classic is the original's integers at whole frames:
+at 4:3 every cell of the 320x400 screen is the port's within 1/255, the bands on the original's
+rows. Smooth moves the bands and the grey continuously between frames and decodes its picture
+through the real faded palette, as it does during BEGLOGO's own fade; the bands' edges are
+anti-aliased. As everywhere in GLENZ, the bands start at the output's own edges, so a tall or wide
+frame closes on the same strip (ruling G4).
+
+The port's stand-alone `--part glenz` run has nothing to inherit, so it shows black and then
+bands over a field fading from black to grey; the remaster showed that too until the owner, after
+watching the whole demo, missed the title (ruling G4).
 
 ## Glass with anti-aliased edges
 
@@ -149,7 +186,7 @@ unfaded above the 4:3 frame for about 0.7 seconds, so smooth fades the groups wi
 ## Classic
 
 Classic is the original's arithmetic: the wipe and the bounce in whole bodies on the integer row
-grid, the plate as `FC.UH`'s pixels nearest-neighbour, the second solid's angles with integer
+grid (the wipe's palette with the original's integer fade), the plate as `FC.UH`'s pixels nearest-neighbour, the second solid's angles with integer
 division, the 6-bit fades in whole frames, the `>> 2` tint, the height's twitch, the original's
 first fall, and the unfaded groups at the end. The face shades and which faces are front come
 from the original's integer path at the whole frame (its 16-bit matrix words and projection),
@@ -159,7 +196,9 @@ winding calls a nearly edge-on face front and the integer path calls it back, th
 black base and shows a dim sliver; forcing the integer facing would break the one-front-face
 count in R (ruling G3).
 
-There is no frame-for-frame hash for GLENZ. The tests check its pieces against the port: the
+There is no frame-for-frame hash for GLENZ after its opening. The opening is checked against the
+port's whole-demo frames (`classic_wipe_is_the_ports` in `effects/glenz/tests/title.rs`). The
+tests check the rest by its pieces against the port: the
 16-bit replay's values at chosen frames, the three landings and the palette phases, the matrix
 words within ±4, every visible face's palette base at whole frames
 (`classic_bases_are_the_ports_at_whole_frames`), the frame the solid first shows, and the
@@ -168,7 +207,7 @@ golden images in both styles.
 ## In the code
 
 - [`effects/glenz`](https://github.com/waffleking32/SecondRealityRemastered/tree/main/effects/glenz):
-  the 16-bit replay (`physics.rs`), the transform, shade and smooth's hold (`geometry.rs`),
+  the opening over BEGLOGO's picture (`effect.rs`, with `TitlePicture` from `effects/logos`), the 16-bit replay (`physics.rs`), the transform, shade and smooth's hold (`geometry.rs`),
   classic's integer facing (`fixed.rs`) and slots (`slots.rs`), the palettes (`palette.rs`), the
   plate (`plate.rs`), the fall-in (`entry.rs`), the part as a function of time (`timeline.rs`) and
   the two passes

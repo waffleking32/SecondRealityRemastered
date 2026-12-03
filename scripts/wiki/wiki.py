@@ -177,6 +177,8 @@ glenz-frame-pair.jpg         glenz    1300  pair    1920x1080  width=430
 glenz-plate-pair.png         glenz    1300  pair    3840x2160  crop=1400,1680,430,360
 glenz-edge-pair.png          glenz    2700  pair    1920x1080  crop=1350,720,54,45 nn=8
 glenz-9x16-pair.jpg          glenz    1155  pair    1080x1920  width=300
+glenz-title-pair.jpg         glenz    300   pair    1920x1080  width=430
+glenz-wipe-pair.jpg          glenz    730   pair    1920x1080  width=430
 
 # TUNNELI
 tunneli-frame-pair.jpg       tunneli  700   pair    1920x1080  width=430

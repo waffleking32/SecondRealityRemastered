@@ -106,8 +106,9 @@ of its pixels, past the goldens' tolerance.
 - **Most sizes.** Goldens are 320x180 and 180x320 (TUNNELI adds two at 4:3). Larger sizes are
   covered by the property checks and by the fact that every part is a function of the frame size,
   not by pictures.
-- **Classic where there is no hash.** GLENZ, PLZPART and TUNNELI are checked by their pieces and
-  their goldens, not against whole frames of the port.
+- **Classic where there is no hash.** GLENZ (after its opening, which is checked against the
+  port's whole-demo frames), PLZPART and TUNNELI are checked by their pieces and their goldens,
+  not against whole frames of the port.
 - **Classic outside the original frame.** The margins of a wide or tall classic frame have no
   original to compare with; they are held by goldens.
 - **Real time.** Frame rates, the live audio device, presentation and fullscreen on real

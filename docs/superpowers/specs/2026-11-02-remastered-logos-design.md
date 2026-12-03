@@ -620,10 +620,11 @@ has its own resources, §4.4.1).
 
 ### 4.8 Out of scope
 
-- The pictures under the next part (BEGLOGO's title under GLENZ's wipe, JPLOGO's under U2E's
-  whitening): there is no demo timeline yet, and GLENZ and U2E show what their `--part` runs show.
-  (Since 2026-11-29 the whole demo plays, and GLENZ and U2E still begin as their `--part` runs:
-  demo-sequence ruling DS4.)
+- JPLOGO's picture under U2E's whitening: U2E shows what its `--part` run shows (demo-sequence
+  ruling DS4). BEGLOGO's title under GLENZ's wait and wipe is in scope since 2026-12-02 (GLENZ
+  ruling G4): GLENZ draws it with BEGLOGO's own pass, `logos::TitlePicture` (`src/title.rs`),
+  BEGLOGO's state at its last tick under `zoomer2`'s grey fade (`fade::Kind::Grey`,
+  `fade::zoomer_classic`).
 - `setpalarea`'s short upload and the DAC each part hands on (entries 170–254), invisible here.
 - JPLOGO's Scroll Lock border, the `0x80` RLE wrap, the interpolation overrun (unreachable),
   `frame += c` (A27: one counter step a tick, as the port).

@@ -1,6 +1,7 @@
 # Second Reality Remastered: GLENZ
 
-Date: 2026-11-02. Status: implemented (merged 2026-11-02). Builds on the foundation spec
+Date: 2026-11-02. Status: implemented (merged 2026-11-02); the opening over BEGLOGO's picture
+added 2026-12-02 (ruling G4). Builds on the foundation spec
 `docs/superpowers/specs/2026-11-01-remastered-plzpart-design.md` (§1 intent and decisions, §2 the
 `Effect` interface, §3 time, music and output, §5 testing, §6 rules). Nothing here changes the
 foundation; GLENZ is the second effect in the player.
@@ -20,14 +21,20 @@ and the effect a pure function of time.
 ### Choices made for this effect (stated, not asked)
 
 - **The run being remastered is the port's `--part glenz` run**: MUSIC1 from order 0, a fresh
-  player, nothing inherited. Its timing is measured from the port (§3). In the full demo, block 1
+  player. Its timing is measured from the port (§3); what is on screen before the plate is the
+  demo's, BEGLOGO's inherited picture (next point). In the full demo, block 1
   restarts MUSIC1 while MUSIC0's channel volumes linger, which shortens order 0 to 4 rows and opens
   the music gate 239 ticks earlier; that variant is out of scope. (Since 2026-11-29 the player
   runs the whole demo, and it keeps GLENZ as this `--part` run there too: ruling DS4.)
-- **No BEGLOGO picture.** In the demo the wipe closes over BEGLOGO's title picture; a fresh run
-  has nothing there. The remaster shows what the port's `--part glenz` run shows: black during the
-  music wait, then a field that fades from black to grey while the black bands close. (The whole
-  demo, too, starts GLENZ on that black after BEGLOGO: ruling DS4.)
+- **BEGLOGO's title picture under the opening** (2026-12-02, ruling G4, at the owner's note that
+  the title went black too soon). In the demo GLENZ keeps BEGLOGO's finished picture on screen
+  while it waits for its music, and the wipe closes over that picture while its palette greys. The
+  remaster does this in every run (the whole demo, `--start`, the menu and `--part glenz` alone),
+  in both styles and every shape: ticks 0–708 show BEGLOGO's last frame, the same pixels, and
+  ticks 709–755 the wipe over it (§4.2). The picture is drawn by BEGLOGO's own pass
+  (`logos::TitlePicture`), so it follows whatever BEGLOGO draws, replacement art included. (The
+  port's stand-alone `--part glenz` run has nothing to inherit and shows black, then a field
+  fading from black to grey; that was this design until G4.)
 - **Classic is the faithful look; smooth is the remaster.** Both share one model, the original's
   palette-index arithmetic (§4.5), so the translucency looks the same in both. Classic evaluates
   it with the original's 6-bit integer maths, its palette quirks and one sample a pixel; smooth
@@ -73,8 +80,8 @@ a measured anchor and the source's frame counter (marked *derived*).
 
 | tick | main frame F | event | how it is known |
 |---|---|---|---|
-| 0–708 | | music wait: black. MUSIC1 plays from order 0 | measured: frames 0–708 identical |
-| 709 | | `musplus` reaches −19 (published 2:45 first at 709); wipe body 1 (invisible: it fills row 0 and fades by 0) | measured: CSV; body 3 is the first visible frame, 711 |
+| 0–708 | | music wait: BEGLOGO's title picture, held (G4). MUSIC1 plays from order 0 | measured: frames 0–708 identical (black in the stand-alone run) |
+| 709 | | `musplus` reaches −19 (published 2:45 first at 709); wipe body 1: rows 0 and 399 go black, the fade step is 0 | measured: CSV (in the stand-alone run body 3, 711, is the first visible frame) |
 | 709–755 | | wipe bodies 1–47 (body n at 708 + n); the 47th caps `zy` at 260 | measured: 47 bodies end on 755 |
 | 756 | | mode 13h; bounce body 1: only the plate's 8-row front edge, at rows 130–137 | measured: frame 756 has 2,560 lit pixels |
 | 756–932 | | bounce bodies 1–177 (body n at 755 + n) | derived from 756 and the 177-body recurrence |
@@ -152,18 +159,33 @@ measured main-loop origin (1159); the remaster reads no `zframe`.
   everything below `lerp(out_bottom, row 274, s₂)`, in 400-line rows. In a 4:3 output this is the
   original within one row; in other shapes the bands start at the output's own edges and close on
   the same strip, rows 261–273, where the plate's edge then appears (rows 130–137 of 200).
+  `classic` takes `s = (zy + 1)/261` and `s₂ = (zy2 + 1)/126` instead, in a form exact in floating
+  point, so that in a 4:3 output its bands are the original's rows exactly (G4).
 
 ### 4.2 The wipe (ticks 709–755)
 
 - Body n (1–47) at tick 708 + n: `zya += 1; zy += zya/4; zy = min(zy, 260)`, from 0;
   `zy2 = 125·zy/260` (integers, `ZOOMER.C:41-58`). The top band covers rows 0..=zy, the bottom
   band rows 399−zy2..=399, both black (index 255).
-- The field (index 0 everywhere else) fades toward 30: `grey = 30·c/32 >> 0` in 6-bit units, with
-  `c = min(n − 1, 32)` (`ZOOMER.C:59-65`; the inherited colour is black in a fresh run).
-- `classic`: whole bodies, integer `zy`, `zy2` and grey, rows on the 400-line grid.
+- Everything else is the screen GLENZ inherited: BEGLOGO's title picture (ticks 0–708 show it
+  unchanged). Its palette fades toward grey 30: `pal2[a] = (pal1[a]·(32 − c) + 30·c) >> 5` for
+  entries 0–127, with `c = min(n − 1, 32)` (`ZOOMER.C:59-65`); entries 128–255 keep their colour.
+  The title picture uses entries 1–79 only (its background is 1), so every pixel of it fades, and
+  at body 47 it is flat grey 30 between the bands. Replacement art for the title, which has no
+  palette, fades whole by the same affine map of its display values.
+- `classic`: whole bodies, integer `zy`, `zy2` and `pal2` (the port's `Zoomer` over BEGLOGO's
+  screen and DAC), rows on the 400-line grid, band edges as §4.1.
 - `smooth`: `zy` interpolated linearly between bodies (n = tick − 708, fractional),
-  `zy2 = 125·zy/260` and `grey = 30·min(n − 1, 32)/32` without truncation; band edges
-  continuous.
+  `zy2 = 125·zy/260` and the step `c = clamp(n − 1, 0, 32)` without truncation; the faded palette
+  `(v·(32 − c) + 30·c)/32` is real, and smooth BEGLOGO's picture is decoded through it again for
+  each new `c`, as BEGLOGO does for each step of its own fade; band edges continuous and
+  anti-aliased by 4 samples.
+- The picture is BEGLOGO's own pass (`logos::TitlePicture`, BEGLOGO's `LogoPass` at its last
+  tick under the grey step), drawn first; the composite then draws only the bands, black where a
+  sample is in a band, blended premultiplied over the picture. It is built the first time a frame
+  before tick 756 is drawn (release, RTX 3090 through Dozen: about 100–140 ms, on the preloading
+  worker in a run), and it costs 0.4 ms a frame at 3840×2160 while held, 0.5 ms (classic) and
+  1.4–1.7 ms (smooth, with the decode) in the wipe.
 - Tick 756 clears everything (`ZOOMER.C:70-80`, mode set).
 
 ### 4.3 The plate and its bounce (ticks 756–1159)
@@ -385,9 +407,11 @@ One effect, two passes a frame, both in `effects/glenz/src/glenz.wgsl`:
    standard 4× positions, 1 for `classic`): `j = (G&1)<<2 | (A&1)<<1 | (B&1) | bg(sample)`;
    colour = `face > 0 ? group_fade · min(63, base[face] + backpal[j]/4) : pal[j]` (`group_fade`
    is 1 except in smooth's second fade); decode to linear; average
-   the samples. The same pass draws the wipe and the plate phases (no coverage then).
+   the samples, opaque. The same pass draws the plate phases (no coverage then) and the wipe's
+   bands: black with the share of samples in a band as alpha, blended premultiplied over the title
+   picture (§4.2); in the music wait it does not run.
 
-The CPU builds one uniform block a frame: phase, wipe edges and grey, plate band, erase row,
+The CPU builds one uniform block a frame: phase, wipe edges, plate band, erase row,
 `pal[16]`, `backpal[16]`, `base[24]`, and the reference-to-output transform; the vertex buffer
 holds the 144 projected corners with their face ids. `FC.UH`'s indices are an `R8Uint` texture.
 The cost is two cheap passes; 4K at ≥ 120 fps has ample headroom on the RTX 3090.
@@ -396,7 +420,8 @@ The cost is two cheap passes; 4K at ≥ 120 fps has ample headroom on the RTX 30
 
 | | classic | smooth (default) |
 |---|---|---|
-| wipe | whole bodies, 400-line rows, 6-bit grey | continuous |
+| title picture (ticks 0–755) | BEGLOGO's classic last frame | BEGLOGO's smooth last frame |
+| wipe | whole bodies, 400-line rows, the original's integer `pal2` (exact rows at 4:3) | continuous bands and grey step, the picture decoded through the real fade |
 | plate | `FC.UH`'s pixels, 200-line rows, nearest | procedural checks, 4× AA |
 | geometry | interpolated between frames; integer second-solid angles | interpolated; continuous angles |
 | shades | integer `cross >> 7` (or `>> 8 + >> 9`) | fractional |
@@ -409,7 +434,8 @@ The cost is two cheap passes; 4K at ≥ 120 fps has ample headroom on the RTX 30
 
 ### 4.8 Out of scope
 
-- BEGLOGO's picture under the wipe, and the block-1 music variant (§1).
+- The block-1 music variant (§1): the music wait is the stand-alone run's 709 ticks, not the
+  whole demo's shorter one.
 - The compositor's own quirks: boundaries clamped to columns 1–319, the never-firing same-x merge,
   the unpainted pixel 63,999, `ng_pass3`'s two-list walk (A39).
 - 16-bit coordinate wraps in the projection and the cross product (never reached: Z > 3,300,
@@ -420,7 +446,14 @@ The cost is two cheap passes; 4K at ≥ 120 fps has ample headroom on the RTX 30
 ## 5. Testing
 
 - **CPU unit tests** (`effects/glenz`):
-  - the wipe: 47 bodies, `zy(47) = 260`, `zy2(47) = 125`; the grey at bodies 1–3 is 0, 0, 1;
+  - the wipe: 47 bodies, `zy(47) = 260`, `zy2(47) = 125`; the fade step at bodies 1–3 is 0, 1, 2;
+    classic's band edges at 4:3 are the original's rows for every body;
+  - the opening (`tests/title.rs`, G4): GLENZ at ticks 0, 300 and 708.999 equals BEGLOGO's last
+    frame byte for byte in both styles and four shapes; classic at 1600×1200 is, cell for cell
+    within 1/255, the port's `Zoomer` over BEGLOGO's screen and DAC at the held picture and bodies
+    1, 2, 23 and 47, a reference whose `.rgb` hashes to the port's whole-demo (`--block 2`)
+    frames 576, 1117, 1118, 1139 and 1163; at body 47 both styles are flat grey 30 between the
+    bands;
   - the bounce: 177 bodies, `yy` 1, 3, 6, 10 for bodies 1–4, final `yy = 767`, band (153, 200);
   - the replay against the port's oracles: F 800 values, switch frames, landings, palette phases
     (§4.4, §4.5);
@@ -440,9 +473,10 @@ The cost is two cheap passes; 4K at ≥ 120 fps has ample headroom on the RTX 30
     reach to the output's bottom), and smooth's interpolated wipe, band, edge-anchored band
     edges and fades at fractional ticks.
 - **Music** (`srr-music`): the §3 anchors and the exit-cue sweep.
-- **Golden images:** ticks 740 (wipe), 850 (bounce), 1300 (solid on the plate), 2000 (red solid
-  growing) and 2700 (both), at 320×180 and 180×320, both styles: 20 PNGs. Golden-free assertions:
-  the frame is black at ticks 500 and 3300; at tick 1300 the plate's pixels are not black below
+- **Golden images:** ticks 300 (the title held), 720 and 740 (the wipe over it), 850 (bounce),
+  1300 (solid on the plate), 2000 (red solid growing) and 2700 (both), at 320×180 and 180×320,
+  both styles, through the whole effect: 28 PNGs. Golden-free assertions:
+  the frame is black at tick 3300; at tick 1300 the plate's pixels are not black below
   the solid; at tick 1960 in 180×320 everything below reference row 210 is black (the erase).
   Every blessed PNG is looked at and compared by eye with the port's frame at the same tick (the
   port dumps ticks 709–756 at 320×400 and the rest at 320×200).

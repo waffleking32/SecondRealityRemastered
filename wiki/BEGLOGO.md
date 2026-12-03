@@ -2,7 +2,9 @@
 
 BEGLOGO is the demo's title card: out of PAM's white, the *Second Reality* picture, the
 lettering and the crouching creature, fades in over about two seconds and holds. It starts at
-1:46 in the remaster's run and lasts 2.5 seconds, over PAM's music. The picture is 320 x 400
+1:46 in the remaster's run and lasts 2.5 seconds, over PAM's music. The picture then stays up
+for about ten seconds more: [GLENZ](GLENZ#the-opening) keeps it on screen while its music starts
+and closes its wipe over it, drawing it with BEGLOGO's own code. The picture is 320 x 400
 pixels, and the original does nothing but rewrite the palette from white to the picture's
 colours; the port's
 [BEGLOGO page](https://github.com/waffleking32/SecondRealityRust/wiki/BEGLOGO) explains the
