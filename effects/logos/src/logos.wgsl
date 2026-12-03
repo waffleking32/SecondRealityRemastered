@@ -58,6 +58,11 @@ fn units(p: vec2<f32>) -> vec2<f32> {
     return p * u.view.xy + u.view.zw;
 }
 
+// Whether the smooth picture is replacement art (a texture larger than the picture).
+fn is_art() -> bool {
+    return any(vec2<f32>(textureDimensions(picture_tex, 0)) != PICTURE_SIZE);
+}
+
 // ---- Texels ----
 
 // The picture's index at texel t; outside it the background, as the original's screen.
@@ -176,13 +181,18 @@ fn jelly_sample(p: vec2<f32>, fw: vec2<f32>, lod: f32) -> vec4<f32> {
     if (col >= STRIP_BYTES - 1.0) {
         return vec4<f32>(u.border.rgb, 1.0);
     }
-    // The strip's own pixels, sharp. The position (not the footprint) stays
-    // half a footprint inside the strip's left edge, so the sample's box never
-    // reaches whole-picture column 69, left of the strip.
+    // The strip's own pixels, sharp, or the art filtered. The position (not the
+    // footprint) stays half a footprint inside the strip's left edge, so the
+    // sample's box never reaches whole-picture column 69, left of the strip; for
+    // art, also half a texel of the coarsest level read, so the filter's
+    // interpolating taps never reach it either (its negative outer tap is
+    // de-ringed away).
+    let texel = exp2(ceil(lod)) / picture_art_scale(picture_tex, PICTURE_SIZE).x;
+    let inside = max(0.5 * min(fw.x, 1.0), select(0.0, 0.5 * texel, is_art()));
     let c = picture_pixels(
         picture_tex,
         picture_sampler,
-        vec2<f32>(STRIP_LEFT + max(col, 0.5 * min(fw.x, 1.0)), v) / PICTURE_SIZE,
+        vec2<f32>(STRIP_LEFT + max(col, inside), v) / PICTURE_SIZE,
         fw,
         lod,
         PICTURE_SIZE,
@@ -235,7 +245,14 @@ fn backdrop(p: vec2<f32>) -> vec3<f32> {
 fn jelly_smooth(p: vec2<f32>) -> vec3<f32> {
     let f = picture_footprint(jelly_coord(p));
     let fw = 0.25 * f;
-    let lod = picture_pixels_lod(picture_tex, f, u.fade.w, PICTURE_SIZE);
+    var lod = picture_pixels_lod(picture_tex, f, u.fade.w, PICTURE_SIZE);
+    if (is_art()) {
+        // Art keeps the view's level, which `picture_pixels_lod` leaves alone; where the
+        // jelly's own map minifies the strip (a squash), the level rises to the
+        // footprint's in the art's texels, as the pixels hand over to their mips.
+        let k = picture_art_scale(picture_tex, PICTURE_SIZE);
+        lod = max(lod, log2(max(max(f.x * k.x, f.y * k.y), 1e-6)));
+    }
     var rgss = array<vec2<f32>, 4>(
         vec2<f32>(-0.125, -0.375),
         vec2<f32>(0.375, -0.125),
