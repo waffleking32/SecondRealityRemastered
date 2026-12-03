@@ -159,8 +159,9 @@ until frame 17417, U2E's tick n at 17418 + n.
   0–169, entry 170's red and green, 171–255 black; 64 blacked). Every index on screen is in the
   fade's 1–253, so the whole picture whitens and nothing else does. Entry 254 is black and the
   fade-in skips it, which is why `fadeset`'s sides (index 254) are black at tick 49.
-- The port's U2E frames are 320×200: the port switches to U2E's 200-line view as the part
-  starts, so its ticks 0–48 show rows 0–199 of JPLOGO's screen doubled. The original keeps
+- The port's U2E frames at the pinned tag (`v2026-10-31.0`) are 320×200: there the port switches
+  to U2E's 200-line view as the part starts, so its ticks 0–48 show rows 0–199 of JPLOGO's screen
+  doubled (corrected in the port since, its commit `d010b86`). The original keeps
   JPLOGO's 400-line mode until the CRTC 9 write after the first `fadeset` (`U2E.C:302-308`);
   the remaster shows the whole picture, and its reference matches the port's dumps on rows
   0–199 (`tests/opening.rs`).

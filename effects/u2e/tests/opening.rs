@@ -90,9 +90,10 @@ fn rgb(vram: &[u8], dac: &[[u8; 3]; 256], rows: usize) -> Vec<u8> {
 
 /// The port's whole-demo frames, `secondreality --block 3 --headless --no-audio --dump-frames …`
 /// (JPLOGO to frame 17417, U2E's tick n at frame 17418 + n): the SHA-256 of their `.rgb` dumps.
-/// JPLOGO's is its 320×400 screen; U2E's are 320×200, because the port switches to U2E's
-/// 200-line view when the part starts, where the original keeps JPLOGO's 400-line mode until the
-/// CRTC 9 write after the first `fadeset` (`U2E.C:302-308`): those hash the screen's rows 0–199.
+/// JPLOGO's is its 320×400 screen; U2E's are 320×200, because the port at the pinned tag
+/// (`v2026-10-31.0`) switches to U2E's 200-line view when the part starts, where the original keeps
+/// JPLOGO's 400-line mode until the CRTC 9 write after the first `fadeset` (`U2E.C:302-308`):
+/// those hash the screen's rows 0–199. (The port was corrected later, its commit `d010b86`.)
 const PORT_FRAMES: [(u32, u32, &str); 8] = [
     (
         0,

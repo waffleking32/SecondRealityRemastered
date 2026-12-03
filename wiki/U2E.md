@@ -72,10 +72,11 @@ column's, so there classic is the original's frame throughout.
 Tick 58 at 9:16: the white half-way from the picture to the column (classic) and to the band
 (smooth).
 
-The port's whole-demo run shows this opening too, with one difference the remaster does not
-copy: the port switches to U2E's 200-line view as the part starts, so for those 49 ticks it shows
-the top half of JPLOGO's screen doubled, where the original keeps JPLOGO's 400-line mode until
-just after `fadeset`.
+The port's whole-demo run shows this opening too. At the version the remaster is checked against
+(tag `v2026-10-31.0`) it had one difference, which the remaster does not copy: it switched to
+U2E's 200-line view as the part starts, so for those 49 ticks it showed the top half of JPLOGO's
+screen doubled, where the original keeps JPLOGO's 400-line mode until just after `fadeset`. The
+port has since been corrected (its commit `d010b86`).
 
 ## The intro without bars
 
