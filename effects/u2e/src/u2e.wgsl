@@ -1,10 +1,12 @@
 // U2E's own passes (spec §4.8); the objects are visu's `visu.wgsl`. `NEAR`, `TOP_ROW`, `ROW`,
 // `decode6` and `add6` are among what `visu::objects::with_wgsl` prepends.
 //
-// 1. The intro (ticks < 282): full screen, the column u in [68, 253) at full height in
+// 1. The intro (ticks 49–281): full screen, the column u in [68, 253) at full height in
 //    `misc.z`, the sides in `misc.w`, 6-bit display units (spec §4.2). Classic tests the pixel
 //    centre. Smooth lays the column out in the frame's strip layout (`strip`): in a portrait
-//    frame it is a band across the frame.
+//    frame it is a band across the frame; over ticks 49–67 its white rectangle grows from the
+//    whitened JPLOGO picture's (`picture`) to the column's (ruling U18). Before 49 the effect
+//    draws JPLOGO's picture (`logos::JellyPicture`), not this.
 // 2. Smooth's world (spec §4.6): full screen, the view ray from the pixel through the
 //    inverse of the §4.1 projection and the camera; the road plane at world z = -152 with depth
 //    512 / Z_cam, and the night sky with depth 0. Smooth's fade is min(63, c + 4n) on every
@@ -25,8 +27,11 @@ struct Params {
     cam2: vec4<f32>,
     // Smooth's intro, in the frame's strip layout (srr-core's `StripLayout`): the layout's
     // reference u to NDC x, ndc = u * x + y; z: 1 = the layout is the frame on its side, shown
-    // a quarter turn clockwise, so u runs down the output.
+    // a quarter turn clockwise, so u runs down the output; w: the morph m, 0 (the picture's
+    // rectangle) to 1 (the column).
     strip: vec4<f32>,
+    // JPLOGO's settled picture in smooth's framing, output pixels (x0, y0, x1, y1), y down.
+    picture: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> params: Params;
@@ -59,17 +64,36 @@ fn fs_intro_classic(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32>
 // itself, or for a portrait frame the frame on its side, turned a quarter turn clockwise
 // (`StripLayout::place`), where the layout's x is the output's y: a band across the frame, the
 // layout's left side at the top.
+//
+// While m < 1 (ticks 49–67) the white is a rectangle in output pixels, `mix(picture, column, m)`,
+// its coverage the product of the pixel's overlap along each axis: from the whitened picture's
+// rectangle to the column's (in a portrait frame, the band's). From m = 1 the column is as it
+// was.
 @fragment
 fn fs_intro_smooth(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let turned = params.strip.z > 0.5;
     // The pixel's position along the layout's x, and the layout's width, in pixels.
     let x = select(pos.x, pos.y, turned);
     let width = select(params.size.x, params.size.y, turned);
+    let column = decode6(vec3<f32>(params.misc.z));
+    let sides = decode6(vec3<f32>(params.misc.w));
+    if params.strip.w < 1.0 {
+        // The column's edges along the layout's x, in pixels.
+        let e0 = (68.0 * params.strip.x + params.strip.y + 1.0) * 0.5 * width;
+        let e1 = (253.0 * params.strip.x + params.strip.y + 1.0) * 0.5 * width;
+        let band = select(
+            vec4<f32>(e0, 0.0, e1, params.size.y),
+            vec4<f32>(0.0, e0, params.size.x, e1),
+            turned,
+        );
+        let r = mix(params.picture, band, params.strip.w);
+        let cx = clamp(min(pos.x + 0.5, r.z) - max(pos.x - 0.5, r.x), 0.0, 1.0);
+        let cy = clamp(min(pos.y + 0.5, r.w) - max(pos.y - 0.5, r.y), 0.0, 1.0);
+        return mix(sides, column, cx * cy);
+    }
     let u0 = ((x - 0.5) / width * 2.0 - 1.0 - params.strip.y) / params.strip.x;
     let u1 = ((x + 0.5) / width * 2.0 - 1.0 - params.strip.y) / params.strip.x;
     let cover = clamp((min(u1, 253.0) - max(u0, 68.0)) / (u1 - u0), 0.0, 1.0);
-    let column = decode6(vec3<f32>(params.misc.z));
-    let sides = decode6(vec3<f32>(params.misc.w));
     return mix(sides, column, cover);
 }
 

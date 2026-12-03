@@ -1,11 +1,15 @@
 //! U2E's GPU side (spec §4.8): the intro pass, the void clear and smooth's
 //! world pass, around visu's object pass ([`ObjectPass`]).
 //!
-//! The intro (ticks < 282) is a full-screen pass: the column u ∈ [68, 253) at
+//! Before tick 49 JPLOGO's picture is on screen, whitening; the effect draws it
+//! (`logos::JellyPicture`) and this pass draws nothing (§4.2, ruling U16).
+//!
+//! The intro (ticks 49–281) is a full-screen pass: the column u ∈ [68, 253) at
 //! full height and the sides elsewhere (§4.2), into the target's resolved
 //! `view`; classic tests pixel centres, smooth takes exact coverage. Smooth
 //! lays the column out in the frame's [`StripLayout`]: in a portrait frame
-//! it is a band across the frame.
+//! it is a band across the frame. Over ticks 49–67 smooth's white rectangle
+//! grows from the whitened picture's to the column's (ruling U18).
 //!
 //! From tick 282 classic clears `view` to classic's DAC entry 255 (§4.5,
 //! §4.7) and the object pass draws the frame's mesh
@@ -17,6 +21,7 @@
 //! (cleared to 0); the object pass loads both, draws the same mesh with
 //! depth compare `Greater` (§4.6, §4.8) and resolves.
 
+use logos::JellyPicture;
 use srr_core::{Framing, StripLayout, Style};
 use srr_gpu::{
     COLOR_FORMAT, DEPTH_FORMAT, Gpu, SAMPLES, Target, buffer_binding, clear_pass, clear_pass_to,
@@ -31,13 +36,14 @@ use visu::reference::CLEAR;
 use crate::scene::FOV;
 use crate::timeline::{Phase, U2eState, fade_dac_of};
 
-/// The uniform block: xform, proj, misc, size, the camera's three rows and
-/// the intro's strip layout.
-const PARAMS_BYTES: u64 = 8 * 16;
+/// The uniform block: xform, proj, misc, size, the camera's three rows, the
+/// intro's strip layout and the whitened picture's rectangle.
+const PARAMS_BYTES: u64 = 9 * 16;
 
 /// The intro's strip layout for a `width`×`height` target drawn through
 /// `xform` (`u2e.wgsl`'s `strip`): the layout's reference u to NDC x as
-/// `[scale, offset]`, and whether the layout is turned.
+/// `[scale, offset]`, and whether the layout is turned. The draw puts the
+/// state's `morph` in w.
 ///
 /// An upright layout is the target itself, through `xform`. A turned one
 /// (smooth, portrait) is the target on its side through that frame's own
@@ -156,7 +162,8 @@ impl U2ePass {
     }
 
     /// Draws `state` into `target` through `xform` ([`view_transform`] or
-    /// [`ORIGINAL_GRID`]): the intro into `view`; then in classic the void
+    /// [`ORIGINAL_GRID`]): nothing in [`Phase::Picture`] (the effect draws
+    /// JPLOGO's picture there); the intro into `view`; then in classic the void
     /// and `mesh` in painter's order into `view`, in smooth the world and
     /// `mesh` with depth into `msaa_view` (resolved) or `view`. The target
     /// may have 1 or [`SAMPLES`] samples.
@@ -175,7 +182,14 @@ impl U2ePass {
         let projection = visu::fixed::projection(FOV);
         let objects = ObjectUniforms::new(xform, &projection, 4.0 * state.fade);
         let [cam0, cam1, cam2] = camera_rows(&state.camera);
-        let params: [[f32; 4]; 8] = [
+        let mut strip = strip_uniform(xform, target.width(), target.height(), state.style);
+        strip[3] = state.morph;
+        let picture = JellyPicture::rect(
+            &Framing::new(target.width(), target.height()),
+            Style::Smooth,
+        )
+        .map(|v| v as f32);
+        let params: [[f32; 4]; 9] = [
             xform,
             [
                 objects.mul[0],
@@ -188,11 +202,16 @@ impl U2ePass {
             cam0,
             cam1,
             cam2,
-            strip_uniform(xform, target.width(), target.height(), state.style),
+            strip,
+            picture,
         ];
         gpu.queue
             .write_buffer(&self.params, 0, bytemuck::cast_slice(&params));
 
+        if state.phase == Phase::Picture {
+            // JPLOGO's picture is the effect's to draw (`logos::JellyPicture`).
+            return;
+        }
         if state.phase == Phase::Intro {
             let mut pass = clear_pass(enc, "u2e intro", &target.view);
             pass.set_bind_group(0, &self.bind, &[]);

@@ -35,8 +35,11 @@ struct U {
     // (k, t), applied to the display value as the palette's fade is:
     // display = mix(k, picture, t); (0, 1) for everything else.
     size: vec4<f32>,
-    // The linear colour of JPLOGO's strip border (palette entry 65).
+    // The linear colour of JPLOGO's strip border (palette entry 65, whitened with the picture).
     border: vec4<f32>,
+    // U2E's fade-in over JPLOGO's picture (`pass.rs`, `draw_whitened`): x, what replacement art
+    // adds to its display value, min(1, v + x) (0: nothing); y, the backdrop's share (1: all).
+    whiten: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> u: U;
@@ -197,6 +200,9 @@ fn jelly_sample(p: vec2<f32>, fw: vec2<f32>, lod: f32) -> vec4<f32> {
         lod,
         PICTURE_SIZE,
     );
+    if (u.whiten.x > 0.0) {
+        return vec4<f32>(srgb_decode(min(srgb_encode(c.rgb) + u.whiten.x, vec3<f32>(1.0))), 1.0);
+    }
     return vec4<f32>(c.rgb, 1.0);
 }
 
@@ -230,7 +236,7 @@ fn backdrop(p: vec2<f32>) -> vec3<f32> {
     );
     let off = u.jelly.z;
     let shown = sqrt(clamp(((STRIP_HEIGHT - off) - max(-off, top)) / STRIP_HEIGHT, 0.0, 1.0));
-    return srgb_decode(s * shown);
+    return srgb_decode(s * shown * u.whiten.y);
 }
 
 // 4× rotated-grid samples a pixel, averaged in linear light, over the
