@@ -76,7 +76,8 @@ music gate opens about 242 ticks sooner than in `GLENZ_START` (the port's full r
 ticks after GLENZ starts, against 708). The remaster keeps GLENZ as its `--part` run (its timeline
 is built on `GLENZ_START`); the whole demo is that much longer at GLENZ. What GLENZ shows over that
 wait is the demo's, not the `--part` run's black: BEGLOGO's title picture, held, then wiped (GLENZ
-ruling G4, 2026-12-02). Likewise U2E's music is 14
+ruling G4, 2026-12-02). Likewise U2E opens on JPLOGO's settled picture and whitens it, as the
+demo does, not on the `--part` run's black (U2E ruling U16, 2026-12-02); U2E's music is 14
 ticks earlier against the part than on the full run (ruling U1).
 
 ## DS5: `--at` needs `--part`

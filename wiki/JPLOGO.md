@@ -2,9 +2,11 @@
 
 JPLOGO is the jelly picture: a tall painting of an armoured rider on a white horse drops in from
 the top, hits the floor and wobbles like jelly, squashing and bulging, springing up, stretching
-thin, and settling. It starts at 7:52 in the remaster's run and lasts 11.2 seconds, 785 ticks,
-before [U2E](U2E). The original scrolls the screen for the drop and redraws the picture row by
-row at a width that follows a spring simulation; the port's
+thin, and settling. It starts at 7:52 in the remaster's run and lasts 11.2 seconds, 785 ticks.
+The settled picture stays on screen when [U2E](U2E#the-opening) starts, which whitens it through
+the palette into the white column its city flight grows from, drawing it with JPLOGO's own code.
+The original scrolls the screen for the drop and redraws the picture row by row at a width that
+follows a spring simulation; the port's
 [JPLOGO page](https://github.com/waffleking32/SecondRealityRust/wiki/JPLOGO) explains how.
 
 What the remaster changes:
@@ -134,7 +136,8 @@ so the flight shows there; the original's 400 rows are unchanged.
   [`crates/srr-picture/src/stage.rs`](https://github.com/waffleking32/SecondRealityRemastered/blob/main/crates/srr-picture/src/stage.rs)),
   and the shader
   ([`logos.wgsl`](https://github.com/waffleking32/SecondRealityRemastered/blob/main/effects/logos/src/logos.wgsl):
-  `jelly_classic`, `jelly_smooth`, `backdrop`).
+  `jelly_classic`, `jelly_smooth`, `backdrop`); `jelly_picture.rs` draws the settled picture
+  for U2E's opening, whitened, with the same pass.
 - The design:
   [`2026-11-02-remastered-logos-design.md`](https://github.com/waffleking32/SecondRealityRemastered/blob/main/docs/superpowers/specs/2026-11-02-remastered-logos-design.md)
   (§3.3, §4.1 and §4.5, rulings in §7), the notes in

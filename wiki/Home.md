@@ -95,7 +95,7 @@ JPLOGO, and MUSIC0 again from U2E to the end.
 | 13 | [RAYSCRL](RAYSCRL) | 6:53 | the 1993 POV-Ray scene ray-traced again at every pixel, with real reflections and rippling water; the sword as crisp square pixels |
 | 14 | [3DSINFLD](3DSINFLD) | 7:23 | the column march becomes a depth-tested 3D mesh with smoothed heights, relief light and a real-valued palette; a faded far edge and a night sky |
 | 15 | [JPLOGO](JPLOGO) | 7:52 | the jelly as a continuous spring with anti-aliased sides and the painting as a learned upscale; a blurred backdrop made from the painting; centred in a portrait frame |
-| 16 | [U2E](U2E) | 8:03 | depth buffer, per-pixel light and 4x multisampling, in continuous time; no letterbox; a road plane and a night sky beyond the original's city |
+| 16 | [U2E](U2E) | 8:03 | opens on JPLOGO's picture and whitens it as in the original; depth buffer, per-pixel light and 4x multisampling, in continuous time; no letterbox; a road plane and a night sky beyond the original's city |
 | 17 | [ENDLOGO](ENDLOGO) | 8:59 | the painted nuts rebuilt as ray-marched 3D geometry, with a slow camera that passes through the painting's pose |
 | 18 | [CRED](CRED) | 9:07 | each credit picture a still of the remaster's own part; captions as outlines, crisp at any size; continuous motion; a blurred backdrop |
 | 19 | [ENDSCRL](ENDSCRL) | 10:56 | the text as anti-aliased outlines and a continuous scroll, at a rate fitted to the frame's height |

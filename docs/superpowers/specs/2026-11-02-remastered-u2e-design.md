@@ -8,8 +8,8 @@ Studio scene data.
 
 ## 1. Intent
 
-U2E is the city flight near the end of the demo ("Vector Part II"). A white column widens into a
-white letterboxed band. Then the camera dives into a city of flat-shaded tower blocks, Gouraud
+U2E is the city flight near the end of the demo ("Vector Part II"). JPLOGO's settled picture
+whitens into a white column, which widens into a white letterboxed band. Then the camera dives into a city of flat-shaded tower blocks, Gouraud
 trees, streets and slabs, chases a chrome ship (`s01`) and cars between the buildings, climbs over
 the roofs, and flies out to a 3D "Future Crew" logo lying on the ground. The screen fades to
 white.
@@ -34,10 +34,13 @@ The binding decisions of the foundation apply unchanged:
   - The original's full run reloads under JPLOGO's white and is about 6 ticks earlier
     (`reference-indices.md` §26.6, A53).
   - From the gate on, the picture and the music are the same in every variant (ruling U1).
-- **No JPLOGO picture.** In the demo, U2E whitens JPLOGO's jelly picture into a white column by
-  palette writes. A `--part` run has only the loader's black, so the port shows black until the
-  `fadeset` column appears at tick 49. Classic shows that. Smooth fades the column in over ticks
-  0–32, on the demo's own whitening schedule (ruling U3).
+- **JPLOGO's picture, in every run** (since 2026-12-02, ruling U16; it replaces U3). In the demo,
+  U2E whitens JPLOGO's settled jelly picture into a white column by palette writes. A `--part` run
+  has only the loader's black, and the port shows black until the `fadeset` column appears at
+  tick 49; the remaster was first built that way (classic black, smooth a column fading in from
+  black), so the whole demo cut from the picture to black. Now U2E opens on JPLOGO's last frame
+  in every run, drawn by JPLOGO's own pass (`logos::JellyPicture`), and whitens it as the demo
+  does (§3, §4.2).
 - **No bars.** The letterbox is the city's viewport (320 × 150 rows, which is exactly 16:9 at the
   original's 4:3 pixel aspect). The remaster makes that viewport fill the output in every shape.
   The intro's column and band are recomposed accordingly (§4.2, ruling U2).
@@ -105,8 +108,10 @@ frames, or are derived from a measured anchor and the source's counters (marked 
 
 | tick | boot | event | how it is known |
 |---|---|---|---|
-| 0–48 | 418–466 | black. The 33 fade-in steps (ticks 0–32) brighten a palette that nothing on screen uses | measured: flat black frames |
-| 49 | 467 | `fadeset`: a white column at x 68–252 (185 pixels), in all 200 rows, on black | measured: 37,000 white pixels at 467 |
+| 0 | 418 | the `--part` run: black. The whole demo (and the remaster, in every run, ruling U16): JPLOGO's settled picture through the DAC JPLOGO hands on, unchanged | measured: `--part` flat black frames; `--block 3` frame 17418 is 17417's palette (§3.3) |
+| 1–32 | 419–450 | the fade-in's step n = tick (the mutation is uploaded on the next tick): entries 1–253 `min(63, v + 2n)`; entry 0 (the black around the picture) and 254–255 untouched. In the whole demo the picture brightens; from step 32 every entry it uses is 63: a white column at x 68–252 on black | measured: `--block 3` frames 17419 (step 1), 17434, 17449 (31) and 17450 (32, white) |
+| 33–48 | 451–466 | step 33 (no visible change) and 16 waits: the white column holds | measured: `--block 3` 17451–17466 = 17450 |
+| 49 | 467 | `fadeset`: a white column at x 68–252 (185 pixels), in all 200 rows, on black; in the whole demo it redraws the whitened column unchanged | measured: 37,000 white pixels at 467; `--block 3` 17467 = 17450 |
 | 49–67 | 467–485 | the column holds | measured |
 | 68–100 | 486–518 | fade-out step n = tick − 67 (n = 1–33): entry 252 (the column above row 25 and below row 174) = max(0, 63 − 2n); entry 254 (the sides of rows 25–174) = min(63, 2n) | measured: tick 72 (step 5) gives 252 = 53 and 254 = 10; tick 82 gives 33 and 30 |
 | 99 | 517 | 252 reaches 0 and 254 reaches 63: a white band at rows 25–174, black bars | derived (step 32) |
@@ -141,6 +146,24 @@ its full rotation, roll included, at most ≈ 4.5° (4.46°).
   (`reference-indices.md` §26.6, A53).
 
 The remaster keeps the `--part` alignment (ruling U1).
+
+### 3.3 The whole demo's opening
+
+`secondreality --block 3 --headless --no-audio --dump-frames 17400..17530` (2026-12-02): JPLOGO
+until frame 17417, U2E's tick n at 17418 + n.
+
+- 17417 is JPLOGO's settled 320×400 screen (`ec3de2bb…`, every settled JPLOGO frame). It shows
+  index 0 around the picture and strip indices 1–58 (not 43, 44), 64 and 65 inside it, at
+  x 68–252 in every row.
+- U2E captures that DAC: JPLOGO's 512-byte `setpalarea` over a cleared DAC (the file's entries
+  0–169, entry 170's red and green, 171–255 black; 64 blacked). Every index on screen is in the
+  fade's 1–253, so the whole picture whitens and nothing else does. Entry 254 is black and the
+  fade-in skips it, which is why `fadeset`'s sides (index 254) are black at tick 49.
+- The port's U2E frames are 320×200: the port switches to U2E's 200-line view as the part
+  starts, so its ticks 0–48 show rows 0–199 of JPLOGO's screen doubled. The original keeps
+  JPLOGO's 400-line mode until the CRTC 9 write after the first `fadeset` (`U2E.C:302-308`);
+  the remaster shows the whole picture, and its reference matches the port's dumps on rows
+  0–199 (`tests/opening.rs`).
 
 ### 3.2 Music Start
 
@@ -205,10 +228,25 @@ Also asserted: no tick before 280 publishes an order above 18. U2E reads no `mus
   reversed Z: `z_ndc = 512/Z`, with depth compare `Greater`. Classic uses no depth test. There is
   no far plane: the original's 9,999,999 is never reached.
 
-### 4.2 The intro (ticks 0–281)
+### 4.2 The opening and the intro (ticks 0–281)
 
-The no-bars rule makes the band the whole output, so the column and the band are recomposed
-(ruling U2).
+**Ticks 0–48: JPLOGO's picture** (ruling U16). U2E draws JPLOGO's state at its last tick with
+JPLOGO's own pass (`logos::JellyPicture`, `effects/logos/src/jelly_picture.rs`, built the first
+time a frame before tick 49 is drawn), under the fade-in's step n = min(t, 33):
+
+- classic: n = ⌊t⌋, the DAC `fade::whiten_classic` (entries 1–253 `min(63, v + 2n)`) over
+  JPLOGO's strip palette, which is the DAC JPLOGO hands on (§3.3);
+- smooth: n = t, real, `fade::Kind::Whiten`: the painting decoded through the whitened palette
+  (entry 0 too: in the whole painting it is the strip's 64), or the learned art (ruling LG-A1)
+  as `min(1, v + 2n/63)` on its display value (`fade::art_add`), the same rule on a palette
+  colour; over the picture the two keep within 0.02 of each other's mean display value at every
+  step. The border (entry 65) whitens with it. The backdrop around the picture is scaled by
+  `1 − n/32` and is black from step 32 (ruling U17).
+- Step 0 is JPLOGO's last frame byte for byte; from step 32 (smooth 31.5) the picture is a white
+  rectangle on black.
+
+**Ticks 49–281: the intro.** The no-bars rule makes the band the whole output, so the column and
+the band are recomposed (ruling U2).
 
 - **The column** is u ∈ [68, 253) and spans the output's full height in every shape (smooth in a
   portrait frame turns it into a band across the frame: the last point below). It is
@@ -223,7 +261,7 @@ Colours, in 6-bit display units:
 
 | ticks | column | sides |
 |---|---|---|
-| 0–48 | classic 0; smooth min(63, 2t) (ruling U3) | 0 |
+| 0–48 | JPLOGO's picture whitening (above) | |
 | 49–67 | 63 | 0 |
 | 68–98 | 63 | min(63, 2(t − 67)) |
 | 99–281 | 63 | 63 |
@@ -238,6 +276,13 @@ Colours, in 6-bit display units:
   band across the frame and the sides are the strips above and below it. In 9:16 the band is
   68/320 to 253/320 of the height, 16:9's intro on its side. `classic` keeps the upright
   column in every shape, and so does `smooth` in landscape and square frames.
+- **Smooth's white rectangle grows** (ruling U18). The whitened picture is narrower than the
+  column (16:9: 43.4% of the width against 57.8%; 9:16: 77% of the width and 56% of the height
+  against the band's full width and 58%; 4:3: the same). Over ticks 49–67 the white region is the
+  rectangle `mix(picture, column, m)` in output pixels, `m` a smoothstep of `(t − 49)/18`, its
+  edges by exact coverage; from 67 it is the column (the band in a portrait frame) as above,
+  byte for byte. Classic's column replaces the picture at 49, the original's moment; at 4:3 they
+  are the same columns, in other shapes the change is one step.
 - From tick 99 to 281 the output is white in both styles. At tick 282 the city replaces it.
 
 ### 4.3 The scene and the stream replay
@@ -445,7 +490,10 @@ The picture is state 1801. The fade has n = t − 3882, clamped to 0–16.
 
 One effect, `effects/u2e`, and one WGSL module, `u2e.wgsl`:
 
-1. **The intro pass** (ticks < 282): full screen, column and sides (§4.2).
+0. **JPLOGO's picture** (ticks < 49): `logos::JellyPicture`, JPLOGO's own pass, whitened
+   (§4.2). U2E's passes draw nothing then.
+1. **The intro pass** (ticks 49–281): full screen, column and sides (§4.2); smooth's carries
+   the whitened picture's rectangle and the morph `m` for ticks 49–67.
 2. **The world pass** (smooth, ticks ≥ 282): full screen, the sky and the road plane. It writes
    reversed-Z depth (`512/Z_road` on the plane, 0 on the sky).
 3. **The object pass** (ticks ≥ 282):
@@ -473,7 +521,8 @@ pixel. Tests use it to compare with the reference.
 
 | | classic | smooth (default) |
 |---|---|---|
-| intro | black to tick 48, whole-tick steps, aliased column | column fades in over 0–32, continuous, antialiased; a band across in a portrait frame (§4.2) |
+| opening | JPLOGO's classic picture whitening by the original's integer DAC at whole ticks; white from 32 | JPLOGO's smooth picture (art) whitening continuously, its backdrop fading to black; white from 31.5 (§4.2, rulings U16, U17) |
+| intro | the column from 49, whole-tick steps, aliased | the white grows from the picture's rectangle to the column over 49–67, continuous, antialiased; a band across in a portrait frame (§4.2, ruling U18) |
 | geometry | interpolated float poses at s | the same |
 | scene | the stream set inside the 4:3 extent, the extended set beyond it (§4.4) | the same |
 | visibility | painter: the original's sort, name hacks and lists at ⌊s⌋ | reversed-Z depth, coplanar layers |
@@ -485,7 +534,10 @@ pixel. Tests use it to compare with the reference.
 
 ### 4.10 Out of scope
 
-- JPLOGO's picture under the whitening, and the block-3 music variant (§1, §3.1).
+- The block-3 music variant (§3.1). (JPLOGO's picture under the whitening is in scope since
+  2026-12-02, ruling U16.)
+- The port's whole-demo view switch at U2E's start (§3.3): the remaster keeps the original's
+  400-line picture until the column.
 - The ring's start-up and deadlock behaviour (none shows in the steady 2-tick cadence: the replay
   finds no irregular page from tick 282 on), the skipped first draw, and the uninitialised `fov`.
 - In the GPU classic: the filler's planar quantisation and the near clip's copied Gouraud colour.
@@ -562,16 +614,24 @@ pixel. Tests use it to compare with the reference.
   and the extended set at 9:16 and 21:9.
 - **Golden images:** ticks 85 (the band fading), 284 (the first wall), 1400 (state 560, roofs and
   the ship), 2300 (state 1010, `s01`'s distance forced to 1), 3700 (state 1710, the logo) and 3890 (fade step
-  8), at 320×180 and 180×320, both styles: 24 PNGs. Every blessed PNG is looked at and compared by
+  8), at 320×180 and 180×320, both styles: 24 PNGs. The opening (`tests/opening.rs`, through the
+  effect): ticks 0 (JPLOGO's picture), 16 (half white), 32 (the white rectangle) and 58 (smooth's
+  rectangle half-way to the column), 16 PNGs. Every blessed PNG is looked at and compared by
   eye with the port's frame at boot 418 + tick. Golden-free assertions:
-  - classic is black at tick 20 and white at ticks 200 and 3898, in every shape;
-  - smooth is white at ticks 200 and 3898;
-  - at tick 16, 320×180 smooth, the column's centre is 6-bit grey 32 (within 1) and a side pixel
-    is black; at 331×180 the column's edge pixels are half covered;
+  - classic and smooth are white at ticks 200 and 3898, in every shape;
+  - at 331×180 smooth (tick 67) the column's edge pixels are half covered;
   - at tick 284, 320×180 classic, more than 95% of pixels show `pal[26]`;
   - at tick 1400, 180×320 smooth, the bottom quarter has under 2% pure black pixels (the road
     plane fills the void);
   - at tick 3700, 180×320 classic, the top tenth is black (the void above the logo).
+- **The opening** (`tests/opening.rs`, ruling U16): tick 0 equals JPLOGO's last frame byte for
+  byte in both styles at 320×180, 180×320, 400×300 and 192×108; the adapted reference (JPLOGO's
+  settled screen, the inherited DAC, `U2e::fade_in_step`) hashes to the port's `--block 3` frames
+  17417–17467 (§3.3); classic at 1600×1200 is that screen within 1/255 per cell at ticks 0, 1, 8,
+  16, 24, 31, 32, 33, 40 and 48; smooth's white rectangle at 48.999, 49, 58 and 67; the switch
+  at 49 changes edge pixels only, by at most 1/255. `effects/logos/tests/jelly_picture.rs`: the
+  picture is white on black from step 32 in both styles at 16:9, 9:16 and 4:3, and art and the
+  indexed painting whiten alike.
 - **Effect tests:** the name and duration; rendering is a pure function of time (tick 3000 cold
   equals tick 3000 after 0, 1000 and 2000, in both shapes); the frame holds after the end.
 - **By hand:** live smoothness at 120 Hz and above on a native desktop; a 4K export of each shape.
@@ -587,6 +647,9 @@ pixel. Tests use it to compare with the reference.
   wrong: the column-to-band transition reads as "sides brighten" instead of "bars close in".
 - **U3 — smooth fades the column in over ticks 0–32**, where the demo whitens JPLOGO's picture;
   classic shows the port's black until tick 49. Cost if wrong: a look difference only.
+  *Replaced on 2026-12-02 by U16 (JPLOGO's picture whitening, both styles), U17 (smooth's
+  backdrop fades to black) and U18 (smooth's white grows from the picture to the column over
+  49–67), in `docs/superpowers/rulings/2026-11-02-u2e.md`.*
 - **U4 — the original's projection in both styles**: focal lengths 446 and 391 (5.2% vertical
   stretch) and the off-centre (159, 99) centre, with `fit_inside(320, 180)`. Cost if wrong: a
   slightly squashed or offset picture if a true perspective is preferred.

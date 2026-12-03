@@ -636,12 +636,17 @@ has its own resources, §4.4.1).
 
 ### 4.8 Out of scope
 
-- JPLOGO's picture under U2E's whitening: U2E shows what its `--part` run shows (demo-sequence
-  ruling DS4). BEGLOGO's title under GLENZ's wait and wipe is in scope since 2026-12-02 (GLENZ
-  ruling G4): GLENZ draws it with BEGLOGO's own pass, `logos::TitlePicture` (`src/title.rs`),
-  BEGLOGO's state at its last tick under `zoomer2`'s grey fade (`fade::Kind::Grey`,
-  `fade::zoomer_classic`).
+- Nothing of the pictures the next part inherits: BEGLOGO's title under GLENZ's wait and wipe
+  is in scope since 2026-12-02 (GLENZ ruling G4): GLENZ draws it with BEGLOGO's own pass,
+  `logos::TitlePicture` (`src/title.rs`), BEGLOGO's state at its last tick under `zoomer2`'s
+  grey fade (`fade::Kind::Grey`, `fade::zoomer_classic`). JPLOGO's settled picture under U2E's
+  whitening is in scope since the same day (U2E rulings U16–U18): U2E draws it with JPLOGO's
+  own pass, `logos::JellyPicture` (`src/jelly_picture.rs`), JPLOGO's state at its last tick
+  under U2E's fade-in (`LogoPass::draw_whitened`: `fade::whiten_classic` in classic,
+  `fade::Kind::Whiten` and `fade::art_add` in smooth, the backdrop scaled to black by step 32).
 - `setpalarea`'s short upload and the DAC each part hands on (entries 170–254), invisible here.
+  JPLOGO's strip palette carries it (entries 171–255 black), and U2E's whitening uses that as
+  the DAC it inherits; no index on JPLOGO's screen is above 65 (U2E spec §3.3).
 - JPLOGO's Scroll Lock border, the `0x80` RLE wrap, the interpolation overrun (unreachable),
   `frame += c` (A27: one counter step a tick, as the port).
 - The nine (BEGLOGO) and ten (ENDLOGO) unexplained white ticks are kept, as the port keeps them.
