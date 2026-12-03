@@ -2,7 +2,9 @@
 
 BEGLOGO is the demo's title card: out of PAM's white, the *Second Reality* picture, the
 lettering and the crouching creature, fades in over about two seconds and holds. It starts at
-1:46 in the remaster's run and lasts 2.5 seconds, over PAM's music. The picture is 320 x 400
+1:46 in the remaster's run and lasts 2.5 seconds, over PAM's music. The picture then stays up
+for about ten seconds more: [GLENZ](GLENZ#the-opening) keeps it on screen while its music starts
+and closes its wipe over it, drawing it with BEGLOGO's own code. The picture is 320 x 400
 pixels, and the original does nothing but rewrite the palette from white to the picture's
 colours; the port's
 [BEGLOGO page](https://github.com/waffleking32/SecondRealityRust/wiki/BEGLOGO) explains the
@@ -10,8 +12,9 @@ fade and the 400-line screen.
 
 What the remaster changes:
 
-- The picture is shown as its own pixels, crisp at any size, with each block's edges
-  anti-aliased over one screen pixel.
+- The picture is a learned upscale made offline, four times the original's size, drawn filtered
+  at any size ([Replacement art](Replacement-art)); its flat white is exactly the white beyond
+  it.
 - The fade is continuous, without the palette's 6-bit steps.
 - In a frame that is not 4:3 the picture's white background continues to the edges.
 
@@ -20,34 +23,38 @@ fade that the original's source does not explain, and its 4:3 composition.
 
 ![BEGLOGO at 16:9 halfway through the fade, classic on the left and smooth on the right: the pale blue title and creature on white, white at both sides](images/beglogo-fade-pair.jpg)
 
-Tick 100, halfway through the fade, classic and smooth: at this size the two are the same
-picture.
+Tick 100, halfway through the fade, classic and smooth, scaled down.
 
-## The picture as sharp pixels
+## The picture: a learned upscale
 
 At 3840x2160 the 4:3 picture is 2880 pixels wide and 2160 tall, so one of its pixels covers 9
-columns and 5.4 rows of the screen. A smooth filter would blur the hand-placed pixels; drawn
-nearest-neighbour, the 5.4 rows round to blocks of 5 and 6 rows and the edges step unevenly.
+columns and 5.4 rows of the screen. Drawn nearest-neighbour, as classic does, the 5.4 rows round
+to blocks of 5 and 6 rows and the edges step unevenly.
 
-Smooth draws the picture with the remaster's sharp-pixel sampler, `picture_pixels` in
-`crates/srr-picture`: each output pixel shows the exact average of the nearest-neighbour picture
-over its own area, taken with one bilinear texture read at a shifted position. Inside a block an
-output pixel is exactly the block's colour; across an edge at most one output pixel per axis is
-mixed, in proportion to its coverage. Since the view is a plain scale, the footprint of an output
-pixel in picture pixels is known exactly, `(units per pixel across, rows per pixel down)`, so it
-does not depend on the GPU's screen derivatives. In a small window, where the picture is shrunk,
-the sampler hands over to a filtered, mip-mapped picture. [Sharp pixels](Sharp-pixels) explains
-the rule and where else it is used.
+Smooth draws a learned upscale of the picture instead (`assets/art/beglogo.png`, 1280 x 1600,
+since 2026-12-02): its pixels made square (5 wide by 3 tall, then reduced by area to 533 x 400),
+enlarged four times by the Real-ESRGAN model `realesr-animevideov3`, and brought back to the
+picture's shape, four times its size, with a Lanczos filter. The owner chose this look from six
+on comparison sheets. The model draws the lettering's bevels, the creature's muscles and the
+mist as clean shapes and smooth shading; it also invents a little detail of its own.
 
-![The creature's face at 1080p, enlarged four times: on the left blocks of blue and white, alternately two and three pixels high; on the right the same blocks at their true size, the output row they share mixed by coverage](images/beglogo-face-pair.png)
+![The creature's mane under the lettering at 4K, real pixels: on the left classic's blocks of blue and white in rows of uneven height; on the right the same shapes drawn smoothly, the strands shaded and the letters' bevel clean](images/beglogo-face-pair.png)
 
-The creature's face at 1920x1080, where a row of the picture is 2.7 output rows, a 107x90 crop
-enlarged four times by nearest neighbour to show the output pixels: classic's nearest neighbour
-and smooth's sharp pixels.
+The creature's mane under the lettering at 3840x2160, tick 171, a 430x360 crop at real pixels:
+classic and smooth.
 
-An edge-directed picture enhancer was tried on the title and dropped in favour of the original
-pixels ([Sharp pixels](Sharp-pixels#decided-against) tells why); the title is also not among the
-pictures replaced by an upscale made offline ([Replacement art](Replacement-art)).
+One step is added after the model. The picture's background is palette entry 1, pure white, and
+smooth continues that white to the frame's edges; the model leaves about 8% of the flat white a
+few levels grey, which would show as a faint mottle and a join at the picture's edge, and GLENZ
+holds the picture for ten seconds. A small script (`scripts/art/flat_white.py`) sets every pixel
+of the source's white more than 1.25 pixels from any other colour to exact white, feathered into
+the model's over the next pixel; a test checks that the white on screen is exactly (255, 255, 255)
+there and beyond the picture. The upscale keeps the picture's place to a tenth of an output pixel
+and its mean brightness within about 1/255 ([Replacement art](Replacement-art)).
+
+Without the file, smooth would draw the picture as [sharp pixels](Sharp-pixels), the original's
+blocks with anti-aliased edges, as it did until 2026-12-02. An edge-directed enhancer tried
+earlier was dropped ([Sharp pixels](Sharp-pixels#decided-against) tells why).
 
 ## The fade
 
@@ -60,10 +67,11 @@ pal = ((128 − c)·63 + p·c) / 128          // c = 0 (white) .. 128 (the pictu
 with an integer division, so each colour climbs in steps of a whole 6-bit level. Smooth uses the
 same formula in real numbers, `c = clamp(t − 42, 0, 128)` without truncation (`smooth_c` in
 `effects/logos/src/fade.rs`); a test checks that on whole ticks its values floor to classic's.
-The faded palette is applied to the picture's indices and decoded into a linear-light texture
-again whenever `c` changes; the sampler then reads that. Every entry still arrives at the same
-moment and moves in proportion to its distance from white, as in the original, so the picture
-looks washed out until near the end of the fade. See [Smooth gradients](Smooth-gradients) for how
+The upscale has no palette, so the same fade is applied to its display values: each colour
+`p` becomes `((128 − c)·63 + p·c)/128` in 6-bit units, exactly what the palette does to an entry
+(`art_fade` in `fade.rs`). Every colour still arrives at the same moment and moves in proportion
+to its distance from white, as in the original, so the picture looks washed out until near the
+end of the fade. GLENZ's grey wipe goes on the art the same way ([GLENZ](GLENZ#the-opening)). See [Smooth gradients](Smooth-gradients) for how
 the remaster shows such slow ramps.
 
 ## Wide and tall screens
@@ -91,7 +99,10 @@ picture, hash to the port's frames by SHA-256, and on the GPU every cell of the 
   shared with JPLOGO and ENDLOGO: the fades (`fade.rs`), the transforms and the decode
   (`pass.rs`) and the picture mode of
   [`logos.wgsl`](https://github.com/waffleking32/SecondRealityRemastered/blob/main/effects/logos/src/logos.wgsl).
-- The sampler: `picture_pixels` in
+- The art: [`assets/art/beglogo.png`](https://github.com/waffleking32/SecondRealityRemastered/blob/main/assets/art/beglogo.png),
+  its recipe in
+  [`assets/art/README.md`](https://github.com/waffleking32/SecondRealityRemastered/blob/main/assets/art/README.md),
+  drawn by `picture_sample` in
   [`crates/srr-picture/src/picture.wgsl`](https://github.com/waffleking32/SecondRealityRemastered/blob/main/crates/srr-picture/src/picture.wgsl).
 - The design:
   [`2026-11-02-remastered-logos-design.md`](https://github.com/waffleking32/SecondRealityRemastered/blob/main/docs/superpowers/specs/2026-11-02-remastered-logos-design.md)

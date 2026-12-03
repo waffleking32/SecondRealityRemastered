@@ -241,6 +241,14 @@ again (RAYSCRL spec §4.7). Their
 consumers pass `picture_pixels` the level in the art's own texels (the footprint times
 `picture_art_scale`), so art is filtered at its true level rather than at level 0.
 
+**Update (2026-12-02).** BEGLOGO's title and JPLOGO's painting ship as learned art too
+(`beglogo.png`, `jplogo.png`; LOGOS ruling LG-A1), so §4.1's BEGLOGO and §4.2's jelly draw the
+art filtered and are sharp pixels only without it. The jelly raises its art level with its own
+minification and keeps art samples off column 69 (LOGOS spec §4.2). In the shipped smooth look
+the sharp pixels now show in RAYSCRL's sword and in the sky under MNTSCRL's lettering; the other
+hand-drawn pictures draw their art (`assets/art/README.md`), and fall back to sharp pixels
+without it (`SRR_ART=off` shows that fallback).
+
 ## 3. `Enhanced` and `Enhancer`
 
 The enhancer stops enhancing. What is left is what C+ needs: the palette-decoded picture at its

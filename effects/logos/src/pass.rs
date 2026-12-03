@@ -12,6 +12,11 @@
 //! smooth picture (`SmoothPicture`). ENDLOGO's pass is classic only: smooth
 //! ENDLOGO draws the nuts ([`crate::nuts_pass`]).
 //!
+//! JPLOGO's pass also draws its picture under U2E's fade-in
+//! ([`LogoPass::draw_whitened`], for [`crate::JellyPicture`]): classic through the
+//! whitened DAC, smooth through the whitened palette (or art plus the same
+//! addition) over a backdrop fading to black.
+//!
 //! The view is [`Framing::pixel_to_units`]; ENDLOGO's narrow frames slide with
 //! [`slide_centre`].
 
@@ -32,6 +37,9 @@ use crate::timeline::{JellyState, Kind, LogoState, PictureFade};
 const END_PAINTED: (f64, f64) = (12.0, 306.0);
 /// JPLOGO's fit: 240 × 240 units, enough for the widest jelly (224).
 const JP_FIT: f64 = 240.0;
+/// The jelly's centre at rest (`logos.wgsl`'s `CENTRE_X`): the settled picture spans
+/// units `CENTRE_X ± (REST_WIDTH + 1)/2` = [68, 253), classic's columns 68–252.
+pub const CENTRE_X: f64 = 160.5;
 
 /// The uniform block's `vec4<f32>` slots (see `logos.wgsl`'s `U`).
 const VIEW: usize = 0;
@@ -40,7 +48,8 @@ const FADE: usize = 2;
 const JELLY: usize = 3;
 const SIZE: usize = 4;
 const BORDER: usize = 5;
-const SLOTS: usize = 6;
+const WHITEN: usize = 6;
+const SLOTS: usize = 7;
 
 /// `misc.x`: the mode.
 const PICTURE: f32 = 0.0;
@@ -122,14 +131,33 @@ pub fn entry_scale(frame: &Framing, style: Style) -> f64 {
     ((SCREEN_H - top) / ROW_400 / HEIGHT as f64).max(1.0)
 }
 
+/// JPLOGO's settled picture's rectangle in output pixels, `[x0, y0, x1, y1]` (y down): units
+/// `CENTRE_X ± (REST_WIDTH + 1)/2` across and rows 0–400 down, through [`transform`]. Its
+/// edges may fall between pixels and outside the output.
+pub fn jelly_rect(frame: &Framing, style: Style) -> [f64; 4] {
+    let [kx, ky, cx, cy] = transform(Kind::Jp, frame, style).map(f64::from);
+    let half = f64::from(REST_WIDTH + 1) / 2.0;
+    let px = |u: f64| (u - cx) / kx;
+    let py = |u: f64| (u - cy) / ky;
+    [
+        px(CENTRE_X - half),
+        py(0.0),
+        px(CENTRE_X + half),
+        py(SCREEN_H),
+    ]
+}
+
 /// What `uniforms` needs beyond the state: the picture's own palette and
-/// background, and whether the smooth picture is hand-made art.
+/// background, whether the smooth picture is hand-made art, and U2E's
+/// whitening step.
 struct Look<'a> {
     background: u8,
     palette: &'a [[u8; 3]; 256],
     is_art: bool,
     /// The smooth picture's scale (1: its own pixels; more for art).
     scale: u32,
+    /// U2E's fade-in step over JPLOGO's picture (0: none; [`LogoPass::draw_whitened`]).
+    whiten: f64,
 }
 
 /// A 6-bit palette entry in linear light.
@@ -203,9 +231,26 @@ fn uniforms(
         art_fade.1 as f32,
     ];
     if kind == Kind::Jp {
-        let [r, g, b] = linear(look.palette[usize::from(STRIP_BORDER)].map(f32::from));
+        let border = look.palette[usize::from(STRIP_BORDER)].map(|v| {
+            if look.whiten > 0.0 {
+                fade::apply(FadeKind::Whiten, look.whiten, f64::from(v)) as f32
+            } else {
+                f32::from(v)
+            }
+        });
+        let [r, g, b] = linear(border);
         u[BORDER] = [r, g, b, 0.0];
     }
+    // U2E's fade-in: x, what art adds to its display value (the palette decode carries
+    // it otherwise); y, the backdrop's share, which fades to black by step 32 as the
+    // picture whitens (entry 0, the stage, stays black: U2E ruling U17).
+    let add = if look.is_art {
+        fade::art_add(FadeKind::Whiten, look.whiten)
+    } else {
+        0.0
+    };
+    let keep = 1.0 - (look.whiten / f64::from(fade::WHITEN_STEPS - 1)).clamp(0.0, 1.0);
+    u[WHITEN] = [add as f32, keep as f32, 0.0, 0.0];
     u
 }
 
@@ -252,10 +297,7 @@ impl SmoothPicture {
             picture: art.unwrap_or_else(|| PictureTexture::new(gpu, size)),
             index_view: index_texture(gpu, &format!("logos {name} whole"), &whole),
             whole,
-            last_fade: FadeC {
-                kind: FadeKind::Held,
-                c: 128.0,
-            },
+            last_fade: held(),
         };
         if !smooth.is_art {
             gpu.submit("logos decode", |enc| {
@@ -281,6 +323,14 @@ impl SmoothPicture {
     }
 }
 
+/// The fade the smooth picture is first decoded under: the picture's own palette.
+fn held() -> FadeC {
+    FadeC {
+        kind: FadeKind::Held,
+        c: 128.0,
+    }
+}
+
 /// The pass: its pipeline, uniform buffer, buffers and texture.
 pub struct LogoPass {
     kind: Kind,
@@ -302,6 +352,8 @@ pub struct LogoPass {
     /// The smooth picture: BEGLOGO and JPLOGO in smooth only.
     smooth: Option<SmoothPicture>,
     runs: u32,
+    /// The whitening step the palette buffer holds (classic JPLOGO; 0: its own palette).
+    palette_whiten: u32,
 }
 
 impl LogoPass {
@@ -424,6 +476,7 @@ impl LogoPass {
             own_palette: picture.palette,
             smooth,
             runs,
+            palette_whiten: 0,
         }
     }
 
@@ -446,6 +499,68 @@ impl LogoPass {
         state: &LogoState<'_>,
         frame: &Framing,
     ) {
+        self.draw_whitened(gpu, enc, target, state, frame, 0.0);
+    }
+
+    /// Draws JPLOGO's jelly `state` as [`LogoPass::draw`] does, whitened by U2E's fade-in at step
+    /// `n` (0 to 33, real; [`fade::Kind::Whiten`]): classic through the DAC
+    /// [`fade::whiten_classic`] at step ⌊n⌋ (entries 1–253; the stage, entry 0, stays black);
+    /// smooth through the whitened palette, or for art `min(1, v + 2n/63)` on the display
+    /// value, with the border whitened and the backdrop scaled to black by step 32. At n 0 it
+    /// is exactly [`LogoPass::draw`].
+    ///
+    /// # Panics
+    /// On a whitened picture state (n > 0 is JPLOGO's only).
+    pub fn draw_whitened(
+        &mut self,
+        gpu: &Gpu,
+        enc: &mut wgpu::CommandEncoder,
+        target: &Target,
+        state: &LogoState<'_>,
+        frame: &Framing,
+        n: f64,
+    ) {
+        let n = if n.is_nan() {
+            0.0
+        } else {
+            n.clamp(0.0, f64::from(fade::WHITEN_STEPS))
+        };
+        if n > 0.0 {
+            assert!(
+                matches!(state, LogoState::Jelly { .. }),
+                "only JPLOGO's jelly whitens"
+            );
+        }
+        if let (LogoState::Jelly { .. }, Style::Classic) = (state, self.style) {
+            let step = n.floor() as u32;
+            if step != self.palette_whiten {
+                palette_entries(
+                    &mut self.dac,
+                    &fade::whiten_classic(&self.own_palette, step),
+                );
+                gpu.queue
+                    .write_buffer(&self.palette, 0, bytemuck::cast_slice(&self.dac));
+                self.palette_whiten = step;
+            }
+        }
+        if let (LogoState::Jelly { .. }, Some(smooth)) = (state, self.smooth.as_mut()) {
+            // The held picture is JPLOGO's own decode; a whitened one is decoded again
+            // through the whitened palette, as BEGLOGO's fades are.
+            let f = if n > 0.0 {
+                FadeC {
+                    kind: FadeKind::Whiten,
+                    c: n,
+                }
+            } else {
+                held()
+            };
+            if !smooth.is_art && f != smooth.last_fade {
+                let pal = fade::smooth_palette(&smooth.whole, f);
+                smooth.decode(gpu, enc, &PicPalette::from_6bit_f32(&pal));
+                smooth.last_fade = f;
+                self.runs += 1;
+            }
+        }
         match state {
             LogoState::Picture {
                 fade: PictureFade::Classic(dac),
@@ -485,6 +600,7 @@ impl LogoPass {
             palette: &self.own_palette,
             is_art: self.smooth.as_ref().is_some_and(|s| s.is_art),
             scale: self.smooth.as_ref().map_or(1, |s| s.picture.scale()),
+            whiten: n,
         };
         let u = uniforms(self.kind, state, frame, self.style, &look);
         gpu.queue

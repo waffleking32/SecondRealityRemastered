@@ -14,22 +14,22 @@ pub const BOUNCE_BODIES: u32 = 177;
 
 /// `zy`'s cap (`ZOOMER.C:44-45`).
 const ZOOMER_MAX: i32 = 260;
-/// The field's fade target and its frame cap (`ZOOMER.C:59-65`).
-const FADE_LEVEL: i32 = 30;
+/// The palette fade's frame cap (`ZOOMER.C:59-65`).
 const FADE_CAP: i32 = 32;
 /// The spring limit `48*16` (`MAIN.C:325`).
 const BOUNCE_LIMIT: i32 = 48 * 16;
 
-/// One wipe body's state, in 400-line rows and 6-bit grey.
+/// One wipe body's state, in 400-line rows, and its palette fade step.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Wipe {
     /// The top band covers rows `0..=zy`.
     pub zy: i32,
     /// The bottom band covers rows `399 - zy2..=399`.
     pub zy2: i32,
-    /// The field's grey: `(0·b + 30·c) >> 5` with `c = min(n − 1, 32)`; the
-    /// inherited colour is black in a fresh run.
-    pub grey: i32,
+    /// The palette's fade step toward grey, `c = min(n − 1, 32)`: entries 0–127
+    /// of the inherited DAC (BEGLOGO's picture) become `(v·(32 − c) + 30·c) >> 5`
+    /// (`logos::fade::zoomer_classic`).
+    pub c: i32,
 }
 
 /// Wipe body `n` (1..=47; later bodies repeat the 47th): `zya += 1;
@@ -41,11 +41,10 @@ pub fn wipe_body(n: u32) -> Wipe {
         zy = (zy + zya / 4).min(ZOOMER_MAX);
     }
     // The body's `frame` counts the bodies before it.
-    let c = (n.max(1) as i32 - 1).min(FADE_CAP);
     Wipe {
         zy,
         zy2: 125 * zy / 260,
-        grey: (FADE_LEVEL * c) >> 5,
+        c: (n.max(1) as i32 - 1).min(FADE_CAP),
     }
 }
 
@@ -95,12 +94,13 @@ mod tests {
             Wipe {
                 zy: 260,
                 zy2: 125,
-                grey: 30
+                c: 32
             }
         );
         assert!(wipe_body(46).zy < 260);
-        let greys: Vec<i32> = (1..=3).map(|n| wipe_body(n).grey).collect();
-        assert_eq!(greys, [0, 0, 1]);
+        let steps: Vec<i32> = (1..=3).map(|n| wipe_body(n).c).collect();
+        assert_eq!(steps, [0, 1, 2]);
+        assert_eq!(wipe_body(33).c, 32);
     }
 
     #[test]

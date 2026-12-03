@@ -1,6 +1,7 @@
 # U2E: the city at any shape
 
-U2E is the city flight near the end of the demo: a white column widens into a white band, then
+U2E is the city flight near the end of the demo: JPLOGO's picture whitens into a white column, the
+column widens into a white band, then
 the camera dives into a city of flat-shaded tower blocks and Gouraud-shaded trees, chases a chrome
 ship and cars between the buildings, climbs over the roofs and flies out to a 3D "Future Crew"
 logo lying on the ground, before the screen fades to white. It starts at 8:03 in the remaster's
@@ -16,6 +17,8 @@ What the remaster changes:
 - The flight plays in continuous time: the camera and the objects are interpolated between the
   animation's states, which the original shows for two ticks each.
 - The black void becomes a dark road plane under a night sky.
+- It opens on JPLOGO's picture and whitens it, as the demo does, in every run
+  ([The opening](#the-opening)).
 - The letterbox is gone: the city's window fills the screen in every shape, and the intro's
   column and band are recomposed to match.
 - Where a tall or very wide screen sees beyond what the animation stored, the city is rebuilt
@@ -26,6 +29,54 @@ What the remaster changes:
 
 Tick 1682, classic and smooth, scaled down.
 
+## The opening
+
+When U2E starts, JPLOGO's settled picture is still on screen, and U2E does not clear it: it
+reads the palette JPLOGO left and, over its first 33 ticks, brightens it,
+
+```
+for step n = 1 .. 33:  entries 1..253 += 2  (at most 63)      // step n shows at tick n
+```
+
+Entry 0, the black around the picture, is left alone. JPLOGO's picture uses only entries 1 to 65
+(its own blacks were moved to entry 64), so the whole picture whitens and nothing else does: by
+tick 32 every entry it uses is at 63, and the screen is a solid white column, the picture's 185
+columns, on black. It holds for 16 ticks; at tick 49 `fadeset` redraws the same column in U2E's
+own screen layout, and the intro below takes it from there.
+
+![U2E at 16:9 at tick 16, classic on the left and smooth on the right: JPLOGO's painting of the rider half-way to white, the colours washed out; classic on black, smooth on a darkened backdrop](images/u2e-whiten-pair.jpg)
+
+Tick 16, step 16: the picture half-way to white, classic and smooth.
+
+The picture is drawn by JPLOGO's own code (`JellyPicture` in `effects/logos/src/jelly_picture.rs`),
+the same pass and the same state as JPLOGO's last frame, so the change of part is invisible in
+both styles and at any shape. Classic is the original's integers at whole ticks: at 4:3 every
+cell of the 320x400 screen is the port's within 1/255. Smooth takes a real step, so the picture
+brightens continuously; its learned upscale has no palette, so it gets the same rule on its
+display value, `min(1, v + 2n/63)`, which keeps within 2% of the painting decoded through the
+whitened palette. Smooth's blurred backdrop stands where the original has that untouched black,
+so it fades out to black over the same 32 steps.
+
+The original's column and the remaster's are not the same size: without the letterbox the
+intro's column is laid out on the city's window, which fills the screen, while JPLOGO's picture
+is laid out on its own. At 16:9 the white picture is 43% of the width and the column 58%; at
+9:16 smooth's picture is centred, 77% of the width and 56% of the height, and the intro is the
+band across the frame. Both styles grow the white from one to the other over ticks 49 to 67,
+before the sides start to brighten; from tick 67 the intro is exactly what it was. Smooth moves
+continuously with anti-aliased edges; classic moves at whole ticks on its own pixel grid, from its
+picture standing on the floor to its upright column. At 4:3 the picture's columns are the
+column's, so there classic is the original's frame throughout.
+
+<img src="images/u2e-grow-9x16-pair.png" width="300" alt="U2E at 9:16 at tick 58, classic on the left and smooth on the right: classic shows a white rectangle standing on the bottom edge, rising toward a full-height column; smooth shows a white rectangle in the middle, most of the width and a little over half the height, growing toward a band across the frame">
+
+Tick 58 at 9:16: the white half-way from the picture to the column (classic) and to the band
+(smooth).
+
+The port's whole-demo run shows this opening too, with one difference the remaster does not
+copy: the port switches to U2E's 200-line view as the part starts, so for those 49 ticks it shows
+the top half of JPLOGO's screen doubled, where the original keeps JPLOGO's 400-line mode until
+just after `fadeset`.
+
 ## The intro without bars
 
 The original's intro is a white column that becomes a white band between two black bars: the
@@ -34,10 +85,8 @@ brighten. The window is 320 x 150 of the original's tall pixels, which is exactl
 remaster makes it fill the screen in every shape, so there are no bars to close in. The column
 keeps its full height, and only the sides brighten, from tick 68 to 98, until the screen is white.
 
-In the demo the column comes out of JPLOGO's picture, which U2E whitens through the palette; a
-part played alone has only black there, and the original's column appears at tick 49. Classic
-shows that. Smooth fades the column in over ticks 0 to 32 instead, `min(63, 2t)` in 6-bit units,
-and draws its edges by exact coverage of each pixel.
+The column comes out of JPLOGO's whitened picture ([The opening](#the-opening)). Smooth draws
+its edges by exact coverage of each pixel.
 
 <img src="images/u2e-intro-9x16-pair.png" width="300" alt="U2E's intro at 9:16 at tick 85, classic on the left and smooth on the right: classic shows a white column down the middle between grey sides; smooth shows a white band across the middle between grey strips above and below">
 
@@ -145,7 +194,8 @@ the road and the sky included, without the shift.
 
 Classic draws the original's frame: the painter's order with the original's object sort, name
 hacks and face lists, the integer flat and Gouraud colour indices, one sample per pixel, over the
-black void. A CPU reference transliterated from the port's VISU code reproduces the port's frames
+black void, after the opening's whitening of JPLOGO's picture with the original's integers
+([The opening](#the-opening)). A CPU reference transliterated from the port's VISU code reproduces the port's frames
 exactly, SHA-256 for SHA-256, at ten states of the stream (one of them pins the ship's
 distance-1 hack), and the fade's palettes at three ticks. On the GPU, classic is compared with
 that reference on the original's grid and held, state by state, to its measured share of
@@ -158,7 +208,11 @@ moving its geometry continuously and, in 9:16 and very wide frames, in drawing t
 - [`effects/u2e`](https://github.com/waffleking32/SecondRealityRemastered/tree/main/effects/u2e):
   the timeline (`timeline.rs`), the rebuilt scene and the bridges (`extended.rs`), the CPU
   reference (`reference.rs`), and the intro and world shader
-  ([`u2e.wgsl`](https://github.com/waffleking32/SecondRealityRemastered/blob/main/effects/u2e/src/u2e.wgsl)).
+  ([`u2e.wgsl`](https://github.com/waffleking32/SecondRealityRemastered/blob/main/effects/u2e/src/u2e.wgsl));
+  the opening's tests against JPLOGO's last frame and the port's whole-demo frames
+  ([`tests/opening.rs`](https://github.com/waffleking32/SecondRealityRemastered/blob/main/effects/u2e/tests/opening.rs)).
+- [`effects/logos/src/jelly_picture.rs`](https://github.com/waffleking32/SecondRealityRemastered/blob/main/effects/logos/src/jelly_picture.rs):
+  JPLOGO's settled picture, drawn by JPLOGO's own pass under U2E's fade-in.
 - [`effects/visu`](https://github.com/waffleking32/SecondRealityRemastered/tree/main/effects/visu):
   the VISU engine shared with U2A: the stream replay, the integer pipeline (`src/fixed`), the
   pose interpolation (`poses.rs`), the coplanar layers and the object shader

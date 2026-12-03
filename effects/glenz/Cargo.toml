@@ -9,6 +9,7 @@ rust-version.workspace = true
 
 [dependencies]
 srr-core.workspace = true
+logos.workspace = true
 anyhow.workspace = true
 srr-gpu.workspace = true
 wgpu.workspace = true

@@ -2,7 +2,8 @@
 //! classic against the CPU reference on the original's grid, and the intro,
 //! the city and the fade through `U2ePass` into a 4-sample target, as the
 //! player and export create it (classic draws into its resolved `view`,
-//! smooth into `msaa_view` with depth).
+//! smooth into `msaa_view` with depth). The opening over JPLOGO's picture
+//! (ticks 0–48), which the effect draws, is `opening.rs`'s.
 
 use srr_core::{Framing, Style};
 use srr_gpu::golden::SHAPES;
@@ -203,12 +204,12 @@ fn classic_frames_match_their_goldens() {
 }
 
 #[test]
-fn classic_is_black_then_white() {
+fn classic_is_white_in_the_hold_and_at_the_end() {
     let Some(gpu) = require_adapter() else { return };
     let tl = Timeline::new();
     let mut pass = U2ePass::new(&gpu);
     for (w, h) in [(320, 180), (180, 320), (320, 240)] {
-        for (tick, rgb) in [(20.0, [0u8; 3]), (200.0, [255; 3]), (3898.0, [255; 3])] {
+        for (tick, rgb) in [(200.0, [255u8; 3]), (3898.0, [255; 3])] {
             let rgba = render(&gpu, &mut pass, &tl, tick, w, h);
             let odd = rgba.chunks(4).filter(|p| p[..3] != rgb).count();
             assert_eq!(odd, 0, "tick {tick} {w}x{h}: {odd} pixels are not {rgb:?}");
@@ -292,41 +293,19 @@ fn the_road_fills_the_void_in_portrait() {
     );
 }
 
-#[test]
-fn smooth_fades_the_column_in() {
-    let Some(gpu) = require_adapter() else { return };
-    let tl = Timeline::new();
-    let mut pass = U2ePass::new(&gpu);
-    let w = 320usize;
-    let rgba = render_style(&gpu, &mut pass, &tl, 16.0, 320, 180, Style::Smooth);
-    let at = |x: usize, y: usize| &rgba[(y * w + x) * 4..(y * w + x) * 4 + 3];
-    // Tick 16: the column is min(63, 2t) = 32 in 6-bit units.
-    let (lo, hi) = (golden::display8([31; 3])[0], golden::display8([33; 3])[0]);
-    let centre = at(160, 90);
-    assert!(
-        centre.iter().all(|&c| (lo..=hi).contains(&c)),
-        "centre {centre:?}, want {lo}..={hi}"
-    );
-    assert_eq!(at(10, 90), [0, 0, 0], "a side pixel");
-    // The column's edges, u = 68 and 253, cover whole pixels at 320 wide.
-    assert_eq!(at(67, 90), [0, 0, 0]);
-    assert_eq!(at(68, 90), centre);
-    assert_eq!(at(252, 90), centre);
-    assert_eq!(at(253, 90), [0, 0, 0]);
-}
-
 /// In a portrait frame smooth lays the intro out on the frame's side
 /// (`srr_core::StripLayout`). The column is a band across the frame, the
 /// layout's left side at the top: u ∈ [68, 253) runs down the frame, rows 68
-/// to 252 of 320, in 9:16 and in 3:4. Tick 40: the band is white on black; tick 85: the strips above and
-/// below it are at 36; from 99 the frame is white, as it was.
+/// to 252 of 320, in 9:16 and in 3:4. Tick 67 (the white has grown from JPLOGO's picture to the
+/// band, ruling U18): the band is white on black; tick 85: the strips above and below it are at
+/// 36; from 99 the frame is white, as it was.
 #[test]
 fn the_portrait_intro_is_a_band_across_the_frame() {
     let Some(gpu) = require_adapter() else { return };
     let tl = Timeline::new();
     let mut pass = U2ePass::new(&gpu);
     for (w, h) in [(180u32, 320u32), (240, 320)] {
-        for (tick, sides) in [(40.0, 0u8), (85.0, 36), (99.0, 63), (200.0, 63)] {
+        for (tick, sides) in [(67.0, 0u8), (85.0, 36), (99.0, 63), (200.0, 63)] {
             let rgba = render_style(&gpu, &mut pass, &tl, tick, w, h, Style::Smooth);
             let sides = golden::display8([sides; 3]);
             for y in 0..h {
@@ -356,8 +335,9 @@ fn landscape_and_classic_intros_keep_their_column() {
     let shapes = [(320u32, 180u32), (320, 240), (240, 240), (180, 320)];
     for (style, shapes) in [(Style::Smooth, &shapes[..3]), (Style::Classic, &shapes[..])] {
         for &(w, h) in shapes {
-            // Tick 60: the column is 63 and the sides 0 in both styles.
-            let rgba = render_style(&gpu, &mut pass, &tl, 60.0, w, h, style);
+            // Tick 67: the column is 63 and the sides 0 in both styles (smooth's white has
+            // grown from JPLOGO's picture to the column, ruling U18).
+            let rgba = render_style(&gpu, &mut pass, &tl, 67.0, w, h, style);
             let k = 320.0 / f64::from(w);
             let (mut white, mut black) = (0, 0);
             for x in 0..w {
@@ -390,8 +370,8 @@ fn smooth_column_edges_are_exact_coverage() {
     let tl = Timeline::new();
     let mut pass = U2ePass::new(&gpu);
     let (w, h) = (331u32, 180u32);
-    // Tick 40: the column is 63, the sides 0.
-    let state = tl.at(40.0, Style::Smooth);
+    // Tick 67: the column is 63, the sides 0.
+    let state = tl.at(67.0, Style::Smooth);
     let rgba = draw(
         &gpu,
         &mut pass,

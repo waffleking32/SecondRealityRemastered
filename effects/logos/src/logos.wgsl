@@ -35,8 +35,11 @@ struct U {
     // (k, t), applied to the display value as the palette's fade is:
     // display = mix(k, picture, t); (0, 1) for everything else.
     size: vec4<f32>,
-    // The linear colour of JPLOGO's strip border (palette entry 65).
+    // The linear colour of JPLOGO's strip border (palette entry 65, whitened with the picture).
     border: vec4<f32>,
+    // U2E's fade-in over JPLOGO's picture (`pass.rs`, `draw_whitened`): x, what replacement art
+    // adds to its display value, min(1, v + x) (0: nothing); y, the backdrop's share (1: all).
+    whiten: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> u: U;
@@ -56,6 +59,11 @@ fn colour(index: u32) -> vec3<f32> {
 
 fn units(p: vec2<f32>) -> vec2<f32> {
     return p * u.view.xy + u.view.zw;
+}
+
+// Whether the smooth picture is replacement art (a texture larger than the picture).
+fn is_art() -> bool {
+    return any(vec2<f32>(textureDimensions(picture_tex, 0)) != PICTURE_SIZE);
 }
 
 // ---- Texels ----
@@ -176,17 +184,25 @@ fn jelly_sample(p: vec2<f32>, fw: vec2<f32>, lod: f32) -> vec4<f32> {
     if (col >= STRIP_BYTES - 1.0) {
         return vec4<f32>(u.border.rgb, 1.0);
     }
-    // The strip's own pixels, sharp. The position (not the footprint) stays
-    // half a footprint inside the strip's left edge, so the sample's box never
-    // reaches whole-picture column 69, left of the strip.
+    // The strip's own pixels, sharp, or the art filtered. The position (not the
+    // footprint) stays half a footprint inside the strip's left edge, so the
+    // sample's box never reaches whole-picture column 69, left of the strip; for
+    // art, also half a texel of the coarsest level read, so the filter's
+    // interpolating taps never reach it either (its negative outer tap is
+    // de-ringed away).
+    let texel = exp2(ceil(lod)) / picture_art_scale(picture_tex, PICTURE_SIZE).x;
+    let inside = max(0.5 * min(fw.x, 1.0), select(0.0, 0.5 * texel, is_art()));
     let c = picture_pixels(
         picture_tex,
         picture_sampler,
-        vec2<f32>(STRIP_LEFT + max(col, 0.5 * min(fw.x, 1.0)), v) / PICTURE_SIZE,
+        vec2<f32>(STRIP_LEFT + max(col, inside), v) / PICTURE_SIZE,
         fw,
         lod,
         PICTURE_SIZE,
     );
+    if (u.whiten.x > 0.0) {
+        return vec4<f32>(srgb_decode(min(srgb_encode(c.rgb) + u.whiten.x, vec3<f32>(1.0))), 1.0);
+    }
     return vec4<f32>(c.rgb, 1.0);
 }
 
@@ -220,7 +236,7 @@ fn backdrop(p: vec2<f32>) -> vec3<f32> {
     );
     let off = u.jelly.z;
     let shown = sqrt(clamp(((STRIP_HEIGHT - off) - max(-off, top)) / STRIP_HEIGHT, 0.0, 1.0));
-    return srgb_decode(s * shown);
+    return srgb_decode(s * shown * u.whiten.y);
 }
 
 // 4× rotated-grid samples a pixel, averaged in linear light, over the
@@ -235,7 +251,14 @@ fn backdrop(p: vec2<f32>) -> vec3<f32> {
 fn jelly_smooth(p: vec2<f32>) -> vec3<f32> {
     let f = picture_footprint(jelly_coord(p));
     let fw = 0.25 * f;
-    let lod = picture_pixels_lod(picture_tex, f, u.fade.w, PICTURE_SIZE);
+    var lod = picture_pixels_lod(picture_tex, f, u.fade.w, PICTURE_SIZE);
+    if (is_art()) {
+        // Art keeps the view's level, which `picture_pixels_lod` leaves alone; where the
+        // jelly's own map minifies the strip (a squash), the level rises to the
+        // footprint's in the art's texels, as the pixels hand over to their mips.
+        let k = picture_art_scale(picture_tex, PICTURE_SIZE);
+        lod = max(lod, log2(max(max(f.x * k.x, f.y * k.y), 1e-6)));
+    }
     var rgss = array<vec2<f32>, 4>(
         vec2<f32>(-0.125, -0.375),
         vec2<f32>(0.375, -0.125),

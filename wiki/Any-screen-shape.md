@@ -158,8 +158,8 @@ would cut fewer of the far dots but leave about 13% of the height unlit at the t
 
 ### Transitions turned on their side
 
-TECHNO's four wipes clear the screen in four columns, each falling from the top; U2E opens with a
-column. In a tall frame, four columns a quarter of a narrow width each look like stripes. Smooth
+TECHNO's four wipes clear the screen in four columns, each falling from the top; U2E's intro
+starts from a column (which grows out of JPLOGO's whitened picture, [U2E](U2E#the-opening)). In a tall frame, four columns a quarter of a narrow width each look like stripes. Smooth
 lays such a transition out on the frame lying on its side and shows it turned a quarter turn
 clockwise: the columns become four strips across the frame, the first at the top, and what fell
 down a column now runs from right to left. Only the geometry turns; the timing is the same, and

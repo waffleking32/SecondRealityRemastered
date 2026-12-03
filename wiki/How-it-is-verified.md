@@ -31,7 +31,9 @@ pieces the frame is made of, is checked against the port in one of two ways:
   [`effects/u2e/tests/port_oracle.rs`](https://github.com/waffleking32/SecondRealityRemastered/blob/main/effects/u2e/tests/port_oracle.rs)).
   Tests of this kind (named like `classic_frames_hash_to_the_ports`) exist for ALKU, U2A, PAM,
   the three logos, TECHNO's rings, PANICEND, MNTSCRL, LNS&ZOOM, MINVBALL, RAYSCRL, 3DSINFLD, U2E,
-  CRED, ENDSCRL and DDSTARS.
+  CRED, ENDSCRL and DDSTARS. Two openings that inherit the previous part's screen, GLENZ's and
+  U2E's, are checked against the port's whole-demo run (`--block 2`, `--block 3`), where that
+  screen is on display.
 - **By its pieces.** For other parts the tests compare what the frame is made of: GLENZ's matrix
   words, timeline, per-frame palette bases and the solid's projected extent at one frame,
   PLZPART's camera spline, TUNNELI's rings at whole
@@ -106,8 +108,9 @@ of its pixels, past the goldens' tolerance.
 - **Most sizes.** Goldens are 320x180 and 180x320 (TUNNELI adds two at 4:3). Larger sizes are
   covered by the property checks and by the fact that every part is a function of the frame size,
   not by pictures.
-- **Classic where there is no hash.** GLENZ, PLZPART and TUNNELI are checked by their pieces and
-  their goldens, not against whole frames of the port.
+- **Classic where there is no hash.** GLENZ (after its opening, which is checked against the
+  port's whole-demo frames), PLZPART and TUNNELI are checked by their pieces and their goldens,
+  not against whole frames of the port.
 - **Classic outside the original frame.** The margins of a wide or tall classic frame have no
   original to compare with; they are held by goldens.
 - **Real time.** Frame rates, the live audio device, presentation and fullscreen on real

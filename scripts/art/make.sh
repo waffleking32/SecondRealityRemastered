@@ -5,14 +5,18 @@
 # upscales (the models the reviewer chose by eye from comparison sheets; see the README):
 #   troll.png            TECHNO's troll, light de-dither then Real-CUGAN 4x (1280x1600 RGB)
 #   lens.png             LNS&ZOOM's face, aspect-corrected then Real-ESRGAN 4x (1280x800 RGB)
+#   beglogo.png          BEGLOGO's title, the same recipe, flat white restored (1280x1600 RGB)
+#   jplogo.png           JPLOGO's painting, the same recipe on the painting alone, set into the
+#                        source's own frame lines and black sides (1280x1600 RGB)
 # from `src/`, and
 #   hoi.png              the landscape band (ALKU, U2A, PAM's hold), aspect-corrected then
 #                        Real-ESRGAN x4plus, at the 2x level the canvas reads (1280x300 RGB)
 #   hoi-pam.png          the same band in PAM's grade, the same recipe (1280x300 RGB)
 # from `art-src/` (the band without its stars), and
 #   hillback-sky.png     MNTSCRL's sky, aspect-corrected then Real-ESRGAN 4x (1280x800 RGB)
-# from `art-src/`. The band's sky is put right by scripts/art/hoi_sky.py, and the
-# flat top of MNTSCRL's sky by scripts/art/sky_top.py (python3, standard library).
+# from `art-src/`. The band's sky is put right by scripts/art/hoi_sky.py, the
+# flat top of MNTSCRL's sky by scripts/art/sky_top.py and the title's flat white by
+# scripts/art/flat_white.py (python3, standard library).
 #
 # usage: scripts/art/make.sh [REVIEW_DIR]
 #   REVIEW_DIR  a picture-review dump to start from; without it one is made in a temporary folder.
@@ -21,8 +25,8 @@
 #                  realcugan-ncnn-vulkan-20220728-windows/realcugan-ncnn-vulkan.exe,
 #                  realesrgan/realesrgan-ncnn-vulkan.exe (release 20220424, with its models/), and
 #                  a `work/` folder they read and write. Without it the learned stage is skipped
-#                  and the committed troll.png, lens.png, hoi.png, hoi-pam.png and
-#                  hillback-sky.png are left alone.
+#                  and the committed troll.png, lens.png, beglogo.png, jplogo.png, hoi.png,
+#                  hoi-pam.png and hillback-sky.png are left alone.
 #
 # This script is outside the build: nothing here is compiled or linked into the program. xbrz-cli
 # (crates.io xbrz-cli 0.3.0 on the xbrz-rs library) is GPL-3.0-only and is only run here as a
@@ -64,7 +68,7 @@ report hillback-leaves.png
 
 # ---- The learned stage (optional) ----
 if [ -z "${SRR_UPSCALERS:-}" ]; then
-    echo "learned stage skipped (SRR_UPSCALERS not set): troll.png, lens.png, hoi.png, hoi-pam.png and hillback-sky.png left as committed"
+    echo "learned stage skipped (SRR_UPSCALERS not set): troll.png, lens.png, beglogo.png, jplogo.png, hoi.png, hoi-pam.png and hillback-sky.png left as committed"
     exit 0
 fi
 cugan_dir=$SRR_UPSCALERS/realcugan-ncnn-vulkan-20220728-windows
@@ -72,7 +76,7 @@ esrgan_dir=$SRR_UPSCALERS/realesrgan
 for exe in "$cugan_dir/realcugan-ncnn-vulkan.exe" "$esrgan_dir/realesrgan-ncnn-vulkan.exe"; do
     [ -x "$exe" ] || { echo "missing $exe" >&2; exit 1; }
 done
-for f in troll lens; do
+for f in troll lens beglogo jplogo; do
     [ -f "$review/src/$f.png" ] || { echo "missing $review/src/$f.png (run picture-review)" >&2; exit 1; }
 done
 for f in hoi hoi-pam; do
@@ -169,3 +173,49 @@ python3 "$root/scripts/art/sky_top.py" "$work/sky-src.rgb" "$work/sky-model.rgb"
 ff -f rawvideo -pix_fmt rgb24 -s 1280x800 -i "$work/sky-out.rgb" \
     -pred mixed -compression_level 100 "$out/hillback-sky.png"
 report hillback-sky.png
+
+# BEGLOGO's title (D, chosen 2026-12-02). 1: aspect correction (a picture pixel is 1 wide by 0.6
+# tall on screen): nearest neighbour x5 wide and x3 tall (1600x1200), then an area reduction to
+# square pixels, 533x400. 2: Real-ESRGAN realesr-animevideov3 4x (2132x1600). 3: lanczos3 back to
+# the picture's shape at 4x, 1280x1600. 4: the flat white restored (scripts/art/flat_white.py: the
+# background is entry 1, pure white; the model leaves part of it at 248-254, and smooth continues
+# the white to the frame's edges and GLENZ holds the picture for ten seconds, so a join and a
+# mottle would show); the painting stays the model's.
+ff -i "$review/src/beglogo.png" \
+    -vf "scale=iw*5:ih*3:flags=neighbor,format=gbrp,scale=533:400:flags=area+accurate_rnd,format=rgb24" \
+    "$xfer/beglogo-asp.png"
+rm -f "$xfer/beglogo-esr.png"
+(cd "$esrgan_dir" && ./realesrgan-ncnn-vulkan.exe -i '..\work\make-art\beglogo-asp.png' \
+    -o '..\work\make-art\beglogo-esr.png' -n realesr-animevideov3 -s 4) >/dev/null 2>&1 || true
+[ -s "$xfer/beglogo-esr.png" ] || { echo "Real-ESRGAN wrote no $xfer/beglogo-esr.png" >&2; exit 1; }
+ff -i "$xfer/beglogo-esr.png" \
+    -vf "format=gbrp,scale=1280:1600:flags=lanczos+accurate_rnd:param0=3,format=rgb24" \
+    -f rawvideo -pix_fmt rgb24 "$work/beglogo-model.rgb"
+ff -i "$review/src/beglogo.png" -f rawvideo -pix_fmt rgb24 "$work/beglogo-src.rgb"
+python3 "$root/scripts/art/flat_white.py" "$work/beglogo-src.rgb" "$work/beglogo-model.rgb" \
+    "$work/beglogo-out.rgb"
+ff -f rawvideo -pix_fmt rgb24 -s 1280x1600 -i "$work/beglogo-out.rgb" \
+    -pred mixed -compression_level 100 "$out/beglogo.png"
+report beglogo.png
+
+# JPLOGO's painting (D, chosen 2026-12-02). The picture is the painting (columns 72-252) between
+# white frame lines (70-71, 253-254) on black, with a small mark at columns 256-257; the part
+# shows the strip, columns 70-253 (logos::picture::jplogo_strip). 1: the painting alone, with 8
+# columns of its edge texels repeated on each side (197x400), so the model sees no hard black or
+# white border. 2: aspect correction as the title's: 985x1200 nearest, area to 328x400. 3:
+# Real-ESRGAN realesr-animevideov3 4x (1312x1600). 4: lanczos3 to the padded painting at 4x,
+# 788x1600, and its inner 724 columns (32-755, the painting) set at art columns 288-1011 over a
+# nearest-neighbour 4x enlargement of the source, so the frame lines, the black sides and the mark
+# are the source's own texels exactly and nothing the part reads outside the painting is the
+# model's.
+ff -i "$review/src/jplogo.png" -filter_complex \
+    "[0]split=3[a][b][c];[a]crop=1:400:72:0,scale=8:400:flags=neighbor[l];[b]crop=181:400:72:0[m];[c]crop=1:400:252:0,scale=8:400:flags=neighbor[r];[l][m][r]hstack=inputs=3,scale=iw*5:ih*3:flags=neighbor,format=gbrp,scale=328:400:flags=area+accurate_rnd,format=rgb24" \
+    "$xfer/jplogo-asp.png"
+rm -f "$xfer/jplogo-esr.png"
+(cd "$esrgan_dir" && ./realesrgan-ncnn-vulkan.exe -i '..\work\make-art\jplogo-asp.png' \
+    -o '..\work\make-art\jplogo-esr.png' -n realesr-animevideov3 -s 4) >/dev/null 2>&1 || true
+[ -s "$xfer/jplogo-esr.png" ] || { echo "Real-ESRGAN wrote no $xfer/jplogo-esr.png" >&2; exit 1; }
+ff -i "$review/src/jplogo.png" -i "$xfer/jplogo-esr.png" -filter_complex \
+    "[0]scale=iw*4:ih*4:flags=neighbor,format=rgb24,split=2[a][b];[a]crop=288:1600:0:0[l];[b]crop=268:1600:1012:0[r];[1]format=gbrp,scale=788:1600:flags=lanczos+accurate_rnd:param0=3,format=rgb24,crop=724:1600:32:0[m];[l][m][r]hstack=inputs=3,format=rgb24" \
+    -pred mixed -compression_level 100 "$out/jplogo.png"
+report jplogo.png

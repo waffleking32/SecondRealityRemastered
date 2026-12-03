@@ -3,7 +3,9 @@
 //! in classic (smooth ENDLOGO is the nuts, `nuts_3d.rs`); landscape and portrait, rendered
 //! through `LogoPass` into a 4-sample target
 //! as the player and export create it (the pass draws single-sample into the
-//! resolved `view`). Also the golden-free checks: whites and blacks, classic's
+//! resolved `view`). Smooth BEGLOGO and JPLOGO goldens draw the shipped replacement art, as
+//! the parts do (`tests/art.rs`); the other tests here drive the sharp-pixel path, which draws
+//! them when no art is bundled. Also the golden-free checks: whites and blacks, classic's
 //! cells against the CPU model, the transforms, JPLOGO's portrait flight and
 //! entry, and the background outside the pictures.
 
@@ -116,10 +118,22 @@ fn logos_frames_match_their_goldens() {
         (Kind::End, &[96, 300, 576]),
     ];
     for (kind, ticks) in ticks {
+        // The pass with the bundled art, as the part builds it (`Logo`).
+        let picture = load(kind);
+        let timeline = Timeline::new(kind, &picture);
+        let mut with_art = (kind != Kind::End).then(|| {
+            let art = srr_picture::art::lookup(kind.name());
+            LogoPass::new(&rig.gpu, kind, &picture, Style::Smooth, art)
+        });
         for &tick in ticks {
             for &style in pass_styles(kind) {
                 for (w, h) in SHAPES {
-                    let rgba = rig.render(kind, tick as f64, style, w, h);
+                    let rgba = match (style, with_art.as_mut()) {
+                        (Style::Smooth, Some(pass)) => {
+                            render_part(&rig.gpu, &timeline, pass, tick as f64, style, w, h)
+                        }
+                        _ => rig.render(kind, tick as f64, style, w, h),
+                    };
                     golden::check(
                         &format!("{}-{tick}-{style}-{w}x{h}", kind.name()),
                         w,

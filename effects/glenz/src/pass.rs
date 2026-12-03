@@ -1,7 +1,8 @@
 //! GLENZ's GPU side (spec §4.6): the coverage pass, which rasterizes the
 //! solids' triangles into counts per sample, and the composite pass, which
 //! evaluates the original's palette-index model (§4.5) per sample over the
-//! wipe or the plate and decodes it to linear.
+//! plate and decodes it to linear, or draws the wipe's black bands over the
+//! title picture already in the target (§4.2).
 //!
 //! The model follows the port's `bins/secondreality/src/parts/glenz/span.rs`
 //! (the XOR compositor) and `poly.rs` (`EPOLYS`, `EPOLYSB`,
@@ -28,13 +29,13 @@ const PARAMS_VEC4S: usize = 4 + 16 + 16 + 24;
 /// The uniform block for `state`.
 fn params(state: &GlenzState, frame: &Framing, style: Style) -> Vec<[f32; 4]> {
     let phase = match state.phase {
-        Phase::Black => 0.0,
+        Phase::Title => 0.0,
         Phase::Wipe => 1.0,
         Phase::Plate | Phase::Main => 2.0,
     };
     let classic = if style == Style::Classic { 1.0 } else { 0.0 };
-    let (zy, zy2, grey) = state.wipe;
-    let (top, bottom) = timeline::wipe_edges(zy, zy2, frame);
+    let (zy, zy2, _) = state.wipe;
+    let (top, bottom) = timeline::wipe_edges(zy, zy2, frame, style);
     let erase = if state.erase_row.is_finite() {
         state.erase_row as f32
     } else {
@@ -44,7 +45,7 @@ fn params(state: &GlenzState, frame: &Framing, style: Style) -> Vec<[f32; 4]> {
     let mut out = Vec::with_capacity(PARAMS_VEC4S);
     out.push(frame.pixel_to_reference(SCREEN_W, SCREEN_H));
     out.push([phase, classic, 0.0, 0.0]);
-    out.push([top as f32, bottom as f32, grey as f32, 0.0]);
+    out.push([top as f32, bottom as f32, 0.0, 0.0]);
     out.push([
         state.band.0 as f32,
         state.band.1 as f32,
@@ -222,6 +223,8 @@ impl GlenzPass {
             })
         };
         let composite_layouts = [composite_layout(1), composite_layout(SMOOTH_SAMPLES)];
+        // Premultiplied: the plate's opaque colours replace the target exactly (alpha 1);
+        // the wipe's black bands cover the title picture by their share of the samples.
         let composite_pipeline = |layout: &wgpu::BindGroupLayout, entry_point: &str| {
             let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("glenz composite"),
@@ -234,7 +237,11 @@ impl GlenzPass {
                 Some(&pipeline_layout),
                 &shader,
                 entry_point,
-                COLOR_FORMAT.into(),
+                wgpu::ColorTargetState {
+                    format: COLOR_FORMAT,
+                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                },
             )
         };
         let composite_pipelines = [
@@ -312,6 +319,12 @@ impl GlenzPass {
     /// the coverage pass (cleared, and skipped when no solid is on), then the
     /// composite over the whole target.
     ///
+    /// The title picture is not GLENZ's: in [`Phase::Title`] this draws nothing,
+    /// and in [`Phase::Wipe`] it draws only the black bands, over what the target
+    /// holds (the caller has drawn the title picture into it first, as
+    /// [`crate::Glenz`] does with `logos::TitlePicture`). From [`Phase::Plate`] on
+    /// it clears the target and draws the whole frame.
+    ///
     /// The uniforms and vertices are written with `queue.write_buffer`, so
     /// draw at most once per submitted encoder.
     pub fn draw(
@@ -323,6 +336,9 @@ impl GlenzPass {
         frame: &Framing,
         style: Style,
     ) {
+        if state.phase == Phase::Title {
+            return;
+        }
         let samples = match style {
             Style::Smooth => SMOOTH_SAMPLES,
             Style::Classic => 1,
@@ -366,7 +382,26 @@ impl GlenzPass {
                 pass.draw(0..VERTICES as u32, 0..1);
             }
         }
-        let mut pass = srr_gpu::clear_pass(enc, "glenz composite", &target.view);
+        let load = match state.phase {
+            Phase::Wipe => wgpu::LoadOp::Load,
+            _ => wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+        };
+        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("glenz composite"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &target.view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
         pass.set_pipeline(&self.composite_pipelines[ms]);
         pass.set_bind_group(0, &coverage.composite, &[]);
         pass.draw(0..3, 0..1);

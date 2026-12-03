@@ -1,6 +1,6 @@
-//! U2E's timeline: a tick of the part to its phase, the intro's colours, the
-//! stream state, the interpolated camera and the fade (spec §3, §4.2, §4.3,
-//! §4.7). Ticks are counted from the part's start, the port's `--part u2e`
+//! U2E's timeline: a tick of the part to its phase, the whitening of JPLOGO's
+//! picture, the intro's colours and shape, the stream state, the interpolated
+//! camera and the fade (spec §3, §4.2, §4.3, §4.7). Ticks are counted from the part's start, the port's `--part u2e`
 //! boot index minus 418; the cues are the port's (`parts/u2e.rs`).
 
 use srr_core::Style;
@@ -12,6 +12,12 @@ use visu::scene::Scene;
 
 use crate::extended::Extended;
 
+/// `fadeset` redraws the white column in U2E's own layout (`U2E.C:302-303`): the intro's
+/// first tick. Before it JPLOGO's picture is on screen, whitening.
+pub const FADESET: i64 = 49;
+/// The last tick before the sides brighten (fade-out step 1 shows at 68). Smooth's white
+/// rectangle has grown from the picture's to the column's by here (ruling U18).
+pub const COLUMN_HELD: i64 = 67;
 /// MUSIC0 19:0 is first published: the gate opens (`U2E.C:357-366`).
 pub const GATE: i64 = 280;
 /// The first city frame, stream state 1. State s shows at `GATE + 2s`.
@@ -25,11 +31,16 @@ pub const DURATION_TICKS: f64 = 3899.0;
 
 /// The fade's last step: all white.
 const FADE_STEPS: f64 = 16.0;
+/// The fade-in's last step (`logos::fade::WHITEN_STEPS`): step n shows at tick n.
+const WHITEN_STEPS: f64 = logos::fade::WHITEN_STEPS as f64;
 
 /// Where the part is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {
-    /// The column and the band (ticks 0–281).
+    /// JPLOGO's settled picture whitening (ticks 0–48), drawn by `logos::JellyPicture`
+    /// (ruling U16).
+    Picture,
+    /// The column and the band (ticks 49–281).
     Intro,
     /// The city flight (ticks 282–3881).
     City,
@@ -41,8 +52,14 @@ pub enum Phase {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct U2eState {
     pub phase: Phase,
+    /// The fade-in's step over JPLOGO's picture, in [0, 33]: classic's whole step ⌊t⌋,
+    /// smooth's real t (spec §4.2).
+    pub whiten: f32,
     /// The intro's (column, sides) colours, 6-bit display units (spec §4.2).
     pub intro: (f32, f32),
+    /// The white rectangle, from JPLOGO's picture's (0) to the column's (1), in [0, 1]:
+    /// a smoothstep over ticks 49–67 (ruling U18); classic's at whole ticks.
+    pub morph: f32,
     /// The stream state, in [1, 1801].
     pub s: f64,
     /// ⌊s⌋.
@@ -113,7 +130,9 @@ impl Timeline {
             Style::Smooth => t,
         };
 
-        let phase = if t < FIRST_CITY as f64 {
+        let phase = if t < FADESET as f64 {
+            Phase::Picture
+        } else if t < FIRST_CITY as f64 {
             Phase::Intro
         } else if t < FADE_START as f64 {
             Phase::City
@@ -126,7 +145,9 @@ impl Timeline {
 
         U2eState {
             phase,
-            intro: intro(stepped, style),
+            whiten: stepped.min(WHITEN_STEPS) as f32,
+            intro: intro(stepped),
+            morph: morph(t, style),
             s,
             whole: s.floor() as u32,
             camera: self.camera(s),
@@ -161,17 +182,24 @@ pub fn fade_dac_of(main: &[[u8; 3]; 256], n: u32) -> [[u8; 3]; 256] {
     std::array::from_fn(|j| faded(main[(j + 1) % 256]))
 }
 
-/// The intro's (column, sides) at `t` (spec §4.2): classic's column appears
-/// at 49 and smooth's fades in as `min(63, 2t)`; the sides brighten as
+/// The intro's (column, sides) at `t` (spec §4.2): the column is white from 49
+/// (before it JPLOGO's whitening picture is on screen); the sides brighten as
 /// `min(63, 2(t − 67))` from 68.
-fn intro(t: f64, style: Style) -> (f32, f32) {
-    let column = match style {
-        Style::Classic if t < 49.0 => 0.0,
-        Style::Classic => 63.0,
-        Style::Smooth => (2.0 * t).min(63.0),
-    };
-    let sides = (2.0 * (t - 67.0)).clamp(0.0, 63.0);
+fn intro(t: f64) -> (f32, f32) {
+    let column = if t < FADESET as f64 { 0.0 } else { 63.0 };
+    let sides = (2.0 * (t - COLUMN_HELD as f64)).clamp(0.0, 63.0);
     (column as f32, sides as f32)
+}
+
+/// The white rectangle at `t`, from JPLOGO's picture's (0, to tick 49) to the column's
+/// (1, from 67), a smoothstep between (ruling U18); classic takes it at the whole tick.
+fn morph(t: f64, style: Style) -> f32 {
+    let t = match style {
+        Style::Classic => t.floor(),
+        Style::Smooth => t,
+    };
+    let x = ((t - FADESET as f64) / (COLUMN_HELD - FADESET) as f64).clamp(0.0, 1.0);
+    (x * x * (3.0 - 2.0 * x)) as f32
 }
 
 #[cfg(test)]
@@ -188,11 +216,34 @@ mod tests {
         let c = |t| tl.at(t, Style::Classic);
         let sm = |t| tl.at(t, Style::Smooth);
 
-        assert_eq!(c(48.0).phase, Phase::Intro);
-        assert_eq!(c(48.0).intro.0, 0.0);
+        // JPLOGO's picture whitens: step n at tick n, 33 the last; smooth's step is t.
+        assert_eq!(c(0.0).phase, Phase::Picture);
+        assert_eq!(c(0.0).whiten, 0.0);
+        assert_eq!(c(0.99).whiten, 0.0);
+        assert_eq!(c(1.0).whiten, 1.0);
+        assert_eq!(c(16.5).whiten, 16.0);
+        assert_eq!(c(33.0).whiten, 33.0);
+        assert_eq!(c(48.0).whiten, 33.0);
+        assert_eq!(sm(0.0).whiten, 0.0);
+        assert_eq!(sm(16.5).whiten, 16.5);
+        assert_eq!(sm(40.0).whiten, 33.0);
+        assert_eq!(c(48.0).phase, Phase::Picture);
+        assert_eq!(sm(48.99).phase, Phase::Picture);
+        assert_eq!(c(48.9).phase, Phase::Picture);
         assert_eq!(c(49.0).phase, Phase::Intro);
+        assert_eq!(sm(49.0).phase, Phase::Intro);
         assert_eq!(c(49.0).intro.0, 63.0);
-        assert_eq!(c(48.9).intro.0, 0.0);
+        assert_eq!(sm(49.0).intro.0, 63.0);
+        // Smooth's rectangle grows from the picture's to the column's over 49–67.
+        assert_eq!(sm(49.0).morph, 0.0);
+        assert_eq!(sm(58.0).morph, 0.5);
+        assert_eq!(sm(67.0).morph, 1.0);
+        assert_eq!(sm(200.0).morph, 1.0);
+        assert_eq!(c(49.0).morph, 0.0);
+        assert_eq!(c(58.0).morph, 0.5);
+        assert_eq!(c(58.9).morph, 0.5);
+        assert_eq!(c(67.0).morph, 1.0);
+        assert_eq!(c(200.0).morph, 1.0);
         assert_eq!(c(67.0).intro.1, 0.0);
         assert_eq!(c(72.0).intro.1, 10.0);
         assert_eq!(c(72.7).intro.1, 10.0);
@@ -201,9 +252,6 @@ mod tests {
         assert_eq!(sm(99.0).intro.1, 63.0);
         assert_eq!(c(200.0).intro, (63.0, 63.0));
 
-        assert_eq!(sm(0.0).intro.0, 0.0);
-        assert_eq!(sm(20.0).intro.0, 40.0);
-        assert_eq!(sm(48.0).intro.0, 63.0);
         assert_eq!(sm(85.5).intro.1, 37.0);
         assert_eq!(sm(67.5).intro.1, 1.0);
         assert_eq!(sm(60.0).intro.1, 0.0);
