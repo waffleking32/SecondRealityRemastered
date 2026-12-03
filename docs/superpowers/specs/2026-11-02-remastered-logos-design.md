@@ -43,12 +43,14 @@ pure function of time.
     (`docs/fidelity/jplogo.md` §5). The port's block-3 chain is 11 ticks later. No skip.
     Ruling JL1.
 - **The pictures are the originals,** used as index textures with their 6-bit palettes: nearest
-  in `classic`, sharp pixels in `smooth` (§4.2; since 2026-11-13, the sharp-pixels spec §4.1,
-  §4.2; smooth ENDLOGO draws the nuts instead, §4.4.1).
+  in `classic`. `smooth` draws BEGLOGO's title and JPLOGO's painting from learned replacement
+  art since 2026-12-02 (ruling LG-A1, §4.2: `assets/art/beglogo.png`, `jplogo.png`, the
+  owner's choice D); before that, and whenever no art is bundled, as sharp pixels (the
+  sharp-pixels spec §4.1, §4.2). Smooth ENDLOGO draws the nuts instead (§4.4.1).
 - **Classic is the faithful look; smooth is the remaster.** Classic reproduces the port's indices
   and DAC values tick by tick, including JPLOGO's palimpsest. Smooth uses the same models in
-  floating point: continuous fades, continuous spring motion and bulge, sharp-pixel upscaling
-  (§4.2) and antialiased edges.
+  floating point: continuous fades, continuous spring motion and bulge, the learned art (§4.2)
+  and antialiased edges.
 - **Outside the original screen** each part shows its own background: BEGLOGO's white (index 1),
   ENDLOGO's black (index 0), JPLOGO's black stage. BEGLOGO and ENDLOGO have a uniform background
   at every edge (BEGLOGO all but three pixels), so this *is* the artwork's edge extended (the
@@ -325,10 +327,24 @@ All three originals are 320×400 screens at 4:3, so a row is 0.6 units and the s
   with `srgb_decode` (srr-gpu's snippet). Smooth interpolates before the decode.
 - **Classic** samples one texel per output pixel (the cell its centre falls in) and the exact
   integer palette of the tick.
-- **Smooth's filter** *(superseded on 2026-11-13 by the sharp-pixels spec §4.1 and §4.2: smooth
-  draws BEGLOGO's picture and JPLOGO's strip as sharp pixels, `picture_pixels` over the decoded
-  picture; this filter is now only `picture_sample`'s, for replacement art, of which these parts
-  ship none)* was Catmull-Rom over 4×4 texels, each tap a palette lookup plus the fade in
+- **Smooth's art** (2026-12-02, ruling LG-A1). Smooth draws `assets/art/beglogo.png` and
+  `jplogo.png` (1280×1600, 4× the 320×400 pictures; recipe D in `assets/art/README.md`: pixels
+  made square, Real-ESRGAN `realesr-animevideov3` 4×, lanczos3 back to 4×) through
+  `picture_sample`, filtered, with the art's mips when minified. The fades go on the art's display
+  value as on a palette entry (`fade::art_fade`: BEGLOGO's fade from white, GLENZ's grey wipe).
+  BEGLOGO's flat white is exactly (255, 255, 255) wherever the source is white 1.25 texels from
+  any other colour, so it meets the white that continues to the frame's edges (§4.1) without a
+  join. JPLOGO's art is the model's only inside the painting (whole-picture columns 72–252); the
+  frame lines (70, 71, 253, 254), the black sides and the mark are the source's texels, so the
+  strip (columns 70–253) reads the original's white lines; the jelly keeps its samples half a
+  texel of the coarsest level read inside column 70, so no tap reaches the black column 69, and
+  its level rises with the jelly's own minification (a squash) in the art's texels. The ambient
+  backdrop stays built from the strip's pixels (blurred by σ 16 texels, the art's mean differs by
+  about 2/255 at most). Classic never reads the art. Without art (none bundled, or a test's pass
+  built with none) the pictures are drawn as sharp pixels, as from 2026-11-13.
+- **Smooth's filter** *(superseded on 2026-11-13 by the sharp-pixels spec §4.1 and §4.2, and for
+  the shipped look on 2026-12-02 by the art above; it is now only `picture_sample`'s, which
+  draws the art)* was Catmull-Rom over 4×4 texels, each tap a palette lookup plus the fade in
   6-bit units, decoded to linear before weighting. Its result is then **clamped per channel to
   the min/max of the 2×2 nearest taps** (de-ringing), so the white border, the black stage and the
   lettering's edges do not get dark or bright halos at 5–10× magnification (ruling SR1). Background
@@ -612,7 +628,7 @@ has its own resources, §4.4.1).
 |---|---|---|
 | time | whole ticks | continuous |
 | fades | integer ramps, the port's DAC per tick | real ramps; ENDLOGO's fade-out from c 64 |
-| filter | nearest | sharp pixels (`picture_pixels`, sharp-pixels spec §4.1, §4.2) |
+| filter | nearest | BEGLOGO and JPLOGO: the learned art, filtered (§4.2, ruling LG-A1); without art, sharp pixels (`picture_pixels`, sharp-pixels spec §4.1, §4.2) |
 | JPLOGO entry | the 83 integer scrolls | the closed-form fall |
 | JPLOGO jelly | `doit` with the guard, integer rows and even widths | the spring at f/4, real rows and widths, AA silhouette |
 | recomposed rows above JPLOGO's screen | marched by the replay | analytic |

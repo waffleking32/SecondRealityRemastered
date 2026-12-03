@@ -132,11 +132,11 @@ bands). Each part also has a design document in
 [`docs/README.md`](docs/README.md) explains how they and the recorded decisions are organised.
 In short, smooth changes these things:
 
-- **Pictures.** Hand-drawn pictures are shown as their original pixels, crisp blocks with
-  anti-aliased edges at any size ([sharp pixels](docs/superpowers/specs/2026-11-13-sharp-pixels-design.md)).
-  Where it helped, a picture was upscaled offline instead: the tree's leaves with xBRZ, and the
-  troll, the demon face, the landscape and the mountain sky with the learned upscalers Real-CUGAN
-  and Real-ESRGAN. Only the images ship; [`assets/art/README.md`](assets/art/README.md) gives
+- **Pictures.** Most hand-drawn pictures were upscaled offline: the tree's leaves with xBRZ,
+  and the title picture, the jelly painting, the troll, the demon face, the landscape and the
+  mountain sky with the learned upscalers Real-CUGAN and Real-ESRGAN. Where the pixels are the
+  look (RAYSCRL's sword), they are shown as the original pixels, crisp blocks with anti-aliased
+  edges at any size ([sharp pixels](docs/superpowers/specs/2026-11-13-sharp-pixels-design.md)). Only the images ship; [`assets/art/README.md`](assets/art/README.md) gives
   each recipe.
 - **Gradients.** Palettes, tables and fades are computed in real numbers instead of the
   original's 6-bit steps, and a one-step dither is added at the output

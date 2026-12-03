@@ -83,7 +83,7 @@ JPLOGO, and MUSIC0 again from U2E to the end.
 | 1 | [ALKU](ALKU) | 0:00 | credits and the Dolby logo as outlines traced from the original font, anti-aliased at any size; a continuous pan over the upscaled landscape; the stars drawn as round points that twinkle; more sky and ice in taller frames |
 | 2 | [U2A](U2A) | 1:19 | the ships keep their models, motion and light, drawn with a depth buffer, 4x multisampling and per-pixel light in floating point; one state a tick, interpolated between; the last ships fade into the landscape |
 | 3 | [PAM](PAM) | 1:41 | the explosion's frames filtered and added to the landscape, upscaled in PAM's colours; in-betweens that grow the cloud between its 40 frames; washes that reach pure white |
-| 4 | [BEGLOGO](BEGLOGO) | 1:46 | the title picture as [sharp pixels](Sharp-pixels) at any size, fading in from white without 6-bit steps; the white continues to the frame's edges |
+| 4 | [BEGLOGO](BEGLOGO) | 1:46 | the title picture as a learned upscale ([replacement art](Replacement-art)), fading in from white without 6-bit steps; the white continues to the frame's edges |
 | 5 | [GLENZ](GLENZ) | 1:49 | opens on BEGLOGO's title, held and then wiped as in the original; the palette-index glass evaluated at four samples a pixel; motion, shades and fades between the original's frames; an exact perspective checkerboard plate; in tall frames the first solid falls in from above |
 | 6 | [TUNNELI](TUNNELI) | 2:36 | rings at a continuous depth with ellipses from exact sines; round anti-aliased dots at sub-pixel positions; continuous fog; the camera on a smooth curve between ticks |
 | 7 | [TECHNO](TECHNO) | 2:51 | rings and bars as exact formulas, 4 samples a pixel, moving between ticks; colour tables read as ramps; the troll a learned upscale on a stage of its own light; the wipes turned in a portrait frame |
@@ -94,7 +94,7 @@ JPLOGO, and MUSIC0 again from U2E to the end.
 | 12 | [MINVBALL](MINVBALL) | 6:16 | the balls as lit perspective spheres with soft shadows, from the original's simulation interpolated between frames; more floor and sky in wide and tall frames |
 | 13 | [RAYSCRL](RAYSCRL) | 6:53 | the 1993 POV-Ray scene ray-traced again at every pixel, with real reflections and rippling water; the sword as crisp square pixels |
 | 14 | [3DSINFLD](3DSINFLD) | 7:23 | the column march becomes a depth-tested 3D mesh with smoothed heights, relief light and a real-valued palette; a faded far edge and a night sky |
-| 15 | [JPLOGO](JPLOGO) | 7:52 | the jelly as a continuous spring with anti-aliased sides and the painting as sharp pixels; a blurred backdrop made from the painting; centred in a portrait frame |
+| 15 | [JPLOGO](JPLOGO) | 7:52 | the jelly as a continuous spring with anti-aliased sides and the painting as a learned upscale; a blurred backdrop made from the painting; centred in a portrait frame |
 | 16 | [U2E](U2E) | 8:03 | depth buffer, per-pixel light and 4x multisampling, in continuous time; no letterbox; a road plane and a night sky beyond the original's city |
 | 17 | [ENDLOGO](ENDLOGO) | 8:59 | the painted nuts rebuilt as ray-marched 3D geometry, with a slow camera that passes through the painting's pose |
 | 18 | [CRED](CRED) | 9:07 | each credit picture a still of the remaster's own part; captions as outlines, crisp at any size; continuous motion; a blurred backdrop |

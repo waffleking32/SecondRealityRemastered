@@ -81,8 +81,17 @@ pub fn slot(name: &str) -> Option<&'static Slot> {
     SLOTS.iter().find(|s| s.name == name)
 }
 
-/// The embedded PNG file named `name`, if one was in the folder at build time.
+/// The environment variable that, set to `off`, hides every embedded file from [`lookup`]: the
+/// player then draws each picture as smooth does without art (sharp pixels). For comparing the
+/// art with the pixels (the wiki's `art=off` stills); nothing sets it otherwise.
+pub const ART_SWITCH: &str = "SRR_ART";
+
+/// The embedded PNG file named `name`, if one was in the folder at build time and
+/// [`ART_SWITCH`] is not `off`.
 pub fn lookup(name: &str) -> Option<&'static [u8]> {
+    if std::env::var_os(ART_SWITCH).is_some_and(|v| v == "off") {
+        return None;
+    }
     TABLE.iter().find(|(n, _)| *n == name).map(|(_, b)| *b)
 }
 

@@ -52,9 +52,9 @@ same pass and the same state as BEGLOGO's last frame, so the change of part is i
 both styles and at any shape, and the picture GLENZ holds is whatever BEGLOGO draws. GLENZ's
 composite then draws only the bands over it. Classic is the original's integers at whole frames:
 at 4:3 every cell of the 320x400 screen is the port's within 1/255, the bands on the original's
-rows. Smooth moves the bands and the grey continuously between frames and decodes its picture
-through the real faded palette, as it does during BEGLOGO's own fade; the bands' edges are
-anti-aliased. As everywhere in GLENZ, the bands start at the output's own edges, so a tall or wide
+rows. Smooth moves the bands and the grey continuously between frames and puts the real fade
+on the title's learned upscale, as BEGLOGO puts its own fade from white ([BEGLOGO](BEGLOGO));
+the bands' edges are anti-aliased. As everywhere in GLENZ, the bands start at the output's own edges, so a tall or wide
 frame closes on the same strip (ruling G4).
 
 The port's stand-alone `--part glenz` run has nothing to inherit, so it shows black and then

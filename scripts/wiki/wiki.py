@@ -53,6 +53,8 @@ THE STILLS TABLE. One row a picture, whitespace-separated, grouped by the page t
     q      JPEG quality as ffmpeg's -q:v (2 best ... 31; default 3, about quality 88).
     levels a contrast stretch after the crop, for showing bands: LO,HI in 0-255 codes become 0
            and 255 on every channel (ffmpeg colorlevels). Say so in the picture's caption.
+    art    art=off: the player's exports run with SRR_ART=off, so smooth draws the pictures
+           without their replacement art (as sharp pixels). Say so in the picture's caption.
 
 STYLE `panels` puts several renderings side by side, left to right, each with the same crop:
 
@@ -137,9 +139,9 @@ shape-rayscrl-9x16.jpg       rayscrl  1500  smooth  1080x1920  width=405
 shape-tunneli-9x16-pair.jpg  tunneli  700   pair    1080x1920  width=300
 
 # Sharp-pixels
-sharp-methods.png            beglogo  171   panels  3840x2160  panels=classic,bilinear,bicubic,smooth src=1600x1200 orig=320x400 place=480,0,2880,2160 crop=1480,200,212,260
-sharp-edge-pair.png          beglogo  171   pair    1920x1080  crop=745,195,107,90 nn=4
-sharp-small-pair.png         beglogo  171   pair    320x240    crop=60,0,215,180 nn=2
+sharp-methods.png            beglogo  171   panels  3840x2160  panels=classic,bilinear,bicubic,smooth src=1600x1200 orig=320x400 place=480,0,2880,2160 crop=1480,200,212,260 art=off
+sharp-edge-pair.png          beglogo  171   pair    1920x1080  crop=745,195,107,90 nn=4 art=off
+sharp-small-pair.png         beglogo  171   pair    320x240    crop=60,0,215,180 nn=2 art=off
 
 # Replacement-art
 art-lens-methods.jpg         lnszoom  300   panels  3840x2160  panels=classic,bicubic,smooth src=1600x1200 orig=320x200 place=480,0,2880,2160 crop=1540,1000,286,330 q=2
@@ -170,7 +172,7 @@ pam-9x16-pair.jpg            pam      335   pair    1080x1920  width=300
 
 # BEGLOGO
 beglogo-fade-pair.jpg        beglogo  100   pair    1920x1080  width=430
-beglogo-face-pair.png        beglogo  171   pair    1920x1080  crop=870,280,107,90 nn=4
+beglogo-face-pair.png        beglogo  171   pair    3840x2160  crop=1660,250,430,360
 
 # GLENZ
 glenz-frame-pair.jpg         glenz    1300  pair    1920x1080  width=430
@@ -289,7 +291,7 @@ class Row:
         for o in f[5:]:
             k, _, v = o.partition("=")
             if k not in ("box", "crop", "scale", "width", "nn", "gap", "q", "levels", "panels",
-                         "src", "orig", "place") or not v:
+                         "src", "orig", "place", "art") or not v:
                 raise ValueError(f"STILLS line {lineno}: unknown option {o}")
             self.opts[k] = v
         self.panels = []
@@ -318,6 +320,8 @@ class Row:
                 raise ValueError(f"STILLS line {lineno}: TICK is a number, SIZE is WxH")
         if "scale" in self.opts and "width" in self.opts:
             raise ValueError(f"STILLS line {lineno}: scale or width, not both")
+        if self.opts.get("art", "off") != "off":
+            raise ValueError(f"STILLS line {lineno}: art=off is the only art option")
 
     def side_filter(self):
         """The ffmpeg filter for one side: crop, scale, nearest-neighbour enlargement."""
@@ -358,8 +362,8 @@ def rows():
     return out
 
 
-def run(cmd):
-    p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+def run(cmd, env=None):
+    p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
     if p.returncode != 0:
         sys.exit(f"failed: {' '.join(map(str, cmd))}\n{p.stdout[-3000:]}")
 
@@ -373,7 +377,11 @@ def export(player, row, style, tmp, size=None, dither=None):
            f"{w}x{h}", "--fps", "1", "--limit", "1", "--style", style]
     if dither:
         cmd += ["--dither", dither]
-    run(cmd)
+    env = dict(os.environ)
+    env.pop("SRR_ART", None)
+    if row.opts.get("art") == "off":
+        env["SRR_ART"] = "off"
+    run(cmd, env)
     return d / "000000.png"
 
 

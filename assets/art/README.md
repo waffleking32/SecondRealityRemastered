@@ -6,13 +6,15 @@ from its original pixels. Classic never reads them.
 
 ## What ships
 
-Twenty-seven files. The reviewer chose every recipe by eye: the xBRZ leaves on 2026-11-20, and on
+Twenty-nine files. The reviewer chose every recipe by eye: the xBRZ leaves on 2026-11-20, and on
 2026-11-28, from comparison sheets of two learned upscalers (Real-CUGAN and Real-ESRGAN), the
 troll ("light de-dither > CUGAN se 4x no-den"), the lens face and MNTSCRL's sky (aspect
 correction, then Real-ESRGAN `realesr-animevideov3` 4x) and the landscape band (aspect
 correction, Real-ESRGAN `realesrgan-x4plus`, kept at 2x); PAM's explosion keeps its filter, as
-asked. Where a shipped file differs from the chosen trial file, "Making the shipped files" below
-says where and why. Six are made by `scripts/art/make.sh`:
+asked. On 2026-12-02, from sheets of six looks, the owner chose look D, the lens face's recipe,
+for BEGLOGO's title and JPLOGO's painting ("Let's use D for these two images."; LOGOS ruling
+LG-A1). Where a shipped file differs from the chosen trial file, "Making the shipped files" below
+says where and why. Eight are made by `scripts/art/make.sh`:
 
 | file                  | size        | what                                                       |
 |-----------------------|-------------|------------------------------------------------------------|
@@ -20,8 +22,18 @@ says where and why. Six are made by `scripts/art/make.sh`:
 | `hillback-sky.png`    | 1280x800 RGB  | MNTSCRL's sky, filled under the leaves: pixels made square, then Real-ESRGAN `realesr-animevideov3` 4x, flat top restored (learned upscaler) |
 | `troll.png`           | 1280x1600 RGB | TECHNO's and PANICEND's troll: light de-dither, then Real-CUGAN 4x (learned upscaler) |
 | `lens.png`            | 1280x800 RGB  | LNS&ZOOM's face: pixels made square, then Real-ESRGAN `realesr-animevideov3` 4x (learned upscaler) |
+| `beglogo.png`         | 1280x1600 RGB | BEGLOGO's title (and GLENZ's held title): pixels made square, then Real-ESRGAN `realesr-animevideov3` 4x, flat white restored (learned upscaler) |
+| `jplogo.png`          | 1280x1600 RGB | JPLOGO's painting: the painting alone, pixels made square, Real-ESRGAN `realesr-animevideov3` 4x, set into the source's own frame lines and black sides (learned upscaler) |
 | `hoi.png`             | 1280x300 RGB  | the landscape band (ALKU, U2A, PAM's hold), without its stars: rows stretched, Real-ESRGAN `realesrgan-x4plus` 4x, lanczos to 2x, sky restored (learned upscaler) |
 | `hoi-pam.png`         | 1280x300 RGB  | the same band in PAM's grade, the same recipe: PAM's landscape from the gate |
+
+BEGLOGO draws `beglogo.png` through its fades: the fade from white and GLENZ's grey wipe go on
+the art's display value as the palette fades an entry (`logos::fade::art_fade`), and the white
+beyond the picture in a wide or tall frame is entry 1, pure white, which the art's flat white
+meets exactly. JPLOGO's jelly reads only the strip, picture columns 70-253 (the frame lines and
+the painting); its samples stay off column 69 and its level of detail rises where the jelly is
+squashed; the blurred backdrop is still built from the strip's own pixels (a 2/255 difference in
+mean at most, under a 0.2 gain).
 
 RAYSCRL has no slot: its sword is drawn as its own sharp pixels (RAYSCRL spec §4.7). An xBRZ
 `sword` file shipped from 2026-11-20 and was removed on 2026-11-26, when the reviewer asked for
@@ -65,6 +77,10 @@ show through dense cloud (`pam.wgsl` `pam_cover`).
 The other 21, `cred-00.png` ... `cred-20.png` (1280x800, 8x), are the credit pictures as stills
 of the remaster itself, made by `tools/cred-stills` (see "The credit stills" below).
 
+For a comparison, `SRR_ART=off` in the environment hides every file from the player
+(`srr_picture::art::ART_SWITCH`): smooth then draws each picture as it does without art (sharp
+pixels, or the filtered original where the part filters it). The wiki's `art=off` stills use it.
+
 ## Convention
 
 A file is the whole picture, named `<name>.png`, at a whole multiple k (2 to 8) of the picture
@@ -94,7 +110,8 @@ realcugan-ncnn-vulkan 20220728 and realesrgan-ncnn-vulkan 20220424 from WSL.
 
 `XBRZ=/path/to/xbrz-cli scripts/art/make.sh [REVIEW_DIR]` regenerates `hillback-leaves.png`;
 with `SRR_UPSCALERS=/path/to/upscalers` set it also regenerates `troll.png` (step 4),
-`lens.png` (step 5), `hoi.png` and `hoi-pam.png` (step 6), and `hillback-sky.png` (step 3):
+`lens.png` (step 5), `hoi.png` and `hoi-pam.png` (step 6), `hillback-sky.png` (step 3),
+`beglogo.png` (step 7) and `jplogo.png` (step 8):
 
 1. `cargo run -p picture-review --release -- DIR` writes the 1x sources to `DIR/art-src/`
    (`hillback-leaves.png`, `hillback-sky.png`, the code is `mntscrl::art`; `hoi.png` and
@@ -178,11 +195,54 @@ filter differently.
    canvas's sky, lifted the glow's colours by up to 5 levels, and erased or tinted the ridge
    texels. All changed pixels are sky pixels but for the ridge texels' 12; the mountains are the
    model's, byte for byte.
+7. `beglogo` (the same optional stage; also python3, standard library only). The source is
+   `DIR/src/beglogo.png` (320x400; on screen a picture pixel is 1 wide by 0.6 tall).
+   1. Aspect correction, so the model sees square pixels: ffmpeg
+      `scale=iw*5:ih*3:flags=neighbor,format=gbrp,scale=533:400:flags=area+accurate_rnd,format=rgb24`
+      (nearest neighbour to 1600x1200, then an area reduction to 533x400).
+   2. Real-ESRGAN `realesrgan-ncnn-vulkan.exe -n realesr-animevideov3 -s 4` (2132x1600): the
+      look chosen, D.
+   3. ffmpeg `format=gbrp,scale=1280:1600:flags=lanczos+accurate_rnd:param0=3,format=rgb24`
+      (lanczos3 back to the picture's shape at 4x, as the lens step).
+   4. `scripts/art/flat_white.py`: the flat white restored. The background is palette entry 1,
+      pure white; about 47 % of the texels have an all-white 3x3 neighbourhood (46.8 % away from
+      the picture's edge), and the model left 8.0 % of that area at 248-254 in a channel. Smooth continues the white to the frame's
+      edges and GLENZ holds the picture ten seconds, so the join and a faint mottle would show.
+      The rule is `sky_top.py`'s: every source texel equal to (255, 255, 255) is flat white; each
+      4x pixel there takes white in linear light with weight `clamp((d - 1)/4, 0, 1)`, d its
+      distance in 4x pixels to the nearest texel that is not white, so the white is exact more
+      than 1.25 texels from any other colour and the painting is the model's.
+   Steps 1-3 are the recipe chosen by eye; step 4 is the only change after it: 148,873 of
+   2,048,000 pixels changed (72,606 white texels), by at most 9 levels, all on white texels. The
+   shipped file's steps 1-3 are the trial file the owner judged
+   (`round13/cand/beglogo/asp-av3x4.png`), byte for byte.
+8. `jplogo` (the same optional stage). The source is `DIR/src/jplogo.png` (320x400): the painting
+   is columns 72-252, columns 70, 71 and 253, 254 are white frame lines, the rest black, with a
+   small mark at columns 256, 257 (rows 0-26). The part shows the strip, columns 70-253 and a
+   white border (`logos::picture::jplogo_strip`).
+   1. The painting alone with 8 columns of its edge texels repeated on each side (197x400), so the
+      model sees no hard black or white border (as the troll's step 1).
+   2. Aspect correction as the title's: nearest neighbour to 985x1200, area to 328x400.
+   3. Real-ESRGAN `realesrgan-ncnn-vulkan.exe -n realesr-animevideov3 -s 4` (1312x1600).
+   4. ffmpeg lanczos3 to 788x1600 (the padded painting at 4x), and its inner 724 columns
+      (32-755, the painting) set at art columns 288-1011 over a nearest-neighbour 4x enlargement
+      of the source (`hstack` of three crops, no conversion), so the frame lines, the black sides
+      and the mark are the source's own texels exactly and nothing the strip reads outside the
+      painting is the model's.
+   Steps 1-4 up to the placing are the trial file the owner judged
+   (`round13/cand/jplogo/asp-av3x4.png`, 788x1600), byte for byte; the placing is the only step
+   after it. Every texel outside columns 288-1011 equals the source's (a test checks it).
 
 **Licence.** xbrz-cli (crates.io `xbrz-cli` 0.3.0) and the xbrz-rs library it uses are
 GPL-3.0-only. They are only run, offline,
 as a tool; only the images they write are shipped, as data. No xBRZ code is linked into or copied
 into this program, and none may be.
+
+The shipped `beglogo.png` and `jplogo.png` were made from the trial outputs of steps 1-3 (1-4
+up to the placing, for the jelly) that the owner judged on 2026-12-02, with the step after them
+(the flat white; the placing) run by the script's own commands. The script's steps before the
+model were run too and give the sizes above (533x400, 328x400); its model and lanczos steps for
+these two were not re-run when they shipped.
 
 **Learned upscalers.** `troll.png` was made with Real-CUGAN: realcugan-ncnn-vulkan release
 20220728 (Windows build, by nihui; MIT licence; https://github.com/nihui/realcugan-ncnn-vulkan/releases,
@@ -191,7 +251,7 @@ by bilibili; MIT licence), run on an RTX 3090. `lens.png` was made with Real-ESR
 realesrgan-ncnn-vulkan release 20220424 (Windows build, by xinntao and nihui;
 https://github.com/xinntao/Real-ESRGAN/releases, `realesrgan-ncnn-vulkan-20220424-windows.zip`;
 the package ships no licence file, so its licence is the Real-ESRGAN repository's BSD-3-Clause) with its bundled `realesr-animevideov3` weights (Real-ESRGAN, by xinntao; BSD-3-Clause
-licence), on the same card; `hoi.png` and `hoi-pam.png` with the same program and its bundled
+licence), on the same card, and so were `beglogo.png` and `jplogo.png`; `hoi.png` and `hoi-pam.png` with the same program and its bundled
 `realesrgan-x4plus` weights (BSD-3-Clause), and `hillback-sky.png` with its `realesr-animevideov3`
 weights again. Like xBRZ, the programs are only run, offline, as tools, and only the
 images they write ship, as data: none of their code or weights is in this repository or the
@@ -212,7 +272,7 @@ writes the PNG: RGB when opaque, else RGBA with straight alpha (premultiplied on
 | 00 | alku | 4656 | opaque | Code/Psi/Trug/Wildfire; the original's text was edited; the learned `hoi` band (2026-11-28) |
 | 01 | u2a | 1330 | opaque | the original is staged; the closest pose, three ships in frame; the learned `hoi` band |
 | 02 | pam | 324 | opaque | the explosion (today's filter) over the learned `hoi-pam` landscape |
-| 03 | beglogo | 161 | opaque | |
+| 03 | beglogo | 161 | opaque | the learned `beglogo` title (2026-12-02) |
 | 04 | glenz | 1541 | edge black | |
 | 05 | tunneli | 745 | edge black, soft closing 16 px | the black between dense dots kept |
 | 06 | techno | 647 | opaque | smooth's circles, without the original's aliasing |
@@ -226,7 +286,7 @@ writes the PNG: RGB when opaque, else RGBA with straight alpha (premultiplied on
 | 14 | minvball | 1487 | edge black | the ring out on the floor |
 | 15 | rayscrl | 1020 | opaque | the sword as sharp pixels (RAYSCRL spec §4.7) |
 | 16 | 3dsinfld | 549 | sky | the night sky cut out down to the ridge; CRED's backdrop behind it |
-| 17 | jplogo | 262 | opaque | the jelly with its stage |
+| 17 | jplogo | 262 | opaque | the jelly with its stage; the learned `jplogo` painting (2026-12-02) |
 | 18 | u2e | 1138 | opaque | the full 4:3 frame (the original is letterboxed) |
 | 19 | endlogo | 358 | edge black | smooth's 3D nuts (LOGOS spec §4.4.1) at the painting's pose, in the hold |
 | 20 | cred | 7429 (screen 20, tau 169) | glow | CRED's own screen, rendered 6 times, each showing the last |
@@ -242,7 +302,9 @@ channel difference 3/255 to 24/255) and never falls again, so the whole sky goes
 band at the horizon too, the sky's share is taken out of the edge pixels' colour, and nothing
 below the ridge is cut.
 
-Last taken on 2026-11-28: a full re-run then wrote all 21 files byte for byte as committed.
+Last taken on 2026-12-02, for `cred-03` and `cred-17` (the new BEGLOGO and JPLOGO art); a full
+re-run then wrote the other 19 byte for byte as committed. No CRED golden shows those two screens,
+so none was re-blessed.
 
 **These are snapshots.** When a part's smooth look changes, run the tool again, look at the
 pictures, re-bless the CRED smooth goldens (`SRR_BLESS=1 cargo test -p credscrl`) and commit the

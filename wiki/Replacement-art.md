@@ -1,17 +1,17 @@
 # Replacement art: pictures upscaled offline
 
 Most of the remaster's pictures are computed, so they gain detail at 4K by themselves. A
-hand-drawn picture does not: its 320 x 200 pixels are all the detail there is. For most such
-pictures smooth shows those pixels as they are, crisp ([Sharp pixels](Sharp-pixels)). For a few,
-the remaster ships a larger version made offline, with a pixel-art scaler or a learned upscaler,
-and smooth draws that instead. Those files are the replacement art. This page says which
+hand-drawn picture does not: its 320 x 200 pixels are all the detail there is. Smooth can show
+those pixels as they are, crisp ([Sharp pixels](Sharp-pixels)), and does for the few whose
+pixels are the look. For most, the remaster ships a larger version made offline, with a
+pixel-art scaler or a learned upscaler, and smooth draws that instead. Those files are the replacement art. This page says which
 pictures were replaced and why, how each file was made, and how the player uses them. Classic
 never reads them.
 
 In short:
 
-- Six pictures are upscales: the troll, the demon face, the tree's leaves and the sky behind
-  them, and the landscape band (twice, once in PAM's colours). The 21 credit pictures are
+- Eight pictures are upscales: BEGLOGO's title, JPLOGO's rider, the troll, the demon face, the
+  tree's leaves and the sky behind them, and the landscape band (twice, once in PAM's colours). The 21 credit pictures are
   re-rendered as stills of the remaster itself.
 - The upscalers are run once, offline, as tools; only the images they write ship, as data.
 - The art is embedded in the executable, drawn with a filter, and faded exactly as the original
@@ -35,8 +35,8 @@ own size, but it is not what the artist drew, and a model also changes what it s
 alone: the recipes below record a flat sky shifted in colour, small details erased and a
 painting's edge darkened.
 
-That is the trade-off behind each choice below. Where the pixels themselves are the look (the
-title, a pixel-art sword, a logo), they are kept. The pictures replaced are paintings that the
+That is the trade-off behind each choice below. Where the pixels themselves are the look (a
+pixel-art sword, a logo), they are kept. The pictures replaced are paintings that the
 eye reads as shapes and shading, whose pixel blocks fill a 4K screen, and for each the upscale
 was compared by eye with the original pixels and with other recipes before it was chosen.
 
@@ -46,6 +46,8 @@ was compared by eye with the original pixels and with other recipes before it wa
 |---|---|---|---|
 | the troll, 320 x 400 | [TECHNO](TECHNO), [PANICEND](PANICEND) | `troll.png`, 4x | light de-dither, then Real-CUGAN |
 | the demon face, 320 x 200 | [LNS&ZOOM](LNS-ZOOM) | `lens.png`, 4x | pixels made square, then Real-ESRGAN `realesr-animevideov3` |
+| the title, 320 x 400 | [BEGLOGO](BEGLOGO), [GLENZ](GLENZ) | `beglogo.png`, 4x | pixels made square, then Real-ESRGAN `realesr-animevideov3`; flat white restored |
+| the rider, 320 x 400 | [JPLOGO](JPLOGO) | `jplogo.png`, 4x | the painting alone, pixels made square, then Real-ESRGAN `realesr-animevideov3`; set into the original's frame lines |
 | the tree's leaves, 320 x 200 | [MNTSCRL](MNTSCRL) | `hillback-leaves.png`, 4x, with alpha | xBRZ |
 | the sky behind the tree | [MNTSCRL](MNTSCRL) | `hillback-sky.png`, 4x | pixels made square, then Real-ESRGAN `realesr-animevideov3` |
 | the landscape band, 640 x 150 | [ALKU](ALKU), [U2A](U2A), [PAM](PAM) | `hoi.png`, 2x, without its stars | rows stretched, then Real-ESRGAN `realesrgan-x4plus`, reduced to 2x |
@@ -53,14 +55,14 @@ was compared by eye with the original pixels and with other recipes before it wa
 | the 21 credit pictures, 160 x 100 | [CRED](CRED) | `cred-00.png` ... `cred-20.png`, 8x | stills of the remaster, `tools/cred-stills` |
 
 Every recipe was chosen by eye: for the troll, the face, the sky and the band, from comparison
-sheets of two learned upscalers, Real-CUGAN and Real-ESRGAN. The leaves are the one picture done
+sheets of two learned upscalers, Real-CUGAN and Real-ESRGAN; for the title and the rider, on
+2026-12-02, from sheets of six looks, of which the owner chose the face's recipe ("Let's use D
+for these two images."). The title and the rider had been shown as sharp pixels until then. The leaves are the one picture done
 with xBRZ: they are cut out over the sky, and xBRZ keeps their outlines sharp and blends colour
 by alpha, so a leaf's edge has no dark or bright rim.
 
 The pictures that keep their pixels, and why:
 
-- **BEGLOGO's title and JPLOGO's rider** have art slots but no files: they are shown as
-  [sharp pixels](Sharp-pixels).
 - **RAYSCRL's sword** had an xBRZ file for a while; it was removed, by decision, to bring back
   the sword's sharp square pixels ([RAYSCRL](RAYSCRL)).
 - **ENDLOGO's nuts** have no slot: smooth builds them as 3D geometry ([ENDLOGO](ENDLOGO)).
@@ -84,7 +86,9 @@ the original data. A few steps recur:
   screen, so each pixel is 5 wide and 6 tall in shape (9 x 10.8 output pixels at 4K). An upscaler
   assumes square pixels, so the face and the sky are first enlarged by nearest neighbour to
   1600 x 1200 and reduced by area to 320 x 240, then upscaled 4x to 1280 x 960, and brought back
-  to the picture's 4x shape, 1280 x 800, with a Lanczos filter.
+  to the picture's 4x shape, 1280 x 800, with a Lanczos filter. The 320 x 400 title and rider
+  have pixels 1 wide by 0.6 tall, so they are enlarged 5 x 3 and reduced to 533 x 400 (the rider's
+  painting alone, 197 columns with its padding, to 328 x 400).
   ```
   scale=iw*5:ih*6:flags=neighbor, scale=320:240:flags=area      # before the model
   scale=1280:800:flags=lanczos                                   # after it
@@ -99,11 +103,16 @@ the original data. A few steps recur:
   on the ridges. A small script (`scripts/art/hoi_sky.py`) puts the flat sky back to the source's
   values, keeps the model's smooth horizon glow but matches each row's mean colour to the
   source's, and restores the ridge texels; the mountains stay the model's, byte for byte. The
-  same kind of fix restores MNTSCRL's flat sky at the top (`scripts/art/sky_top.py`), and the
-  face's file is black outside the painted area, as the picture's border is.
+  same kind of fix restores MNTSCRL's flat sky at the top (`scripts/art/sky_top.py`) and the
+  title's flat white (`scripts/art/flat_white.py`: the model left about 8% of it a few levels
+  grey, and smooth continues that white to the frame's edges, so it is set to exact white more
+  than 1.25 pixels from any other colour), and the face's file is black outside the painted
+  area, as the picture's border is.
 - **No black border for the model to see.** The troll's black border made the model darken the
   painting's edge columns, so each row's border takes the row's edge pixel before the upscale, and
-  again after it.
+  again after it. The rider's painting is upscaled alone, with 8 of its edge columns repeated on
+  each side, and the result is set into a nearest-neighbour enlargement of the original, so the
+  white frame lines the jelly shows and the black beside them are the original's own pixels.
 - **Light de-dither for the troll.** ffmpeg's `nlmeans` at strength 2, at 1x, before Real-CUGAN.
 - **Stars left out of the band.** Smooth draws the band's stars itself, as points
   ([ALKU](ALKU)), so the band is upscaled without them; upscaled with the rest, a one-pixel

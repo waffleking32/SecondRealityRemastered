@@ -171,21 +171,23 @@ measured main-loop origin (1159); the remaster reads no `zframe`.
   unchanged). Its palette fades toward grey 30: `pal2[a] = (pal1[a]·(32 − c) + 30·c) >> 5` for
   entries 0–127, with `c = min(n − 1, 32)` (`ZOOMER.C:59-65`); entries 128–255 keep their colour.
   The title picture uses entries 1–79 only (its background is 1), so every pixel of it fades, and
-  at body 47 it is flat grey 30 between the bands. Replacement art for the title, which has no
-  palette, fades whole by the same affine map of its display values.
+  at body 47 it is flat grey 30 between the bands. The title's replacement art (shipped since
+  2026-12-02, LOGOS ruling LG-A1), which has no palette, fades whole by the same affine map of
+  its display values, `mix(30/63, v, 1 − c/32)`.
 - `classic`: whole bodies, integer `zy`, `zy2` and `pal2` (the port's `Zoomer` over BEGLOGO's
   screen and DAC), rows on the 400-line grid, band edges as §4.1.
 - `smooth`: `zy` interpolated linearly between bodies (n = tick − 708, fractional),
   `zy2 = 125·zy/260` and the step `c = clamp(n − 1, 0, 32)` without truncation; the faded palette
-  `(v·(32 − c) + 30·c)/32` is real, and smooth BEGLOGO's picture is decoded through it again for
-  each new `c`, as BEGLOGO does for each step of its own fade; band edges continuous and
-  anti-aliased by 4 samples.
+  `(v·(32 − c) + 30·c)/32` is real and goes on the art's display values (`fade::art_fade`;
+  without art, smooth BEGLOGO's pixels are decoded through it again for each new `c`, as BEGLOGO
+  does for each step of its own fade); band edges continuous and anti-aliased by 4 samples.
 - The picture is BEGLOGO's own pass (`logos::TitlePicture`, BEGLOGO's `LogoPass` at its last
   tick under the grey step), drawn first; the composite then draws only the bands, black where a
   sample is in a band, blended premultiplied over the picture. It is built the first time a frame
-  before tick 756 is drawn (release, RTX 3090 through Dozen: about 100–140 ms, on the preloading
-  worker in a run), and it costs 0.4 ms a frame at 3840×2160 while held, 0.5 ms (classic) and
-  1.4–1.7 ms (smooth, with the decode) in the wipe.
+  before tick 756 is drawn (release, RTX 3090 through Dozen: about 100 ms in classic, 250 ms in
+  smooth with the art's decode and mips, on the preloading worker in a run), and it costs
+  0.4–0.5 ms a frame at 3840×2160 while held, 0.56 ms (classic) and 1.0–1.1 ms (smooth) in the
+  wipe.
 - Tick 756 clears everything (`ZOOMER.C:70-80`, mode set).
 
 ### 4.3 The plate and its bounce (ticks 756–1159)
@@ -421,7 +423,7 @@ The cost is two cheap passes; 4K at ≥ 120 fps has ample headroom on the RTX 30
 | | classic | smooth (default) |
 |---|---|---|
 | title picture (ticks 0–755) | BEGLOGO's classic last frame | BEGLOGO's smooth last frame |
-| wipe | whole bodies, 400-line rows, the original's integer `pal2` (exact rows at 4:3) | continuous bands and grey step, the picture decoded through the real fade |
+| wipe | whole bodies, 400-line rows, the original's integer `pal2` (exact rows at 4:3) | continuous bands and grey step, the real fade on the title's art |
 | plate | `FC.UH`'s pixels, 200-line rows, nearest | procedural checks, 4× AA |
 | geometry | interpolated between frames; integer second-solid angles | interpolated; continuous angles |
 | shades | integer `cross >> 7` (or `>> 8 + >> 9`) | fractional |

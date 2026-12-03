@@ -41,6 +41,8 @@ so circles stay round), and cuts it out with a mask. The table of parts, ticks a
 
 - screen 12 (PLZPART) and 18 (U2E) are the full 4:3 frame, where the original picture is
   letterboxed;
+- screens 3 and 17 show BEGLOGO's title and JPLOGO's jelly with their learned upscales (taken
+  again on 2026-12-02, when those parts got their art);
 - screen 19 shows ENDLOGO's 3D nuts at the painting's pose, tick 358;
 - screen 20 is CRED's own last screen, rendered six times, each render showing the previous one
   in its picture.

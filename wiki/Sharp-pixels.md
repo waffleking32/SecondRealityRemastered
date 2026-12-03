@@ -6,8 +6,11 @@ JPLOGO's rider, the sword in RAYSCRL, the troll, the demon face, the tree in MNT
 rows (5.4 rows for a 320 x 400 picture), and none of the obvious ways to draw it at that size
 looks right. This page explains what smooth does instead: a sampler that shows the picture as its
 own pixels, crisp square blocks whose edges are anti-aliased over one screen pixel, at any size,
-position and angle. Some pictures were replaced by an upscale made offline; that is
-[Replacement art](Replacement-art), and those are drawn filtered.
+position and angle. Many pictures were since replaced by an upscale made offline, BEGLOGO's
+title and JPLOGO's rider among them; that is [Replacement art](Replacement-art), and those are
+drawn filtered. The pictures on this page are BEGLOGO's title as smooth draws it without its
+art (`SRR_ART=off`), the clearest case of the rule; the sampler stays the path for any picture
+without a file.
 
 In short:
 
@@ -26,7 +29,8 @@ In short:
 BEGLOGO's title at 3840x2160, a 212x260 crop at real pixels of each. From the left: classic
 (nearest neighbour, as the player draws it), a plain ffmpeg bilinear and a plain ffmpeg bicubic
 enlargement of the original picture (neither is how the player draws these pictures), and
-smooth's sharp pixels.
+smooth's sharp pixels, rendered without the title's replacement art (smooth now draws the
+title from its art).
 
 ## The problem
 
@@ -49,11 +53,12 @@ output rows, 5.4 each; ALKU's landscape band is 12 x 14.4 output pixels a texel 
 ![BEGLOGO's creature at 1920x1080, a 107x90 crop enlarged four times: on the left blocks alternately two and three pixels high; on the right blocks of even size, with one mixed row or column where an edge falls inside a pixel](images/sharp-edge-pair.png)
 
 At 1920x1080 a row of the title is 2.7 output rows. Classic on the left (rows of 2 and 3), smooth
-on the right: each block is its true size, with the output row it shares with the next block
-mixed in proportion. Enlarged four times by nearest neighbour to show the output pixels.
+without the title's art on the right: each block is its true size, with the output row it shares
+with the next block mixed in proportion. Enlarged four times by nearest neighbour to show the
+output pixels.
 
-The pixels of these pictures are the art, so smooth keeps them as blocks: crisp, even, and
-steady in motion.
+Where a picture's pixels are the look, smooth keeps them as blocks: crisp, even, and steady in
+motion.
 
 ## The rule
 
@@ -101,7 +106,7 @@ What this gives:
 The footprint is an argument, per axis, in source pixels per output pixel. Where it comes from
 depends on how the part maps the screen onto the picture:
 
-- **A plain scale** (BEGLOGO, MNTSCRL's sky; the troll and CRED's pictures compute it too,
+- **A plain scale** (MNTSCRL's sky; BEGLOGO, the troll and CRED's pictures compute it too,
   although with the shipped art they are drawn filtered): it is known from the part's uniforms,
   for example `fw = vec2(u.view.x, u.view.y / ROW_UNITS)` in `logos.wgsl`, units per output
   pixel across and rows per output pixel down. This is exact, and the same on every GPU.
@@ -110,8 +115,8 @@ depends on how the part maps the screen onto the picture:
   `picture_footprint_of(dst_dx, dst_dy)`, also computed from the uniforms. Using the length rather
   than `|d/dx| + |d/dy|` (the shader built-in `fwidth`) keeps the ramp one output pixel wide
   measured across the edge at any angle; `fwidth` would make a 45° ramp about 1.4 pixels wide.
-- **A curved map** (JPLOGO's rider as the jelly squashes it; LNS&ZOOM's face seen through the glass
-  ball, when it is drawn from its original pixels): the hardware derivatives of the source position,
+- **A curved map** (JPLOGO's rider as the jelly squashes it, and LNS&ZOOM's face seen through the
+  glass ball, when they are drawn from their original pixels): the hardware derivatives of the source position,
   `dpdxFine` and `dpdyFine`, through `picture_footprint`. Derivatives are differences between
   neighbouring pixels, so the position is computed for every pixel, from the continuous mapping,
   before any wrap, clamp or branch; otherwise a neighbour on the other side of a seam would make a
@@ -164,8 +169,8 @@ over to the mips while the rest stay sharp.
 ![BEGLOGO in a 320x240 window, enlarged twice: on the left the title and creature grainy, rows of the picture missing; on the right the same picture smooth and complete](images/sharp-small-pair.png)
 
 BEGLOGO at 320x240, where the picture's 400 rows fall on 240: classic drops 160 rows; smooth's
-level of detail is `log2(400/240) = 0.74`, mostly the filtered picture. A 215x180 crop of each,
-enlarged twice.
+(without the title's art) level of detail is `log2(400/240) = 0.74`, mostly the filtered picture.
+A 215x180 crop of each, enlarged twice.
 
 ## Colours, cut-outs and coverage
 
@@ -202,8 +207,8 @@ frames call the filtered `picture_sample` directly (below).
 
 | picture | part | in smooth |
 |---|---|---|
-| the title, 320 x 400 | [BEGLOGO](BEGLOGO) | sharp pixels, footprint from the view |
-| the rider, 320 x 400 | [JPLOGO](JPLOGO) | sharp pixels through the jelly's curved map |
+| the title, 320 x 400 | [BEGLOGO](BEGLOGO), [GLENZ](GLENZ) | replacement art, filtered (sharp pixels without it, footprint from the view) |
+| the rider, 320 x 400 | [JPLOGO](JPLOGO) | replacement art, filtered through the jelly's curved map (sharp pixels without it) |
 | the sword, 400 x 34 | [RAYSCRL](RAYSCRL) | sharp pixels in the ray-traced scene |
 | the sky under the lettering | [MNTSCRL](MNTSCRL) | sharp pixels: the letters' shading follows the sky's blocks |
 | the troll | [TECHNO](TECHNO), [PANICEND](PANICEND) | replacement art, filtered |
@@ -213,7 +218,7 @@ frames call the filtered `picture_sample` directly (below).
 | the landscape band | [ALKU](ALKU), [U2A](U2A), [PAM](PAM) | filtered (replacement art) |
 | the explosion's frames | [PAM](PAM) | filtered (original frames) |
 
-Without their replacement files, the troll, the face, the tree and the credit pictures would be
+Without their replacement files, the title, the rider, the troll, the face, the tree and the credit pictures would be
 drawn as sharp pixels; the landscape would stay filtered.
 
 Two pictures are filtered although they are not replaced:
