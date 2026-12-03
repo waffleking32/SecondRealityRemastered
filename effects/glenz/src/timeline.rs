@@ -24,9 +24,9 @@ pub const DURATION_TICKS: f64 = 3313.0;
 /// What the screen shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {
-    /// The music wait.
-    Black,
-    /// `zoomer2`'s closing bands over the greying field.
+    /// The music wait, over BEGLOGO's title picture.
+    Title,
+    /// `zoomer2`'s closing bands over the title picture greying.
     Wipe,
     /// The plate bouncing, then resting.
     Plate,
@@ -39,7 +39,8 @@ pub enum Phase {
 #[derive(Clone, Debug, PartialEq)]
 pub struct GlenzState {
     pub phase: Phase,
-    /// `(zy, zy2, grey)`: 400-line rows and 6-bit grey.
+    /// `(zy, zy2, c)`: 400-line rows and the title picture's fade step toward grey
+    /// (0 to 32; `logos::TitlePicture::draw`); all 0 in the music wait.
     pub wipe: (f64, f64, f64),
     /// `(y1, y2)` in 200-line rows.
     pub band: (f64, f64),
@@ -90,16 +91,32 @@ fn f32s(pal: [[u8; 3]; 16]) -> [[f32; 3]; 16] {
 
 /// The wipe's band edges in 400-line rows, anchored to the output's edges
 /// under `fit_inside(320, 240)` (spec §4.1): the top band covers everything
-/// above `lerp(out_top, 261, zy/260)`, the bottom band everything below
-/// `lerp(out_bottom, 274, zy2/125)`.
-pub fn wipe_edges(zy: f64, zy2: f64, frame: &Framing) -> (f64, f64) {
+/// above the first, the bottom band everything from the second on.
+///
+/// - Smooth: `lerp(out_top, 261, zy/260)` and `lerp(out_bottom, 274, zy2/125)`.
+/// - Classic: `lerp(out_top, 261, (zy + 1)/261)` and `lerp(out_bottom, 274,
+///   (zy2 + 1)/126)`, in a form exact in floating point, so that in a 4:3
+///   output the bands are the original's rows, `0..=zy` and `399 − zy2..=399`
+///   (`ZOOMER.C:45-58`), with body 1's row 0 and row 399.
+pub fn wipe_edges(zy: f64, zy2: f64, frame: &Framing, style: Style) -> (f64, f64) {
     let (_, height) = frame.fit_inside(SCREEN_W, SCREEN_H);
     let half = height / 2.0 / WIPE_ROW;
     let (out_top, out_bottom) = (WIPE_CENTRE - half, WIPE_CENTRE + half);
-    (
-        lerp(out_top, WIPE_TOP_END, zy / ZY_MAX),
-        lerp(out_bottom, WIPE_BOTTOM_END, zy2 / ZY2_MAX),
-    )
+    match style {
+        Style::Smooth => (
+            lerp(out_top, WIPE_TOP_END, zy / ZY_MAX),
+            lerp(out_bottom, WIPE_BOTTOM_END, zy2 / ZY2_MAX),
+        ),
+        Style::Classic => {
+            // Integer weights over an integer denominator: whole rows stay whole.
+            let (top_steps, bottom_steps) = (ZY_MAX + 1.0, ZY2_MAX + 1.0);
+            let (k, k2) = (zy + 1.0, zy2 + 1.0);
+            (
+                (out_top * (top_steps - k) + WIPE_TOP_END * k) / top_steps,
+                (out_bottom * (bottom_steps - k2) + WIPE_BOTTOM_END * k2) / bottom_steps,
+            )
+        }
+    }
 }
 
 /// The replayed part: the main loop's frames and classic's slots.
@@ -141,7 +158,7 @@ impl Timeline {
     fn at_with(&self, ticks: f64, style: Style, fall: Option<&Fall>) -> GlenzState {
         let ticks = ticks.min(LAST_INSTANT);
         let mut state = GlenzState {
-            phase: Phase::Black,
+            phase: Phase::Title,
             wipe: (0.0, 0.0, 0.0),
             band: (0.0, 0.0),
             erase_row: 0.0,
@@ -272,13 +289,13 @@ fn smooth_bases(p: &[[f64; 3]; 14], lightshift: i16) -> [[f32; 3]; 24] {
 
 /// The wipe at body `n = ticks − 708` (`ZOOMER.C:38-69`). Classic: whole
 /// bodies, the source's integers. Smooth: `zy` between bodies, `zy2 =
-/// 125·zy/260`, `grey = 30·min(n − 1, 32)/32`, untruncated.
+/// 125·zy/260`, the fade step `c = clamp(n − 1, 0, 32)`, untruncated.
 fn wipe(n: f64, style: Style) -> (f64, f64, f64) {
     let k = n.floor() as u32;
     match style {
         Style::Classic => {
             let w = intro::wipe_body(k);
-            (f64::from(w.zy), f64::from(w.zy2), f64::from(w.grey))
+            (f64::from(w.zy), f64::from(w.zy2), f64::from(w.c))
         }
         Style::Smooth => {
             let zy = lerp(
@@ -286,8 +303,8 @@ fn wipe(n: f64, style: Style) -> (f64, f64, f64) {
                 f64::from(intro::wipe_body(k + 1).zy),
                 n.fract(),
             );
-            let grey = 30.0 * (n - 1.0).clamp(0.0, 32.0) / 32.0;
-            (zy, ZY2_MAX * zy / ZY_MAX, grey)
+            let c = (n - 1.0).clamp(0.0, 32.0);
+            (zy, ZY2_MAX * zy / ZY_MAX, c)
         }
     }
 }
@@ -333,8 +350,10 @@ mod tests {
     fn the_timeline_follows_the_ports_ticks() {
         let t = Timeline::new();
         let classic = |ticks: f64| t.at(ticks, Style::Classic);
-        assert_eq!(classic(500.0).phase, Phase::Black);
-        assert_eq!(classic(708.9).phase, Phase::Black);
+        assert_eq!(classic(0.0).phase, Phase::Title);
+        assert_eq!(classic(500.0).phase, Phase::Title);
+        assert_eq!(classic(708.9).phase, Phase::Title);
+        assert_eq!(classic(708.9).wipe, (0.0, 0.0, 0.0));
         let s = classic(709.0);
         assert_eq!((s.phase, s.wipe.0), (Phase::Wipe, 0.0));
         assert_eq!(classic(755.0).wipe.0, 260.0);
@@ -401,12 +420,13 @@ mod tests {
             near(a.0, b.0, 1e-9) && near(a.1, b.1, 1e-9) && near(a.2, b.2, 1e-9)
         };
         let w = t.at(730.5, Style::Smooth).wipe;
-        assert!(
-            close(w, (57.5, 125.0 * 57.5 / 260.0, 30.0 * 21.5 / 32.0)),
-            "{w:?}"
-        );
-        assert!(near(w.1, 27.644230769230, 1e-9) && w.2 == 20.15625);
-        assert_eq!(t.at(730.5, Style::Classic).wipe, (55.0, 26.0, 19.0));
+        assert!(close(w, (57.5, 125.0 * 57.5 / 260.0, 21.5)), "{w:?}");
+        assert!(near(w.1, 27.644230769230, 1e-9));
+        assert_eq!(t.at(730.5, Style::Classic).wipe, (55.0, 26.0, 21.0));
+        assert_eq!(t.at(709.0, Style::Smooth).wipe.2, 0.0);
+        assert_eq!(t.at(709.5, Style::Smooth).wipe.2, 0.5);
+        assert_eq!(t.at(755.9, Style::Smooth).wipe.2, 32.0);
+        assert_eq!(t.at(755.9, Style::Classic).wipe.2, 32.0);
         let b = t.at(800.5, Style::Smooth).band;
         assert!(
             near(b.0, 148.640625, 1e-9) && near(b.1, 185.921875, 1e-9),
@@ -515,16 +535,51 @@ mod tests {
 
     #[test]
     fn wipe_edges_are_anchored_to_the_output() {
+        let smooth = Style::Smooth;
         let four_three = Framing::new(320, 240);
-        assert_eq!(wipe_edges(260.0, 125.0, &four_three), (261.0, 274.0));
-        assert_eq!(wipe_edges(0.0, 0.0, &four_three), (0.0, 400.0));
+        assert_eq!(
+            wipe_edges(260.0, 125.0, &four_three, smooth),
+            (261.0, 274.0)
+        );
+        assert_eq!(wipe_edges(0.0, 0.0, &four_three, smooth), (0.0, 400.0));
         let portrait = Framing::new(180, 320);
-        let (top, bottom) = wipe_edges(0.0, 0.0, &portrait);
+        let (top, bottom) = wipe_edges(0.0, 0.0, &portrait, smooth);
         assert!(near(top, -274.074074, 1e-6) && near(bottom, 674.074074, 1e-6));
-        let (top, bottom) = wipe_edges(130.0, 62.5, &portrait);
+        let (top, bottom) = wipe_edges(130.0, 62.5, &portrait, smooth);
         assert!(
             near(top, -6.537037, 1e-6) && near(bottom, 474.037037, 1e-6),
             "{top} {bottom}"
+        );
+    }
+
+    /// Classic at 4:3: every body's bands are the original's rows exactly (top `0..=zy`,
+    /// bottom `399 − zy2..=399`); in other shapes they still meet at rows 261 and 274 and
+    /// start at the output's edges, one step in.
+    #[test]
+    fn classic_wipe_edges_are_the_originals_rows_at_4_3() {
+        let four_three = Framing::new(1600, 1200);
+        for n in 1..=intro::WIPE_BODIES {
+            let w = intro::wipe_body(n);
+            let (top, bottom) = wipe_edges(
+                f64::from(w.zy),
+                f64::from(w.zy2),
+                &four_three,
+                Style::Classic,
+            );
+            assert_eq!(
+                (top, bottom),
+                (f64::from(w.zy + 1), f64::from(399 - w.zy2)),
+                "body {n}"
+            );
+        }
+        let portrait = Framing::new(180, 320);
+        let (top, bottom) = wipe_edges(260.0, 125.0, &portrait, Style::Classic);
+        assert!(near(top, 261.0, 1e-9) && near(bottom, 274.0, 1e-9));
+        let (top, bottom) = wipe_edges(0.0, 0.0, &portrait, Style::Classic);
+        assert!(near(top, -274.074074 + 535.074074 / 261.0, 1e-6), "{top}");
+        assert!(
+            near(bottom, 674.074074 - 400.074074 / 126.0, 1e-6),
+            "{bottom}"
         );
     }
 }

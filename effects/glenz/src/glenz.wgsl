@@ -6,16 +6,18 @@
 //    blending into an `Rgba16Float` coverage texture (4 samples in smooth, 1 in classic):
 //    R = the first solid's front face + 1; G, B, A count the triangles toggling bits 2, 0, 1 of
 //    the palette index (the original's XOR, `NEW.ASM` `fillmacro`).
-// 2. Composite: per sample, the background index (the wipe, or the plate with its erase), then
+// 2. Composite: per sample, the plate's index with its erase, then
 //    `j = (G&1)<<2 | (A&1)<<1 | (B&1) | bg`, the 6-bit colour (a face's group
-//    `min(63, base + backpal[j]/4)`, else `pal[j]`), `/63`, the sRGB decode, and the average.
+//    `min(63, base + backpal[j]/4)`, else `pal[j]`), `/63`, the sRGB decode, and the average,
+//    opaque. In the wipe, black where a sample is in a band and transparent elsewhere (the
+//    pipeline blends premultiplied over the title picture the effect drew first).
 
 struct Params {
     // Output pixel to reference units (x, 1.2·row): `ref = px · k + c`, as (kx, ky, cx, cy).
     to_ref: vec4<f32>,
-    // (phase: 0 black, 1 wipe, 2 plate and main; classic: 0 or 1; -; -).
+    // (phase: 0 title (not drawn here), 1 wipe, 2 plate and main; classic: 0 or 1; -; -).
     misc: vec4<f32>,
-    // The wipe: (top band's end, bottom band's start) in 400-line rows, grey in 6-bit units.
+    // The wipe: (top band's end, bottom band's start) in 400-line rows; -; -.
     wipe: vec4<f32>,
     // (y1, y2) of the plate's band in 200-line rows, the erase row, the groups' fade.
     plate: vec4<f32>,
@@ -140,17 +142,17 @@ fn plate_index(r: vec2<f32>) -> u32 {
     return procedural_index(r.x, p);
 }
 
-// The 6-bit colour of the wipe at reference point r (spec §4.1, §4.2): the grey field between
-// the edge-anchored black bands.
-fn wipe_colour(r: vec2<f32>) -> vec3<f32> {
+// The wipe at reference point r (spec §4.1, §4.2): 1 inside the edge-anchored black bands
+// (index 255), 0 between them, where the title picture shows.
+fn in_band(r: vec2<f32>) -> f32 {
     var row = r.y / 0.6;
     if classic() {
         row = floor(row);
     }
     if row < params.wipe.x || row >= params.wipe.y {
-        return vec3<f32>(0.0);
+        return 1.0;
     }
-    return vec3<f32>(params.wipe.z);
+    return 0.0;
 }
 
 // The 6-bit colour of one sample: coverage `cov` over background index `bg`.
@@ -169,17 +171,19 @@ fn model_colour(cov: vec4<f32>, bg: u32) -> vec3<f32> {
     return params.pal[j].rgb;
 }
 
-// The linear colour of the sample at output position `px` with coverage `cov`.
-fn sample_colour(px: vec2<f32>, cov: vec4<f32>) -> vec3<f32> {
+// The premultiplied linear colour of the sample at output position `px` with coverage `cov`:
+// the wipe's black band (alpha 1) or nothing (alpha 0); else the model's colour, opaque.
+fn sample_colour(px: vec2<f32>, cov: vec4<f32>) -> vec4<f32> {
     let r = px * params.to_ref.xy + params.to_ref.zw;
     let phase = u32(params.misc.x);
-    var c = vec3<f32>(0.0);
     if phase == 1u {
-        c = wipe_colour(r);
-    } else if phase == 2u {
+        return vec4<f32>(0.0, 0.0, 0.0, in_band(r));
+    }
+    var c = vec3<f32>(0.0);
+    if phase == 2u {
         c = model_colour(cov, plate_index(r));
     }
-    return srgb_decode(c / 63.0);
+    return vec4<f32>(srgb_decode(c / 63.0), 1.0);
 }
 
 // The standard 4× sample positions, in sixteenths of a pixel from its centre.
@@ -194,17 +198,17 @@ const OFFSETS: array<vec2<f32>, 4> = array<vec2<f32>, 4>(
 fn fs_composite_ms(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let p = vec2<i32>(pos.xy);
     let centre = floor(pos.xy) + 0.5;
-    var sum = vec3<f32>(0.0);
+    var sum = vec4<f32>(0.0);
     for (var i = 0; i < 4; i++) {
         let cov = textureLoad(coverage_ms, p, i);
         sum += sample_colour(centre + OFFSETS[i] / 16.0, cov);
     }
-    return vec4<f32>(sum / 4.0, 1.0);
+    return sum / 4.0;
 }
 
 @fragment
 fn fs_composite_1(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let p = vec2<i32>(pos.xy);
     let cov = textureLoad(coverage_1, p, 0);
-    return vec4<f32>(sample_colour(floor(pos.xy) + 0.5, cov), 1.0);
+    return sample_colour(floor(pos.xy) + 0.5, cov);
 }

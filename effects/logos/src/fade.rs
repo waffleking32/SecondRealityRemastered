@@ -1,9 +1,11 @@
-//! BEGLOGO's and ENDLOGO's palette fades (spec §4.3, §4.4).
+//! BEGLOGO's and ENDLOGO's palette fades (spec §4.3, §4.4), and GLENZ's wipe
+//! fading BEGLOGO's held picture toward grey ([`Kind::Grey`], [`zoomer_classic`]).
 //!
 //! Adapted from the port: `SecondRealityRust/bins/secondreality/src/parts/`
 //! `logo.rs` (`white_to_picture`), `beglogo.rs` (`LEAD_IN_TICKS`,
-//! `FADE_FIRST_INDEX`, `FADE_STEPS`) and `endlogo.rs` (`FADE_IN_FIRST_INDEX`,
-//! `fade_out_step`, the gate's tick). The palette is the whole 256 entries:
+//! `FADE_FIRST_INDEX`, `FADE_STEPS`), `endlogo.rs` (`FADE_IN_FIRST_INDEX`,
+//! `fade_out_step`, the gate's tick) and `glenz/intro.rs` (`Zoomer::tick`'s
+//! `pal2`). The palette is the whole 256 entries:
 //! `setpalarea`'s short upload is out of scope (spec §4.8), and every index
 //! either picture uses is inside it.
 
@@ -21,6 +23,11 @@ pub const END_FADE_OUT: i64 = 543;
 const IN_STEPS: i64 = 128;
 /// The fade-out's `c = 64` (the picture); classic starts one below.
 const OUT_STEPS: i64 = 64;
+/// `zoomer2`'s fade (`ZOOMER.C:59-65`): toward grey 30 over 32 steps, on
+/// entries `0..GREY_ENTRIES` only (`setpalarea(pal2,0,128)`).
+pub const GREY_LEVEL: u32 = 30;
+pub const GREY_STEPS: u32 = 32;
+pub const GREY_ENTRIES: usize = 128;
 
 /// Which picture part.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,6 +49,10 @@ pub enum Kind {
     Out,
     /// Every entry 0.
     Black,
+    /// GLENZ's wipe over the held picture: `(v·(32 − c) + 30·c)/32`, the
+    /// picture at c 0, grey 30 at 32, on entries 0–127 (entries 128–255 keep
+    /// the picture's colour).
+    Grey,
 }
 
 /// A fade state: its kind and real `c`.
@@ -59,6 +70,10 @@ pub fn apply(kind: Kind, c: f64, v: f64) -> f64 {
         Kind::Held => v,
         Kind::Out => v * c / 64.0,
         Kind::Black => 0.0,
+        Kind::Grey => {
+            let c = c.clamp(0.0, f64::from(GREY_STEPS));
+            (v * (f64::from(GREY_STEPS) - c) + f64::from(GREY_LEVEL) * c) / f64::from(GREY_STEPS)
+        }
     }
 }
 
@@ -74,14 +89,43 @@ pub fn art_fade(kind: Kind, c: f64) -> (f64, f64) {
         Kind::Held => (0.0, 1.0),
         Kind::Out => (0.0, c / 64.0),
         Kind::Black => (0.0, 0.0),
+        Kind::Grey => {
+            let c = c.clamp(0.0, f64::from(GREY_STEPS));
+            (
+                f64::from(GREY_LEVEL) / 63.0,
+                1.0 - c / f64::from(GREY_STEPS),
+            )
+        }
     }
 }
 
 /// The picture's palette under the smooth fade `f`, real 6-bit values: the
 /// palette the picture is decoded through (both parts fade the same way).
+/// [`Kind::Grey`] leaves entries 128–255 as they are, as `zoomer2` does.
 pub fn smooth_palette(pic: &Picture, f: FadeC) -> [[f32; 3]; 256] {
-    pic.palette
-        .map(|e| e.map(|v| apply(f.kind, f.c, f64::from(v)) as f32))
+    std::array::from_fn(|i| {
+        let e = pic.palette[i];
+        if f.kind == Kind::Grey && i >= GREY_ENTRIES {
+            e.map(f32::from)
+        } else {
+            e.map(|v| apply(f.kind, f.c, f64::from(v)) as f32)
+        }
+    })
+}
+
+/// `zoomer2`'s `pal2` at its step `c` (0..=32, the body's `frame`, capped) over the DAC
+/// `dac`: entries 0–127 `(v·(32 − c) + 30·c) >> 5`, entries 128–255 unchanged (the port's
+/// `Zoomer::tick`, `glenz/intro.rs`). At c 0 it is `dac` itself.
+pub fn zoomer_classic(dac: &[[u8; 3]; 256], c: u32) -> [[u8; 3]; 256] {
+    let c = c.min(GREY_STEPS);
+    let b = GREY_STEPS - c;
+    std::array::from_fn(|i| {
+        if i < GREY_ENTRIES {
+            dac[i].map(|v| ((u32::from(v) * b + GREY_LEVEL * c) >> 5) as u8)
+        } else {
+            dac[i]
+        }
+    })
 }
 
 /// The classic DAC at whole tick `tick`: the port's integer ramps.
@@ -148,7 +192,14 @@ mod tests {
 
     #[test]
     fn art_fade_is_the_dac_fade_on_white_and_black() {
-        let kinds = [Kind::White, Kind::In, Kind::Held, Kind::Out, Kind::Black];
+        let kinds = [
+            Kind::White,
+            Kind::In,
+            Kind::Held,
+            Kind::Out,
+            Kind::Black,
+            Kind::Grey,
+        ];
         for kind in kinds {
             for c in [0.0, 1.0, 17.5, 42.0, 63.0, 64.0, 100.0, 128.0] {
                 let (k, t) = art_fade(kind, c);
@@ -156,6 +207,43 @@ mod tests {
                     let mixed = k + (v / 63.0 - k) * t;
                     let want = apply(kind, c, v) / 63.0;
                     assert!((mixed - want).abs() < 1e-6, "{kind:?} c {c} v {v}");
+                }
+            }
+        }
+    }
+
+    /// GLENZ's grey: at whole steps the real fade floors to `zoomer2`'s integers, entries
+    /// 128–255 keep their colour in both, step 0 is the picture and 32 grey 30.
+    #[test]
+    fn the_grey_fade_is_zoomer2s() {
+        let beg = picture::beglogo().unwrap();
+        assert_eq!(zoomer_classic(&beg.palette, 0), beg.palette);
+        let full = zoomer_classic(&beg.palette, 32);
+        assert!(full[..GREY_ENTRIES].iter().all(|e| *e == [30; 3]));
+        assert_eq!(full[GREY_ENTRIES..], beg.palette[GREY_ENTRIES..]);
+        assert_eq!(zoomer_classic(&beg.palette, 40), full);
+        let mut dac = beg.palette;
+        dac[200] = [1, 2, 3];
+        dac[5] = [63, 0, 17];
+        for c in 0..=32u32 {
+            let classic = zoomer_classic(&dac, c);
+            assert_eq!(classic[200], [1, 2, 3]);
+            assert_eq!(
+                classic[5],
+                [63u32, 0, 17].map(|v| ((v * (32 - c) + 30 * c) >> 5) as u8)
+            );
+            let mut pic = beg.clone();
+            pic.palette = dac;
+            let smooth = smooth_palette(
+                &pic,
+                FadeC {
+                    kind: Kind::Grey,
+                    c: f64::from(c),
+                },
+            );
+            for (i, e) in smooth.iter().enumerate() {
+                for ch in 0..3 {
+                    assert_eq!(e[ch].floor() as u8, classic[i][ch], "c {c} entry {i}");
                 }
             }
         }

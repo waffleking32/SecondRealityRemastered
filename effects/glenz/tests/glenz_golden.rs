@@ -1,18 +1,20 @@
-//! Golden frames of the GLENZ coverage and composite passes (spec §4.6):
-//! ticks 740 (the wipe), 850 (the bounce), 1300 (the solid on the plate),
-//! 2000 (the red solid growing) and 2700 (both), in both styles, landscape
-//! and portrait, rendered through `GlenzPass` into a 4-sample target, as the
-//! player and export create it (the pass draws into its resolved `view`).
+//! Golden frames of GLENZ (spec §4.6, §5): ticks 300 (BEGLOGO's title held
+//! through the music wait), 720 and 740 (the wipe closing over the greying
+//! title), 850 (the bounce), 1300 (the solid on the plate), 2000 (the red solid
+//! growing) and 2700 (both), in both styles, landscape and portrait, rendered
+//! through the whole effect into a 4-sample target, as the player and export
+//! create it (the passes draw into its resolved `view`). The other tests here
+//! drive `GlenzPass` alone, from the bounce on.
 
 mod common;
 
 use common::one_device_at_a_time;
-use glenz::geometry;
 use glenz::model::TRIANGLES;
 use glenz::pass::GlenzPass;
 use glenz::timeline::{GlenzState, Phase, Timeline};
+use glenz::{Glenz, geometry};
 use srr_core::{Framing, Style};
-use srr_gpu::golden::{SHAPES, display8, is_black};
+use srr_gpu::golden::{SHAPES, display8, is_black, render_effect};
 use srr_gpu::{Gpu, SAMPLES, golden, render_to_rgba_samples, require_adapter};
 
 fn draw(
@@ -52,12 +54,11 @@ fn reference_row(py: u32, w: u32, h: u32) -> f64 {
 fn glenz_frames_match_their_goldens() {
     let _serial = one_device_at_a_time();
     let Some(gpu) = require_adapter() else { return };
-    let timeline = Timeline::new();
-    let mut pass = GlenzPass::new(&gpu);
-    for tick in [740, 850, 1300, 2000, 2700] {
-        for style in Style::ALL {
+    for style in Style::ALL {
+        let mut effect = Glenz::new(style);
+        for tick in [300, 720, 740, 850, 1300, 2000, 2700] {
             for (w, h) in SHAPES {
-                let rgba = render(&gpu, &mut pass, &timeline, tick as f64, style, w, h);
+                let rgba = render_effect(&gpu, &mut effect, tick as f64, w, h);
                 golden::check(&format!("glenz-{tick}-{style}-{w}x{h}"), w, h, &rgba);
             }
         }
@@ -95,12 +96,12 @@ fn the_erase_reaches_the_bottom_in_portrait() {
 }
 
 #[test]
-fn frames_are_black_before_the_wipe_and_after_the_fade() {
+fn frames_are_black_after_the_fade() {
     let _serial = one_device_at_a_time();
     let Some(gpu) = require_adapter() else { return };
     let timeline = Timeline::new();
     let mut pass = GlenzPass::new(&gpu);
-    for tick in [500.0, 3300.0] {
+    for tick in [3300.0] {
         for style in Style::ALL {
             for (w, h) in SHAPES {
                 let rgba = render(&gpu, &mut pass, &timeline, tick, style, w, h);

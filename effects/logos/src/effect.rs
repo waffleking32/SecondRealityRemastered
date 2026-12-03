@@ -57,28 +57,33 @@ impl Logo {
         }
     }
 
-    /// Builds what draws the part, once: the nuts' pass (ENDLOGO in smooth), or the part's
-    /// picture (JPLOGO: its strip) decoded, its timeline (JPLOGO: the jelly) and the picture
-    /// pass with the bundled art. The pictures are embedded, so their decode failing is a build
-    /// defect.
+    /// Builds what draws the part, once: the nuts' pass (ENDLOGO in smooth), or
+    /// [`picture_pass`].
     fn ensure(&mut self, gpu: &Gpu) -> &mut Draw {
         let (kind, style) = (self.kind, self.style);
         self.built.get_or_insert_with(|| {
             if kind == Kind::End && style == Style::Smooth {
                 return Draw::Nuts(Box::new(NutsPass::new(gpu)));
             }
-            let picture = match kind {
-                Kind::Beg => picture::beglogo(),
-                Kind::Jp => picture::jplogo_strip(),
-                Kind::End => picture::endlogo(),
-            }
-            .expect("the LOGOS pictures are embedded and decode");
-            Draw::Pass(Box::new((
-                Timeline::new(kind, &picture),
-                LogoPass::new(gpu, kind, &picture, style, art::lookup(kind.name())),
-            )))
+            Draw::Pass(Box::new(picture_pass(gpu, kind, style)))
         })
     }
+}
+
+/// `kind`'s picture (JPLOGO: its strip) decoded, its timeline and the picture pass with the
+/// bundled art: what draws every part but smooth ENDLOGO, and GLENZ's held title
+/// ([`crate::title`]). The pictures are embedded, so their decode failing is a build defect.
+pub(crate) fn picture_pass(gpu: &Gpu, kind: Kind, style: Style) -> (Timeline, LogoPass) {
+    let picture = match kind {
+        Kind::Beg => picture::beglogo(),
+        Kind::Jp => picture::jplogo_strip(),
+        Kind::End => picture::endlogo(),
+    }
+    .expect("the LOGOS pictures are embedded and decode");
+    (
+        Timeline::new(kind, &picture),
+        LogoPass::new(gpu, kind, &picture, style, art::lookup(kind.name())),
+    )
 }
 
 /// Works with a target of any sample count: the passes draw single-sample

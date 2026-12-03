@@ -13,7 +13,9 @@
 //!   but smooth ENDLOGO's;
 //! - [`nuts`], [`nuts_pass`] and `nuts.wgsl`: smooth ENDLOGO, the logo's two nuts as
 //!   ray-marched geometry fitted to the painting (§4.4.1);
-//! - `effect`: the three effects, [`Logo`], which pick the pass for the part and style.
+//! - `effect`: the three effects, [`Logo`], which pick the pass for the part and style;
+//! - [`title`]: BEGLOGO's finished title picture as its last frame draws it, for GLENZ to hold
+//!   and wipe ([`TitlePicture`]).
 
 pub mod backdrop;
 mod effect;
@@ -25,5 +27,7 @@ pub mod pass;
 pub mod picture;
 pub mod sin1024;
 pub mod timeline;
+pub mod title;
 
 pub use effect::Logo;
+pub use title::TitlePicture;

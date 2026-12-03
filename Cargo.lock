@@ -899,6 +899,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "bytemuck",
+ "logos",
  "srr-core",
  "srr-gpu",
  "wgpu",
