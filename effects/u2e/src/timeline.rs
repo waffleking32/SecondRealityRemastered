@@ -57,8 +57,8 @@ pub struct U2eState {
     pub whiten: f32,
     /// The intro's (column, sides) colours, 6-bit display units (spec §4.2).
     pub intro: (f32, f32),
-    /// Smooth's white rectangle, from JPLOGO's picture's (0) to the column's (1), in [0, 1]:
-    /// a smoothstep over ticks 49–67 (ruling U18). Classic: 1.
+    /// The white rectangle, from JPLOGO's picture's (0) to the column's (1), in [0, 1]:
+    /// a smoothstep over ticks 49–67 (ruling U18); classic's at whole ticks.
     pub morph: f32,
     /// The stream state, in [1, 1801].
     pub s: f64,
@@ -191,16 +191,15 @@ fn intro(t: f64) -> (f32, f32) {
     (column as f32, sides as f32)
 }
 
-/// Smooth's white rectangle at `t`, from JPLOGO's picture's (0, to tick 49) to the column's
-/// (1, from 67), a smoothstep between (ruling U18); classic's column is the column from 49.
+/// The white rectangle at `t`, from JPLOGO's picture's (0, to tick 49) to the column's
+/// (1, from 67), a smoothstep between (ruling U18); classic takes it at the whole tick.
 fn morph(t: f64, style: Style) -> f32 {
-    match style {
-        Style::Classic => 1.0,
-        Style::Smooth => {
-            let x = ((t - FADESET as f64) / (COLUMN_HELD - FADESET) as f64).clamp(0.0, 1.0);
-            (x * x * (3.0 - 2.0 * x)) as f32
-        }
-    }
+    let t = match style {
+        Style::Classic => t.floor(),
+        Style::Smooth => t,
+    };
+    let x = ((t - FADESET as f64) / (COLUMN_HELD - FADESET) as f64).clamp(0.0, 1.0);
+    (x * x * (3.0 - 2.0 * x)) as f32
 }
 
 #[cfg(test)]
@@ -240,7 +239,11 @@ mod tests {
         assert_eq!(sm(58.0).morph, 0.5);
         assert_eq!(sm(67.0).morph, 1.0);
         assert_eq!(sm(200.0).morph, 1.0);
-        assert_eq!(c(49.0).morph, 1.0);
+        assert_eq!(c(49.0).morph, 0.0);
+        assert_eq!(c(58.0).morph, 0.5);
+        assert_eq!(c(58.9).morph, 0.5);
+        assert_eq!(c(67.0).morph, 1.0);
+        assert_eq!(c(200.0).morph, 1.0);
         assert_eq!(c(67.0).intro.1, 0.0);
         assert_eq!(c(72.0).intro.1, 10.0);
         assert_eq!(c(72.7).intro.1, 10.0);

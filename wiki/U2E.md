@@ -61,14 +61,16 @@ The original's column and the remaster's are not the same size: without the lett
 intro's column is laid out on the city's window, which fills the screen, while JPLOGO's picture
 is laid out on its own. At 16:9 the white picture is 43% of the width and the column 58%; at
 9:16 smooth's picture is centred, 77% of the width and 56% of the height, and the intro is the
-band across the frame. Smooth grows the white from one to the other over ticks 49 to 67, before
-the sides start to brighten; from tick 67 the intro is exactly what it was. Classic keeps the
-original's moment: the column replaces the picture at tick 49, the same columns at 4:3, a step in
-other shapes.
+band across the frame. Both styles grow the white from one to the other over ticks 49 to 67,
+before the sides start to brighten; from tick 67 the intro is exactly what it was. Smooth moves
+continuously with anti-aliased edges; classic moves at whole ticks on its own pixel grid, from its
+picture standing on the floor to its upright column. At 4:3 the picture's columns are the
+column's, so there classic is the original's frame throughout.
 
-<img src="images/u2e-grow-9x16-pair.png" width="300" alt="U2E at 9:16 at tick 58, classic on the left and smooth on the right: classic shows a white column down the middle, full height, on black; smooth shows a white rectangle in the middle, most of the width and a little over half the height, growing toward a band across the frame">
+<img src="images/u2e-grow-9x16-pair.png" width="300" alt="U2E at 9:16 at tick 58, classic on the left and smooth on the right: classic shows a white rectangle standing on the bottom edge, rising toward a full-height column; smooth shows a white rectangle in the middle, most of the width and a little over half the height, growing toward a band across the frame">
 
-Tick 58 at 9:16: classic's column, smooth's white half-way from the picture to the band.
+Tick 58 at 9:16: the white half-way from the picture to the column (classic) and to the band
+(smooth).
 
 The port's whole-demo run shows this opening too, with one difference the remaster does not
 copy: the port switches to U2E's 200-line view as the part starts, so for those 49 ticks it shows

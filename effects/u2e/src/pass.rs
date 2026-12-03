@@ -8,8 +8,9 @@
 //! full height and the sides elsewhere (§4.2), into the target's resolved
 //! `view`; classic tests pixel centres, smooth takes exact coverage. Smooth
 //! lays the column out in the frame's [`StripLayout`]: in a portrait frame
-//! it is a band across the frame. Over ticks 49–67 smooth's white rectangle
-//! grows from the whitened picture's to the column's (ruling U18).
+//! it is a band across the frame. Over ticks 49–67 the white rectangle grows
+//! from the whitened picture's (in the style's JPLOGO framing) to the column's
+//! (ruling U18); classic at whole ticks, by pixel centres.
 //!
 //! From tick 282 classic clears `view` to classic's DAC entry 255 (§4.5,
 //! §4.7) and the object pass draws the frame's mesh
@@ -184,11 +185,9 @@ impl U2ePass {
         let [cam0, cam1, cam2] = camera_rows(&state.camera);
         let mut strip = strip_uniform(xform, target.width(), target.height(), state.style);
         strip[3] = state.morph;
-        let picture = JellyPicture::rect(
-            &Framing::new(target.width(), target.height()),
-            Style::Smooth,
-        )
-        .map(|v| v as f32);
+        let picture =
+            JellyPicture::rect(&Framing::new(target.width(), target.height()), state.style)
+                .map(|v| v as f32);
         let params: [[f32; 4]; 9] = [
             xform,
             [

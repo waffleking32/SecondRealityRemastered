@@ -4,8 +4,8 @@
 // 1. The intro (ticks 49–281): full screen, the column u in [68, 253) at full height in
 //    `misc.z`, the sides in `misc.w`, 6-bit display units (spec §4.2). Classic tests the pixel
 //    centre. Smooth lays the column out in the frame's strip layout (`strip`): in a portrait
-//    frame it is a band across the frame; over ticks 49–67 its white rectangle grows from the
-//    whitened JPLOGO picture's (`picture`) to the column's (ruling U18). Before 49 the effect
+//    frame it is a band across the frame. Over ticks 49–67 the white rectangle grows from the
+//    whitened JPLOGO picture's (`picture`) to the column's in both styles (ruling U18). Before 49 the effect
 //    draws JPLOGO's picture (`logos::JellyPicture`), not this.
 // 2. Smooth's world (spec §4.6): full screen, the view ray from the pixel through the
 //    inverse of the §4.1 projection and the camera; the road plane at world z = -152 with depth
@@ -30,7 +30,7 @@ struct Params {
     // a quarter turn clockwise, so u runs down the output; w: the morph m, 0 (the picture's
     // rectangle) to 1 (the column).
     strip: vec4<f32>,
-    // JPLOGO's settled picture in smooth's framing, output pixels (x0, y0, x1, y1), y down.
+    // JPLOGO's settled picture in the style's framing, output pixels (x0, y0, x1, y1), y down.
     picture: vec4<f32>,
 }
 
@@ -51,7 +51,19 @@ const SKY_TOP: f32 = 0.5235988;
 // The intro
 
 @fragment
+//
+// While m < 1 (ticks 49–67, whole ticks) the white is the rectangle `mix(picture, column, m)` in
+// output pixels, the picture's in classic's JPLOGO framing and the upright column's at full
+// height, tested at the pixel centre as the column's edges are: no anti-aliasing (ruling U18).
+// From m = 1 the column is as it was.
 fn fs_intro_classic(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    if params.strip.w < 1.0 {
+        let e0 = (68.0 * params.xform.x + params.xform.z + 1.0) * 0.5 * params.size.x;
+        let e1 = (253.0 * params.xform.x + params.xform.z + 1.0) * 0.5 * params.size.x;
+        let r = mix(params.picture, vec4<f32>(e0, 0.0, e1, params.size.y), params.strip.w);
+        let inside = pos.x >= r.x && pos.x < r.z && pos.y >= r.y && pos.y < r.w;
+        return decode6(vec3<f32>(select(params.misc.w, params.misc.z, inside)));
+    }
     let ndc_x = pos.x / params.size.x * 2.0 - 1.0;
     let u = (ndc_x - params.xform.z) / params.xform.x;
     let column = u >= 68.0 && u < 253.0;

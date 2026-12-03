@@ -297,3 +297,89 @@ fn the_opening_is_a_pure_function_of_time() {
     let Some(gpu) = require_adapter() else { return };
     assert_pure_function_of_time(&gpu, U2e::new, 16.0, &[3000.0, 40.0, 0.0, 24.0]);
 }
+
+/// The column's rectangle in a classic `w`×`h` frame: u ∈ [68, 253) of the upright layout
+/// (`fit_inside(320, 180)`, centred), at full height.
+fn classic_column(w: u32, h: u32) -> [f64; 4] {
+    let (fw, fh) = (f64::from(w), f64::from(h));
+    let k = (fw / 320.0).min(fh / 180.0);
+    let left = (fw - 320.0 * k) / 2.0;
+    [left + 68.0 * k, 0.0, left + 253.0 * k, fh]
+}
+
+/// The white pixels' bounding box `[x0, y0, x1, y1)`, checked to be a filled rectangle.
+fn white_box(rgba: &[u8], w: u32, h: u32, what: &str) -> [i64; 4] {
+    let (mut b, mut n) = ([i64::MAX, i64::MAX, i64::MIN, i64::MIN], 0i64);
+    for y in 0..h {
+        for x in 0..w {
+            if pixel(rgba, w, x as usize, y as usize) == [255; 3] {
+                let (x, y) = (i64::from(x), i64::from(y));
+                b = [b[0].min(x), b[1].min(y), b[2].max(x + 1), b[3].max(y + 1)];
+                n += 1;
+            }
+        }
+    }
+    assert_eq!(
+        n,
+        (b[2] - b[0]) * (b[3] - b[1]),
+        "{what}: the white is not a rectangle"
+    );
+    b
+}
+
+/// Classic's white rectangle never snaps: from tick 32 to 68, at 16:9 and 9:16 (and the
+/// goldens' sizes), each edge moves between consecutive ticks by at most its eased step (the
+/// smoothstep's change times the edge's distance from the picture's to the column's) plus one
+/// pixel for the grid; over 32–48 and across the hand-over at 49 it does not move by more than
+/// that pixel.
+#[test]
+fn classic_grows_the_white_without_a_snap() {
+    let Some(gpu) = require_adapter() else { return };
+    let mut effect = U2e::new(Style::Classic);
+    let m = |t: f64| {
+        let x = ((t - 49.0) / 18.0).clamp(0.0, 1.0);
+        x * x * (3.0 - 2.0 * x)
+    };
+    for (w, h) in SHAPES.into_iter().chain([(1920, 1080), (1080, 1920)]) {
+        let a = JellyPicture::rect(&Framing::new(w, h), Style::Classic);
+        let b = classic_column(w, h);
+        let mut last: Option<[i64; 4]> = None;
+        let mut worst = 0.0f64;
+        for t in 32..=68 {
+            let t = f64::from(t);
+            let rgba = render_effect(&gpu, &mut effect, t, w, h);
+            let now = white_box(&rgba, w, h, &format!("{w}x{h} tick {t}"));
+            if let Some(prev) = last {
+                for i in 0..4 {
+                    let step = ((m(t) - m(t - 1.0)) * (b[i] - a[i])).abs();
+                    let moved = (now[i] - prev[i]).abs() as f64;
+                    worst = worst.max(moved - step);
+                    assert!(
+                        moved <= step.ceil() + 1.0,
+                        "{w}x{h} tick {t} edge {i}: moved {moved}, eased step {step:.2}"
+                    );
+                }
+            }
+            last = Some(now);
+        }
+        println!("{w}x{h}: worst move beyond the eased step {worst:.2} px");
+    }
+}
+
+/// At 4:3 the picture's columns are the column's (68–252, all rows), so classic over ticks
+/// 49–67 is the column exactly as before: every frame equals tick 67's (the intro's own path)
+/// and the white is the picture's columns at tick 48.
+#[test]
+fn classic_at_4_3_is_unchanged_over_49_to_67() {
+    let Some(gpu) = require_adapter() else { return };
+    let mut effect = U2e::new(Style::Classic);
+    for (w, h) in [(1600, 1200), (320, 240)] {
+        let column = render_effect(&gpu, &mut effect, 67.0, w, h);
+        for t in 49..67 {
+            let f = render_effect(&gpu, &mut effect, f64::from(t), w, h);
+            assert!(f == column, "{w}x{h} tick {t} differs from 67");
+        }
+        let held = render_effect(&gpu, &mut effect, 48.0, w, h);
+        assert!(held == column, "{w}x{h}: tick 48 differs from the column");
+    }
+}

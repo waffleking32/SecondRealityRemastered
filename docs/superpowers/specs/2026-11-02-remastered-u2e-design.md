@@ -276,13 +276,15 @@ Colours, in 6-bit display units:
   band across the frame and the sides are the strips above and below it. In 9:16 the band is
   68/320 to 253/320 of the height, 16:9's intro on its side. `classic` keeps the upright
   column in every shape, and so does `smooth` in landscape and square frames.
-- **Smooth's white rectangle grows** (ruling U18). The whitened picture is narrower than the
+- **The white rectangle grows** (ruling U18). The whitened picture is narrower than the
   column (16:9: 43.4% of the width against 57.8%; 9:16: 77% of the width and 56% of the height
   against the band's full width and 58%; 4:3: the same). Over ticks 49–67 the white region is the
   rectangle `mix(picture, column, m)` in output pixels, `m` a smoothstep of `(t − 49)/18`, its
   edges by exact coverage; from 67 it is the column (the band in a portrait frame) as above,
-  byte for byte. Classic's column replaces the picture at 49, the original's moment; at 4:3 they
-  are the same columns, in other shapes the change is one step.
+  byte for byte. Classic does the same at whole ticks, from the picture's rectangle in classic's
+  JPLOGO framing (standing on the floor) to the upright full-height column, each pixel by its
+  centre, no anti-aliasing; at 4:3 the two are the same columns and classic is the original's
+  frame throughout.
 - From tick 99 to 281 the output is white in both styles. At tick 282 the city replaces it.
 
 ### 4.3 The scene and the stream replay
@@ -492,8 +494,9 @@ One effect, `effects/u2e`, and one WGSL module, `u2e.wgsl`:
 
 0. **JPLOGO's picture** (ticks < 49): `logos::JellyPicture`, JPLOGO's own pass, whitened
    (§4.2). U2E's passes draw nothing then.
-1. **The intro pass** (ticks 49–281): full screen, column and sides (§4.2); smooth's carries
-   the whitened picture's rectangle and the morph `m` for ticks 49–67.
+1. **The intro pass** (ticks 49–281): full screen, column and sides (§4.2); it carries the
+   whitened picture's rectangle (in the style's JPLOGO framing) and the morph `m` for ticks
+   49–67.
 2. **The world pass** (smooth, ticks ≥ 282): full screen, the sky and the road plane. It writes
    reversed-Z depth (`512/Z_road` on the plane, 0 on the sky).
 3. **The object pass** (ticks ≥ 282):
@@ -522,7 +525,7 @@ pixel. Tests use it to compare with the reference.
 | | classic | smooth (default) |
 |---|---|---|
 | opening | JPLOGO's classic picture whitening by the original's integer DAC at whole ticks; white from 32 | JPLOGO's smooth picture (art) whitening continuously, its backdrop fading to black; white from 31.5 (§4.2, rulings U16, U17) |
-| intro | the column from 49, whole-tick steps, aliased | the white grows from the picture's rectangle to the column over 49–67, continuous, antialiased; a band across in a portrait frame (§4.2, ruling U18) |
+| intro | the white grows from the picture's rectangle to the column over 49–67 at whole ticks, by pixel centres, aliased (§4.2, ruling U18) | the white grows from the picture's rectangle to the column over 49–67, continuous, antialiased; a band across in a portrait frame (§4.2, ruling U18) |
 | geometry | interpolated float poses at s | the same |
 | scene | the stream set inside the 4:3 extent, the extended set beyond it (§4.4) | the same |
 | visibility | painter: the original's sort, name hacks and lists at ⌊s⌋ | reversed-Z depth, coplanar layers |
@@ -629,7 +632,9 @@ pixel. Tests use it to compare with the reference.
   settled screen, the inherited DAC, `U2e::fade_in_step`) hashes to the port's `--block 3` frames
   17417–17467 (§3.3); classic at 1600×1200 is that screen within 1/255 per cell at ticks 0, 1, 8,
   16, 24, 31, 32, 33, 40 and 48; smooth's white rectangle at 48.999, 49, 58 and 67; the switch
-  at 49 changes edge pixels only, by at most 1/255. `effects/logos/tests/jelly_picture.rs`: the
+  at 49 changes edge pixels only, by at most 1/255; classic's white never moves an edge by more
+  than its eased step plus a pixel between consecutive ticks 32–68 (16:9, 9:16), and at 4:3
+  ticks 48–66 equal 67. `effects/logos/tests/jelly_picture.rs`: the
   picture is white on black from step 32 in both styles at 16:9, 9:16 and 4:3, and art and the
   indexed painting whiten alike.
 - **Effect tests:** the name and duration; rendering is a pure function of time (tick 3000 cold
@@ -648,8 +653,8 @@ pixel. Tests use it to compare with the reference.
 - **U3 — smooth fades the column in over ticks 0–32**, where the demo whitens JPLOGO's picture;
   classic shows the port's black until tick 49. Cost if wrong: a look difference only.
   *Replaced on 2026-12-02 by U16 (JPLOGO's picture whitening, both styles), U17 (smooth's
-  backdrop fades to black) and U18 (smooth's white grows from the picture to the column over
-  49–67), in `docs/superpowers/rulings/2026-11-02-u2e.md`.*
+  backdrop fades to black) and U18 (the white grows from the picture to the column over 49–67,
+  in both styles), in `docs/superpowers/rulings/2026-11-02-u2e.md`.*
 - **U4 — the original's projection in both styles**: focal lengths 446 and 391 (5.2% vertical
   stretch) and the off-centre (159, 99) centre, with `fit_inside(320, 180)`. Cost if wrong: a
   slightly squashed or offset picture if a true perspective is preferred.
