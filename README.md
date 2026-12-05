@@ -8,6 +8,9 @@ the demo by the same author,
 [SecondRealityRust](https://github.com/waffleking32/SecondRealityRust), which supplies the music
 player and the data and is the reference every part is checked against.
 
+**[Watch the whole demo on YouTube](https://www.youtube.com/watch?v=BMiK_73BTAI)**: 16 minutes,
+rendered at 3840x2160 and 60 frames a second by the remaster's own exporter.
+
 ![The LNS&ZOOM rotozoomer in the smooth style: the demon face tiled across a floor that tilts away to a horizon](docs/images/hero.jpg)
 
 ## What you get

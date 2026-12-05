@@ -21,6 +21,9 @@ music player and the data, and it is the reference every part is checked against
 [wiki](https://github.com/waffleking32/SecondRealityRust/wiki) explains how the original effects
 work; this wiki explains what the remaster does differently, and how.
 
+**[Watch the whole demo on YouTube](https://www.youtube.com/watch?v=BMiK_73BTAI)**: 16 minutes,
+rendered at 3840x2160 and 60 frames a second by the remaster's own exporter.
+
 ![LNS&ZOOM in smooth: the bald demon face behind a glass ball that refracts it, with a bright rim and a glint](images/home-lnszoom.jpg)
 
 LNS&ZOOM: the lens is a ray-traced glass sphere over the upscaled face.
